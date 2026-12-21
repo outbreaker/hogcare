@@ -21,20 +21,23 @@
 
 ## Pipelines (Vorbild FeWoDashboard, angepasst)
 
-- `validate`: Checkout, Node-Setup, Frontend-Dependencies, PHP-Dependencies,
+- `validate`: Checkout, Node- und PHP-Setup, Frontend-Dependencies,
   PHP-Lint, Tests, MySQL-Migrationstests mit MySQL-Service, Dependency-Audit,
   Frontend-Build.
-- `build-pr` / `deploy-pr`: PR-Paket bauen und nach
-  `hogcare.test.outbreaker.org/pr-<nr>/` deployen, nur für PRs aus dem
-  eigenen Repository, keine Secrets an Fork-PRs.
-- `deploy`: nur bei Push auf main nach grünem validate, Ziel
-  `hogcare.outbreaker.org`, Konfiguration aus Secrets, Migrationen vor
-  Deploy, Storage-Zugriffsschutz prüfen.
-- `cleanup-pr`: geschlossene PR-Verzeichnisse per FTPS löschen,
-  PR-Nummer und Zielpfad strikt validieren.
+- `build-pr`: PR-Paket nur für PRs aus dem eigenen Repository bauen;
+  Fork-PRs erhalten keine Deploy-Secrets.
+- `deploy-pr`: nach erfolgreichem `validate` und `build-pr` per FTPS nach
+  `hogcare.test.outbreaker.org/pr-<nr>/` deployen, nur wenn
+  `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist.
+- `deploy`: nur bei Push auf `main` nach erfolgreichem `validate` und wenn
+  `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist; Ziel `hogcare.outbreaker.org`.
+- `cleanup-pr`: beim Schließen eines PR-Verzeichnisses nur für PRs aus dem
+  eigenen Repository und wenn `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist.
+- FTPS-Host, Benutzer und Zielpfade kommen aus GitHub-Variablen; das
+  FTPS-Passwort liegt als Secret in den Environments `DEV` und `PROD`.
+  Ohne die explizite Deploy-Freigabe bleiben Deploy und Cleanup deaktiviert.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
-- Workflow-Dateien brauchen ggf. `workflow`-Scope; Anlage durch outbreaker
-  oder Agent mit ausreichenden Rechten, Secrets nur in GitHub Environments.
+- Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
 
 ## Datenmodell-Leitplanken
 
