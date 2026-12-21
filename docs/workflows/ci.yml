@@ -1,0 +1,91 @@
+name: CI and deployment
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: hogcare_demo
+        ports: ["3306:3306"]
+        options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=3s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - uses: shivammathur/setup-php@v2
+        with: {php-version: '8.5'}
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - run: find public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: npm test
+      - run: npm run build
+      - name: Migration and demo seed twice
+        run: |
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/schema.sql
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/seed-demo.sql
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/schema.sql
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/seed-demo.sql
+  build-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci && npm run build && bash scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: hogcare-pr-${{ github.event.pull_request.number }}, path: dist-package}
+  deploy-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.HOGCARE_DEPLOY_ENABLED == 'true'
+    needs: [validate, build-pr]
+    runs-on: ubuntu-latest
+    environment: DEV
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: hogcare-pr-${{ github.event.pull_request.number }}, path: dist-package}
+      - name: Deploy preview via FTPS
+        env:
+          FTP_HOST: ${{ vars.HOGCARE_FTP_HOST }}
+          FTP_USER: ${{ vars.HOGCARE_FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.HOGCARE_FTP_PASSWORD }}
+          TEST_PATH: ${{ vars.HOGCARE_TEST_PATH }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          test -n "$FTP_HOST" && test -n "$FTP_USER" && test -n "$FTP_PASSWORD" && test -n "$TEST_PATH"
+          case "$TEST_PATH" in /*) ;; *) echo "TEST_PATH muss absolut sein"; exit 1;; esac
+          case "$TEST_PATH" in *..*) echo "TEST_PATH ungültig"; exit 1;; esac
+          case "$PR_NUMBER" in ''|*[!0-9]*) echo "Ungültige PR-Nummer"; exit 1;; esac
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftps://$FTP_HOST" -e "set ssl:verify-certificate yes; mirror -R --delete dist-package $TEST_PATH/pr-$PR_NUMBER; bye"
+          echo "Preview: https://hogcare.test.outbreaker.org/pr-$PR_NUMBER/"
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.HOGCARE_DEPLOY_ENABLED == 'true'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: PROD
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci && npm run build && bash scripts/package.sh
+      - name: Deploy main via FTPS
+        env:
+          FTP_HOST: ${{ vars.HOGCARE_FTP_HOST }}
+          FTP_USER: ${{ vars.HOGCARE_FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.HOGCARE_FTP_PASSWORD }}
+          MAIN_PATH: ${{ vars.HOGCARE_MAIN_PATH }}
+        run: |
+          test -n "$FTP_HOST" && test -n "$FTP_USER" && test -n "$FTP_PASSWORD" && test -n "$MAIN_PATH"
+          case "$MAIN_PATH" in /*) ;; *) echo "MAIN_PATH muss absolut sein"; exit 1;; esac
+          case "$MAIN_PATH" in *..*) echo "MAIN_PATH ungültig"; exit 1;; esac
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftps://$FTP_HOST" -e "set ssl:verify-certificate yes; mirror -R --delete dist-package $MAIN_PATH; bye"
