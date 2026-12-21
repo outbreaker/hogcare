@@ -74,7 +74,7 @@ ohne Rechtefehler und ohne verlorene Informationen.
    code-review, implementation-step, frontend-development,
    backend-development, api-design, database-design, security-review,
    test-development, ui-ux-design, devops-platform, technical-documentation.
-   Skills sind Anweisungen, keine Berechtigungen.
+   Skills sind Anweisungen, keine Berechtigungen. Gepinnte Versionen und Rollen stehen in `docs/agent-skills.md`.
 4. Eigene Provider-Zugänge selbst einrichten, niemals fremde Keys teilen.
    Kostenlose Modelle sind Standard.
 5. Testumgebung: PR-Vorschau `hogcare.test.outbreaker.org/pr-<nr>/`,

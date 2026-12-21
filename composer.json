@@ -1,0 +1,1 @@
+{"name":"outbreaker/hogcare","description":"HogCare foundation","type":"project","require":{"php":">=8.5"},"scripts":{"test":"php tests/health.php"}}
