@@ -1,0 +1,151 @@
+# Funktionen
+
+Dieses Dokument beschreibt die Funktionen so, dass der Verein sie
+nachlesen und Änderungen gezielt besprechen kann. Grundlage ist die
+beantwortete Fragenliste (92 Fragen); die Zuordnung steht in
+[Entscheidungen aus der Fragenliste](entscheidungen-aus-fragenliste.md).
+Änderungen an Funktionen werden zuerst hier und im zugehörigen Issue
+beschrieben, dann umgesetzt.
+
+## Verein, Stationen, Teams
+
+- Ein Verein kann mehrere Stationen betreiben; Start mit einer
+  Intensivstation in Petershagen. Jede Station hat eigene Fälle.
+- Teams sind frei benennbar (aktuell regional), können stationsübergreifend
+  sein und sind unabhängig von Rollen. Admin/Stationsleitung legen Teams
+  und Teamleiter fest; jedes Team hat einen Stellvertreter.
+- Teamleiter laden Mitglieder ein, entfernen sie und legen ihre Rolle fest
+  (Innenpäppler, Außenpäppler usw.). Registrierte Personen können direkt
+  aufgenommen werden, sonst per Einladung zur Plattform und ins Team.
+- Entfernen erst, wenn aktive Fälle übergeben oder abgeschlossen und offene
+  Aufgaben übergeben oder beendet sind.
+
+## Rollen und Berechtigungen
+
+- Admin: System konfigurieren, Stationen anlegen/administrieren,
+  Verein/Stationen/Branding einrichten.
+- Stationsleitung: Personen einladen, Rollen vergeben, Fälle bearbeiten,
+  anlegen, schließen, exportieren/löschen, Teams/Teamleiter.
+- Stationspersonal: Rollen vergeben, Fälle bearbeiten/anlegen/schließen,
+  Stationsarbeit, Medikamente geben und dokumentieren, ggf. Medikation
+  verändern, Aufgaben vergeben, Proben ans Labor geben.
+- Innenpäppler: Igel zuhause indoor pflegen, nur zugeordnete Fälle,
+  Gewicht/Doku/Fütterung, optional Medikamente geben wenn freigeschaltet.
+- Außenpäppler: Igel zuhause in Outdoor-Gehegen pflegen, nur zugeordnete
+  Fälle, Akte sehen, nur eigenen Teil bearbeiten, Auswilderung durchgeführt
+  markieren; Abschluss macht Stationspersonal/Stationsleitung.
+- Labor: nur Fälle mit ausstehender Probe, Ergebnisse eintragen, keine
+  Finder-Personendaten außer über Zusatzrolle, keine Fall-Herausgabe,
+  keine Aufgabenvergabe, keine Platzdaten.
+- Tierarzt: Doku, Medikation, OP-Bericht; direkte Arbeit in der App ist
+  möglich, wird aktuell aber nicht genutzt (später).
+- Mehrfachrollen sind möglich. Ob nur Stationsleitung oder auch
+  Stationspersonal zuweisen darf, ist konfigurierbar.
+- Offboarding: sofort kein Zugriff; Name bleibt konfigurierbar X Jahre
+  in Akten sichtbar.
+
+## Aufnahme und Fallakte
+
+- Pflicht bei Aufnahme: Datum/Uhrzeit, Finder, Fundort. Optional:
+  Kontakt soweit bekannt, Überbringer falls abweichend, Aufnahmegrund,
+  Gewicht, Geschlecht, Alter, Zustand, Foto, Freitext.
+- Fallnummer fortlaufend als Jahr-Stationskürzel-Nummer, bei einer Station
+  optional Jahr-Nummer.
+- Aufnahmegründe/Diagnosen/Befunde als erweiterbare Auswahllisten mit
+  Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
+- Fotos jederzeit mit Beschreibung und Zeitstempel; Dokumente wie
+  Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
+- Abschlussarten: Auswilderung, Euthanasie, zurück an Finder, Tod,
+  Tierarzt, Verlegung. Weiterpflege/Winterschlaf sind Status/Phasen.
+- Boxen aktuell mit Namen beschriftet; Boxen-/Raum-/Gehegenummern und
+  Kapazitäten können kommen und werden vorbereitet.
+
+## Tagespflege, Gewicht, Fütterung
+
+- Optional je Tag/Schicht: Gewicht, Futterart/-menge, Wasser, Urin, Kot,
+  Aktivität, Reinigung, Beobachtungen. Nicht alles wird täglich aufgenommen.
+- Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
+- Fütterungspläne durch Stationspersonal, Standardpläne und individuelle
+  Pläne möglich.
+- Tagesliste rollenabhängig aus Templates; eigene Aufgaben möglich;
+  Beispiele Füttern, Wiegen, Säubern. Aufgabenliste beim Öffnen reicht
+  zunächst, Erinnerungen später.
+
+## Medikation und Behandlung
+
+- Stationspersonal ordnet an, ändert, setzt ab, verabreicht und dokumentiert.
+  Innen-/Außenpäppler dürfen ggf. geben, aber nichts ändern.
+- Anordnung: Präparat, Dosis, Gewicht, Applikation, Intervall, Start/Ende,
+  Grund; anordnende Person automatisch aus Login.
+- Medikamentenliste pflegt Stationspersonal (später ausbauen).
+- Gabe mit Datum/Uhrzeit; vergessen/verspätet/ablehnt mit optionalem Grund.
+- Medikamentenbestand/Hausapotheke später.
+- Korrekturen: Autor oder Leitung darf anpassen, Eintrag bleibt als geändert
+  markiert, Log zeigt wer/was/wann und ggf. warum; Rollback möglich.
+
+## Labor und Proben
+
+- Proben gehen von Station ans Labor und werden dort beschriftet; Päppler
+  geben Proben an die Station, Station gibt sie ans Labor oder untersucht
+  selbst. Ziel der Probe wird angegeben: Station oder hinterlegtes Labor.
+- Labor trägt Probenannahme, Urin-/Kot-/Haut-/Blutbefunde, Parasiten,
+  Fotos, PDFs und Empfehlungen ein; Befunde können auch vom
+  Stationspersonal kommen.
+- Aufgaben wie „erneute Kotprobe“ vergibt Stationspersonal; Päppler
+  bestätigen Erledigung; nächster Schritt „Probe verschicken“ an
+  Stationspersonal, danach Ergebnis durch Labor oder Stationspersonal.
+
+## Zuweisung, Übergaben, Plätze
+
+- Nur Stationspersonal/Stationsleitung weisen Innen-/Außenpäpplern zu
+  (konfigurierbar). Zuweisung gilt sofort; Ablehnung mit Meldung zurück
+  an die zuweisende Gruppe. Optional Übernahme-Anfrage an Team oder alle
+  Päppler, Eintrag per Klick.
+- Bei Zuweisung können Übergabe-Infos mitgegeben werden; Päppler sehen
+  alles in der Akte und melden Gewicht, Futtermenge/-gabe und besondere
+  Vorkommnisse zurück.
+- Rückkehr auf Station/Tierarzt: Päppler melden Auffälligkeiten,
+  Stationspersonal/Stationsleitung entscheiden.
+- Innenplätze mit Typ Box/Gehege/Raum/Intensivplatz; Außenplätze mit Typ
+  Außengehege/Winterschlafplatz/Auswilderungsplatz, ein Platz kann alles
+  erfüllen. Personen pflegen selbst, Stationsleitung darf anpassen,
+  Bemerkungen möglich, freie Zahl sinkt automatisch, keine Überbuchung.
+  Urlaubszeit/Einschränkungen später.
+
+## Schichtkalender und Vertretung
+
+- Mehrere Personen je Schicht; Selbst-Eintrag wenn Platz frei oder
+  Zuteilung durch Stationspersonal/Stationsleitung.
+- Plätze je Tag konfiguriert die Stationsleitung. Vertretung und
+  kurzfristige Übernahme werden protokolliert.
+
+## Geräte, Etiketten, Branding
+
+- Web-App für private Handys, Stations-Tablet, PC und Drucker;
+  Android/iPhone/Windows. Online zuerst, Offline später, schneller
+  Nutzerwechsel mit/ohne PIN später.
+- Boxen-Etikett: Fallnummer, Name, Hinweise, QR-Code zur Akte.
+  Probenetikett vorbereiten.
+- Vereinsbranding für alle Stationen; Admin richtet Verein, Stationen
+  und Branding ein. Produktname HogCare, Titel durch Admin anpassbar,
+  HogCare-Basis bleibt erkennbar. Logo darf verwendet werden; Upload und
+  automatische Farberkennung/Farbvorschlag später, anfangs Logo im Ordner.
+
+## Datenschutz, Auth, Export, Statistik
+
+- Finder-Daten initial für alle Rollen sichtbar, später konfigurierbar;
+  Aufbewahrung durch Admin konfigurierbar, Default 2 Jahre.
+- Finder können optional E-Mail abgeben und später Status-Infos erhalten.
+- Behördliche Vorgaben werden nachgeliefert und müssen eingearbeitet werden.
+- Export/Löschen/Anonymisieren nur Stationsleitung; Vier-Augen optional
+  durch Admin aktivierbar, Default aus.
+- Login per E-Mail-Account und Google; 2FA möglich; weitere Anbieter
+  einrichtbar.
+- Statistiken Pflicht: Aufnahmen pro Monat/Jahr, Verweildauer,
+  Auswilderungsquote, Todesursachen, Diagnosen Häufigkeit/Zeit, Kosten,
+  ehrenamtliche Stunden, Operationen, Medikamente.
+- Exporte Pflicht: PDF-Fallakte, CSV/Excel, Jahresbericht, Förderantrag,
+  Behördenmeldung nach gesetzlichen Vorgaben. Vollständiger Datenexport
+  später, Import später.
+- Hilfebereich mit Videos und Einführungs-Guide später; Kontaktformular
+  später; KI-Assistent ggf. später.
