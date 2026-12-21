@@ -28,14 +28,22 @@
   Fork-PRs erhalten keine Deploy-Secrets.
 - `deploy-pr`: nach erfolgreichem `validate` und `build-pr` per FTPS nach
   `hogcare.test.outbreaker.org/pr-<nr>/` deployen, nur wenn
-  `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist.
+  `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist.
 - `deploy`: nur bei Push auf `main` nach erfolgreichem `validate` und wenn
-  `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist; Ziel `hogcare.outbreaker.org`.
+  `HOGCARE_DEPLOY_ENABLED=true` in Environment `prod` gesetzt ist; Ziel
+  `hogcare.outbreaker.org`.
 - `cleanup-pr`: beim Schließen eines PR-Verzeichnisses nur für PRs aus dem
-  eigenen Repository und wenn `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist.
-- FTPS-Host, Benutzer und Zielpfade kommen aus GitHub-Variablen; das
-  FTPS-Passwort liegt als Secret in den Environments `DEV` und `PROD`.
-  Ohne die explizite Deploy-Freigabe bleiben Deploy und Cleanup deaktiviert.
+  eigenen Repository und wenn `HOGCARE_DEPLOY_ENABLED=true` in Environment
+  `dev` gesetzt ist.
+- Die Deploy-Freigabe `HOGCARE_DEPLOY_ENABLED=true` ist eine optionale
+  Environment-Variable. Die Workflows prüfen sie im jeweiligen Jobschritt,
+  nachdem das Environment aufgelöst wurde.
+  Deploy und Cleanup prüfen außerdem vor jedem FTPS-Zugriff, dass die
+  vollständigen Secrets `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`,
+  `FTP_HOST`, `FTP_PASSWORD`, `FTP_TARGET_DIR` und `FTP_USER` vorhanden sind.
+  Vorschau und Cleanup verwenden Environment `dev`; der Main-Deploy verwendet
+  `prod`. Ohne Freigabe oder bei unvollständiger Konfiguration wird nicht
+  übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
 - Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
 

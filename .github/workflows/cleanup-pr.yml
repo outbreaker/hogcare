@@ -6,21 +6,33 @@ permissions:
   contents: read
 jobs:
   cleanup-pr:
-    if: github.event.pull_request.head.repo.full_name == github.repository && vars.HOGCARE_DEPLOY_ENABLED == 'true'
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    environment: DEV
+    environment: dev
     steps:
       - name: Delete only this PR preview via FTPS
         env:
-          FTP_HOST: ${{ vars.HOGCARE_FTP_HOST }}
-          FTP_USER: ${{ vars.HOGCARE_FTP_USER }}
-          FTP_PASSWORD: ${{ secrets.HOGCARE_FTP_PASSWORD }}
-          TEST_PATH: ${{ vars.HOGCARE_TEST_PATH }}
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          test -n "$FTP_HOST" && test -n "$FTP_USER" && test -n "$FTP_PASSWORD" && test -n "$TEST_PATH"
-          case "$TEST_PATH" in /*) ;; *) echo "TEST_PATH muss absolut sein"; exit 1;; esac
-          case "$TEST_PATH" in *..*) echo "TEST_PATH ungültig"; exit 1;; esac
+          if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
+            echo "Preview-Cleanup deaktiviert; Environment-Freigabe fehlt"
+            exit 0
+          fi
+          test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
+            && test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
+            || { echo "Environment-Secrets unvollständig; Cleanup abgebrochen"; exit 1; }
+          case "$FTP_TARGET_DIR" in /|/*) ;; *) echo "FTP_TARGET_DIR muss ein absoluter Unterpfad sein"; exit 1;; esac
+          case "$FTP_TARGET_DIR" in /) echo "FTP_TARGET_DIR darf nicht das FTP-Wurzelverzeichnis sein"; exit 1;; esac
+          case "$FTP_TARGET_DIR" in *..*|*[!A-Za-z0-9_./-]*) echo "FTP_TARGET_DIR ungültig"; exit 1;; esac
           case "$PR_NUMBER" in ''|*[!0-9]*) echo "Ungültige PR-Nummer"; exit 1;; esac
           sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftps://$FTP_HOST" -e "set ssl:verify-certificate yes; rm -r $TEST_PATH/pr-$PR_NUMBER; bye"
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftps://$FTP_HOST" -e "set ssl:verify-certificate yes; rm -r \"$FTP_TARGET_DIR/pr-$PR_NUMBER\"; bye"
