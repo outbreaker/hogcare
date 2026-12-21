@@ -23,7 +23,7 @@ ohne Rechtefehler und ohne verlorene Informationen.
 ## 2. Projektüberblick
 
 - HogCare: Verwaltung von Igelstationen und Pflege-Netzwerken.
-- Pilot: eine Intensivstation in Petershagen, später mehrere Stationen.
+- Pilot: eine Intensivstation in Demo-Station, später mehrere Stationen.
 - Stack: React/TypeScript-Frontend, PHP 8.5 REST-API, MySQL.
   Kein Node.js-Backend auf dem Webspace; Node nur für Build/Tests.
 - UI-Sprache Deutsch, deutsche Datums-/Zahlenformate. Dezimalkomma korrekt

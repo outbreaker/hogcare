@@ -11,7 +11,7 @@ Sie zeigen das Zielbild für den Piloten, keine fertige Software.
 
 ## Ausgangslage
 
-- Pilot ist eine Intensivstation in Petershagen; später sind mehrere
+- Pilot ist eine Intensivstation in Demo-Station; später sind mehrere
   Stationen möglich. Jede Station hat eigene Fälle, Teams können
   stationsübergreifend gebildet werden.
 - Größenordnung: ca. 20–30 Igel auf Station, ca. 50 in Innenpflege,
@@ -82,7 +82,7 @@ Sie zeigen das Zielbild für den Piloten, keine fertige Software.
 ## Pilotweg
 
 1. Demo-Station für PR-Vorschauen mit fiktiven Daten.
-2. Danach Stachelkugel e.V. in Petershagen auf dem main-Stand testen.
+2. Danach Demo e.V. in Demo-Station auf dem main-Stand testen.
 3. Erst wenn das stabil läuft, produktiver Betrieb für den Verein.
 4. Import von Alt-Daten kommt später; Beispiele aus Google-Drive-Tabellen
    werden dafür nachgeliefert.

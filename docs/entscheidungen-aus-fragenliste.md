@@ -6,7 +6,7 @@ und Issues. Bei Widerspruch zu älteren Konzepten gilt diese Datei.
 
 ## Muss für den Start
 
-- F1, F3–F8: Eine Intensivstation Petershagen, Nutzer-/Tiergrößenordnung,
+- F1, F3–F8: Eine Intensivstation Demo-Station, Nutzer-/Tiergrößenordnung,
   Boxenbeschriftung, Fallweg über Sprechstunde/Aufnahme, heute WhatsApp
   und Google-Drive-Tabellen, Revisionssicherheit und Rollback.
 - F12–F17: Teams regional/frei benennbar/stationsübergreifend, unabhängig
@@ -41,8 +41,8 @@ und Issues. Bei Widerspruch zu älteren Konzepten gilt diese Datei.
   initial alle Rollen, konfigurierbar, Default 2 Jahre; Export/Löschen nur
   Stationsleitung, Vier-Augen optional Default aus; Auth E-Mail + Google
   + 2FA möglich; Statistiken und Exporte Pflicht.
-- F80–F83, F86–F92: Pilot Demo-Station für PRs, dann Stachelkugel
-  Petershagen; voller Muss-Umfang; Import später; Serverstandort
+- F80–F83, F86–F92: Pilot Demo-Station für PRs, dann Demo e.V.
+  Demo-Station; voller Muss-Umfang; Import später; Serverstandort
   Deutschland und Backups als Betriebsfrage; Designbilder als Pilotbasis;
   Begriffe Stationsleitung, Stationspersonal, Innenpäppler, Außenpäppler,
   Labor, Box auf Station, Gehege bei Außenpäpplern.

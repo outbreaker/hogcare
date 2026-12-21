@@ -10,7 +10,7 @@ beschrieben, dann umgesetzt.
 ## Verein, Stationen, Teams
 
 - Ein Verein kann mehrere Stationen betreiben; Start mit einer
-  Intensivstation in Petershagen. Jede Station hat eigene Fälle.
+  Intensivstation in Demo-Station. Jede Station hat eigene Fälle.
 - Teams sind frei benennbar (aktuell regional), können stationsübergreifend
   sein und sind unabhängig von Rollen. Admin/Stationsleitung legen Teams
   und Teamleiter fest; jedes Team hat einen Stellvertreter.

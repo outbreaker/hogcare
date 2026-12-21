@@ -68,5 +68,5 @@
 
 - Backups für DB und Anhänge getrennt, Restore regelmäßig testen.
 - Monitoring, Fehlerprotokoll, Update- und Sicherheitsprozess als eigene Issues.
-- Demo-Station für PRs, danach Stachelkugel Petershagen; Testaccounts
+- Demo-Station für PRs, danach Demo e.V. Demo-Station; Testaccounts
   vergibt outbreaker an den Verein.
