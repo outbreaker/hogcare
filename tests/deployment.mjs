@@ -522,7 +522,7 @@ test('configuration names match active environments and no stale workflow templa
 test('deployment documentation states production and shared-preview rollback limits', () => {
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
   assert.match(setup, /Main-Deploy auf `main` bleibt für das Environment `prod` bestehen/);
-  assert.match(setup, /letzten erfolgreichen Main-Prod-Deploys/);
+  assert.match(setup, /schema_migrations/);
   assert.match(setup, /keinen automatischen Produktions-Code- oder Datenbank-Rollback/);
   assert.match(setup, /Preview-Cleanup entfernt.*Test-DB und das gemeinsame Test-Storage werden nicht automatisch zurückgedreht/);
   assert.match(setup, /Issue #11 bleibt offen/);
