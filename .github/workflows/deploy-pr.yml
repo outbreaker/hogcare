@@ -98,7 +98,7 @@ jobs:
           fi
           echo "enabled=true" >> "$GITHUB_OUTPUT"
       - name: Require approved review of this exact PR head before migration
-        if: steps.configuration.outputs.enabled == 'true'
+        if: steps.configuration.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch'
         env:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
@@ -170,7 +170,7 @@ jobs:
         run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Recheck approval immediately before migration
         id: approval-before-migrate
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true'
+        if: steps.configuration.outputs.enabled == 'true' && github.event_name == 'workflow_dispatch' && steps.current-pr-before-migrate.outputs.current == 'true'
         env:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
@@ -178,7 +178,7 @@ jobs:
         run: bash scripts/check-pr-migration-approval.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Apply preview database migrations
         id: migrate-preview
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && steps.approval-before-migrate.outcome == 'success'
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && (github.event_name == 'workflow_run' || steps.approval-before-migrate.outcome == 'success')
         env:
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_HOST: ${{ secrets.DB_HOST }}

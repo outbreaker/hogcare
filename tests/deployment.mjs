@@ -248,8 +248,9 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewWorkflow, /workflow_run\.head_repository\.full_name == github\.repository/);
   assert.match(previewWorkflow, /check-current-pr\.sh/);
   assert.match(previewWorkflow, /check-pr-migration-approval\.sh/);
-  assert.ok(previewWorkflow.indexOf('Require approved review of this exact PR head before migration') < previewWorkflow.indexOf('Download migration SQL from completed CI run'));
-  assert.ok(previewWorkflow.indexOf('Recheck approval immediately before migration') > previewWorkflow.indexOf('Recheck PR is open at this exact head before migration'));
+  assert.match(previewWorkflow, /Require approved review of this exact PR head before migration\n\s+if:.*github\.event_name == 'workflow_dispatch'/);
+  assert.match(previewWorkflow, /Recheck approval immediately before migration[\s\S]*?if:.*github\.event_name == 'workflow_dispatch'/);
+  assert.match(previewWorkflow, /Apply preview database migrations[\s\S]*?\(github\.event_name == 'workflow_run' \|\| steps\.approval-before-migrate\.outcome == 'success'\)/);
   assert.match(previewWorkflow, /current-pr-before-deploy\.outputs\.current == 'true'/);
   assert.match(previewWorkflow, /steps\.deploy-preview\.outcome == 'success'/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
@@ -438,7 +439,7 @@ esac
   }
 });
 
-test('preview run resolver supports CI completion and workflow dispatch after approval', () => {
+test('preview run resolver supports automatic CI completion and approved manual dispatch', () => {
   const directory = mkdtempSync(join(tmpdir(), 'hogcare-preview-inputs-'));
   try {
     const eventPath = join(directory, 'event.json');
@@ -565,6 +566,11 @@ test('FTP_TARGET_DIR docs require no trailing slash and owner dev validation', (
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
   assert.match(setup, /kein abschließender Slash/);
   assert.match(setup, /outbreaker prüft.*Environment `dev`/);
+});
+
+test('workflow changes require the repository owner as code owner', () => {
+  const codeowners = readFileSync('.github/CODEOWNERS', 'utf8');
+  assert.match(codeowners, /^\/\.github\/workflows\/\s+@outbreaker\s*$/m);
 });
 
 test('preview cleanup rejects noncanonical paths and bounds FTPS operations', () => {
