@@ -1,0 +1,47 @@
+name: Clean up closed PR preview
+on:
+  pull_request:
+    types: [closed]
+permissions:
+  contents: read
+jobs:
+  cleanup-pr:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency:
+      group: hogcare-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    environment: dev
+    env:
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Delete only this PR preview via FTPS
+        run: |
+          if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
+            echo "Preview-Cleanup deaktiviert; Environment-Freigabe fehlt"
+            exit 0
+          fi
+          : "${FTP_HOST:?Missing FTP_HOST secret}"
+          : "${FTP_USER:?Missing FTP_USER secret}"
+          : "${FTP_PASSWORD:?Missing FTP_PASSWORD secret}"
+          : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR secret}"
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Ungültige PR-Nummer." >&2
+            exit 1
+          fi
+          if [[ "$FTP_TARGET_DIR" != /* ||
+                "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ||
+                "/${FTP_TARGET_DIR#/}/" == *"/../"* ||
+                "/${FTP_TARGET_DIR#/}/" == *"/./"* ||
+                "$FTP_TARGET_DIR" == "/" ]]; then
+            echo "FTP_TARGET_DIR muss ein sicherer absoluter Unterpfad sein." >&2
+            exit 1
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; cd \"$FTP_TARGET_DIR\"; rm -rf \"pr-${PR_NUMBER}\"; bye"

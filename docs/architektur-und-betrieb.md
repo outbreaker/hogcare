@@ -21,20 +21,47 @@
 
 ## Pipelines (Vorbild FeWoDashboard, angepasst)
 
-- `validate`: Checkout, Node-Setup, Frontend-Dependencies, PHP-Dependencies,
+- `validate`: Checkout, Node- und PHP-Setup, Frontend-Dependencies,
   PHP-Lint, Tests, MySQL-Migrationstests mit MySQL-Service, Dependency-Audit,
   Frontend-Build.
-- `build-pr` / `deploy-pr`: PR-Paket bauen und nach
-  `hogcare.test.outbreaker.org/pr-<nr>/` deployen, nur für PRs aus dem
-  eigenen Repository, keine Secrets an Fork-PRs.
-- `deploy`: nur bei Push auf main nach grünem validate, Ziel
-  `hogcare.outbreaker.org`, Konfiguration aus Secrets, Migrationen vor
-  Deploy, Storage-Zugriffsschutz prüfen.
-- `cleanup-pr`: geschlossene PR-Verzeichnisse per FTPS löschen,
-  PR-Nummer und Zielpfad strikt validieren.
+- `build-pr`: PR-Paket nur für PRs aus dem eigenen Repository bauen;
+  Fork-PRs erhalten keine Deploy-Secrets.
+- `deploy-pr`: nach erfolgreichem `validate` und `build-pr` per FTPS nach
+  `hogcare.test.outbreaker.org/pr-<nr>/` deployen, nur wenn
+  `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist.
+- `deploy`: nur bei Push auf `main` nach erfolgreichem `validate` und wenn
+  `HOGCARE_DEPLOY_ENABLED=true` in Environment `prod` gesetzt ist; Ziel
+  `hogcare.outbreaker.org`.
+- `cleanup-pr`: beim Schließen eines PR-Verzeichnisses nur für PRs aus dem
+  eigenen Repository und wenn `HOGCARE_DEPLOY_ENABLED=true` in Environment
+  `dev` gesetzt ist. Preview-Deploy und Cleanup desselben PRs sind
+  serialisiert; der Cleanup prüft nur die dafür erforderlichen FTP-Secrets.
+- Die Deploy-Freigabe `HOGCARE_DEPLOY_ENABLED=true` ist eine optionale
+  Environment-Variable. Die Workflows prüfen sie im jeweiligen Jobschritt,
+  nachdem das Environment aufgelöst wurde.
+  Preview- und Main-Deploy prüfen vor jedem FTPS-Zugriff die vollständigen
+  Secrets `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`, `FTP_HOST`,
+  `FTP_PASSWORD`, `FTP_TARGET_DIR` und `FTP_USER`. Vorschau und Cleanup
+  verwenden Environment `dev`; der Main-Deploy verwendet `prod`. Der
+  PR-Cleanup prüft nur die vier FTP-Secrets und benötigt keine
+  Datenbank-Secrets. Ohne Freigabe oder bei unvollständiger Konfiguration wird
+  nicht übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
-- Workflow-Dateien brauchen ggf. `workflow`-Scope; Anlage durch outbreaker
-  oder Agent mit ausreichenden Rechten, Secrets nur in GitHub Environments.
+- Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
+- Preview- und Main-Deploy verwenden explizites FTPS auf Port 21:
+  `FTP_HOST` enthält nur den Hostnamen, ohne Schema oder Port.
+  TLS für Anmeldung und Datenkanal sowie Zertifikatsprüfung sind Pflicht.
+  `FTP_TARGET_DIR` bleibt ein Environment-Secret und bezeichnet einen
+  absoluten Unterpfad innerhalb der eingeschränkten FTP-Wurzel, keinen
+  Betriebssystempfad. Preview-Ziel ist darunter `pr-<nr>/`.
+  Vor dem Upload prüft ein separater Schritt Anmeldung, Zielverzeichnis
+  und Verzeichnislisting (ohne Dateinamen ins Log zu schreiben).
+  Die Preview prüft zusätzlich die FTP-Wurzel und meldet, ob die erste
+  Komponente des konfigurierten Zielpfads im Listing vorkommt; Dateinamen
+  werden dabei nicht ausgegeben.
+  Netzwerkoperationen haben 20 Sekunden Timeout und höchstens einen Versuch;
+  der Verbindungstest ist auf zwei Minuten, der Deploy-Job auf zehn Minuten
+  begrenzt. FTPS-Fehler brechen den Job ab.
 
 ## Datenmodell-Leitplanken
 
