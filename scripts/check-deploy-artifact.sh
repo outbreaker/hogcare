@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+artifact="${1:-dist-package}"
+[[ -d "$artifact" ]] || { echo "Deploy-Artefakt fehlt." >&2; exit 1; }
+
+if find "$artifact" -type l -print -quit | grep -q .; then
+  echo "Deploy-Artefakt darf keine symbolischen Links enthalten." >&2
+  exit 1
+fi
+
+while IFS= read -r -d '' file; do
+  relative="${file#"$artifact"/}"
+  case "$relative" in
+    index.html|api/health.php|api/bootstrap.php) ;;
+    assets/*.js|assets/*.css) ;;
+    *)
+      echo "Nicht freigegebene Datei im Deploy-Artefakt: $relative" >&2
+      exit 1
+      ;;
+  esac
+done < <(find "$artifact" -type f -print0)
+
+[[ -s "$artifact/index.html" ]] || { echo "index.html fehlt im Deploy-Artefakt." >&2; exit 1; }

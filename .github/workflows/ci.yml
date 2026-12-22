@@ -52,12 +52,96 @@ jobs:
           name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
           path: dist-package
   deploy:
-    if: ${{ false }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
       group: hogcare-main-deploy
       cancel-in-progress: false
+    environment: prod
+    env:
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
+      LFTP_SETTINGS: >-
+        set cmd:fail-exit yes;
+        set ftp:ssl-force yes;
+        set ftp:ssl-protect-data yes;
+        set ssl:verify-certificate yes;
+        set net:timeout 20;
+        set net:max-retries 1;
     steps:
-      - name: Production deploy intentionally disabled
-        run: echo "Main-Deploy bleibt deaktiviert, bis sichere Releases, Migrationen und Rollback getestet sind."
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Validate production deployment configuration
+        id: configuration
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+        run: |
+          if [[ "$HOGCARE_DEPLOY_ENABLED" != "true" ]]; then
+            echo "Main-Deploy deaktiviert; prod Environment-Freigabe fehlt."
+            exit 0
+          fi
+          test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
+            || { echo "Environment-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
+          test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
+            || { echo "DB Environment-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
+          if [[ "$FTP_TARGET_DIR" != /* ||
+                "$FTP_TARGET_DIR" == "/" ||
+                "$FTP_TARGET_DIR" == *//* ||
+                "$FTP_TARGET_DIR" == */ ||
+                "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ]]; then
+            echo "FTP_TARGET_DIR muss ein kanonischer absoluter Unterpfad ohne abschließenden Slash sein." >&2
+            exit 1
+          fi
+          IFS='/' read -r -a path_components <<< "$FTP_TARGET_DIR"
+          for component in "${path_components[@]}"; do
+            if [[ "$component" == "." || "$component" == ".." ]]; then
+              echo "FTP_TARGET_DIR darf keine Dot-Segmente enthalten." >&2
+              exit 1
+            fi
+          done
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+      - name: Reject schema changes without a remote migration
+        if: steps.configuration.outputs.enabled == 'true'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          DEPLOY_SHA: ${{ github.sha }}
+        run: bash scripts/check-no-schema-changes.sh "$BEFORE_SHA" "$DEPLOY_SHA"
+      - uses: actions/setup-node@v4
+        if: steps.configuration.outputs.enabled == 'true'
+        with: {node-version: 22, cache: npm}
+      - name: Build production package
+        if: steps.configuration.outputs.enabled == 'true'
+        run: npm ci && npm run build && bash scripts/package.sh
+      - name: Validate production artifact allowlist
+        if: steps.configuration.outputs.enabled == 'true'
+        run: bash scripts/check-deploy-artifact.sh dist-package
+      - name: Install FTPS client
+        if: steps.configuration.outputs.enabled == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Check production FTPS connection and target directory
+        if: steps.configuration.outputs.enabled == 'true'
+        timeout-minutes: 2
+        run: |
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
+            pwd;
+            cd \"$FTP_TARGET_DIR\";
+            cls -1 > /dev/null;
+            bye"
+      - name: Deploy main via FTPS without deleting remote files
+        if: steps.configuration.outputs.enabled == 'true'
+        run: |
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
+            mirror -R dist-package \"$FTP_TARGET_DIR\";
+            bye"
+      - name: Verify production deployment
+        if: steps.configuration.outputs.enabled == 'true'
+        timeout-minutes: 2
+        run: bash scripts/verify-deployment.sh https://hogcare.outbreaker.org dist-package/index.html

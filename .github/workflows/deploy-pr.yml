@@ -12,8 +12,7 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.pull_requests[0].number > 0
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -34,8 +33,20 @@ jobs:
         set net:timeout 20;
         set net:max-retries 1;
     steps:
+      - name: Checkout trusted deployment tools
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Check PR is open at this exact head
+        id: current-pr
+        env:
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Validate preview deployment configuration
         id: configuration
+        if: steps.current-pr.outputs.current == 'true'
         env:
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
@@ -75,18 +86,7 @@ jobs:
           path: dist-package
       - name: Reject unsafe preview artifact files
         if: steps.configuration.outputs.enabled == 'true'
-        run: |
-          if find dist-package \( \
-            -type l -o \
-            -path '*/db' -o -path '*/db/*' -o \
-            -path '*/uploads' -o -path '*/uploads/*' -o \
-            -path '*/storage' -o -path '*/storage/*' -o \
-            -path '*/attachments' -o -path '*/attachments/*' -o \
-            -iname '*.sql' \
-          \) -print -quit | grep -q .; then
-            echo "Preview-Artefakt enthält geschützte Dateien oder symbolische Links." >&2
-            exit 1
-          fi
+        run: bash scripts/check-deploy-artifact.sh dist-package
       - name: Install FTPS client
         if: steps.configuration.outputs.enabled == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
@@ -117,8 +117,16 @@ jobs:
             cls -1 > /dev/null;
             echo FTPS-Datenkanal erfolgreich;
             bye"
-      - name: Deploy preview via FTPS
+      - name: Recheck PR is open at this exact head before upload
+        id: current-pr-before-deploy
         if: steps.configuration.outputs.enabled == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
+      - name: Deploy preview via FTPS
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-deploy.outputs.current == 'true'
         env:
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
@@ -132,6 +140,5 @@ jobs:
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
           preview_url="https://hogcare.test.outbreaker.org/pr-$PR_NUMBER"
-          curl --fail --silent --show-error --max-time 15 --output /dev/null "$preview_url/"
-          curl --fail --silent --show-error --max-time 15 --output /dev/null "$preview_url/api/health.php"
+          bash scripts/verify-deployment.sh "$preview_url" dist-package/index.html
           echo "Preview erreichbar: $preview_url/"

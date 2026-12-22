@@ -7,6 +7,11 @@ import { test } from 'node:test';
 
 const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 const previewWorkflow = readFileSync('.github/workflows/deploy-pr.yml', 'utf8');
+const workflowFile = '.github/workflows/ci.yml';
+const artifactGuard = 'scripts/check-deploy-artifact.sh';
+const currentPrGuard = 'scripts/check-current-pr.sh';
+const schemaGuard = 'scripts/check-no-schema-changes.sh';
+const verifyDeployment = 'scripts/verify-deployment.sh';
 
 for (const jobName of ['deploy-pr']) {
   const job = previewWorkflow.match(new RegExp(`^  ${jobName}:\\n[\\s\\S]*?(?=^  \\S|$(?![\\s\\S]))`, 'm'))?.[0];
@@ -117,69 +122,79 @@ for (const jobName of ['deploy-pr']) {
       assert.equal(failure.status, 7);
     });
 
-    test('preview checks both the page and health API after uploading', () => {
-      const run = script('Verify preview HTTP');
+    test('preview rejects stale/closed PR runs', () => {
       const directory = mkdtempSync(join(tmpdir(), 'hogcare-http-'));
       try {
-        const capture = join(directory, 'urls');
-        const env = { ...process.env, PR_NUMBER: '60', CURL_CAPTURE: capture };
-        const mock = `curl() {
-          printf '%s\\n' "$*" >> "$CURL_CAPTURE"
-          if [[ -n "\${CURL_FAIL_URL:-}" && "$*" == *"$CURL_FAIL_URL"* ]]; then return 22; fi
-        }\n`;
-        const success = spawnSync('bash', ['-e', '-c', mock + run], { env, encoding: 'utf8' });
-        assert.equal(success.status, 0, success.stderr);
-        assert.match(readFileSync(capture, 'utf8'), /https:\/\/hogcare\.test\.outbreaker\.org\/pr-60\//);
-        assert.match(readFileSync(capture, 'utf8'), /https:\/\/hogcare\.test\.outbreaker\.org\/pr-60\/api\/health\.php/);
-        const failure = spawnSync('bash', ['-e', '-c', mock + run], {
-          env: { ...env, CURL_FAIL_URL: '/api/health.php' }, encoding: 'utf8',
-        });
-        assert.equal(failure.status, 22);
+        const output = join(directory, 'output');
+        const mock = 'gh() { printf "%s\\t%s\\n" "$GH_STATE" "$GH_HEAD_SHA"; }\n';
+        const env = {
+          ...process.env, GITHUB_REPOSITORY: 'outbreaker/hogcare', GH_TOKEN: 'test-only',
+          PR_NUMBER: '60', EXPECTED_HEAD_SHA: 'current-sha', GH_HEAD_SHA: 'current-sha',
+          GH_STATE: 'open', GITHUB_OUTPUT: output,
+        };
+        const check = () => spawnSync('bash', ['-e', '-c',
+          `${mock} bash "${join(process.cwd(), currentPrGuard)}" "$PR_NUMBER" "$EXPECTED_HEAD_SHA"`,
+        ], { env, encoding: 'utf8' });
+        const current = check();
+        assert.equal(current.status, 0, current.stderr);
+        assert.equal(readFileSync(output, 'utf8'), 'current=true\n');
+        for (const changes of [{ GH_STATE: 'closed' }, { GH_HEAD_SHA: 'newer-sha' }]) {
+          writeFileSync(output, '');
+          const stale = checkWith(changes);
+          assert.equal(stale.status, 0, stale.stderr);
+          assert.equal(readFileSync(output, 'utf8'), 'current=false\n');
+        }
+
+        function checkWith(changes) {
+          return spawnSync('bash', ['-e', '-c',
+            `${mock} bash "${join(process.cwd(), currentPrGuard)}" "$PR_NUMBER" "$EXPECTED_HEAD_SHA"`,
+          ], { env: { ...env, ...changes }, encoding: 'utf8' });
+        }
       } finally {
         rmSync(directory, { recursive: true });
       }
     });
 
-    test('preview rejects linked files, database files, and runtime storage', () => {
-      const run = script('Reject unsafe preview artifact');
-      const directory = mkdtempSync(join(tmpdir(), 'hogcare-artifact-'));
+    test('HTTP verification rejects stale index content and checks health API', () => {
+      const directory = mkdtempSync(join(tmpdir(), 'hogcare-http-'));
       try {
-        const artifact = join(directory, 'dist-package');
-        mkdirSync(artifact);
-        writeFileSync(join(artifact, 'index.html'), 'app');
-        const valid = spawnSync('bash', ['-e', '-c', run], {
-          cwd: directory, encoding: 'utf8',
-        });
-        assert.equal(valid.status, 0, valid.stderr);
-        writeFileSync(join(directory, 'linked-target'), 'target');
-        const rejectedFiles = [
-          ['link', () => symlinkSync('../linked-target', join(artifact, 'link')), () => rmSync(join(artifact, 'link'))],
-          ['database.sql', () => writeFileSync(join(artifact, 'database.sql'), 'schema'), () => rmSync(join(artifact, 'database.sql'))],
-          ['db/schema.php', () => {
-            mkdirSync(join(artifact, 'db'));
-            writeFileSync(join(artifact, 'db/schema.php'), 'schema');
-          }, () => rmSync(join(artifact, 'db'), { recursive: true })],
-          ['uploads/file.jpg', () => {
-            mkdirSync(join(artifact, 'uploads'));
-            writeFileSync(join(artifact, 'uploads/file.jpg'), 'upload');
-          }, () => rmSync(join(artifact, 'uploads'), { recursive: true })],
-          ['storage/file.jpg', () => {
-            mkdirSync(join(artifact, 'storage'));
-            writeFileSync(join(artifact, 'storage/file.jpg'), 'storage');
-          }, () => rmSync(join(artifact, 'storage'), { recursive: true })],
-          ['attachments/file.pdf', () => {
-            mkdirSync(join(artifact, 'attachments'));
-            writeFileSync(join(artifact, 'attachments/file.pdf'), 'attachment');
-          }, () => rmSync(join(artifact, 'attachments'), { recursive: true })],
-        ];
-        for (const [name, create, remove] of rejectedFiles) {
-          create();
-          const invalid = spawnSync('bash', ['-e', '-c', run], {
-            cwd: directory, encoding: 'utf8',
-          });
-          assert.equal(invalid.status, 1, `${name} should be rejected`);
-          remove();
+        const expected = join(directory, 'index.html');
+        const served = join(directory, 'served.html');
+        const health = join(directory, 'health.json');
+        const output = join(directory, 'urls');
+        writeFileSync(expected, 'new build');
+        writeFileSync(served, 'old build');
+        const mockCurl = `curl() {
+          local output url arg
+          while (($#)); do
+            arg="$1"; shift
+            if [[ "$arg" == "--output" ]]; then output="$1"; shift; fi
+            url="$arg"
+          done
+          printf '%s\\n' "$url" >> "$CURL_CAPTURE"
+          if [[ "$url" == */api/health.php ]]; then cp "$MOCK_HEALTH" "$output"
+          elif [[ "\${MOCK_STALE:-false}" == "true" ]]; then cp "$MOCK_STALE_INDEX" "$output"
+          else cp "$MOCK_INDEX" "$output"; fi
         }
+        sleep() { :; }
+        `;
+        const command = `${mockCurl} bash "${join(process.cwd(), verifyDeployment)}" "$DEPLOY_URL" "$EXPECTED_INDEX"`;
+        const env = {
+          ...process.env, CURL_CAPTURE: output, MOCK_INDEX: expected, MOCK_STALE_INDEX: served,
+          MOCK_HEALTH: health, EXPECTED_INDEX: expected, DEPLOY_URL: 'https://example.test/pr-60',
+          GITHUB_SHA: 'current-sha',
+        };
+        writeFileSync(health, '{"status":"ok"}');
+        const current = spawnSync('bash', ['-e', '-c', command], { env, encoding: 'utf8' });
+        assert.equal(current.status, 0, current.stderr);
+        assert.match(readFileSync(output, 'utf8'), /deploy_sha=current-sha/);
+        assert.match(readFileSync(output, 'utf8'), /\/api\/health\.php/);
+        writeFileSync(output, '');
+        const stale = spawnSync('bash', ['-e', '-c', command], {
+          env: { ...env, MOCK_STALE: 'true' }, encoding: 'utf8',
+        });
+        assert.equal(stale.status, 1);
+        assert.match(stale.stderr, /entspricht.*nicht dem Deploy-Artefakt/);
       } finally {
         rmSync(directory, { recursive: true });
       }
@@ -187,17 +202,100 @@ for (const jobName of ['deploy-pr']) {
   }
 }
 
-test('main deployment is disabled until release, migrations, and rollback are tested', () => {
+test('main deployment remains available in prod behind its toggle and preserves remote files', () => {
   const job = workflow.match(/^  deploy:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0];
   assert.ok(job, 'Missing deploy job');
-  assert.match(job, /^    if: \$\{\{ false \}\}$/m);
+  assert.match(job, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(job, /environment: prod/);
+  assert.match(job, /HOGCARE_DEPLOY_ENABLED: \$\{\{ vars\.HOGCARE_DEPLOY_ENABLED \}\}/);
   assert.match(job, /group: hogcare-main-deploy/);
   assert.match(job, /cancel-in-progress: false/);
-  assert.doesNotMatch(job, /FTP_(?:HOST|PASSWORD|TARGET_DIR|USER)|mirror\s+-R|DB_(?:DATABASE|HOST|PASSWORD|USER)/);
+  assert.match(job, /mirror -R dist-package/);
+  assert.doesNotMatch(job, /mirror -R --delete/);
+  assert.match(job, /check-no-schema-changes\.sh/);
+  assert.match(job, /check-deploy-artifact\.sh/);
+  assert.match(job, /verify-deployment\.sh/);
   assert.match(previewWorkflow, /workflow_run:\n    workflows: \["CI and deployment"\]/);
   assert.doesNotMatch(workflow, /secrets\.(?:DB_|FTP_)/);
   assert.match(previewWorkflow, /workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(previewWorkflow, /check-current-pr\.sh/);
+  assert.match(previewWorkflow, /current-pr-before-deploy\.outputs\.current == 'true'/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
+});
+
+test('deployment artifact allowlist excludes runtime and database files', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-artifact-'));
+  try {
+    const artifact = join(directory, 'dist-package');
+    mkdirSync(join(artifact, 'assets'), { recursive: true });
+    mkdirSync(join(artifact, 'api'), { recursive: true });
+    writeFileSync(join(artifact, 'index.html'), 'app');
+    writeFileSync(join(artifact, 'assets/app.js'), 'js');
+    writeFileSync(join(artifact, 'assets/app.css'), 'css');
+    writeFileSync(join(artifact, 'api/health.php'), 'health');
+    writeFileSync(join(artifact, 'api/bootstrap.php'), 'bootstrap');
+    const check = () => spawnSync('bash', [join(process.cwd(), artifactGuard), artifact], {
+      encoding: 'utf8',
+    });
+    assert.equal(check().status, 0);
+    const rejectedFiles = [
+      ['database.sql', () => writeFileSync(join(artifact, 'database.sql'), 'sql'), () => rmSync(join(artifact, 'database.sql'))],
+      ['data.db', () => writeFileSync(join(artifact, 'data.db'), 'db'), () => rmSync(join(artifact, 'data.db'))],
+      ['data.sqlite', () => writeFileSync(join(artifact, 'data.sqlite'), 'db'), () => rmSync(join(artifact, 'data.sqlite'))],
+      ['data.sqlite3', () => writeFileSync(join(artifact, 'data.sqlite3'), 'db'), () => rmSync(join(artifact, 'data.sqlite3'))],
+      ['uploads/file.jpg', () => {
+        mkdirSync(join(artifact, 'uploads'));
+        writeFileSync(join(artifact, 'uploads/file.jpg'), 'upload');
+      }, () => rmSync(join(artifact, 'uploads'), { recursive: true })],
+      ['link', () => symlinkSync('index.html', join(artifact, 'link')), () => rmSync(join(artifact, 'link'))],
+      ['assets/unexpected.txt', () => writeFileSync(join(artifact, 'assets/unexpected.txt'), 'text'), () => rmSync(join(artifact, 'assets/unexpected.txt'))],
+    ];
+    for (const [name, create, remove] of rejectedFiles) {
+      create();
+      const result = check();
+      assert.equal(result.status, 1, `${name} should be rejected`);
+      remove();
+    }
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test('production schema guard blocks schema changes and allows code-only commits', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-schema-'));
+  try {
+    execFileSync('git', ['init', '-q', directory]);
+    const git = (...args) => execFileSync('git', ['-C', directory, ...args], {
+      env: { ...process.env, GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
+        GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid' },
+      stdio: 'ignore',
+    });
+    mkdirSync(join(directory, 'db'));
+    writeFileSync(join(directory, 'db/schema.sql'), 'schema');
+    writeFileSync(join(directory, 'app.txt'), 'v1');
+    git('add', '.');
+    git('commit', '-qm', 'initial');
+    const before = execFileSync('git', ['-C', directory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(directory, 'app.txt'), 'v2');
+    git('commit', '-qam', 'code only');
+    const codeSha = execFileSync('git', ['-C', directory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const check = (after) => spawnSync('bash', [join(process.cwd(), schemaGuard), before, after], {
+      cwd: directory, encoding: 'utf8',
+    });
+    assert.equal(check(codeSha).status, 0);
+    writeFileSync(join(directory, 'db/schema.sql'), 'changed schema');
+    git('commit', '-qam', 'schema change');
+    const schemaSha = execFileSync('git', ['-C', directory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    assert.equal(check(schemaSha).status, 1);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test('FTP_TARGET_DIR docs require no trailing slash and owner dev validation', () => {
+  const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
+  assert.match(setup, /ohne abschließenden Slash/);
+  assert.match(setup, /outbreaker prüft.*Environment `dev`/);
 });
 
 test('preview cleanup rejects noncanonical paths and bounds FTPS operations', () => {
