@@ -14,21 +14,37 @@ Für die Frontend-Entwicklung zusätzlich `npm run dev`. Die Demo-Startseite ruf
 
 ## Datenbanken
 
-`db/schema.sql` und `db/seed-demo.sql` sind idempotent und enthalten in dieser Foundation nur Demo e.V./Demo-Station. Rollen, Teams, Fälle, Laborproben und Plätze folgen mit den Fachtabellen in Issue #12 und eigenen Issues. Datenbankdateien werden nicht in `dist-package` kopiert und nicht öffentlich ausgeliefert.
+`database/migrations/001_foundation.sql` und `database/seed-demo.sql` sind idempotent und enthalten in dieser Foundation nur Demo e.V./Demo-Station. Rollen, Teams, Fälle, Laborproben und Plätze folgen mit den Fachtabellen in Issue #12 und eigenen Issues. Datenbankdateien werden nicht in `dist-package` kopiert und nicht öffentlich ausgeliefert.
 
 ## GitHub Owner-Einstellungen
 
-Deploy-Jobs laufen erst, wenn outbreaker die Repository-Variable `HOGCARE_DEPLOY_ENABLED=true` setzt.
+Preview-Deploy und Cleanup laufen erst, wenn outbreaker die Environment-Variable `HOGCARE_DEPLOY_ENABLED=true` im Environment `dev` setzt. Der Main-Deploy auf `main` bleibt für das Environment `prod` bestehen und läuft nur, wenn dessen `HOGCARE_DEPLOY_ENABLED=true` ist. Ohne Freigabe werden keine Build-/FTP-Schritte des Produktions-Jobs ausgeführt.
 
-Secrets in den Environments `dev` und `prod`:
+Vorhandene Environment-Secrets in `dev` und `prod`:
 
 - `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`
 - `FTP_HOST`, `FTP_PASSWORD`, `FTP_TARGET_DIR`, `FTP_USER`
 
-`FTP_TARGET_DIR` muss im `dev`-Environment exakt das FTP-Verzeichnis sein, das als Document Root von `hogcare.test.outbreaker.org` ausgeliefert wird. Der Preview-Deploy schreibt nach `$FTP_TARGET_DIR/pr-<nr>/`, die Preview liegt dann unter `https://hogcare.test.outbreaker.org/pr-<nr>/`. Zeigt `FTP_TARGET_DIR` auf ein anderes Verzeichnis, meldet FTPS Erfolg, die Preview-URL liefert aber 404 (siehe Issue #64).
+Die PR-CI erhält keine FTP- oder DB-Secrets. Der Preview-Deploy läuft als separates, default-branch-kontrolliertes `workflow_run` nach erfolgreicher CI und lädt nur das gebaute Artefakt aus genau diesem Lauf. Zusätzlich lädt er daraus ausschließlich die nummerierten SQL-Migrationsdateien; der vertrauenswürdige Runner kommt aus dem Default-Branch und prüft das SQL-Artefakt vor der Ausführung. Falls das CI vor der Freigabe fertig ist, startet outbreaker den Preview-Workflow manuell über `workflow_dispatch` auf `main` und gibt die PR-Nummer an. Der Workflow sucht den erfolgreichen CI-Lauf für den aktuellen Head erneut und prüft, dass eine andere Person als der PR-Autor genau diesen Head freigegeben hat. Cleanup verwendet `pull_request_target`, damit kein PR-kontrollierter Workflow FTP-Secrets verarbeitet. Cleanup benötigt nur `FTP_*`. Preview-Deploy (DEV) und Main-Deploy (PROD) wenden Migrationen vor dem jeweiligen Code-Upload gegen die Remote-DB an und benötigen dafür `DB_DATABASE`, `DB_HOST`, `DB_USER`, `DB_PASSWORD` aus dem jeweiligen Environment.
 
-Im `prod`-Environment muss `FTP_TARGET_DIR` entsprechend der Document Root von `hogcare.outbreaker.org` sein.
+`FTP_TARGET_DIR` muss in `dev` und `prod` ein absoluter, kanonischer Unterpfad innerhalb der eingeschränkten FTP-Wurzel sein: keine Root-, Dot-Segment- oder doppelten Slash-Pfade und **kein abschließender Slash**. outbreaker prüft das gesetzte Format im Environment `dev` vor dem Merge; der Secret-Wert wird dabei nicht ausgegeben. Der Preview-Deploy schreibt ausschließlich in `$FTP_TARGET_DIR/pr-<nr>/`; Cleanup löscht ausschließlich dieses PR-Verzeichnis. Nach dem Upload vergleicht der Workflow den HTTP-Inhalt der Startseite bytegenau mit `dist-package/index.html` (bis zu drei Versuche; der Deploy-SHA-Query-Parameter dient nur als Cache-Buster) und prüft zusätzlich die Health-API.
 
-Ohne diese Einstellungen laufen validate/build-pr, Deploy wird übersprungen und im PR als Owner-Schritt gemeldet. Fork-PRs bekommen keine Secrets.
+Fork-PRs bekommen keine Secrets und lösen keinen Preview-Deploy aus. Ohne `HOGCARE_DEPLOY_ENABLED=true` laufen Tests und Build weiter; Remote-Migrationen und FTPS-Aktionen werden übersprungen.
 
-Migrationen werden ab Fachtabellen versioniert und in CI frisch sowie erneut ausgeführt getestet; Foundation-SQL bleibt idempotent. Main-Deploy-Migrationen, Storage-Schutz und Rollback sind noch nicht Teil dieser Foundation und werden in Issue #11 bzw. dem Copilot-Folge-Issue #65 umgesetzt; bis dahin `HOGCARE_DEPLOY_ENABLED` für `prod` nicht aktivieren.
+## Migrationen und Produktions-Deploy
+
+Migrationen liegen nummeriert im Repo unter `database/migrations/NNN_name.sql` und werden wie bei FeWoDashboard vom Runner `database/migrate.php` in Dateinamen-Reihenfolge gegen die Remote-DB angewendet, aufgezeichnet in `schema_migrations`, idempotent bei erneutem Lauf. DEV-Preview und PROD-Main nutzen die vorhandenen Secret-Namen `DB_DATABASE`, `DB_HOST`, `DB_USER`, `DB_PASSWORD`. SQL-Dateien liegen nicht im öffentlichen Paket. CI führt den Runner zweimal gegen die isolierte MySQL-Datenbank aus, damit auch der erneute idempotente Lauf geprüft wird. Der frühere Schema-Diff-Guard ist entfernt; Deploys brechen stattdessen bei fehlenden DB-Secrets oder fehlgeschlagener Migration ab.
+
+Das Produktionspaket wird vor dem Upload gegen eine Allowlist geprüft: `index.html`, JavaScript-/CSS-Dateien direkt unter `assets/` sowie `api/health.php` und `api/bootstrap.php`; auch Verzeichnisse werden geprüft, nur `assets/` und `api/` sind erlaubt. Zusätzlich prüft der Prod-Job die vorhandenen Dateien im Document Root gegen dieselbe Liste und bricht bei alten/unerwarteten öffentlichen Dateien ab. Vor dem Aktivieren muss outbreaker vorhandene Altdateien, z. B. weitere PHP-/SQL-Dateien oder Uploads, außerhalb des Document Roots sichern/entfernen; der Workflow löscht solche Dateien nicht automatisch. Der Prod-Deploy verwendet FTPS `mirror -R` **ohne `--delete`**, damit Dateien auf dem Server nicht pauschal entfernt werden. Vorschau verwendet weiter `--delete`, aber ausschließlich im einzelnen `pr-<nr>`-Unterverzeichnis und erst nach vollständiger Datei- und Verzeichnis-Allowlist.
+
+Vor der Migration und unmittelbar vor dem Upload prüft der Main-Job per GitHub API, dass sein Commit noch der aktuelle `main`-Head ist. Ältere queued Runs werden so übersprungen; die nicht-abbrechende Concurrency-Gruppe bleibt erhalten.
+
+Migrationen müssen versioniert, in Reihenfolge vor dem Codewechsel ausgeführt sowie idempotent und rückwärtskompatibel sein. Schemaänderungen erfolgen expand/contract; destruktive Änderungen benötigen einen gesonderten, überprüften Rückweg. SQL-Artefakte dürfen nur über den geschützten Migrationsschritt übertragen/ausgeführt werden und niemals unter einer öffentlichen URL liegen. Fehlende Secrets oder Migrationsfehler brechen den Deploy fail-closed ab, statt neuen Code ohne passende DB auszurollen.
+
+## Rollback und Testsystem
+
+Es gibt keinen automatischen Produktions-Code- oder Datenbank-Rollback. Für einen reinen Code-Rollback revertiert outbreaker den fehlerhaften Main-Commit über einen geprüften PR; der nächste Push auf `main` deployt das vorherige App-Verhalten erneut. Da Prod-Uploads nicht mit `--delete` synchronisiert werden und nicht in der App-Allowlist liegen, bleiben sie unberührt. Es gibt keine automatische Rücknahme eines Schemawechsels. Es sind ein kompatibler Code-Rollback und eine vorwärtsgerichtete Reparatur zu bevorzugen; Datenbank-Restore erfolgt nur kontrolliert aus einem geprüften Snapshot und kann zwischenzeitliche Daten verlieren. Die automatische Rücknahme bereits ausgeführter Migrationen ist nicht implementiert.
+
+Alle DEV-Preview-Migrationen und -Deploys verwenden eine gemeinsame Concurrency-Gruppe, sodass sie nicht parallel auf die geteilte DEV-Datenbank schreiben; der Preview-Cleanup teilt dieselbe Gruppe, um Dateisystem-Rennen mit einem Deploy zu verhindern. Der Cleanup entfernt nur dessen `pr-<nr>`-Dateien. Die gemeinsame Test-DB und das gemeinsame Test-Storage werden nicht automatisch zurückgedreht; Preview-Migrationen aus CI-Artefakten ändern daher die gemeinsame Test-DB. Testmigrationen müssen idempotent und rückwärtskompatibel sein. Demo-Daten können nur über einen separat autorisierten, geprüften Snapshot/Reset wiederhergestellt werden; ein automatischer Reset ist nicht vorhanden und fremde Testdaten dürfen nicht gelöscht werden.
+
+`workflow_run`-Preview-Deploys benötigen die Workflow-Datei auf dem Default-Branch. Für diesen PR kann daher keine echte Preview-Verifikation stattfinden. Issue #65 wird nicht automatisch geschlossen: nach dem Merge muss ein Folge-PR einen erfolgreichen Preview-Deploy, den Inhalt-/Health-Check sowie Cleanup und Desktop-/Mobilprüfung bestätigen. Issue #11 bleibt offen, bis ein echter Produktions-Rollback bzw. dessen Probe umgesetzt ist.

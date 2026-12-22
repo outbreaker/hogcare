@@ -4,6 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
+  actions: read
   contents: read
 jobs:
   validate:
@@ -30,12 +31,17 @@ jobs:
       - run: find public tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: npm test
       - run: npm run build
-      - name: Migration and demo seed twice
+      - name: Migrate demo database twice
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: hogcare_demo
+          DB_USER: root
+          DB_PASSWORD: root
         run: |
-          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/schema.sql
-          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/seed-demo.sql
-          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/schema.sql
-          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/seed-demo.sql
+          php database/migrate.php
+          php database/migrate.php
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < database/seed-demo.sql
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < database/seed-demo.sql
   build-pr:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     needs: validate
@@ -49,110 +55,31 @@ jobs:
       - run: npm ci && npm run build && bash scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist-package
-  deploy-pr:
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.action != 'closed' &&
-      github.event.pull_request.state == 'open' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    needs: [validate, build-pr]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: hogcare-pr-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
-    environment: dev
-    env:
-      FTP_HOST: ${{ secrets.FTP_HOST }}
-      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
-      FTP_USER: ${{ secrets.FTP_USER }}
-      LFTP_SETTINGS: >-
-        set cmd:fail-exit yes;
-        set ftp:ssl-force yes;
-        set ftp:ssl-protect-data yes;
-        set ssl:verify-certificate yes;
-        set net:timeout 20;
-        set net:max-retries 1;
-    steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-          path: dist-package
-      - name: Validate preview deployment configuration
-        id: configuration
-        env:
-          DB_DATABASE: ${{ secrets.DB_DATABASE }}
-          DB_HOST: ${{ secrets.DB_HOST }}
-          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-          DB_USER: ${{ secrets.DB_USER }}
-          HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
-            echo "Preview-Deploy deaktiviert; Environment-Freigabe fehlt"
-            exit 0
-          fi
-          test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
-            && test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
-            || { echo "Environment-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
-          case "$FTP_TARGET_DIR" in /|/*) ;; *) echo "FTP_TARGET_DIR muss ein absoluter Unterpfad sein"; exit 1;; esac
-          case "$FTP_TARGET_DIR" in /) echo "FTP_TARGET_DIR darf nicht das FTP-Wurzelverzeichnis sein"; exit 1;; esac
-          case "$FTP_TARGET_DIR" in *..*|*[!A-Za-z0-9_./-]*) echo "FTP_TARGET_DIR ungültig"; exit 1;; esac
-          case "$PR_NUMBER" in ''|*[!0-9]*) echo "Ungültige PR-Nummer"; exit 1;; esac
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-      - name: Install FTPS client
-        if: steps.configuration.outputs.enabled == 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-      - name: Inspect preview FTP root
-        if: steps.configuration.outputs.enabled == 'true'
-        timeout-minutes: 2
-        run: |
-          entries=$(lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            cd /;
-            cls -1a;
-            bye")
-          target="${FTP_TARGET_DIR#/}"
-          first_component="${target%%/*}"
-          if grep -Fxq -- "$first_component" <<< "$entries"; then
-            echo "FTP-Wurzel erreichbar; erste Zielpfad-Komponente im Listing vorhanden."
-          else
-            echo "FTP-Wurzel erreichbar; erste Zielpfad-Komponente im Listing nicht gefunden."
-          fi
-      - name: Check preview FTPS connection and target directory
-        if: steps.configuration.outputs.enabled == 'true'
-        timeout-minutes: 2
-        run: |
-          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            pwd;
-            ls;
-            cd $FTP_TARGET_DIR;
-            echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
-            cls -1 > /dev/null;
-            echo FTPS-Datenkanal erfolgreich;
-            bye"
-      - name: Deploy preview via FTPS
-        if: steps.configuration.outputs.enabled == 'true'
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            mirror -R --delete dist-package $FTP_TARGET_DIR/pr-$PR_NUMBER;
-            bye"
-          echo "Preview: https://hogcare.test.outbreaker.org/pr-$PR_NUMBER/"
+          name: hogcare-pr-migrations-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: database/migrations/*.sql
+          if-no-files-found: error
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: hogcare-main-deploy
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
     environment: prod
     env:
       FTP_HOST: ${{ secrets.FTP_HOST }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
       FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
       FTP_USER: ${{ secrets.FTP_USER }}
+      HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
       LFTP_SETTINGS: >-
         set cmd:fail-exit yes;
         set ftp:ssl-force yes;
@@ -162,47 +89,103 @@ jobs:
         set net:max-retries 1;
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v4
-        with: {node-version: 22, cache: npm}
-      - run: npm ci && npm run build && bash scripts/package.sh
-      - name: Validate main deployment configuration
+        with:
+          fetch-depth: 0
+      - name: Validate production deployment configuration
         id: configuration
         env:
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_USER: ${{ secrets.DB_USER }}
-          HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
         run: |
-          if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
-            echo "Main-Deploy deaktiviert; Environment-Freigabe fehlt"
+          if [[ "$HOGCARE_DEPLOY_ENABLED" != "true" ]]; then
+            echo "Main-Deploy deaktiviert; prod Environment-Freigabe fehlt."
             exit 0
           fi
+          test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
+            || { echo "Environment-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
           test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
-            && test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
-            || { echo "Environment-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
-          case "$FTP_TARGET_DIR" in /|/*) ;; *) echo "FTP_TARGET_DIR muss ein absoluter Unterpfad sein"; exit 1;; esac
-          case "$FTP_TARGET_DIR" in /) echo "FTP_TARGET_DIR darf nicht das FTP-Wurzelverzeichnis sein"; exit 1;; esac
-          case "$FTP_TARGET_DIR" in *..*|*[!A-Za-z0-9_./-]*) echo "FTP_TARGET_DIR ungültig"; exit 1;; esac
+            || { echo "Datenbank-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
+          if [[ "$FTP_TARGET_DIR" != /* ||
+                "$FTP_TARGET_DIR" == "/" ||
+                "$FTP_TARGET_DIR" == *//* ||
+                "$FTP_TARGET_DIR" == */ ||
+                "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ]]; then
+            echo "FTP_TARGET_DIR muss ein kanonischer absoluter Unterpfad ohne abschließenden Slash sein." >&2
+            exit 1
+          fi
+          IFS='/' read -r -a path_components <<< "$FTP_TARGET_DIR"
+          for component in "${path_components[@]}"; do
+            if [[ "$component" == "." || "$component" == ".." ]]; then
+              echo "FTP_TARGET_DIR darf keine Dot-Segmente enthalten." >&2
+              exit 1
+            fi
+          done
           echo "enabled=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.configuration.outputs.enabled == 'true'
+        with: {node-version: 22, cache: npm}
+      - name: Build production package
+        if: steps.configuration.outputs.enabled == 'true'
+        run: npm ci && npm run build && bash scripts/package.sh
+      - name: Validate production artifact allowlist
+        if: steps.configuration.outputs.enabled == 'true'
+        run: bash scripts/check-deploy-artifact.sh dist-package
       - name: Install FTPS client
         if: steps.configuration.outputs.enabled == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-      - name: Check main FTPS connection and target directory
+      - name: Check production FTPS connection and target directory
         if: steps.configuration.outputs.enabled == 'true'
         timeout-minutes: 2
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             pwd;
-            ls;
-            cd $FTP_TARGET_DIR;
-            echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
+            cd \"$FTP_TARGET_DIR\";
             cls -1 > /dev/null;
-            echo FTPS-Datenkanal erfolgreich;
             bye"
-      - name: Deploy main via FTPS
+      - name: Reject non-allowlisted files already in production document root
         if: steps.configuration.outputs.enabled == 'true'
+        timeout-minutes: 2
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            mirror -R --delete dist-package $FTP_TARGET_DIR;
+            find -f \"$FTP_TARGET_DIR\";
+            bye" | bash scripts/check-remote-files.sh "$FTP_TARGET_DIR"
+      - name: Recheck main is current before upload
+        id: current-main
+        if: steps.configuration.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-current-main.sh "${{ github.sha }}"
+      - uses: shivammathur/setup-php@v2
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true'
+        with:
+          php-version: '8.5'
+      - name: Apply production database migrations
+        id: migrate-main
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true'
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+        run: php database/migrate.php
+      - name: Recheck main is current immediately before upload
+        id: current-main-before-upload
+        if: steps.configuration.outputs.enabled == 'true' && steps.migrate-main.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-current-main.sh "${{ github.sha }}"
+      - name: Deploy main via FTPS without deleting remote files
+        id: deploy-main
+        if: steps.configuration.outputs.enabled == 'true' && steps.migrate-main.outcome == 'success' && steps.current-main-before-upload.outputs.current == 'true'
+        run: |
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
+            mirror -R --overwrite dist-package \"$FTP_TARGET_DIR\";
             bye"
+      - name: Verify production deployment
+        if: steps.deploy-main.outcome == 'success'
+        timeout-minutes: 2
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+        run: bash scripts/verify-deployment.sh https://hogcare.outbreaker.org dist-package/index.html "$DEPLOY_SHA"

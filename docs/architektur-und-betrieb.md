@@ -26,34 +26,36 @@
   Frontend-Build.
 - `build-pr`: PR-Paket nur für PRs aus dem eigenen Repository bauen;
   Fork-PRs erhalten keine Deploy-Secrets.
-- `deploy-pr`: nach erfolgreichem `validate` und `build-pr` per FTPS nach
-  `hogcare.test.outbreaker.org/pr-<nr>/` deployen, nur wenn
+- `deploy-pr`: separates, default-branch-kontrolliertes `workflow_run` nach
+  erfolgreichem CI-Lauf; lädt nur dessen PR-Artefakt und deployt per FTPS
+  nach `hogcare.test.outbreaker.org/pr-<nr>/`, wenn
   `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist.
-- `deploy`: nur bei Push auf `main` nach erfolgreichem `validate` und wenn
-  `HOGCARE_DEPLOY_ENABLED=true` in Environment `prod` gesetzt ist; Ziel
-  `hogcare.outbreaker.org`.
-- `cleanup-pr`: beim Schließen eines PR-Verzeichnisses nur für PRs aus dem
-  eigenen Repository und wenn `HOGCARE_DEPLOY_ENABLED=true` in Environment
-  `dev` gesetzt ist. Preview-Deploy und Cleanup desselben PRs sind
-  serialisiert; der Cleanup prüft nur die dafür erforderlichen FTP-Secrets.
+- `deploy`: Main-Deploy verwendet Environment `prod`, läuft nur bei Push auf
+  `main` und nur wenn `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist. Ein Concurrency-
+  Group serialisiert Deploys ohne ältere Läufe abzubrechen. Migrationen aus `database/migrations/` werden vom Runner
+  `database/migrate.php` gegen die PROD-DB angewendet (`schema_migrations`).
+- `cleanup-pr`: `pull_request_target` beim Schließen eines PR-Verzeichnisses,
+  nur für PRs aus dem eigenen Repository und wenn
+  `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist. Preview-
+  Deploy und Cleanup desselben PRs sind serialisiert; Cleanup löscht nur das
+  jeweilige `pr-<nr>`-Verzeichnis.
 - Die Deploy-Freigabe `HOGCARE_DEPLOY_ENABLED=true` ist eine optionale
   Environment-Variable. Die Workflows prüfen sie im jeweiligen Jobschritt,
   nachdem das Environment aufgelöst wurde.
-  Preview- und Main-Deploy prüfen vor jedem FTPS-Zugriff die vollständigen
-  Secrets `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`, `FTP_HOST`,
-  `FTP_PASSWORD`, `FTP_TARGET_DIR` und `FTP_USER`. Vorschau und Cleanup
-  verwenden Environment `dev`; der Main-Deploy verwendet `prod`. Der
-  PR-Cleanup prüft nur die vier FTP-Secrets und benötigt keine
-  Datenbank-Secrets. Ohne Freigabe oder bei unvollständiger Konfiguration wird
-  nicht übertragen.
+  PR-CI bekommt keine Deploy-Secrets. Vorschau verwendet Environment `dev`, Cleanup nur `FTP_*`.
+  Preview- und Main-Deploy wenden Migrationen vom Runner gegen die
+  Remote-DB an und benötigen `DB_DATABASE`, `DB_HOST`, `DB_USER`,
+  `DB_PASSWORD` aus `dev` bzw. `prod`. Ohne Freigabe oder bei unvollständiger FTP-Konfiguration
+  wird nicht übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
 - Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
-- Preview- und Main-Deploy verwenden explizites FTPS auf Port 21:
+- Preview-Deploy verwendet explizites FTPS auf Port 21:
   `FTP_HOST` enthält nur den Hostnamen, ohne Schema oder Port.
   TLS für Anmeldung und Datenkanal sowie Zertifikatsprüfung sind Pflicht.
   `FTP_TARGET_DIR` bleibt ein Environment-Secret und bezeichnet einen
-  absoluten Unterpfad innerhalb der eingeschränkten FTP-Wurzel, keinen
-  Betriebssystempfad. Preview-Ziel ist darunter `pr-<nr>/`.
+  absoluten kanonischen Unterpfad innerhalb der eingeschränkten FTP-Wurzel,
+  keinen Betriebssystempfad; ohne abschließenden Slash. Preview-Ziel ist
+  darunter `pr-<nr>/`.
   Vor dem Upload prüft ein separater Schritt Anmeldung, Zielverzeichnis
   und Verzeichnislisting (ohne Dateinamen ins Log zu schreiben).
   Die Preview prüft zusätzlich die FTP-Wurzel und meldet, ob die erste
@@ -62,6 +64,13 @@
   Netzwerkoperationen haben 20 Sekunden Timeout und höchstens einen Versuch;
   der Verbindungstest ist auf zwei Minuten, der Deploy-Job auf zehn Minuten
   begrenzt. FTPS-Fehler brechen den Job ab.
+- Ein Allowlist-Guard beschränkt Deploy-Artefakte auf App-Dateien. Prod nutzt
+  `mirror -R` ohne `--delete` und prüft vorab, dass im öffentlichen Ziel keine
+  Altdateien außerhalb der Allowlist liegen. Prod-Runs prüfen vor Upload den
+  aktuellen `main`-Head. Preview darf nur ihr PR-Unterverzeichnis löschen
+  und prüft auch leere Verzeichnisse im Artefakt. Nach Deploy werden
+  HTTP-Startseite (bytegenau zum Artefakt) und Health-API geprüft. Details:
+  `docs/setup-und-deploy.md`.
 
 ## Datenmodell-Leitplanken
 
