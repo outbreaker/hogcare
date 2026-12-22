@@ -17,6 +17,8 @@ jobs:
         options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=3s --health-retries=10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm}
       - uses: shivammathur/setup-php@v2
@@ -39,12 +41,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm}
       - run: npm ci && npm run build && bash scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: hogcare-pr-${{ github.event.pull_request.number }}
+          name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
           path: dist-package
   deploy-pr:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -54,7 +58,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hogcare-pr-${{ github.event.pull_request.number }}
+          name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
           path: dist-package
       - name: Deploy preview via FTPS
         env:
