@@ -28,7 +28,8 @@
   Fork-PRs erhalten keine Deploy-Secrets.
 - `deploy-pr`: separates, default-branch-kontrolliertes `workflow_run` nach
   erfolgreichem CI-Lauf; lädt nur dessen PR-Artefakt und deployt per FTPS
-  nach `hogcare.test.outbreaker.org/pr-<nr>/`, wenn
+  für same-repository PRs automatisch nach
+  `hogcare.test.outbreaker.org/pr-<nr>/`, wenn
   `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist.
 - `deploy`: Main-Deploy verwendet Environment `prod`, läuft nur bei Push auf
   `main` und nur wenn `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist. Ein Concurrency-
@@ -48,7 +49,8 @@
   `DB_PASSWORD` aus `dev` bzw. `prod`. Ohne Freigabe oder bei unvollständiger FTP-Konfiguration
   wird nicht übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
-- Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
+- Die aktiven Workflow-Dateien liegen unter `.github/workflows/` und stehen
+  in CODEOWNERS unter outbreaker.
 - Preview-Deploy verwendet explizites FTPS auf Port 21:
   `FTP_HOST` enthält nur den Hostnamen, ohne Schema oder Port.
   TLS für Anmeldung und Datenkanal sowie Zertifikatsprüfung sind Pflicht.
