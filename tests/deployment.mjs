@@ -118,3 +118,16 @@ for (const jobName of ['deploy-pr', 'deploy']) {
     });
   }
 }
+
+
+test('package excludes database artifacts from public tree', () => {
+  const packageScript = readFileSync('scripts/package.sh', 'utf8');
+  assert.doesNotMatch(packageScript, /cp\s+-R\s+db\b/);
+  assert.doesNotMatch(packageScript, /dist-package\/db/);
+});
+
+test('local setup serves packaged app instead of public API directory', () => {
+  const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
+  assert.match(setup, /bash scripts\/package\.sh\nphp -S 127\.0\.0\.1:8080 -t dist-package/);
+  assert.doesNotMatch(setup, /php -S 127\.0\.0\.1:8080 -t public/);
+});

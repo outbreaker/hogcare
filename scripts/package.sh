@@ -4,4 +4,3 @@ rm -rf dist-package
 mkdir -p dist-package/api
 cp -R dist/. dist-package/
 cp -R public/api/. dist-package/api/
-cp -R db dist-package/db

@@ -6,14 +6,15 @@
 npm ci
 npm test
 npm run build
-php -S 127.0.0.1:8080 -t public
+bash scripts/package.sh
+php -S 127.0.0.1:8080 -t dist-package
 ```
 
 Für die Frontend-Entwicklung zusätzlich `npm run dev`. Die Demo-Startseite ruft `api/health.php` auf; im Vite-Devserver ohne PHP erscheint die deutsche Fehlermeldung, im Build/Preview mit PHP ist der Status grün.
 
 ## Datenbanken
 
-`db/schema.sql` und `db/seed-demo.sql` sind idempotent und enthalten nur Demo e.V./Demo-Station. Fachtabellen folgen in eigenen Issues.
+`db/schema.sql` und `db/seed-demo.sql` sind idempotent und enthalten in dieser Foundation nur Demo e.V./Demo-Station. Rollen, Teams, Fälle, Laborproben und Plätze folgen mit den Fachtabellen in Issue #12 und eigenen Issues. Datenbankdateien werden nicht in `dist-package` kopiert und nicht öffentlich ausgeliefert.
 
 ## GitHub Owner-Einstellungen
 
@@ -30,4 +31,4 @@ Im `prod`-Environment muss `FTP_TARGET_DIR` entsprechend der Document Root von `
 
 Ohne diese Einstellungen laufen validate/build-pr, Deploy wird übersprungen und im PR als Owner-Schritt gemeldet. Fork-PRs bekommen keine Secrets.
 
-Migrationen werden ab Fachtabellen versioniert und in CI frisch sowie erneut ausgeführt getestet; Foundation-SQL bleibt idempotent.
+Migrationen werden ab Fachtabellen versioniert und in CI frisch sowie erneut ausgeführt getestet; Foundation-SQL bleibt idempotent. Main-Deploy-Migrationen, Storage-Schutz und Rollback sind noch nicht Teil dieser Foundation und werden in Issue #11 bzw. dem Copilot-Folge-Issue #65 umgesetzt; bis dahin `HOGCARE_DEPLOY_ENABLED` für `prod` nicht aktivieren.
