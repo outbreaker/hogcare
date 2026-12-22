@@ -1,0 +1,29 @@
+<?php
+declare(strict_types=1);
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "migration tests skipped: no pdo_sqlite\n"; exit(0); }
+function run(array $env): array {
+    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../database/migrate.php') . ' 2>&1';
+    $proc = proc_open($cmd, [1=>['pipe','w']], $pipes, null, array_merge(getenv(), $env));
+    $out = stream_get_contents($pipes[1]); fclose($pipes[1]);
+    return [proc_close($proc), $out];
+}
+function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
+$tmp = sys_get_temp_dir() . '/hogcare-mig-' . getmypid();
+mkdir($tmp . '/migrations', 0777, true);
+file_put_contents($tmp . '/migrations/002_second.sql', "CREATE TABLE b (id INTEGER PRIMARY KEY);\n");
+file_put_contents($tmp . '/migrations/001_first.sql', "-- comment;\nCREATE TABLE a (id INTEGER PRIMARY KEY);\n");
+$env = ['DB_DRIVER'=>'sqlite','DB_DATABASE'=>$tmp.'/test.db','HOGCARE_MIGRATIONS_DIR'=>$tmp.'/migrations'];
+[$code,$out] = run($env);
+assertTrue($code===0, "first run: $out");
+assertTrue(strpos($out,'Applied 001_first.sql') < strpos($out,'Applied 002_second.sql'), 'order');
+[$code,$out] = run($env);
+assertTrue($code===0 && !str_contains($out,'Applied'), "idempotent second run: $out");
+$pdo = new PDO('sqlite:'.$tmp.'/test.db');
+assertTrue((int)$pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn()===2, 'recorded');
+// Missing secrets fail closed (mysql default, empty values)
+[$code,$out] = run(['DB_DRIVER'=>'mysql','DB_HOST'=>'','DB_DATABASE'=>'','DB_USER'=>'','DB_PASSWORD'=>'']);
+assertTrue($code!==0 && str_contains($out,'Missing'), "missing secrets: $out");
+// Package must not contain SQL / database dir
+$pkg = file_get_contents(__DIR__ . '/../scripts/package.sh');
+assertTrue(!str_contains($pkg,'database') && !str_contains($pkg,'db/'), 'package excludes SQL');
+echo "migration tests ok\n";

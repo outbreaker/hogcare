@@ -32,8 +32,8 @@
   `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist.
 - `deploy`: Main-Deploy verwendet Environment `prod`, läuft nur bei Push auf
   `main` und nur wenn `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist. Ein Concurrency-
-  Group serialisiert Deploys ohne ältere Läufe abzubrechen. Bis Remote-
-  Migrationen vorhanden sind, bricht der Job bei Änderungen unter `db/` ab.
+  Group serialisiert Deploys ohne ältere Läufe abzubrechen. Migrationen aus `database/migrations/` werden vom Runner
+  `database/migrate.php` gegen die PROD-DB angewendet (`schema_migrations`).
 - `cleanup-pr`: `pull_request_target` beim Schließen eines PR-Verzeichnisses,
   nur für PRs aus dem eigenen Repository und wenn
   `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist. Preview-
@@ -42,12 +42,10 @@
 - Die Deploy-Freigabe `HOGCARE_DEPLOY_ENABLED=true` ist eine optionale
   Environment-Variable. Die Workflows prüfen sie im jeweiligen Jobschritt,
   nachdem das Environment aufgelöst wurde.
-  PR-CI bekommt keine Deploy-Secrets. Vorschau und Cleanup verwenden
-  Environment `dev` und benötigen nur `FTP_HOST`, `FTP_PASSWORD`,
-  `FTP_TARGET_DIR` und `FTP_USER`; die DB-Secrets werden mangels Remote-
-  Migration noch nicht injiziert. Main verwendet `prod` und benötigt die
-  dort konfigurierten FTP-Secrets; DB-Secrets werden ohne Remote-Migration
-  nicht benötigt. Ohne Freigabe oder bei unvollständiger FTP-Konfiguration
+  PR-CI bekommt keine Deploy-Secrets. Vorschau verwendet Environment `dev`, Cleanup nur `FTP_*`.
+  Preview- und Main-Deploy wenden Migrationen vom Runner gegen die
+  Remote-DB an und benötigen `DB_DATABASE`, `DB_HOST`, `DB_USER`,
+  `DB_PASSWORD` aus `dev` bzw. `prod`. Ohne Freigabe oder bei unvollständiger FTP-Konfiguration
   wird nicht übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
 - Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
