@@ -259,6 +259,8 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewWorkflow, /HOGCARE_MIGRATIONS_DIR: migration-input/);
   assert.match(previewWorkflow, /Apply preview database migrations/);
   assert.ok(previewWorkflow.indexOf('Apply preview database migrations') < previewWorkflow.indexOf('Deploy preview via FTPS'));
+  assert.ok(previewWorkflow.indexOf('setup-php@v2') < previewWorkflow.indexOf('Recheck PR is open at this exact head before migration'));
+  assert.ok(previewWorkflow.indexOf('Recheck approval immediately before migration') < previewWorkflow.indexOf('Apply preview database migrations'));
   assert.match(previewWorkflow, /check-deploy-artifact\.sh/);
   assert.match(previewWorkflow, /verify-deployment\.sh/);
   assert.match(workflow, /php database\/migrate\.php\n\s+php database\/migrate\.php/);

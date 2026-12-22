@@ -156,6 +156,10 @@ jobs:
             cls -1 > /dev/null;
             echo FTPS-Datenkanal erfolgreich;
             bye"
+      - uses: shivammathur/setup-php@v2
+        if: steps.configuration.outputs.enabled == 'true'
+        with:
+          php-version: '8.5'
       - name: Recheck PR is open at this exact head before migration
         id: current-pr-before-migrate
         if: steps.configuration.outputs.enabled == 'true'
@@ -172,10 +176,6 @@ jobs:
           EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/check-pr-migration-approval.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
-      - uses: shivammathur/setup-php@v2
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && steps.approval-before-migrate.outcome == 'success'
-        with:
-          php-version: '8.5'
       - name: Apply preview database migrations
         id: migrate-preview
         if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && steps.approval-before-migrate.outcome == 'success'
