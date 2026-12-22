@@ -11,8 +11,7 @@ const artifactGuard = 'scripts/check-deploy-artifact.sh';
 const currentPrGuard = 'scripts/check-current-pr.sh';
 const currentMainGuard = 'scripts/check-current-main.sh';
 const remoteFilesGuard = 'scripts/check-remote-files.sh';
-const lastProdGuard = 'scripts/get-last-prod-deploy.sh';
-const schemaGuard = 'scripts/check-no-schema-changes.sh';
+const migrationsArtifactGuard = 'scripts/check-migrations-artifact.sh';
 const verifyDeployment = 'scripts/verify-deployment.sh';
 
 for (const jobName of ['deploy-pr']) {
@@ -35,6 +34,7 @@ for (const jobName of ['deploy-pr']) {
       const output = join(directory, 'output');
       const env = {
         ...process.env,
+        DB_DATABASE: 'demo', DB_HOST: 'db.invalid', DB_PASSWORD: 'test-only', DB_USER: 'demo',
         FTP_HOST: 'ftp.invalid', FTP_PASSWORD: 'test-only', FTP_USER: 'demo',
         FTP_TARGET_DIR: '/preview', PR_NUMBER: '60', HOGCARE_DEPLOY_ENABLED: 'true',
         GITHUB_OUTPUT: output,
@@ -42,6 +42,7 @@ for (const jobName of ['deploy-pr']) {
       for (const [changes, status, expected] of [
         [{}, 0, 'enabled=true\n'],
         [{ HOGCARE_DEPLOY_ENABLED: 'false' }, 0, ''],
+        [{ DB_PASSWORD: '' }, 1, ''],
         [{ FTP_PASSWORD: '' }, 1, ''],
         ...['/', '/./', '//', '/pr-60//', '/./pr-60', '/preview/'].map((FTP_TARGET_DIR) => [
           { FTP_TARGET_DIR }, 1, '',
@@ -211,13 +212,19 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /needs: validate/);
   assert.match(job, /environment: prod/);
   assert.match(job, /HOGCARE_DEPLOY_ENABLED: \$\{\{ vars\.HOGCARE_DEPLOY_ENABLED \}\}/);
-  assert.doesNotMatch(job, /secrets\.DB_/);
+  const prodJobEnv = job.match(/^    env:\n((?:      .*\n)+)/m)?.[1] ?? '';
+  assert.doesNotMatch(prodJobEnv, /DB_(?:DATABASE|HOST|USER|PASSWORD)/);
+  for (const secret of ['DB_DATABASE', 'DB_HOST', 'DB_USER', 'DB_PASSWORD']) {
+    assert.ok(job.includes(`${secret}: \${{ secrets.${secret} }}`), `Missing ${secret} environment secret`);
+  }
   assert.match(job, /group: hogcare-main-deploy/);
   assert.match(job, /cancel-in-progress: false/);
   assert.match(job, /mirror -R --overwrite dist-package/);
   assert.doesNotMatch(job, /mirror -R --delete/);
-  assert.match(job, /check-no-schema-changes\.sh/);
-  assert.match(job, /get-last-prod-deploy\.sh/);
+  assert.match(job, /Apply production database migrations/);
+  assert.ok(job.indexOf('Apply production database migrations') < job.indexOf('Deploy main via FTPS'));
+  assert.ok(job.indexOf('Apply production database migrations') > job.indexOf('check-current-main.sh'));
+  assert.doesNotMatch(job, /check-no-schema-changes\.sh|get-last-prod-deploy\.sh/);
   assert.match(job, /check-deploy-artifact\.sh/);
   assert.match(job, /check-remote-files\.sh/);
   assert.match(job, /check-current-main\.sh/);
@@ -225,6 +232,9 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /steps\.deploy-main\.outcome == 'success'/);
   assert.match(job, /verify-deployment\.sh/);
   assert.match(previewWorkflow, /workflow_run:\n    workflows: \["CI and deployment"\]/);
+  const previewJob = previewWorkflow.match(/^  deploy-pr:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0] ?? '';
+  const previewJobEnv = previewJob.match(/^    env:\n((?:      .*\n)+)/m)?.[1] ?? '';
+  assert.doesNotMatch(previewJobEnv, /DB_(?:DATABASE|HOST|USER|PASSWORD)/);
   assert.doesNotMatch(workflow.split('  deploy:\n')[0], /secrets\.(?:DB_|FTP_)/);
   assert.match(previewWorkflow, /workflow_run\.head_repository\.full_name == github\.repository/);
   assert.match(previewWorkflow, /check-current-pr\.sh/);
@@ -232,8 +242,16 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewWorkflow, /steps\.deploy-preview\.outcome == 'success'/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
   assert.match(previewWorkflow, /github\.event\.workflow_run\.run_attempt/);
+  assert.match(previewWorkflow, /hogcare-pr-migrations-/);
+  assert.match(previewWorkflow, /check-migrations-artifact\.sh/);
+  assert.match(previewWorkflow, /HOGCARE_MIGRATIONS_DIR: migration-input/);
+  assert.match(previewWorkflow, /Apply preview database migrations/);
+  assert.ok(previewWorkflow.indexOf('Apply preview database migrations') < previewWorkflow.indexOf('Deploy preview via FTPS'));
   assert.match(previewWorkflow, /check-deploy-artifact\.sh/);
   assert.match(previewWorkflow, /verify-deployment\.sh/);
+  assert.match(workflow, /php database\/migrate\.php\n\s+php database\/migrate\.php/);
+  assert.match(workflow, /hogcare-pr-migrations-/);
+  assert.doesNotMatch(workflow, /check-no-schema-changes\.sh|get-last-prod-deploy\.sh/);
 });
 
 test('production config only enables with prod toggle and canonical target', () => {
@@ -258,6 +276,12 @@ test('production config only enables with prod toggle and canonical target', () 
     const enabled = spawnSync('bash', ['-e', '-c', run], { env, encoding: 'utf8' });
     assert.equal(enabled.status, 0, enabled.stderr);
     assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
+    writeFileSync(output, '');
+    const missingDbSecret = spawnSync('bash', ['-e', '-c', run], {
+      env: { ...env, DB_PASSWORD: '' }, encoding: 'utf8',
+    });
+    assert.equal(missingDbSecret.status, 1, 'missing DB password should fail closed');
+    assert.equal(readFileSync(output, 'utf8'), '');
     for (const FTP_TARGET_DIR of ['/', '/./', '//', '/production//', '/./production', '/production/']) {
       writeFileSync(output, '');
       const invalid = spawnSync('bash', ['-e', '-c', run], {
@@ -315,6 +339,34 @@ test('deployment artifact allowlist excludes runtime and database files', () => 
   }
 });
 
+test('migration artifact accepts only numbered SQL files at its root', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-migrations-'));
+  try {
+    const artifact = join(directory, 'migration-input');
+    mkdirSync(artifact);
+    writeFileSync(join(artifact, '001_foundation.sql'), 'CREATE TABLE demo (id INT);');
+    const check = () => spawnSync('bash', [migrationsArtifactGuard, artifact], { encoding: 'utf8' });
+    assert.equal(check().status, 0);
+
+    for (const name of ['runner.php', '001-unsafe.sql', 'subdir']) {
+      const path = join(artifact, name);
+      if (name === 'subdir') mkdirSync(path);
+      else writeFileSync(path, 'unexpected');
+      const result = check();
+      assert.equal(result.status, 1, `${name} should be rejected`);
+      rmSync(path, { recursive: true, force: true });
+    }
+
+    symlinkSync('001_foundation.sql', join(artifact, '002_link.sql'));
+    assert.equal(check().status, 1, 'symbolic links should be rejected');
+    rmSync(join(artifact, '002_link.sql'));
+    rmSync(join(artifact, '001_foundation.sql'));
+    assert.equal(check().status, 1, 'empty artifacts should be rejected');
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
 test('production remote-file check rejects legacy public files and permits only app paths', () => {
   for (const [entries, expectedStatus] of [
     ['', 0],
@@ -360,80 +412,6 @@ test('production deploy skips stale main heads and fails closed on API errors', 
       env: { ...env, GH_FAIL: 'true' }, encoding: 'utf8',
     });
     assert.equal(failure.status, 1);
-  } finally {
-    rmSync(directory, { recursive: true });
-  }
-});
-
-test('last production SHA comes from a successful deploy job, not a skipped job', () => {
-  const source = readFileSync(lastProdGuard, 'utf8');
-  assert.match(source, /status=completed/);
-  assert.match(source, /select\(\.conclusion == "success"\)/);
-  const directory = mkdtempSync(join(tmpdir(), 'hogcare-deploy-history-'));
-  try {
-    const gh = join(directory, 'gh');
-    writeFileSync(gh, `#!/usr/bin/env bash
-case "$*" in
-  *actions/workflows/ci.yml/runs*)
-    printf '%s\\n' "$MOCK_RUNS"
-    ;;
-  *actions/runs/12/jobs*)
-    printf '%s\\n' "$MOCK_JOBS_12"
-    ;;
-  *actions/runs/11/jobs*)
-    printf '%s\\n' "$MOCK_JOBS_11"
-    ;;
-  *)
-    exit 1
-    ;;
-esac
-`);
-    execFileSync('chmod', ['+x', gh]);
-    const output = join(directory, 'output');
-    const result = spawnSync('bash', [lastProdGuard], {
-      env: {
-        ...process.env, PATH: `${directory}:${process.env.PATH}`,
-        GITHUB_REPOSITORY: 'outbreaker/hogcare', GITHUB_OUTPUT: output,
-        MOCK_RUNS: '12\tsha-skipped\n11\tsha-deployed',
-        MOCK_JOBS_12: 'false', MOCK_JOBS_11: 'true',
-      },
-      encoding: 'utf8',
-    });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(readFileSync(output, 'utf8'), 'sha=sha-deployed\n');
-  } finally {
-    rmSync(directory, { recursive: true });
-  }
-});
-
-test('production schema guard detects pending changes across later code-only pushes', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'hogcare-schema-'));
-  try {
-    execFileSync('git', ['init', '-q', directory]);
-    const git = (...args) => execFileSync('git', ['-C', directory, ...args], {
-      env: { ...process.env, GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
-        GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid' },
-      stdio: 'ignore',
-    });
-    mkdirSync(join(directory, 'db'));
-    writeFileSync(join(directory, 'db/schema.sql'), 'schema');
-    writeFileSync(join(directory, 'app.txt'), 'v1');
-    git('add', '.');
-    git('commit', '-qm', 'initial');
-    const before = execFileSync('git', ['-C', directory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    writeFileSync(join(directory, 'app.txt'), 'v2');
-    git('commit', '-qam', 'code only');
-    const codeSha = execFileSync('git', ['-C', directory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    const check = (after) => spawnSync('bash', [join(process.cwd(), schemaGuard), before, after], {
-      cwd: directory, encoding: 'utf8',
-    });
-    assert.equal(check(codeSha).status, 0);
-    writeFileSync(join(directory, 'db/schema.sql'), 'changed schema');
-    git('commit', '-qam', 'schema change A');
-    writeFileSync(join(directory, 'app.txt'), 'v3');
-    git('commit', '-qam', 'code-only push B');
-    const laterCodeSha = execFileSync('git', ['-C', directory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    assert.equal(check(laterCodeSha).status, 1);
   } finally {
     rmSync(directory, { recursive: true });
   }

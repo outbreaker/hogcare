@@ -49,6 +49,10 @@ jobs:
         id: configuration
         if: steps.current-pr.outputs.current == 'true'
         env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
           if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
@@ -57,6 +61,8 @@ jobs:
           fi
           test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
             || { echo "Environment-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
+          test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
+            || { echo "Datenbank-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
           if [[ "$FTP_TARGET_DIR" != /* ||
                 "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
@@ -88,6 +94,17 @@ jobs:
       - name: Reject unsafe preview artifact files
         if: steps.configuration.outputs.enabled == 'true'
         run: bash scripts/check-deploy-artifact.sh dist-package
+      - name: Download migration SQL from completed CI run
+        if: steps.configuration.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+          name: hogcare-pr-migrations-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          path: migration-input
+      - name: Validate migration SQL artifact
+        if: steps.configuration.outputs.enabled == 'true'
+        run: bash scripts/check-migrations-artifact.sh migration-input
       - name: Install FTPS client
         if: steps.configuration.outputs.enabled == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
@@ -118,9 +135,31 @@ jobs:
             cls -1 > /dev/null;
             echo FTPS-Datenkanal erfolgreich;
             bye"
+      - name: Recheck PR is open at this exact head before migration
+        id: current-pr-before-migrate
+        if: steps.configuration.outputs.enabled == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
+      - uses: shivammathur/setup-php@v2
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true'
+        with:
+          php-version: '8.5'
+      - name: Apply preview database migrations
+        id: migrate-preview
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true'
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+          HOGCARE_MIGRATIONS_DIR: migration-input
+        run: php database/migrate.php
       - name: Recheck PR is open at this exact head before upload
         id: current-pr-before-deploy
-        if: steps.configuration.outputs.enabled == 'true'
+        if: steps.configuration.outputs.enabled == 'true' && steps.migrate-preview.outcome == 'success'
         env:
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
           EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -128,7 +167,7 @@ jobs:
         run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Deploy preview via FTPS
         id: deploy-preview
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-deploy.outputs.current == 'true'
+        if: steps.configuration.outputs.enabled == 'true' && steps.migrate-preview.outcome == 'success' && steps.current-pr-before-deploy.outputs.current == 'true'
         env:
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |

@@ -31,12 +31,17 @@ jobs:
       - run: find public tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: npm test
       - run: npm run build
-      - name: Migration and demo seed twice
+      - name: Migrate demo database twice
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: hogcare_demo
+          DB_USER: root
+          DB_PASSWORD: root
         run: |
-          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/schema.sql
-          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/seed-demo.sql
-          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/schema.sql
-          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/seed-demo.sql
+          php database/migrate.php
+          php database/migrate.php
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < database/seed-demo.sql
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < database/seed-demo.sql
   build-pr:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     needs: validate
@@ -52,6 +57,11 @@ jobs:
         with:
           name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hogcare-pr-migrations-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: database/migrations/*.sql
+          if-no-files-found: error
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
@@ -83,6 +93,11 @@ jobs:
           fetch-depth: 0
       - name: Validate production deployment configuration
         id: configuration
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
         run: |
           if [[ "$HOGCARE_DEPLOY_ENABLED" != "true" ]]; then
             echo "Main-Deploy deaktiviert; prod Environment-Freigabe fehlt."
@@ -90,6 +105,8 @@ jobs:
           fi
           test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
             || { echo "Environment-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
+          test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
+            || { echo "Datenbank-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
           if [[ "$FTP_TARGET_DIR" != /* ||
                 "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
@@ -106,18 +123,6 @@ jobs:
             fi
           done
           echo "enabled=true" >> "$GITHUB_OUTPUT"
-      - name: Find last successful production deploy
-        id: last-prod-deploy
-        if: steps.configuration.outputs.enabled == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/get-last-prod-deploy.sh
-      - name: Compare schema with last successful production deploy
-        if: steps.configuration.outputs.enabled == 'true'
-        env:
-          LAST_PROD_SHA: ${{ steps.last-prod-deploy.outputs.sha }}
-          DEPLOY_SHA: ${{ github.sha }}
-        run: bash scripts/check-no-schema-changes.sh "$LAST_PROD_SHA" "$DEPLOY_SHA"
       - uses: actions/setup-node@v4
         if: steps.configuration.outputs.enabled == 'true'
         with: {node-version: 22, cache: npm}
@@ -152,9 +157,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/check-current-main.sh "${{ github.sha }}"
+      - uses: shivammathur/setup-php@v2
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true'
+        with:
+          php-version: '8.5'
+      - name: Apply production database migrations
+        id: migrate-main
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true'
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+        run: php database/migrate.php
       - name: Deploy main via FTPS without deleting remote files
         id: deploy-main
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true'
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true' && steps.migrate-main.outcome == 'success'
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             mirror -R --overwrite dist-package \"$FTP_TARGET_DIR\";
