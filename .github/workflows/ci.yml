@@ -126,7 +126,7 @@ jobs:
         timeout-minutes: 2
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            cd \"$FTP_TARGET_DIR\";
+            cd $FTP_TARGET_DIR;
             echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
             cls -1 > /dev/null;
             echo FTPS-Datenkanal erfolgreich;
@@ -137,7 +137,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            mirror -R --delete dist-package \"$FTP_TARGET_DIR/pr-$PR_NUMBER\";
+            mirror -R --delete dist-package $FTP_TARGET_DIR/pr-$PR_NUMBER;
             bye"
           echo "Preview: https://hogcare.test.outbreaker.org/pr-$PR_NUMBER/"
   deploy:
@@ -191,7 +191,7 @@ jobs:
         timeout-minutes: 2
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            cd \"$FTP_TARGET_DIR\";
+            cd $FTP_TARGET_DIR;
             echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
             cls -1 > /dev/null;
             echo FTPS-Datenkanal erfolgreich;
@@ -200,5 +200,5 @@ jobs:
         if: steps.configuration.outputs.enabled == 'true'
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            mirror -R --delete dist-package \"$FTP_TARGET_DIR\";
+            mirror -R --delete dist-package $FTP_TARGET_DIR;
             bye"

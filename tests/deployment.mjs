@@ -74,12 +74,14 @@ for (const jobName of ['deploy-pr', 'deploy']) {
           assert.match(commands, new RegExp(`set ${setting} yes;`));
         }
         if (prefix === 'Check ') {
-          assert.match(commands, /cd "\/preview";/);
+          assert.match(commands, /cd \/preview;/);
+          assert.doesNotMatch(commands, /cd "\/preview";/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
         } else {
           const target = jobName === 'deploy-pr' ? '/preview/pr-60' : '/preview';
-          assert.ok(commands.includes(`mirror -R --delete dist-package "${target}";`));
+          assert.ok(commands.includes(`mirror -R --delete dist-package ${target};`));
+          assert.ok(!commands.includes(`mirror -R --delete dist-package "${target}";`));
         }
         const failure = spawnSync('bash', ['-e', '-c', mock + run], {
           env: { ...env, LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
