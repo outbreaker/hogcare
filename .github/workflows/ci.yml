@@ -59,25 +59,35 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     needs: [validate, build-pr]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     concurrency:
       group: hogcare-pr-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     environment: dev
+    env:
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      LFTP_SETTINGS: >-
+        set cmd:fail-exit yes;
+        set ftp:ssl-force yes;
+        set ftp:ssl-protect-data yes;
+        set ssl:verify-certificate yes;
+        set net:timeout 20;
+        set net:max-retries 1;
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
           path: dist-package
-      - name: Deploy preview via FTPS
+      - name: Validate preview deployment configuration
+        id: configuration
         env:
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_USER: ${{ secrets.DB_USER }}
-          FTP_HOST: ${{ secrets.FTP_HOST }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
-          FTP_USER: ${{ secrets.FTP_USER }}
           HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
@@ -92,29 +102,59 @@ jobs:
           case "$FTP_TARGET_DIR" in /) echo "FTP_TARGET_DIR darf nicht das FTP-Wurzelverzeichnis sein"; exit 1;; esac
           case "$FTP_TARGET_DIR" in *..*|*[!A-Za-z0-9_./-]*) echo "FTP_TARGET_DIR ungültig"; exit 1;; esac
           case "$PR_NUMBER" in ''|*[!0-9]*) echo "Ungültige PR-Nummer"; exit 1;; esac
-          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftps://$FTP_HOST" -e "set ssl:verify-certificate yes; mirror -R --delete dist-package \"$FTP_TARGET_DIR/pr-$PR_NUMBER\"; bye"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+      - name: Install FTPS client
+        if: steps.configuration.outputs.enabled == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Check preview FTPS connection and target directory
+        if: steps.configuration.outputs.enabled == 'true'
+        timeout-minutes: 2
+        run: |
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
+            cd \"$FTP_TARGET_DIR\";
+            echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
+            cls -1 > /dev/null;
+            echo FTPS-Datenkanal erfolgreich;
+            bye"
+      - name: Deploy preview via FTPS
+        if: steps.configuration.outputs.enabled == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
+            mirror -R --delete dist-package \"$FTP_TARGET_DIR/pr-$PR_NUMBER\";
+            bye"
           echo "Preview: https://hogcare.test.outbreaker.org/pr-$PR_NUMBER/"
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: prod
+    env:
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      LFTP_SETTINGS: >-
+        set cmd:fail-exit yes;
+        set ftp:ssl-force yes;
+        set ftp:ssl-protect-data yes;
+        set ssl:verify-certificate yes;
+        set net:timeout 20;
+        set net:max-retries 1;
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm}
       - run: npm ci && npm run build && bash scripts/package.sh
-      - name: Deploy main via FTPS
+      - name: Validate main deployment configuration
+        id: configuration
         env:
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_USER: ${{ secrets.DB_USER }}
-          FTP_HOST: ${{ secrets.FTP_HOST }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
-          FTP_USER: ${{ secrets.FTP_USER }}
           HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
         run: |
           if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
@@ -127,5 +167,23 @@ jobs:
           case "$FTP_TARGET_DIR" in /|/*) ;; *) echo "FTP_TARGET_DIR muss ein absoluter Unterpfad sein"; exit 1;; esac
           case "$FTP_TARGET_DIR" in /) echo "FTP_TARGET_DIR darf nicht das FTP-Wurzelverzeichnis sein"; exit 1;; esac
           case "$FTP_TARGET_DIR" in *..*|*[!A-Za-z0-9_./-]*) echo "FTP_TARGET_DIR ungültig"; exit 1;; esac
-          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftps://$FTP_HOST" -e "set ssl:verify-certificate yes; mirror -R --delete dist-package \"$FTP_TARGET_DIR\"; bye"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+      - name: Install FTPS client
+        if: steps.configuration.outputs.enabled == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Check main FTPS connection and target directory
+        if: steps.configuration.outputs.enabled == 'true'
+        timeout-minutes: 2
+        run: |
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
+            cd \"$FTP_TARGET_DIR\";
+            echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
+            cls -1 > /dev/null;
+            echo FTPS-Datenkanal erfolgreich;
+            bye"
+      - name: Deploy main via FTPS
+        if: steps.configuration.outputs.enabled == 'true'
+        run: |
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
+            mirror -R --delete dist-package \"$FTP_TARGET_DIR\";
+            bye"
