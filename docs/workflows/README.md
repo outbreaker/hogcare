@@ -1,5 +1,5 @@
-# Workflow-Vorlagen
+# Workflows
 
-Die YAML-Dateien in diesem Verzeichnis sind inaktive Referenzvorlagen und
-werden von GitHub Actions nicht ausgeführt. Die aktiven Workflows liegen
-unter `.github/workflows/`.
+Die aktiven Workflow-Dateien liegen unter `.github/workflows/`. Inaktive
+Kopien werden hier nicht gepflegt, damit Secret-Namen und Deploy-Logik nicht
+auseinanderlaufen.

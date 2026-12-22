@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -130,4 +130,15 @@ test('local setup serves packaged app instead of public API directory', () => {
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
   assert.match(setup, /bash scripts\/package\.sh\nphp -S 127\.0\.0\.1:8080 -t dist-package/);
   assert.doesNotMatch(setup, /php -S 127\.0\.0\.1:8080 -t public/);
+});
+
+test('configuration names match active environments and no stale workflow templates remain', () => {
+  const envExample = readFileSync('.env.example', 'utf8');
+  assert.match(envExample, /^DB_DATABASE=/m);
+  assert.doesNotMatch(envExample, /^DB_NAME=/m);
+  assert.equal(existsSync('docs/workflows/ci.yml'), false);
+  assert.equal(existsSync('docs/workflows/cleanup-pr.yml'), false);
+  const architecture = readFileSync('docs/architektur-und-betrieb.md', 'utf8');
+  assert.match(architecture, /PR-Cleanup prüft nur die vier FTP-Secrets/);
+  assert.doesNotMatch(architecture, /Deploy und Cleanup prüfen außerdem/);
 });

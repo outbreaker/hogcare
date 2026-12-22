@@ -39,11 +39,11 @@
 - Die Deploy-Freigabe `HOGCARE_DEPLOY_ENABLED=true` ist eine optionale
   Environment-Variable. Die Workflows prüfen sie im jeweiligen Jobschritt,
   nachdem das Environment aufgelöst wurde.
-  Deploy und Cleanup prüfen außerdem vor jedem FTPS-Zugriff, dass die
-  vollständigen Secrets `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`,
-  `FTP_HOST`, `FTP_PASSWORD`, `FTP_TARGET_DIR` und `FTP_USER` vorhanden sind.
-  Vorschau und Cleanup verwenden Environment `dev`; der Main-Deploy verwendet
-  `prod`. Der PR-Cleanup benötigt nur die vier FTP-Secrets, nicht die
+  Preview- und Main-Deploy prüfen vor jedem FTPS-Zugriff die vollständigen
+  Secrets `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`, `FTP_HOST`,
+  `FTP_PASSWORD`, `FTP_TARGET_DIR` und `FTP_USER`. Vorschau und Cleanup
+  verwenden Environment `dev`; der Main-Deploy verwendet `prod`. Der
+  PR-Cleanup prüft nur die vier FTP-Secrets und benötigt keine
   Datenbank-Secrets. Ohne Freigabe oder bei unvollständiger Konfiguration wird
   nicht übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
