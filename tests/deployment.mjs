@@ -238,6 +238,7 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /verify-deployment\.sh/);
   assert.match(previewWorkflow, /workflow_run:\n    workflows: \["CI and deployment"\]/);
   assert.match(previewWorkflow, /workflow_dispatch:\n    inputs:\n      pr_number:/);
+  assert.match(previewWorkflow, /- name: Checkout trusted deployment tools\n        uses: actions\/checkout@v7\.0\.1/);
   assert.match(previewWorkflow, /group: hogcare-dev-preview/);
   assert.match(previewWorkflow, /Resolve current PR and successful CI artifact/);
   assert.match(previewWorkflow, /steps\.preview-inputs\.outputs\.run_id/);
