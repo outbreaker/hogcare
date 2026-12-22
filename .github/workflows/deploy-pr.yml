@@ -3,6 +3,12 @@ on:
   workflow_run:
     workflows: ["CI and deployment"]
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to preview (must have successful CI and approval)
+        required: true
+        type: string
 permissions:
   actions: read
   contents: read
@@ -10,14 +16,16 @@ permissions:
 jobs:
   deploy-pr:
     if: >-
+      (github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.pull_requests[0].number > 0
+      github.event.workflow_run.pull_requests[0].number > 0) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: hogcare-pr-${{ github.event.workflow_run.pull_requests[0].number }}
+      group: hogcare-dev-preview
       cancel-in-progress: false
     environment: dev
     env:
@@ -38,22 +46,28 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
+      - name: Resolve current PR and successful CI artifact
+        id: preview-inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/resolve-preview-run.sh
       - name: Check PR is open at this exact head
         id: current-pr
+        if: steps.preview-inputs.outputs.ready == 'true'
         env:
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Validate preview deployment configuration
         id: configuration
-        if: steps.current-pr.outputs.current == 'true'
+        if: steps.preview-inputs.outputs.ready == 'true' && steps.current-pr.outputs.current == 'true'
         env:
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_USER: ${{ secrets.DB_USER }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
         run: |
           if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
             echo "Preview-Deploy deaktiviert; Environment-Freigabe fehlt"
@@ -86,8 +100,8 @@ jobs:
       - name: Require approved review of this exact PR head before migration
         if: steps.configuration.outputs.enabled == 'true'
         env:
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/check-pr-migration-approval.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Download package from completed CI run
@@ -95,8 +109,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ github.event.workflow_run.id }}
-          name: hogcare-pr-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          run-id: ${{ steps.preview-inputs.outputs.run_id }}
+          name: hogcare-pr-${{ steps.preview-inputs.outputs.pr_number }}-${{ steps.preview-inputs.outputs.run_id }}-${{ steps.preview-inputs.outputs.run_attempt }}
           path: dist-package
       - name: Reject unsafe preview artifact files
         if: steps.configuration.outputs.enabled == 'true'
@@ -106,8 +120,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ github.event.workflow_run.id }}
-          name: hogcare-pr-migrations-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          run-id: ${{ steps.preview-inputs.outputs.run_id }}
+          name: hogcare-pr-migrations-${{ steps.preview-inputs.outputs.pr_number }}-${{ steps.preview-inputs.outputs.run_id }}-${{ steps.preview-inputs.outputs.run_attempt }}
           path: migration-input
       - name: Validate migration SQL artifact
         if: steps.configuration.outputs.enabled == 'true'
@@ -146,17 +160,25 @@ jobs:
         id: current-pr-before-migrate
         if: steps.configuration.outputs.enabled == 'true'
         env:
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
-      - uses: shivammathur/setup-php@v2
+      - name: Recheck approval immediately before migration
+        id: approval-before-migrate
         if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true'
+        env:
+          PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-pr-migration-approval.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
+      - uses: shivammathur/setup-php@v2
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && steps.approval-before-migrate.outcome == 'success'
         with:
           php-version: '8.5'
       - name: Apply preview database migrations
         id: migrate-preview
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true'
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && steps.approval-before-migrate.outcome == 'success'
         env:
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_HOST: ${{ secrets.DB_HOST }}
@@ -168,15 +190,15 @@ jobs:
         id: current-pr-before-deploy
         if: steps.configuration.outputs.enabled == 'true' && steps.migrate-preview.outcome == 'success'
         env:
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Deploy preview via FTPS
         id: deploy-preview
         if: steps.configuration.outputs.enabled == 'true' && steps.migrate-preview.outcome == 'success' && steps.current-pr-before-deploy.outputs.current == 'true'
         env:
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             mirror -R --overwrite --delete dist-package \"$FTP_TARGET_DIR/pr-$PR_NUMBER\";
@@ -185,8 +207,8 @@ jobs:
         if: steps.deploy-preview.outcome == 'success'
         timeout-minutes: 2
         env:
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
+          DEPLOY_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
         run: |
           preview_url="https://hogcare.test.outbreaker.org/pr-$PR_NUMBER"
           bash scripts/verify-deployment.sh "$preview_url" dist-package/index.html "$DEPLOY_SHA"

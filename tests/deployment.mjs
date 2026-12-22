@@ -10,6 +10,7 @@ const previewWorkflow = readFileSync('.github/workflows/deploy-pr.yml', 'utf8');
 const artifactGuard = 'scripts/check-deploy-artifact.sh';
 const currentPrGuard = 'scripts/check-current-pr.sh';
 const migrationApprovalGuard = 'scripts/check-pr-migration-approval.sh';
+const resolvePreviewRun = 'scripts/resolve-preview-run.sh';
 const currentMainGuard = 'scripts/check-current-main.sh';
 const remoteFilesGuard = 'scripts/check-remote-files.sh';
 const migrationsArtifactGuard = 'scripts/check-migrations-artifact.sh';
@@ -236,6 +237,10 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /steps\.deploy-main\.outcome == 'success'/);
   assert.match(job, /verify-deployment\.sh/);
   assert.match(previewWorkflow, /workflow_run:\n    workflows: \["CI and deployment"\]/);
+  assert.match(previewWorkflow, /workflow_dispatch:\n    inputs:\n      pr_number:/);
+  assert.match(previewWorkflow, /group: hogcare-dev-preview/);
+  assert.match(previewWorkflow, /Resolve current PR and successful CI artifact/);
+  assert.match(previewWorkflow, /steps\.preview-inputs\.outputs\.run_id/);
   const previewJob = previewWorkflow.match(/^  deploy-pr:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0] ?? '';
   const previewJobEnv = previewJob.match(/^    env:\n((?:      .*\n)+)/m)?.[1] ?? '';
   assert.doesNotMatch(previewJobEnv, /DB_(?:DATABASE|HOST|USER|PASSWORD)/);
@@ -244,10 +249,11 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewWorkflow, /check-current-pr\.sh/);
   assert.match(previewWorkflow, /check-pr-migration-approval\.sh/);
   assert.ok(previewWorkflow.indexOf('Require approved review of this exact PR head before migration') < previewWorkflow.indexOf('Download migration SQL from completed CI run'));
+  assert.ok(previewWorkflow.indexOf('Recheck approval immediately before migration') > previewWorkflow.indexOf('Recheck PR is open at this exact head before migration'));
   assert.match(previewWorkflow, /current-pr-before-deploy\.outputs\.current == 'true'/);
   assert.match(previewWorkflow, /steps\.deploy-preview\.outcome == 'success'/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
-  assert.match(previewWorkflow, /github\.event\.workflow_run\.run_attempt/);
+  assert.match(previewWorkflow, /steps\.preview-inputs\.outputs\.run_attempt/);
   assert.match(previewWorkflow, /hogcare-pr-migrations-/);
   assert.match(previewWorkflow, /check-migrations-artifact\.sh/);
   assert.match(previewWorkflow, /HOGCARE_MIGRATIONS_DIR: migration-input/);
@@ -398,7 +404,7 @@ esac
       GITHUB_REPOSITORY: 'outbreaker/hogcare',
       MOCK_AUTHOR: 'pr-author',
       MOCK_REVIEWS: [
-        '2026-12-22T10:00:00Z\treviewer\tAPPROVED\tcurrent-sha',
+        '1\treviewer\tAPPROVED\tcurrent-sha',
       ].join('\n'),
     };
     const check = (overrides = {}) => spawnSync('bash', [migrationApprovalGuard, '60', 'current-sha'], {
@@ -407,18 +413,97 @@ esac
 
     assert.equal(check().status, 0);
     assert.equal(check({
-      MOCK_REVIEWS: '2026-12-22T10:00:00Z\treviewer\tAPPROVED\told-sha',
+      MOCK_REVIEWS: '1\treviewer\tAPPROVED\told-sha',
     }).status, 1, 'approval on an old head should not authorize migrations');
     assert.equal(check({
       MOCK_REVIEWS: [
-        '2026-12-22T10:00:00Z\treviewer\tAPPROVED\tcurrent-sha',
-        '2026-12-22T11:00:00Z\treviewer\tCHANGES_REQUESTED\tcurrent-sha',
+        '1\treviewer\tAPPROVED\tcurrent-sha',
+        '2\treviewer\tCOMMENTED\tcurrent-sha',
+      ].join('\n'),
+    }).status, 0, 'a later comment should not invalidate approval');
+    assert.equal(check({
+      MOCK_REVIEWS: [
+        '1\treviewer\tAPPROVED\tcurrent-sha',
+        '2\treviewer\tCHANGES_REQUESTED\tcurrent-sha',
       ].join('\n'),
     }).status, 1, 'a later changes-requested review should invalidate approval');
     assert.equal(check({
-      MOCK_REVIEWS: '2026-12-22T10:00:00Z\tpr-author\tAPPROVED\tcurrent-sha',
+      MOCK_REVIEWS: '1\tpr-author\tAPPROVED\tcurrent-sha',
     }).status, 1, 'the PR author cannot authorize their own migrations');
     assert.equal(check({ MOCK_GH_FAILURE: 'true' }).status, 1, 'API failures must fail closed');
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test('preview run resolver supports CI completion and workflow dispatch after approval', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-preview-inputs-'));
+  try {
+    const eventPath = join(directory, 'event.json');
+    const output = join(directory, 'output');
+    const gh = join(directory, 'gh');
+    writeFileSync(gh, `#!/usr/bin/env bash
+case "$*" in
+  *pulls/60*)
+        printf '%s\\n' "$MOCK_PR_DATA"
+    ;;
+  *actions/workflows/ci.yml/runs*)
+    printf '%s\\n' "$MOCK_CI_RUN"
+    ;;
+  *)
+    exit 2
+    ;;
+esac
+`);
+    execFileSync('chmod', ['+x', gh]);
+    const env = {
+      ...process.env,
+      PATH: `${directory}:${process.env.PATH}`,
+      GITHUB_REPOSITORY: 'outbreaker/hogcare',
+      GITHUB_EVENT_PATH: eventPath,
+      GITHUB_OUTPUT: output,
+      MOCK_PR_DATA: `open\t${'a'.repeat(40)}\toutbreaker/hogcare`,
+      MOCK_CI_RUN: '98765\t2',
+    };
+    const run = (eventName, event, overrides = {}) => {
+      writeFileSync(eventPath, JSON.stringify(event));
+      writeFileSync(output, '');
+      const result = spawnSync('bash', [resolvePreviewRun], {
+        env: { ...env, ...overrides, GITHUB_EVENT_NAME: eventName }, encoding: 'utf8',
+      });
+      return { ...result, outputs: readFileSync(output, 'utf8') };
+    };
+
+    const workflowRun = run('workflow_run', {
+      workflow_run: {
+        conclusion: 'success',
+        event: 'pull_request',
+        head_repository: { full_name: 'outbreaker/hogcare' },
+        pull_requests: [{ number: 60 }],
+        head_sha: 'a'.repeat(40),
+        id: 12345,
+        run_attempt: 1,
+      },
+    });
+    assert.equal(workflowRun.status, 0, workflowRun.stderr);
+    assert.match(workflowRun.outputs, /ready=true/);
+    assert.match(workflowRun.outputs, /run_id=12345/);
+    assert.match(workflowRun.outputs, /run_attempt=1/);
+
+    const approvedAfterCi = run('workflow_dispatch', {
+      inputs: { pr_number: '60' },
+    });
+    assert.equal(approvedAfterCi.status, 0, approvedAfterCi.stderr);
+    assert.match(approvedAfterCi.outputs, /ready=true/);
+    assert.match(approvedAfterCi.outputs, /run_id=98765/);
+    assert.match(approvedAfterCi.outputs, /run_attempt=2/);
+
+    const noSuccessfulCi = run('workflow_dispatch', { inputs: { pr_number: '60' } }, {
+      MOCK_CI_RUN: '',
+    });
+    assert.equal(noSuccessfulCi.status, 0, noSuccessfulCi.stderr);
+    assert.equal(noSuccessfulCi.outputs, '');
+    assert.equal(run('workflow_dispatch', { inputs: { pr_number: 'invalid' } }).status, 1);
   } finally {
     rmSync(directory, { recursive: true });
   }
@@ -482,6 +567,7 @@ test('FTP_TARGET_DIR docs require no trailing slash and owner dev validation', (
 
 test('preview cleanup rejects noncanonical paths and bounds FTPS operations', () => {
   const cleanup = readFileSync('.github/workflows/cleanup-pr.yml', 'utf8');
+  assert.match(cleanup, /group: hogcare-dev-preview/);
   const step = cleanup.match(/^      - name: Delete only this PR preview via FTPS\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1];
   const run = step?.match(/        run: \|\n([\s\S]*)/)?.[1]?.replace(/^          /gm, '');
   assert.ok(run, 'Missing cleanup script');
@@ -559,7 +645,7 @@ test('deployment documentation states production and shared-preview rollback lim
   assert.match(setup, /Main-Deploy auf `main` bleibt für das Environment `prod` bestehen/);
   assert.match(setup, /schema_migrations/);
   assert.match(setup, /keinen automatischen Produktions-Code- oder Datenbank-Rollback/);
-  assert.match(setup, /Preview-Cleanup entfernt.*Test-DB und das gemeinsame Test-Storage werden nicht automatisch zurückgedreht/);
+  assert.match(setup, /Cleanup entfernt nur dessen.*gemeinsame Test-DB und das gemeinsame Test-Storage werden nicht automatisch zurückgedreht/);
   assert.match(setup, /Issue #11 bleibt offen/);
   assert.match(setup, /Issue #65 wird nicht automatisch geschlossen/);
 });

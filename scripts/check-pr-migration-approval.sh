@@ -12,15 +12,18 @@ if ! author=$(gh api --jq '.user.login' "repos/$repository/pulls/$pr_number"); t
 fi
 
 if ! reviews=$(gh api --paginate --jq \
-  '.[] | [.submitted_at // "", .user.login // "", .state, .commit_id // ""] | @tsv' \
+  '.[] | [(.id // 0 | tostring), .user.login // "", .state, .commit_id // ""] | @tsv' \
   "repos/$repository/pulls/$pr_number/reviews?per_page=100"); then
   echo "PR-Reviews konnten nicht geprüft werden; Migration wird abgebrochen." >&2
   exit 1
 fi
 
-approved=$(printf '%s\n' "$reviews" | LC_ALL=C sort -s -t $'\t' -k1,1 | \
+approved=$(printf '%s\n' "$reviews" | LC_ALL=C sort -n -t $'\t' -k1,1 | \
   awk -F '\t' -v author="$author" -v expected="$expected_sha" '
-    NF >= 4 { state[$2] = $3; commit[$2] = $4 }
+    NF >= 4 && ($3 == "APPROVED" || $3 == "CHANGES_REQUESTED" || $3 == "DISMISSED") {
+      state[$2] = $3
+      commit[$2] = $4
+    }
     END {
       for (reviewer in state) {
         if (reviewer != author && state[reviewer] == "APPROVED" && commit[reviewer] == expected) {

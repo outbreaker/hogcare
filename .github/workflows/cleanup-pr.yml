@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: hogcare-pr-${{ github.event.pull_request.number }}
+      group: hogcare-dev-preview
       cancel-in-progress: false
     environment: dev
     env:
