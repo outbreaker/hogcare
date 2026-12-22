@@ -74,7 +74,7 @@ for (const jobName of ['deploy-pr', 'deploy']) {
           assert.match(commands, new RegExp(`set ${setting} yes;`));
         }
         if (prefix === 'Check ') {
-          assert.match(commands, /cd \/preview;/);
+          assert.match(commands, /pwd;\s*ls;\s*cd \/preview;/);
           assert.doesNotMatch(commands, /cd "\/preview";/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
