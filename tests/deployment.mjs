@@ -7,7 +7,6 @@ import { test } from 'node:test';
 
 const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 const previewWorkflow = readFileSync('.github/workflows/deploy-pr.yml', 'utf8');
-const workflowFile = '.github/workflows/ci.yml';
 const artifactGuard = 'scripts/check-deploy-artifact.sh';
 const currentPrGuard = 'scripts/check-current-pr.sh';
 const schemaGuard = 'scripts/check-no-schema-changes.sh';
@@ -41,7 +40,7 @@ for (const jobName of ['deploy-pr']) {
         [{}, 0, 'enabled=true\n'],
         [{ HOGCARE_DEPLOY_ENABLED: 'false' }, 0, ''],
         [{ FTP_PASSWORD: '' }, 1, ''],
-        ...['/', '/./', '//', '/pr-60//', '/./pr-60'].map((FTP_TARGET_DIR) => [
+        ...['/', '/./', '//', '/pr-60//', '/./pr-60', '/preview/'].map((FTP_TARGET_DIR) => [
           { FTP_TARGET_DIR }, 1, '',
         ]),
       ]) {
@@ -68,7 +67,7 @@ for (const jobName of ['deploy-pr']) {
         LFTP_CAPTURE: capture, LFTP_EXIT_CODE: '0',
       };
       const mock = 'lftp() { printf "%s\\0" "$@" > "$LFTP_CAPTURE"; return "$LFTP_EXIT_CODE"; }\n';
-      for (const prefix of ['Check ', 'Deploy ']) {
+      for (const prefix of ['Check preview FTPS', 'Deploy preview']) {
         const run = script(prefix);
         const success = spawnSync('bash', ['-e', '-c', mock + run], { env, encoding: 'utf8' });
         assert.equal(success.status, 0, success.stderr);
@@ -81,12 +80,12 @@ for (const jobName of ['deploy-pr']) {
         ]) {
           assert.ok(commands.includes(`set ${setting}${setting.startsWith('net:') ? ';' : ' yes;'}`));
         }
-        if (prefix === 'Check ') {
+        if (prefix === 'Check preview FTPS') {
           assert.match(commands, /pwd;\s*ls;\s*cd "\/preview";/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
         } else {
-          assert.ok(commands.includes('mirror -R --delete dist-package "/preview/pr-60";'));
+          assert.ok(commands.includes('mirror -R --overwrite --delete dist-package "/preview/pr-60";'));
         }
         const failure = spawnSync('bash', ['-e', '-c', mock + run], {
           env: { ...env, LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
@@ -126,29 +125,25 @@ for (const jobName of ['deploy-pr']) {
       const directory = mkdtempSync(join(tmpdir(), 'hogcare-http-'));
       try {
         const output = join(directory, 'output');
-        const mock = 'gh() { printf "%s\\t%s\\n" "$GH_STATE" "$GH_HEAD_SHA"; }\n';
+        const gh = join(directory, 'gh');
+        writeFileSync(gh, '#!/usr/bin/env bash\nprintf "%s\\t%s\\n" "$GH_STATE" "$GH_HEAD_SHA"\n');
+        execFileSync('chmod', ['+x', gh]);
         const env = {
           ...process.env, GITHUB_REPOSITORY: 'outbreaker/hogcare', GH_TOKEN: 'test-only',
           PR_NUMBER: '60', EXPECTED_HEAD_SHA: 'current-sha', GH_HEAD_SHA: 'current-sha',
-          GH_STATE: 'open', GITHUB_OUTPUT: output,
+          GH_STATE: 'open', GITHUB_OUTPUT: output, PATH: `${directory}:${process.env.PATH}`,
         };
-        const check = () => spawnSync('bash', ['-e', '-c',
-          `${mock} bash "${join(process.cwd(), currentPrGuard)}" "$PR_NUMBER" "$EXPECTED_HEAD_SHA"`,
-        ], { env, encoding: 'utf8' });
+        const check = (changes = {}) => spawnSync('bash', [
+          currentPrGuard, '60', 'current-sha',
+        ], { env: { ...env, ...changes }, encoding: 'utf8' });
         const current = check();
         assert.equal(current.status, 0, current.stderr);
         assert.equal(readFileSync(output, 'utf8'), 'current=true\n');
         for (const changes of [{ GH_STATE: 'closed' }, { GH_HEAD_SHA: 'newer-sha' }]) {
           writeFileSync(output, '');
-          const stale = checkWith(changes);
+          const stale = check(changes);
           assert.equal(stale.status, 0, stale.stderr);
           assert.equal(readFileSync(output, 'utf8'), 'current=false\n');
-        }
-
-        function checkWith(changes) {
-          return spawnSync('bash', ['-e', '-c',
-            `${mock} bash "${join(process.cwd(), currentPrGuard)}" "$PR_NUMBER" "$EXPECTED_HEAD_SHA"`,
-          ], { env: { ...env, ...changes }, encoding: 'utf8' });
         }
       } finally {
         rmSync(directory, { recursive: true });
@@ -162,35 +157,39 @@ for (const jobName of ['deploy-pr']) {
         const served = join(directory, 'served.html');
         const health = join(directory, 'health.json');
         const output = join(directory, 'urls');
+        const bin = join(directory, 'bin');
+        mkdirSync(bin);
         writeFileSync(expected, 'new build');
         writeFileSync(served, 'old build');
-        const mockCurl = `curl() {
-          local output url arg
-          while (($#)); do
-            arg="$1"; shift
-            if [[ "$arg" == "--output" ]]; then output="$1"; shift; fi
-            url="$arg"
-          done
-          printf '%s\\n' "$url" >> "$CURL_CAPTURE"
-          if [[ "$url" == */api/health.php ]]; then cp "$MOCK_HEALTH" "$output"
-          elif [[ "\${MOCK_STALE:-false}" == "true" ]]; then cp "$MOCK_STALE_INDEX" "$output"
-          else cp "$MOCK_INDEX" "$output"; fi
-        }
-        sleep() { :; }
-        `;
-        const command = `${mockCurl} bash "${join(process.cwd(), verifyDeployment)}" "$DEPLOY_URL" "$EXPECTED_INDEX"`;
+        writeFileSync(join(bin, 'curl'), `#!/usr/bin/env bash
+output=
+for ((i=1; i<=$#; i++)); do
+  if [[ "\${!i}" == "--output" ]]; then
+    j=$((i + 1))
+    output="\${!j}"
+  fi
+done
+url="\${!#}"
+printf '%s\\n' "$url" >> "$CURL_CAPTURE"
+if [[ "$url" == */api/health.php ]]; then cp "$MOCK_HEALTH" "$output"
+elif [[ "\${MOCK_STALE:-false}" == "true" ]]; then cp "$MOCK_STALE_INDEX" "$output"
+else cp "$MOCK_INDEX" "$output"; fi
+`);
+        writeFileSync(join(bin, 'sleep'), '#!/usr/bin/env bash\nexit 0\n');
+        execFileSync('chmod', ['+x', join(bin, 'curl'), join(bin, 'sleep')]);
+        const command = verifyDeployment;
         const env = {
           ...process.env, CURL_CAPTURE: output, MOCK_INDEX: expected, MOCK_STALE_INDEX: served,
           MOCK_HEALTH: health, EXPECTED_INDEX: expected, DEPLOY_URL: 'https://example.test/pr-60',
-          GITHUB_SHA: 'current-sha',
+          GITHUB_SHA: 'current-sha', DEPLOY_SHA: 'current-sha', PATH: `${bin}:${process.env.PATH}`,
         };
         writeFileSync(health, '{"status":"ok"}');
-        const current = spawnSync('bash', ['-e', '-c', command], { env, encoding: 'utf8' });
+        const current = spawnSync('bash', [command, env.DEPLOY_URL, expected, env.DEPLOY_SHA], { env, encoding: 'utf8' });
         assert.equal(current.status, 0, current.stderr);
         assert.match(readFileSync(output, 'utf8'), /deploy_sha=current-sha/);
         assert.match(readFileSync(output, 'utf8'), /\/api\/health\.php/);
         writeFileSync(output, '');
-        const stale = spawnSync('bash', ['-e', '-c', command], {
+        const stale = spawnSync('bash', [command, env.DEPLOY_URL, expected, env.DEPLOY_SHA], {
           env: { ...env, MOCK_STALE: 'true' }, encoding: 'utf8',
         });
         assert.equal(stale.status, 1);
@@ -206,21 +205,60 @@ test('main deployment remains available in prod behind its toggle and preserves 
   const job = workflow.match(/^  deploy:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0];
   assert.ok(job, 'Missing deploy job');
   assert.match(job, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(job, /needs: validate/);
   assert.match(job, /environment: prod/);
   assert.match(job, /HOGCARE_DEPLOY_ENABLED: \$\{\{ vars\.HOGCARE_DEPLOY_ENABLED \}\}/);
   assert.match(job, /group: hogcare-main-deploy/);
   assert.match(job, /cancel-in-progress: false/);
-  assert.match(job, /mirror -R dist-package/);
+  assert.match(job, /mirror -R --overwrite dist-package/);
   assert.doesNotMatch(job, /mirror -R --delete/);
   assert.match(job, /check-no-schema-changes\.sh/);
   assert.match(job, /check-deploy-artifact\.sh/);
   assert.match(job, /verify-deployment\.sh/);
   assert.match(previewWorkflow, /workflow_run:\n    workflows: \["CI and deployment"\]/);
-  assert.doesNotMatch(workflow, /secrets\.(?:DB_|FTP_)/);
+  assert.doesNotMatch(workflow.split('  deploy:\n')[0], /secrets\.(?:DB_|FTP_)/);
   assert.match(previewWorkflow, /workflow_run\.head_repository\.full_name == github\.repository/);
   assert.match(previewWorkflow, /check-current-pr\.sh/);
   assert.match(previewWorkflow, /current-pr-before-deploy\.outputs\.current == 'true'/);
+  assert.match(previewWorkflow, /steps\.deploy-preview\.outcome == 'success'/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
+  assert.match(previewWorkflow, /check-deploy-artifact\.sh/);
+  assert.match(previewWorkflow, /verify-deployment\.sh/);
+});
+
+test('production config only enables with prod toggle and canonical target', () => {
+  const job = workflow.match(/^  deploy:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0];
+  const step = job?.match(/^      - name: Validate production deployment configuration\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1];
+  const run = step?.match(/        run: \|\n([\s\S]*)/)?.[1]?.replace(/^          /gm, '');
+  assert.ok(run, 'Missing production config check');
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-prod-'));
+  try {
+    const output = join(directory, 'output');
+    const env = {
+      ...process.env,
+      DB_DATABASE: 'demo', DB_HOST: 'db.invalid', DB_PASSWORD: 'test-only', DB_USER: 'demo',
+      FTP_HOST: 'ftp.invalid', FTP_PASSWORD: 'test-only', FTP_TARGET_DIR: '/production',
+      FTP_USER: 'demo', HOGCARE_DEPLOY_ENABLED: 'true', GITHUB_OUTPUT: output,
+    };
+    const disabled = spawnSync('bash', ['-e', '-c', run], {
+      env: { ...env, HOGCARE_DEPLOY_ENABLED: 'false' }, encoding: 'utf8',
+    });
+    assert.equal(disabled.status, 0, disabled.stderr);
+    assert.equal(existsSync(output), false);
+    const enabled = spawnSync('bash', ['-e', '-c', run], { env, encoding: 'utf8' });
+    assert.equal(enabled.status, 0, enabled.stderr);
+    assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
+    for (const FTP_TARGET_DIR of ['/', '/./', '//', '/production//', '/./production', '/production/']) {
+      writeFileSync(output, '');
+      const invalid = spawnSync('bash', ['-e', '-c', run], {
+        env: { ...env, FTP_TARGET_DIR }, encoding: 'utf8',
+      });
+      assert.equal(invalid.status, 1, `${FTP_TARGET_DIR} should be rejected`);
+      assert.equal(readFileSync(output, 'utf8'), '');
+    }
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });
 
 test('deployment artifact allowlist excludes runtime and database files', () => {
@@ -294,7 +332,7 @@ test('production schema guard blocks schema changes and allows code-only commits
 
 test('FTP_TARGET_DIR docs require no trailing slash and owner dev validation', () => {
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
-  assert.match(setup, /ohne abschließenden Slash/);
+  assert.match(setup, /kein abschließender Slash/);
   assert.match(setup, /outbreaker prüft.*Environment `dev`/);
 });
 
@@ -309,7 +347,7 @@ test('preview cleanup rejects noncanonical paths and bounds FTPS operations', ()
     ...process.env, FTP_HOST: 'ftp.invalid', FTP_USER: 'demo', FTP_PASSWORD: 'test-only',
     FTP_TARGET_DIR: '/preview', PR_NUMBER: '60', HOGCARE_DEPLOY_ENABLED: 'true',
   };
-  for (const FTP_TARGET_DIR of ['/', '/./', '//', '/pr-60//', '/./pr-60']) {
+  for (const FTP_TARGET_DIR of ['/', '/./', '//', '/pr-60//', '/./pr-60', '/preview/']) {
     const result = spawnSync('bash', ['-e', '-c', run], {
       env: { ...env, FTP_TARGET_DIR }, encoding: 'utf8',
     });
@@ -374,8 +412,9 @@ test('configuration names match active environments and no stale workflow templa
 
 test('deployment documentation states production and shared-preview rollback limits', () => {
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
-  assert.match(setup, /Main-Deploy ist zusätzlich im Workflow hart deaktiviert/);
-  assert.match(setup, /keinen automatischen Produktions-Deploy.*keinen automatischen Produktions-Code- oder Datenbank-Rollback/);
+  assert.match(setup, /Main-Deploy auf `main` bleibt für das Environment `prod` bestehen/);
+  assert.match(setup, /keinen automatischen Produktions-Code- oder Datenbank-Rollback/);
   assert.match(setup, /Preview-Cleanup entfernt.*Test-DB und das gemeinsame Test-Storage werden nicht automatisch zurückgedreht/);
-  assert.match(setup, /Issue #11 wird damit nicht geschlossen/);
+  assert.match(setup, /Issue #11 bleibt offen/);
+  assert.match(setup, /Issue #65 wird nicht automatisch geschlossen/);
 });

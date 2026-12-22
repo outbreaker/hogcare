@@ -30,9 +30,10 @@
   erfolgreichem CI-Lauf; lädt nur dessen PR-Artefakt und deployt per FTPS
   nach `hogcare.test.outbreaker.org/pr-<nr>/`, wenn
   `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist.
-- `deploy`: Main-Deploy ist im Workflow hart deaktiviert, bis isolierte
-  Releases, geschützte Remote-Migrationen und ein getesteter Rollback
-  umgesetzt sind. `HOGCARE_DEPLOY_ENABLED` in `prod` kann ihn nicht aktivieren.
+- `deploy`: Main-Deploy verwendet Environment `prod`, läuft nur bei Push auf
+  `main` und nur wenn `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist. Ein Concurrency-
+  Group serialisiert Deploys ohne ältere Läufe abzubrechen. Bis Remote-
+  Migrationen vorhanden sind, bricht der Job bei Änderungen unter `db/` ab.
 - `cleanup-pr`: `pull_request_target` beim Schließen eines PR-Verzeichnisses,
   nur für PRs aus dem eigenen Repository und wenn
   `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist. Preview-
@@ -44,8 +45,8 @@
   PR-CI bekommt keine Deploy-Secrets. Vorschau und Cleanup verwenden
   Environment `dev` und benötigen nur `FTP_HOST`, `FTP_PASSWORD`,
   `FTP_TARGET_DIR` und `FTP_USER`; die DB-Secrets werden mangels Remote-
-  Migration noch nicht injiziert. Der Main-Deploy verwendet kein Environment
-  und hat keine Deploy-Schritte. Ohne Freigabe oder bei unvollständiger
+  Migration noch nicht injiziert. Main verwendet `prod` und benötigt die
+  dort konfigurierten Deploy-Secrets. Ohne Freigabe oder bei unvollständiger
   Konfiguration wird nicht übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
 - Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
@@ -53,8 +54,9 @@
   `FTP_HOST` enthält nur den Hostnamen, ohne Schema oder Port.
   TLS für Anmeldung und Datenkanal sowie Zertifikatsprüfung sind Pflicht.
   `FTP_TARGET_DIR` bleibt ein Environment-Secret und bezeichnet einen
-  absoluten Unterpfad innerhalb der eingeschränkten FTP-Wurzel, keinen
-  Betriebssystempfad. Preview-Ziel ist darunter `pr-<nr>/`.
+  absoluten kanonischen Unterpfad innerhalb der eingeschränkten FTP-Wurzel,
+  keinen Betriebssystempfad; ohne abschließenden Slash. Preview-Ziel ist
+  darunter `pr-<nr>/`.
   Vor dem Upload prüft ein separater Schritt Anmeldung, Zielverzeichnis
   und Verzeichnislisting (ohne Dateinamen ins Log zu schreiben).
   Die Preview prüft zusätzlich die FTP-Wurzel und meldet, ob die erste
@@ -63,10 +65,11 @@
   Netzwerkoperationen haben 20 Sekunden Timeout und höchstens einen Versuch;
   der Verbindungstest ist auf zwei Minuten, der Deploy-Job auf zehn Minuten
   begrenzt. FTPS-Fehler brechen den Job ab.
-- CI prüft die Preview nach dem Upload per HTTP auf Startseite und Health-API.
-  Datenbankdateien und Runtime-Storage gehören nicht ins öffentliche Paket;
-  eine Produktions-Storage-Probe und ein Produktions-Rollback existieren noch
-  nicht. Siehe `docs/setup-und-deploy.md`.
+- Ein Allowlist-Guard beschränkt Deploy-Artefakte auf App-Dateien. Prod nutzt
+  `mirror -R` ohne `--delete`; Preview darf nur ihr PR-Unterverzeichnis
+  löschen. Nach Deploy werden HTTP-Startseite (bytegenau zum Artefakt) und
+  Health-API geprüft. Details und Rollback-Prozedur:
+  `docs/setup-und-deploy.md`.
 
 ## Datenmodell-Leitplanken
 

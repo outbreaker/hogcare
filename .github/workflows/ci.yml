@@ -53,6 +53,7 @@ jobs:
           path: dist-package
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -139,9 +140,11 @@ jobs:
         if: steps.configuration.outputs.enabled == 'true'
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            mirror -R dist-package \"$FTP_TARGET_DIR\";
+            mirror -R --overwrite dist-package \"$FTP_TARGET_DIR\";
             bye"
       - name: Verify production deployment
         if: steps.configuration.outputs.enabled == 'true'
         timeout-minutes: 2
-        run: bash scripts/verify-deployment.sh https://hogcare.outbreaker.org dist-package/index.html
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
+        run: bash scripts/verify-deployment.sh https://hogcare.outbreaker.org dist-package/index.html "$DEPLOY_SHA"
