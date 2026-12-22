@@ -106,6 +106,21 @@ jobs:
       - name: Install FTPS client
         if: steps.configuration.outputs.enabled == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Inspect preview FTP root
+        if: steps.configuration.outputs.enabled == 'true'
+        timeout-minutes: 2
+        run: |
+          entries=$(lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
+            cd /;
+            cls -1a;
+            bye")
+          target="${FTP_TARGET_DIR#/}"
+          first_component="${target%%/*}"
+          if grep -Fxq -- "$first_component" <<< "$entries"; then
+            echo "FTP-Wurzel erreichbar; erste Zielpfad-Komponente im Listing vorhanden."
+          else
+            echo "FTP-Wurzel erreichbar; erste Zielpfad-Komponente im Listing nicht gefunden."
+          fi
       - name: Check preview FTPS connection and target directory
         if: steps.configuration.outputs.enabled == 'true'
         timeout-minutes: 2

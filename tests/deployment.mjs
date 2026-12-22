@@ -91,4 +91,28 @@ for (const jobName of ['deploy-pr', 'deploy']) {
       rmSync(directory, { recursive: true });
     }
   });
+
+  if (jobName === 'deploy-pr') {
+    test('preview FTP root diagnostic reports target presence without listing filenames', () => {
+      const run = script('Inspect ');
+      const env = {
+        ...process.env,
+        FTP_HOST: 'ftp.invalid', FTP_USER: 'demo', FTP_PASSWORD: 'test-only',
+        FTP_TARGET_DIR: '/preview/subdir', LFTP_SETTINGS: settings,
+      };
+      const mock = 'lftp() { printf "%s\\n" "$LFTP_LISTING"; return "$LFTP_EXIT_CODE"; }\n';
+      for (const [listing, expected] of [['preview\nprivate-name', 'vorhanden.'], ['private-name', 'nicht gefunden.']]) {
+        const result = spawnSync('bash', ['-e', '-c', mock + run], {
+          env: { ...env, LFTP_LISTING: listing, LFTP_EXIT_CODE: '0' }, encoding: 'utf8',
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.ok(result.stdout.includes(expected));
+        assert.doesNotMatch(result.stdout, /private-name/);
+      }
+      const failure = spawnSync('bash', ['-e', '-c', mock + run], {
+        env: { ...env, LFTP_LISTING: '', LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
+      });
+      assert.equal(failure.status, 7);
+    });
+  }
 }

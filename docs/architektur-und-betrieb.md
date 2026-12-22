@@ -56,6 +56,9 @@
   Betriebssystempfad. Preview-Ziel ist darunter `pr-<nr>/`.
   Vor dem Upload prüft ein separater Schritt Anmeldung, Zielverzeichnis
   und Verzeichnislisting (ohne Dateinamen ins Log zu schreiben).
+  Die Preview prüft zusätzlich die FTP-Wurzel und meldet, ob die erste
+  Komponente des konfigurierten Zielpfads im Listing vorkommt; Dateinamen
+  werden dabei nicht ausgegeben.
   Netzwerkoperationen haben 20 Sekunden Timeout und höchstens einen Versuch;
   der Verbindungstest ist auf zwei Minuten, der Deploy-Job auf zehn Minuten
   begrenzt. FTPS-Fehler brechen den Job ab.
