@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+target="${1:?FTP-Zielverzeichnis fehlt}"
+target="${target%/}"
+target_without_leading_slash="${target#/}"
+
+while IFS= read -r entry || [[ -n "$entry" ]]; do
+  entry="${entry%$'\r'}"
+  [[ -n "$entry" ]] || continue
+
+  case "$entry" in
+    "$target"/*) relative="${entry#"$target"/}" ;;
+    "$target_without_leading_slash"/*) relative="${entry#"$target_without_leading_slash"/}" ;;
+    ./*) relative="${entry#./}" ;;
+    /*) echo "Prod-Document-Root enthält nicht freigegebene Dateien; Deploy abgebrochen." >&2; exit 1 ;;
+    *) relative="$entry" ;;
+  esac
+
+  case "$relative" in
+    index.html|api/health.php|api/bootstrap.php) ;;
+    assets/*.js|assets/*.css)
+      [[ "$relative" != assets/*/* ]] || {
+        echo "Prod-Document-Root enthält nicht freigegebene Dateien; Deploy abgebrochen." >&2
+        exit 1
+      }
+      ;;
+    *)
+      echo "Prod-Document-Root enthält nicht freigegebene Dateien; Deploy abgebrochen." >&2
+      exit 1
+      ;;
+  esac
+done

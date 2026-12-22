@@ -9,6 +9,8 @@ const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 const previewWorkflow = readFileSync('.github/workflows/deploy-pr.yml', 'utf8');
 const artifactGuard = 'scripts/check-deploy-artifact.sh';
 const currentPrGuard = 'scripts/check-current-pr.sh';
+const currentMainGuard = 'scripts/check-current-main.sh';
+const remoteFilesGuard = 'scripts/check-remote-files.sh';
 const lastProdGuard = 'scripts/get-last-prod-deploy.sh';
 const schemaGuard = 'scripts/check-no-schema-changes.sh';
 const verifyDeployment = 'scripts/verify-deployment.sh';
@@ -217,6 +219,10 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /check-no-schema-changes\.sh/);
   assert.match(job, /get-last-prod-deploy\.sh/);
   assert.match(job, /check-deploy-artifact\.sh/);
+  assert.match(job, /check-remote-files\.sh/);
+  assert.match(job, /check-current-main\.sh/);
+  assert.match(job, /current-main\.outputs\.current == 'true'/);
+  assert.match(job, /steps\.deploy-main\.outcome == 'success'/);
   assert.match(job, /verify-deployment\.sh/);
   assert.match(previewWorkflow, /workflow_run:\n    workflows: \["CI and deployment"\]/);
   assert.doesNotMatch(workflow.split('  deploy:\n')[0], /secrets\.(?:DB_|FTP_)/);
@@ -295,6 +301,8 @@ test('deployment artifact allowlist excludes runtime and database files', () => 
         mkdirSync(join(artifact, 'assets/sub'));
         writeFileSync(join(artifact, 'assets/sub/app.js'), 'nested');
       }, () => rmSync(join(artifact, 'assets/sub'), { recursive: true })],
+      ['empty uploads directory', () => mkdirSync(join(artifact, 'uploads')), () => rmSync(join(artifact, 'uploads'), { recursive: true })],
+      ['empty nested assets directory', () => mkdirSync(join(artifact, 'assets/sub')), () => rmSync(join(artifact, 'assets/sub'), { recursive: true })],
     ];
     for (const [name, create, remove] of rejectedFiles) {
       create();
@@ -307,7 +315,60 @@ test('deployment artifact allowlist excludes runtime and database files', () => 
   }
 });
 
+test('production remote-file check rejects legacy public files and permits only app paths', () => {
+  for (const [entries, expectedStatus] of [
+    ['', 0],
+    ['index.html\napi/health.php\napi/bootstrap.php\nassets/app.js\nassets/app.css\n', 0],
+    ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],
+    ['api/legacy.php\n', 1],
+    ['data.sql\n', 1],
+    ['uploads/old.jpg\n', 1],
+    ['storage/private.db\n', 1],
+    ['assets/sub/extra.js\n', 1],
+  ]) {
+    const result = spawnSync('bash', [remoteFilesGuard, '/public'], {
+      input: entries, encoding: 'utf8',
+    });
+    assert.equal(result.status, expectedStatus, entries);
+    if (expectedStatus === 1) {
+      assert.match(result.stderr, /nicht freigegebene Dateien/);
+      assert.doesNotMatch(result.stderr, /old\.jpg|private\.db|data\.sql/);
+    }
+  }
+});
+
+test('production deploy skips stale main heads and fails closed on API errors', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-main-head-'));
+  try {
+    const gh = join(directory, 'gh');
+    writeFileSync(gh, '#!/usr/bin/env bash\n[[ "${GH_FAIL:-false}" == "true" ]] && exit 1\nprintf "%s\\n" "$CURRENT_MAIN_SHA"\n');
+    execFileSync('chmod', ['+x', gh]);
+    const output = join(directory, 'output');
+    const env = {
+      ...process.env, PATH: `${directory}:${process.env.PATH}`,
+      GITHUB_REPOSITORY: 'outbreaker/hogcare', GITHUB_OUTPUT: output,
+      CURRENT_MAIN_SHA: 'run-sha',
+    };
+    const current = spawnSync('bash', [currentMainGuard, 'run-sha'], { env, encoding: 'utf8' });
+    assert.equal(current.status, 0, current.stderr);
+    assert.equal(readFileSync(output, 'utf8'), 'current=true\n');
+    writeFileSync(output, '');
+    const stale = spawnSync('bash', [currentMainGuard, 'older-sha'], { env, encoding: 'utf8' });
+    assert.equal(stale.status, 0, stale.stderr);
+    assert.equal(readFileSync(output, 'utf8'), 'current=false\n');
+    const failure = spawnSync('bash', [currentMainGuard, 'run-sha'], {
+      env: { ...env, GH_FAIL: 'true' }, encoding: 'utf8',
+    });
+    assert.equal(failure.status, 1);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
 test('last production SHA comes from a successful deploy job, not a skipped job', () => {
+  const source = readFileSync(lastProdGuard, 'utf8');
+  assert.match(source, /status=completed/);
+  assert.match(source, /select\(\.conclusion == "success"\)/);
   const directory = mkdtempSync(join(tmpdir(), 'hogcare-deploy-history-'));
   try {
     const gh = join(directory, 'gh');

@@ -9,6 +9,17 @@ if find "$artifact" -type l -print -quit | grep -q .; then
   exit 1
 fi
 
+while IFS= read -r -d '' directory; do
+  relative="${directory#"$artifact"/}"
+  case "$relative" in
+    api|assets) ;;
+    *)
+      echo "Nicht freigegebenes Verzeichnis im Deploy-Artefakt: $relative" >&2
+      exit 1
+      ;;
+  esac
+done < <(find "$artifact" -mindepth 1 -type d -print0)
+
 while IFS= read -r -d '' file; do
   relative="${file#"$artifact"/}"
   if [[ "$relative" == assets/*/* ]]; then

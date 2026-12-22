@@ -2,8 +2,9 @@
 set -euo pipefail
 
 repository="${GITHUB_REPOSITORY:?}"
-runs=$(gh api --paginate --jq '.workflow_runs[] | [.id, .head_sha] | @tsv' \
-  "repos/$repository/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100")
+runs=$(gh api --paginate --jq \
+  '.workflow_runs[] | select(.conclusion == "success") | [.id, .head_sha] | @tsv' \
+  "repos/$repository/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100")
 
 while IFS=$'\t' read -r run_id sha; do
   [[ -n "$run_id" && -n "$sha" ]] || continue

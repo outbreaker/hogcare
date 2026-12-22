@@ -139,14 +139,28 @@ jobs:
             cd \"$FTP_TARGET_DIR\";
             cls -1 > /dev/null;
             bye"
-      - name: Deploy main via FTPS without deleting remote files
+      - name: Reject non-allowlisted files already in production document root
         if: steps.configuration.outputs.enabled == 'true'
+        timeout-minutes: 2
+        run: |
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
+            find -f \"$FTP_TARGET_DIR\";
+            bye" | bash scripts/check-remote-files.sh "$FTP_TARGET_DIR"
+      - name: Recheck main is current before upload
+        id: current-main
+        if: steps.configuration.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-current-main.sh "${{ github.sha }}"
+      - name: Deploy main via FTPS without deleting remote files
+        id: deploy-main
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true'
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             mirror -R --overwrite dist-package \"$FTP_TARGET_DIR\";
             bye"
       - name: Verify production deployment
-        if: steps.configuration.outputs.enabled == 'true'
+        if: steps.deploy-main.outcome == 'success'
         timeout-minutes: 2
         env:
           DEPLOY_SHA: ${{ github.sha }}

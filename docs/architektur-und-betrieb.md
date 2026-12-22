@@ -67,9 +67,11 @@
   der Verbindungstest ist auf zwei Minuten, der Deploy-Job auf zehn Minuten
   begrenzt. FTPS-Fehler brechen den Job ab.
 - Ein Allowlist-Guard beschränkt Deploy-Artefakte auf App-Dateien. Prod nutzt
-  `mirror -R` ohne `--delete`; Preview darf nur ihr PR-Unterverzeichnis
-  löschen. Nach Deploy werden HTTP-Startseite (bytegenau zum Artefakt) und
-  Health-API geprüft. Details und Rollback-Prozedur:
+  `mirror -R` ohne `--delete` und prüft vorab, dass im öffentlichen Ziel keine
+  Altdateien außerhalb der Allowlist liegen. Prod-Runs prüfen vor Upload den
+  aktuellen `main`-Head. Preview darf nur ihr PR-Unterverzeichnis löschen
+  und prüft auch leere Verzeichnisse im Artefakt. Nach Deploy werden
+  HTTP-Startseite (bytegenau zum Artefakt) und Health-API geprüft. Details:
   `docs/setup-und-deploy.md`.
 
 ## Datenmodell-Leitplanken
