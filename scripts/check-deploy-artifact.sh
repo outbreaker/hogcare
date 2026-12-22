@@ -11,6 +11,10 @@ fi
 
 while IFS= read -r -d '' file; do
   relative="${file#"$artifact"/}"
+  if [[ "$relative" == assets/*/* ]]; then
+    echo "Verschachtelte Dateien unter assets/ sind nicht freigegeben: $relative" >&2
+    exit 1
+  fi
   case "$relative" in
     index.html|api/health.php|api/bootstrap.php) ;;
     assets/*.js|assets/*.css) ;;

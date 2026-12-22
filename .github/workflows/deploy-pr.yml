@@ -83,7 +83,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ github.event.workflow_run.id }}
-          name: hogcare-pr-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.id }}
+          name: hogcare-pr-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
           path: dist-package
       - name: Reject unsafe preview artifact files
         if: steps.configuration.outputs.enabled == 'true'

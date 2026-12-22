@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-package/
+*.tsbuildinfo
 .env
 vendor/
 *.log

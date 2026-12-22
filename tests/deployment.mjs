@@ -9,6 +9,7 @@ const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 const previewWorkflow = readFileSync('.github/workflows/deploy-pr.yml', 'utf8');
 const artifactGuard = 'scripts/check-deploy-artifact.sh';
 const currentPrGuard = 'scripts/check-current-pr.sh';
+const lastProdGuard = 'scripts/get-last-prod-deploy.sh';
 const schemaGuard = 'scripts/check-no-schema-changes.sh';
 const verifyDeployment = 'scripts/verify-deployment.sh';
 
@@ -208,11 +209,13 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /needs: validate/);
   assert.match(job, /environment: prod/);
   assert.match(job, /HOGCARE_DEPLOY_ENABLED: \$\{\{ vars\.HOGCARE_DEPLOY_ENABLED \}\}/);
+  assert.doesNotMatch(job, /secrets\.DB_/);
   assert.match(job, /group: hogcare-main-deploy/);
   assert.match(job, /cancel-in-progress: false/);
   assert.match(job, /mirror -R --overwrite dist-package/);
   assert.doesNotMatch(job, /mirror -R --delete/);
   assert.match(job, /check-no-schema-changes\.sh/);
+  assert.match(job, /get-last-prod-deploy\.sh/);
   assert.match(job, /check-deploy-artifact\.sh/);
   assert.match(job, /verify-deployment\.sh/);
   assert.match(previewWorkflow, /workflow_run:\n    workflows: \["CI and deployment"\]/);
@@ -222,6 +225,7 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewWorkflow, /current-pr-before-deploy\.outputs\.current == 'true'/);
   assert.match(previewWorkflow, /steps\.deploy-preview\.outcome == 'success'/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
+  assert.match(previewWorkflow, /github\.event\.workflow_run\.run_attempt/);
   assert.match(previewWorkflow, /check-deploy-artifact\.sh/);
   assert.match(previewWorkflow, /verify-deployment\.sh/);
 });
@@ -287,6 +291,10 @@ test('deployment artifact allowlist excludes runtime and database files', () => 
       }, () => rmSync(join(artifact, 'uploads'), { recursive: true })],
       ['link', () => symlinkSync('index.html', join(artifact, 'link')), () => rmSync(join(artifact, 'link'))],
       ['assets/unexpected.txt', () => writeFileSync(join(artifact, 'assets/unexpected.txt'), 'text'), () => rmSync(join(artifact, 'assets/unexpected.txt'))],
+      ['assets/sub/app.js', () => {
+        mkdirSync(join(artifact, 'assets/sub'));
+        writeFileSync(join(artifact, 'assets/sub/app.js'), 'nested');
+      }, () => rmSync(join(artifact, 'assets/sub'), { recursive: true })],
     ];
     for (const [name, create, remove] of rejectedFiles) {
       create();
@@ -299,7 +307,45 @@ test('deployment artifact allowlist excludes runtime and database files', () => 
   }
 });
 
-test('production schema guard blocks schema changes and allows code-only commits', () => {
+test('last production SHA comes from a successful deploy job, not a skipped job', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-deploy-history-'));
+  try {
+    const gh = join(directory, 'gh');
+    writeFileSync(gh, `#!/usr/bin/env bash
+case "$*" in
+  *actions/workflows/ci.yml/runs*)
+    printf '%s\\n' "$MOCK_RUNS"
+    ;;
+  *actions/runs/12/jobs*)
+    printf '%s\\n' "$MOCK_JOBS_12"
+    ;;
+  *actions/runs/11/jobs*)
+    printf '%s\\n' "$MOCK_JOBS_11"
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+`);
+    execFileSync('chmod', ['+x', gh]);
+    const output = join(directory, 'output');
+    const result = spawnSync('bash', [lastProdGuard], {
+      env: {
+        ...process.env, PATH: `${directory}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: 'outbreaker/hogcare', GITHUB_OUTPUT: output,
+        MOCK_RUNS: '12\tsha-skipped\n11\tsha-deployed',
+        MOCK_JOBS_12: 'false', MOCK_JOBS_11: 'true',
+      },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(output, 'utf8'), 'sha=sha-deployed\n');
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test('production schema guard detects pending changes across later code-only pushes', () => {
   const directory = mkdtempSync(join(tmpdir(), 'hogcare-schema-'));
   try {
     execFileSync('git', ['init', '-q', directory]);
@@ -322,9 +368,11 @@ test('production schema guard blocks schema changes and allows code-only commits
     });
     assert.equal(check(codeSha).status, 0);
     writeFileSync(join(directory, 'db/schema.sql'), 'changed schema');
-    git('commit', '-qam', 'schema change');
-    const schemaSha = execFileSync('git', ['-C', directory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-    assert.equal(check(schemaSha).status, 1);
+    git('commit', '-qam', 'schema change A');
+    writeFileSync(join(directory, 'app.txt'), 'v3');
+    git('commit', '-qam', 'code-only push B');
+    const laterCodeSha = execFileSync('git', ['-C', directory, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    assert.equal(check(laterCodeSha).status, 1);
   } finally {
     rmSync(directory, { recursive: true });
   }
@@ -413,6 +461,7 @@ test('configuration names match active environments and no stale workflow templa
 test('deployment documentation states production and shared-preview rollback limits', () => {
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
   assert.match(setup, /Main-Deploy auf `main` bleibt für das Environment `prod` bestehen/);
+  assert.match(setup, /letzten erfolgreichen Main-Prod-Deploys/);
   assert.match(setup, /keinen automatischen Produktions-Code- oder Datenbank-Rollback/);
   assert.match(setup, /Preview-Cleanup entfernt.*Test-DB und das gemeinsame Test-Storage werden nicht automatisch zurückgedreht/);
   assert.match(setup, /Issue #11 bleibt offen/);

@@ -46,8 +46,9 @@
   Environment `dev` und benötigen nur `FTP_HOST`, `FTP_PASSWORD`,
   `FTP_TARGET_DIR` und `FTP_USER`; die DB-Secrets werden mangels Remote-
   Migration noch nicht injiziert. Main verwendet `prod` und benötigt die
-  dort konfigurierten Deploy-Secrets. Ohne Freigabe oder bei unvollständiger
-  Konfiguration wird nicht übertragen.
+  dort konfigurierten FTP-Secrets; DB-Secrets werden ohne Remote-Migration
+  nicht benötigt. Ohne Freigabe oder bei unvollständiger FTP-Konfiguration
+  wird nicht übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
 - Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
 - Preview-Deploy verwendet explizites FTPS auf Port 21:

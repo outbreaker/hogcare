@@ -4,6 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
+  actions: read
   contents: read
 jobs:
   validate:
@@ -49,7 +50,7 @@ jobs:
       - run: npm ci && npm run build && bash scripts/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist-package
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -59,6 +60,9 @@ jobs:
     concurrency:
       group: hogcare-main-deploy
       cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
     environment: prod
     env:
       FTP_HOST: ${{ secrets.FTP_HOST }}
@@ -79,11 +83,6 @@ jobs:
           fetch-depth: 0
       - name: Validate production deployment configuration
         id: configuration
-        env:
-          DB_DATABASE: ${{ secrets.DB_DATABASE }}
-          DB_HOST: ${{ secrets.DB_HOST }}
-          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-          DB_USER: ${{ secrets.DB_USER }}
         run: |
           if [[ "$HOGCARE_DEPLOY_ENABLED" != "true" ]]; then
             echo "Main-Deploy deaktiviert; prod Environment-Freigabe fehlt."
@@ -91,8 +90,6 @@ jobs:
           fi
           test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
             || { echo "Environment-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
-          test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
-            || { echo "DB Environment-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
           if [[ "$FTP_TARGET_DIR" != /* ||
                 "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
@@ -109,12 +106,18 @@ jobs:
             fi
           done
           echo "enabled=true" >> "$GITHUB_OUTPUT"
-      - name: Reject schema changes without a remote migration
+      - name: Find last successful production deploy
+        id: last-prod-deploy
         if: steps.configuration.outputs.enabled == 'true'
         env:
-          BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/get-last-prod-deploy.sh
+      - name: Compare schema with last successful production deploy
+        if: steps.configuration.outputs.enabled == 'true'
+        env:
+          LAST_PROD_SHA: ${{ steps.last-prod-deploy.outputs.sha }}
           DEPLOY_SHA: ${{ github.sha }}
-        run: bash scripts/check-no-schema-changes.sh "$BEFORE_SHA" "$DEPLOY_SHA"
+        run: bash scripts/check-no-schema-changes.sh "$LAST_PROD_SHA" "$DEPLOY_SHA"
       - uses: actions/setup-node@v4
         if: steps.configuration.outputs.enabled == 'true'
         with: {node-version: 22, cache: npm}
