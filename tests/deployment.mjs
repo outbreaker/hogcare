@@ -9,6 +9,7 @@ const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 const previewWorkflow = readFileSync('.github/workflows/deploy-pr.yml', 'utf8');
 const artifactGuard = 'scripts/check-deploy-artifact.sh';
 const currentPrGuard = 'scripts/check-current-pr.sh';
+const migrationApprovalGuard = 'scripts/check-pr-migration-approval.sh';
 const currentMainGuard = 'scripts/check-current-main.sh';
 const remoteFilesGuard = 'scripts/check-remote-files.sh';
 const migrationsArtifactGuard = 'scripts/check-migrations-artifact.sh';
@@ -224,6 +225,9 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /Apply production database migrations/);
   assert.ok(job.indexOf('Apply production database migrations') < job.indexOf('Deploy main via FTPS'));
   assert.ok(job.indexOf('Apply production database migrations') > job.indexOf('check-current-main.sh'));
+  assert.ok(job.indexOf('Recheck main is current immediately before upload') > job.indexOf('Apply production database migrations'));
+  assert.ok(job.indexOf('Recheck main is current immediately before upload') < job.indexOf('Deploy main via FTPS'));
+  assert.match(job, /current-main-before-upload\.outputs\.current == 'true'/);
   assert.doesNotMatch(job, /check-no-schema-changes\.sh|get-last-prod-deploy\.sh/);
   assert.match(job, /check-deploy-artifact\.sh/);
   assert.match(job, /check-remote-files\.sh/);
@@ -238,6 +242,8 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.doesNotMatch(workflow.split('  deploy:\n')[0], /secrets\.(?:DB_|FTP_)/);
   assert.match(previewWorkflow, /workflow_run\.head_repository\.full_name == github\.repository/);
   assert.match(previewWorkflow, /check-current-pr\.sh/);
+  assert.match(previewWorkflow, /check-pr-migration-approval\.sh/);
+  assert.ok(previewWorkflow.indexOf('Require approved review of this exact PR head before migration') < previewWorkflow.indexOf('Download migration SQL from completed CI run'));
   assert.match(previewWorkflow, /current-pr-before-deploy\.outputs\.current == 'true'/);
   assert.match(previewWorkflow, /steps\.deploy-preview\.outcome == 'success'/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
@@ -362,6 +368,57 @@ test('migration artifact accepts only numbered SQL files at its root', () => {
     rmSync(join(artifact, '002_link.sql'));
     rmSync(join(artifact, '001_foundation.sql'));
     assert.equal(check().status, 1, 'empty artifacts should be rejected');
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test('preview migrations require a non-author approval for the exact current head', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-review-approval-'));
+  try {
+    const gh = join(directory, 'gh');
+    writeFileSync(gh, `#!/usr/bin/env bash
+[[ "\${MOCK_GH_FAILURE:-false}" == "true" ]] && exit 1
+case "$*" in
+  *pulls/60/reviews*)
+    printf '%s\\n' "$MOCK_REVIEWS"
+    ;;
+  *pulls/60)
+    printf '%s\\n' "$MOCK_AUTHOR"
+    ;;
+  *)
+    exit 2
+    ;;
+esac
+`);
+    execFileSync('chmod', ['+x', gh]);
+    const env = {
+      ...process.env,
+      PATH: `${directory}:${process.env.PATH}`,
+      GITHUB_REPOSITORY: 'outbreaker/hogcare',
+      MOCK_AUTHOR: 'pr-author',
+      MOCK_REVIEWS: [
+        '2026-12-22T10:00:00Z\treviewer\tAPPROVED\tcurrent-sha',
+      ].join('\n'),
+    };
+    const check = (overrides = {}) => spawnSync('bash', [migrationApprovalGuard, '60', 'current-sha'], {
+      env: { ...env, ...overrides }, encoding: 'utf8',
+    });
+
+    assert.equal(check().status, 0);
+    assert.equal(check({
+      MOCK_REVIEWS: '2026-12-22T10:00:00Z\treviewer\tAPPROVED\told-sha',
+    }).status, 1, 'approval on an old head should not authorize migrations');
+    assert.equal(check({
+      MOCK_REVIEWS: [
+        '2026-12-22T10:00:00Z\treviewer\tAPPROVED\tcurrent-sha',
+        '2026-12-22T11:00:00Z\treviewer\tCHANGES_REQUESTED\tcurrent-sha',
+      ].join('\n'),
+    }).status, 1, 'a later changes-requested review should invalidate approval');
+    assert.equal(check({
+      MOCK_REVIEWS: '2026-12-22T10:00:00Z\tpr-author\tAPPROVED\tcurrent-sha',
+    }).status, 1, 'the PR author cannot authorize their own migrations');
+    assert.equal(check({ MOCK_GH_FAILURE: 'true' }).status, 1, 'API failures must fail closed');
   } finally {
     rmSync(directory, { recursive: true });
   }

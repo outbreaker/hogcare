@@ -83,6 +83,13 @@ jobs:
             exit 1
           fi
           echo "enabled=true" >> "$GITHUB_OUTPUT"
+      - name: Require approved review of this exact PR head before migration
+        if: steps.configuration.outputs.enabled == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-pr-migration-approval.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Download package from completed CI run
         if: steps.configuration.outputs.enabled == 'true'
         uses: actions/download-artifact@v4

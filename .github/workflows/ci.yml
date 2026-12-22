@@ -170,9 +170,15 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_USER: ${{ secrets.DB_USER }}
         run: php database/migrate.php
+      - name: Recheck main is current immediately before upload
+        id: current-main-before-upload
+        if: steps.configuration.outputs.enabled == 'true' && steps.migrate-main.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-current-main.sh "${{ github.sha }}"
       - name: Deploy main via FTPS without deleting remote files
         id: deploy-main
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true' && steps.migrate-main.outcome == 'success'
+        if: steps.configuration.outputs.enabled == 'true' && steps.migrate-main.outcome == 'success' && steps.current-main-before-upload.outputs.current == 'true'
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             mirror -R --overwrite dist-package \"$FTP_TARGET_DIR\";
