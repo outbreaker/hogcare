@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 
 const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
 
-for (const jobName of ['deploy-pr', 'deploy']) {
+for (const jobName of ['deploy-pr']) {
   const job = workflow.match(new RegExp(`^  ${jobName}:\\n[\\s\\S]*?(?=^  \\S|$(?![\\s\\S]))`, 'm'))?.[0];
   assert.ok(job, `Missing ${jobName} job`);
   const settings = job.match(/      LFTP_SETTINGS: >-\n((?:        .*\n)+)/)?.[1].trim().replace(/\s*\n\s*/g, ' ');
@@ -36,7 +36,9 @@ for (const jobName of ['deploy-pr', 'deploy']) {
         [{}, 0, 'enabled=true\n'],
         [{ HOGCARE_DEPLOY_ENABLED: 'false' }, 0, ''],
         [{ FTP_PASSWORD: '' }, 1, ''],
-        [{ FTP_TARGET_DIR: '/' }, 1, ''],
+        ...['/', '/./', '//', '/pr-60//', '/./pr-60'].map((FTP_TARGET_DIR) => [
+          { FTP_TARGET_DIR }, 1, '',
+        ]),
       ]) {
         writeFileSync(output, '');
         const result = spawnSync('bash', ['-e', '-c', script('Validate ')], {
@@ -70,18 +72,16 @@ for (const jobName of ['deploy-pr', 'deploy']) {
         const commands = args[4];
         for (const setting of [
           'cmd:fail-exit', 'ftp:ssl-force', 'ftp:ssl-protect-data', 'ssl:verify-certificate',
+          'net:timeout 20', 'net:max-retries 1',
         ]) {
-          assert.match(commands, new RegExp(`set ${setting} yes;`));
+          assert.ok(commands.includes(`set ${setting}${setting.startsWith('net:') ? ';' : ' yes;'}`));
         }
         if (prefix === 'Check ') {
-          assert.match(commands, /pwd;\s*ls;\s*cd \/preview;/);
-          assert.doesNotMatch(commands, /cd "\/preview";/);
+          assert.match(commands, /pwd;\s*ls;\s*cd "\/preview";/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
         } else {
-          const target = jobName === 'deploy-pr' ? '/preview/pr-60' : '/preview';
-          assert.ok(commands.includes(`mirror -R --delete dist-package ${target};`));
-          assert.ok(!commands.includes(`mirror -R --delete dist-package "${target}";`));
+          assert.ok(commands.includes('mirror -R --delete dist-package "/preview/pr-60";'));
         }
         const failure = spawnSync('bash', ['-e', '-c', mock + run], {
           env: { ...env, LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
@@ -116,14 +116,87 @@ for (const jobName of ['deploy-pr', 'deploy']) {
       });
       assert.equal(failure.status, 7);
     });
+
+    test('preview checks both the page and health API after uploading', () => {
+      const run = script('Verify preview HTTP');
+      const capture = join(mkdtempSync(join(tmpdir(), 'hogcare-http-')), 'urls');
+      const env = { ...process.env, PR_NUMBER: '60', CURL_CAPTURE: capture };
+      const mock = `curl() {
+        printf '%s\\n' "$*" >> "$CURL_CAPTURE"
+        if [[ "$*" == *"\${CURL_FAIL_URL:-}"* && -n "\${CURL_FAIL_URL:-}" ]]; then return 22; fi
+      }\n`;
+      const success = spawnSync('bash', ['-e', '-c', mock + run], { env, encoding: 'utf8' });
+      assert.equal(success.status, 0, success.stderr);
+      assert.match(readFileSync(capture, 'utf8'), /https:\/\/hogcare\.test\.outbreaker\.org\/pr-60\//);
+      assert.match(readFileSync(capture, 'utf8'), /https:\/\/hogcare\.test\.outbreaker\.org\/pr-60\/api\/health\.php/);
+      const failure = spawnSync('bash', ['-e', '-c', mock + run], {
+        env: { ...env, CURL_FAIL_URL: '/api/health.php' }, encoding: 'utf8',
+      });
+      assert.equal(failure.status, 22);
+    });
   }
 }
 
+test('main deployment is disabled until release, migrations, and rollback are tested', () => {
+  const job = workflow.match(/^  deploy:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0];
+  assert.ok(job, 'Missing deploy job');
+  assert.match(job, /^    if: \$\{\{ false \}\}$/m);
+  assert.match(job, /group: hogcare-main-deploy/);
+  assert.match(job, /cancel-in-progress: false/);
+  assert.doesNotMatch(job, /FTP_(?:HOST|PASSWORD|TARGET_DIR|USER)|mirror\s+-R|DB_(?:DATABASE|HOST|PASSWORD|USER)/);
+});
 
-test('package excludes database artifacts from public tree', () => {
-  const packageScript = readFileSync('scripts/package.sh', 'utf8');
-  assert.doesNotMatch(packageScript, /cp\s+-R\s+db\b/);
-  assert.doesNotMatch(packageScript, /dist-package\/db/);
+test('preview cleanup rejects noncanonical paths and bounds FTPS operations', () => {
+  const cleanup = readFileSync('.github/workflows/cleanup-pr.yml', 'utf8');
+  const step = cleanup.match(/^      - name: Delete only this PR preview via FTPS\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1];
+  const run = step?.match(/        run: \|\n([\s\S]*)/)?.[1]?.replace(/^          /gm, '');
+  assert.ok(run, 'Missing cleanup script');
+  const env = {
+    ...process.env, FTP_HOST: 'ftp.invalid', FTP_USER: 'demo', FTP_PASSWORD: 'test-only',
+    FTP_TARGET_DIR: '/preview', PR_NUMBER: '60', HOGCARE_DEPLOY_ENABLED: 'true',
+  };
+  for (const FTP_TARGET_DIR of ['/', '/./', '//', '/pr-60//', '/./pr-60']) {
+    const result = spawnSync('bash', ['-e', '-c', run], {
+      env: { ...env, FTP_TARGET_DIR }, encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, `${FTP_TARGET_DIR} should be rejected`);
+  }
+  const capture = join(mkdtempSync(join(tmpdir(), 'hogcare-cleanup-')), 'lftp');
+  const mocks = `sudo() { return 0; }
+lftp() { printf '%s\\n' "$*" > "$LFTP_CAPTURE"; }
+`;
+  const valid = spawnSync('bash', ['-e', '-c', mocks + run], {
+    env: { ...env, LFTP_CAPTURE: capture }, encoding: 'utf8',
+  });
+  assert.equal(valid.status, 0, valid.stderr);
+  const command = readFileSync(capture, 'utf8');
+  assert.match(command, /net:timeout 20/);
+  assert.match(command, /net:max-retries 1/);
+  assert.match(command, /cd "\/preview"; rm -rf "pr-60"/);
+  assert.match(cleanup, /timeout-minutes: 5/);
+});
+
+
+test('package excludes database artifacts and runtime storage from public tree', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-package-'));
+  try {
+    mkdirSync(join(directory, 'dist'), { recursive: true });
+    mkdirSync(join(directory, 'public/api'), { recursive: true });
+    mkdirSync(join(directory, 'public/uploads'), { recursive: true });
+    mkdirSync(join(directory, 'public/storage'), { recursive: true });
+    writeFileSync(join(directory, 'dist/index.html'), 'app');
+    writeFileSync(join(directory, 'public/api/health.php'), 'health');
+    writeFileSync(join(directory, 'public/uploads/runtime.txt'), 'upload');
+    writeFileSync(join(directory, 'public/storage/runtime.txt'), 'storage');
+    execFileSync('bash', [join(process.cwd(), 'scripts/package.sh')], { cwd: directory });
+    assert.equal(existsSync(join(directory, 'dist-package/index.html')), true);
+    assert.equal(existsSync(join(directory, 'dist-package/api/health.php')), true);
+    assert.equal(existsSync(join(directory, 'dist-package/db')), false);
+    assert.equal(existsSync(join(directory, 'dist-package/uploads')), false);
+    assert.equal(existsSync(join(directory, 'dist-package/storage')), false);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });
 
 test('local setup serves packaged app instead of public API directory', () => {
@@ -141,4 +214,12 @@ test('configuration names match active environments and no stale workflow templa
   const architecture = readFileSync('docs/architektur-und-betrieb.md', 'utf8');
   assert.match(architecture, /PR-Cleanup prüft nur die vier FTP-Secrets/);
   assert.doesNotMatch(architecture, /Deploy und Cleanup prüfen außerdem/);
+});
+
+test('deployment documentation states production and shared-preview rollback limits', () => {
+  const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
+  assert.match(setup, /Main-Deploy.*hart deaktiviert/);
+  assert.match(setup, /kein automatischer Datenbank-Rollback/);
+  assert.match(setup, /Preview-Cleanup.*Test-DB und Test-Storage nicht zurück/);
+  assert.match(setup, /Issue #11.*nicht geschlossen/);
 });

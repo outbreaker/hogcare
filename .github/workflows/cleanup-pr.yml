@@ -8,6 +8,7 @@ jobs:
   cleanup-pr:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     concurrency:
       group: hogcare-pr-${{ github.event.pull_request.number }}
       cancel-in-progress: false
@@ -35,13 +36,21 @@ jobs:
             exit 1
           fi
           if [[ "$FTP_TARGET_DIR" != /* ||
+                "$FTP_TARGET_DIR" == "/" ||
+                "$FTP_TARGET_DIR" == *//* ||
+                "$FTP_TARGET_DIR" == */ ||
                 "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ||
-                "/${FTP_TARGET_DIR#/}/" == *"/../"* ||
-                "/${FTP_TARGET_DIR#/}/" == *"/./"* ||
-                "$FTP_TARGET_DIR" == "/" ]]; then
+                "$FTP_TARGET_DIR" == *" "* ]]; then
             echo "FTP_TARGET_DIR muss ein sicherer absoluter Unterpfad sein." >&2
             exit 1
           fi
+          IFS='/' read -r -a path_components <<< "$FTP_TARGET_DIR"
+          for component in "${path_components[@]}"; do
+            if [[ "$component" == "." || "$component" == ".." ]]; then
+              echo "FTP_TARGET_DIR darf keine Dot-Segmente enthalten." >&2
+              exit 1
+            fi
+          done
           sudo apt-get update -qq && sudo apt-get install -y -qq lftp
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
-            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; cd \"$FTP_TARGET_DIR\"; rm -rf \"pr-${PR_NUMBER}\"; bye"
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; set net:timeout 20; set net:max-retries 1; cd \"$FTP_TARGET_DIR\"; rm -rf \"pr-${PR_NUMBER}\"; bye"
