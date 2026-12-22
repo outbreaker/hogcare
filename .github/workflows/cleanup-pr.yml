@@ -8,31 +8,40 @@ jobs:
   cleanup-pr:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    concurrency:
+      group: hogcare-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     environment: dev
+    env:
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - name: Delete only this PR preview via FTPS
-        env:
-          DB_DATABASE: ${{ secrets.DB_DATABASE }}
-          DB_HOST: ${{ secrets.DB_HOST }}
-          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-          DB_USER: ${{ secrets.DB_USER }}
-          FTP_HOST: ${{ secrets.FTP_HOST }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
-          FTP_USER: ${{ secrets.FTP_USER }}
-          HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
             echo "Preview-Cleanup deaktiviert; Environment-Freigabe fehlt"
             exit 0
           fi
-          test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
-            && test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
-            || { echo "Environment-Secrets unvollständig; Cleanup abgebrochen"; exit 1; }
-          case "$FTP_TARGET_DIR" in /|/*) ;; *) echo "FTP_TARGET_DIR muss ein absoluter Unterpfad sein"; exit 1;; esac
-          case "$FTP_TARGET_DIR" in /) echo "FTP_TARGET_DIR darf nicht das FTP-Wurzelverzeichnis sein"; exit 1;; esac
-          case "$FTP_TARGET_DIR" in *..*|*[!A-Za-z0-9_./-]*) echo "FTP_TARGET_DIR ungültig"; exit 1;; esac
-          case "$PR_NUMBER" in ''|*[!0-9]*) echo "Ungültige PR-Nummer"; exit 1;; esac
+          : "${FTP_HOST:?Missing FTP_HOST secret}"
+          : "${FTP_USER:?Missing FTP_USER secret}"
+          : "${FTP_PASSWORD:?Missing FTP_PASSWORD secret}"
+          : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR secret}"
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Ungültige PR-Nummer." >&2
+            exit 1
+          fi
+          if [[ "$FTP_TARGET_DIR" != /* ||
+                "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ||
+                "/${FTP_TARGET_DIR#/}/" == *"/../"* ||
+                "/${FTP_TARGET_DIR#/}/" == *"/./"* ||
+                "$FTP_TARGET_DIR" == "/" ]]; then
+            echo "FTP_TARGET_DIR muss ein sicherer absoluter Unterpfad sein." >&2
+            exit 1
+          fi
           sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftps://$FTP_HOST" -e "set ssl:verify-certificate yes; rm -r \"$FTP_TARGET_DIR/pr-$PR_NUMBER\"; bye"
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; cd \"$FTP_TARGET_DIR\"; rm -rf \"pr-${PR_NUMBER}\"; bye"

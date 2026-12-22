@@ -34,7 +34,8 @@
   `hogcare.outbreaker.org`.
 - `cleanup-pr`: beim Schließen eines PR-Verzeichnisses nur für PRs aus dem
   eigenen Repository und wenn `HOGCARE_DEPLOY_ENABLED=true` in Environment
-  `dev` gesetzt ist.
+  `dev` gesetzt ist. Preview-Deploy und Cleanup desselben PRs sind
+  serialisiert; der Cleanup prüft nur die dafür erforderlichen FTP-Secrets.
 - Die Deploy-Freigabe `HOGCARE_DEPLOY_ENABLED=true` ist eine optionale
   Environment-Variable. Die Workflows prüfen sie im jeweiligen Jobschritt,
   nachdem das Environment aufgelöst wurde.
@@ -42,8 +43,9 @@
   vollständigen Secrets `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`,
   `FTP_HOST`, `FTP_PASSWORD`, `FTP_TARGET_DIR` und `FTP_USER` vorhanden sind.
   Vorschau und Cleanup verwenden Environment `dev`; der Main-Deploy verwendet
-  `prod`. Ohne Freigabe oder bei unvollständiger Konfiguration wird nicht
-  übertragen.
+  `prod`. Der PR-Cleanup benötigt nur die vier FTP-Secrets, nicht die
+  Datenbank-Secrets. Ohne Freigabe oder bei unvollständiger Konfiguration wird
+  nicht übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
 - Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
 
