@@ -1,0 +1,131 @@
+name: CI and deployment
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: hogcare_demo
+        ports: ["3306:3306"]
+        options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=3s --health-retries=10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - uses: shivammathur/setup-php@v2
+        with: {php-version: '8.5'}
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - run: find public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: npm test
+      - run: npm run build
+      - name: Migration and demo seed twice
+        run: |
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/schema.sql
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/seed-demo.sql
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/schema.sql
+          mysql -h127.0.0.1 -uroot -proot hogcare_demo < db/seed-demo.sql
+  build-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci && npm run build && bash scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: dist-package
+  deploy-pr:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action != 'closed' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    needs: [validate, build-pr]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: hogcare-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    environment: dev
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hogcare-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: dist-package
+      - name: Deploy preview via FTPS
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
+            echo "Preview-Deploy deaktiviert; Environment-Freigabe fehlt"
+            exit 0
+          fi
+          test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
+            && test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
+            || { echo "Environment-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
+          case "$FTP_TARGET_DIR" in /|/*) ;; *) echo "FTP_TARGET_DIR muss ein absoluter Unterpfad sein"; exit 1;; esac
+          case "$FTP_TARGET_DIR" in /) echo "FTP_TARGET_DIR darf nicht das FTP-Wurzelverzeichnis sein"; exit 1;; esac
+          case "$FTP_TARGET_DIR" in *..*|*[!A-Za-z0-9_./-]*) echo "FTP_TARGET_DIR ungültig"; exit 1;; esac
+          case "$PR_NUMBER" in ''|*[!0-9]*) echo "Ungültige PR-Nummer"; exit 1;; esac
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftps://$FTP_HOST" -e "set ssl:verify-certificate yes; mirror -R --delete dist-package \"$FTP_TARGET_DIR/pr-$PR_NUMBER\"; bye"
+          echo "Preview: https://hogcare.test.outbreaker.org/pr-$PR_NUMBER/"
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci && npm run build && bash scripts/package.sh
+      - name: Deploy main via FTPS
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
+        run: |
+          if [ "$HOGCARE_DEPLOY_ENABLED" != "true" ]; then
+            echo "Main-Deploy deaktiviert; Environment-Freigabe fehlt"
+            exit 0
+          fi
+          test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
+            && test -n "$FTP_HOST" && test -n "$FTP_PASSWORD" && test -n "$FTP_TARGET_DIR" && test -n "$FTP_USER" \
+            || { echo "Environment-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
+          case "$FTP_TARGET_DIR" in /|/*) ;; *) echo "FTP_TARGET_DIR muss ein absoluter Unterpfad sein"; exit 1;; esac
+          case "$FTP_TARGET_DIR" in /) echo "FTP_TARGET_DIR darf nicht das FTP-Wurzelverzeichnis sein"; exit 1;; esac
+          case "$FTP_TARGET_DIR" in *..*|*[!A-Za-z0-9_./-]*) echo "FTP_TARGET_DIR ungültig"; exit 1;; esac
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftps://$FTP_HOST" -e "set ssl:verify-certificate yes; mirror -R --delete dist-package \"$FTP_TARGET_DIR\"; bye"
