@@ -17,16 +17,17 @@ Für die Frontend-Entwicklung zusätzlich `npm run dev`. Die Demo-Startseite ruf
 
 ## GitHub Owner-Einstellungen
 
-Deploy-Jobs laufen erst, wenn outbreaker diese Repository-Variablen setzt:
+Deploy-Jobs laufen erst, wenn outbreaker die Repository-Variable `HOGCARE_DEPLOY_ENABLED=true` setzt.
 
-- `HOGCARE_DEPLOY_ENABLED=true`
-- `HOGCARE_FTP_HOST`, `HOGCARE_FTP_USER`, `HOGCARE_MAIN_PATH`, `HOGCARE_TEST_PATH`
+Secrets in den Environments `dev` und `prod`:
 
-Secrets in Environments `DEV` und `PROD`:
+- `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`
+- `FTP_HOST`, `FTP_PASSWORD`, `FTP_TARGET_DIR`, `FTP_USER`
 
-- `HOGCARE_FTP_PASSWORD`
-- Datenbank- und App-Secrets der jeweiligen Umgebung
+`FTP_TARGET_DIR` muss im `dev`-Environment exakt das FTP-Verzeichnis sein, das als Document Root von `hogcare.test.outbreaker.org` ausgeliefert wird. Der Preview-Deploy schreibt nach `$FTP_TARGET_DIR/pr-<nr>/`, die Preview liegt dann unter `https://hogcare.test.outbreaker.org/pr-<nr>/`. Zeigt `FTP_TARGET_DIR` auf ein anderes Verzeichnis, meldet FTPS Erfolg, die Preview-URL liefert aber 404 (siehe Issue #64).
 
-Ohne diese Einstellungen laufen validate/build-pr, Deploy/Cleanup werden übersprungen und im PR als Owner-Schritt gemeldet. Fork-PRs bekommen keine Secrets.
+Im `prod`-Environment muss `FTP_TARGET_DIR` entsprechend der Document Root von `hogcare.outbreaker.org` sein.
+
+Ohne diese Einstellungen laufen validate/build-pr, Deploy wird übersprungen und im PR als Owner-Schritt gemeldet. Fork-PRs bekommen keine Secrets.
 
 Migrationen werden ab Fachtabellen versioniert und in CI frisch sowie erneut ausgeführt getestet; Foundation-SQL bleibt idempotent.
