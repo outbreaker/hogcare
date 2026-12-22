@@ -1,6 +1,6 @@
 name: Clean up closed PR preview
 on:
-  pull_request:
+  pull_request_target:
     types: [closed]
 permissions:
   contents: read
@@ -39,8 +39,7 @@ jobs:
                 "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
                 "$FTP_TARGET_DIR" == */ ||
-                "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ||
-                "$FTP_TARGET_DIR" == *" "* ]]; then
+                "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ]]; then
             echo "FTP_TARGET_DIR muss ein sicherer absoluter Unterpfad sein." >&2
             exit 1
           fi

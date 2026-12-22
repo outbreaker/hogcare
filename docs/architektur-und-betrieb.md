@@ -26,29 +26,30 @@
   Frontend-Build.
 - `build-pr`: PR-Paket nur für PRs aus dem eigenen Repository bauen;
   Fork-PRs erhalten keine Deploy-Secrets.
-- `deploy-pr`: nach erfolgreichem `validate` und `build-pr` per FTPS nach
-  `hogcare.test.outbreaker.org/pr-<nr>/` deployen, nur wenn
+- `deploy-pr`: separates, default-branch-kontrolliertes `workflow_run` nach
+  erfolgreichem CI-Lauf; lädt nur dessen PR-Artefakt und deployt per FTPS
+  nach `hogcare.test.outbreaker.org/pr-<nr>/`, wenn
   `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist.
-- `deploy`: nur bei Push auf `main` nach erfolgreichem `validate` und wenn
-  `HOGCARE_DEPLOY_ENABLED=true` in Environment `prod` gesetzt ist; Ziel
-  `hogcare.outbreaker.org`.
-- `cleanup-pr`: beim Schließen eines PR-Verzeichnisses nur für PRs aus dem
-  eigenen Repository und wenn `HOGCARE_DEPLOY_ENABLED=true` in Environment
-  `dev` gesetzt ist. Preview-Deploy und Cleanup desselben PRs sind
-  serialisiert; der Cleanup prüft nur die dafür erforderlichen FTP-Secrets.
+- `deploy`: Main-Deploy ist im Workflow hart deaktiviert, bis isolierte
+  Releases, geschützte Remote-Migrationen und ein getesteter Rollback
+  umgesetzt sind. `HOGCARE_DEPLOY_ENABLED` in `prod` kann ihn nicht aktivieren.
+- `cleanup-pr`: `pull_request_target` beim Schließen eines PR-Verzeichnisses,
+  nur für PRs aus dem eigenen Repository und wenn
+  `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist. Preview-
+  Deploy und Cleanup desselben PRs sind serialisiert; Cleanup löscht nur das
+  jeweilige `pr-<nr>`-Verzeichnis.
 - Die Deploy-Freigabe `HOGCARE_DEPLOY_ENABLED=true` ist eine optionale
   Environment-Variable. Die Workflows prüfen sie im jeweiligen Jobschritt,
   nachdem das Environment aufgelöst wurde.
-  Preview- und Main-Deploy prüfen vor jedem FTPS-Zugriff die vollständigen
-  Secrets `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`, `FTP_HOST`,
-  `FTP_PASSWORD`, `FTP_TARGET_DIR` und `FTP_USER`. Vorschau und Cleanup
-  verwenden Environment `dev`; der Main-Deploy verwendet `prod`. Der
-  PR-Cleanup prüft nur die vier FTP-Secrets und benötigt keine
-  Datenbank-Secrets. Ohne Freigabe oder bei unvollständiger Konfiguration wird
-  nicht übertragen.
+  PR-CI bekommt keine Deploy-Secrets. Vorschau und Cleanup verwenden
+  Environment `dev` und benötigen nur `FTP_HOST`, `FTP_PASSWORD`,
+  `FTP_TARGET_DIR` und `FTP_USER`; die DB-Secrets werden mangels Remote-
+  Migration noch nicht injiziert. Der Main-Deploy verwendet kein Environment
+  und hat keine Deploy-Schritte. Ohne Freigabe oder bei unvollständiger
+  Konfiguration wird nicht übertragen.
 - CodeQL und Dependabot nach Repo-Einstellungen aktivieren, soweit Rechte reichen.
 - Die aktiven Workflow-Dateien liegen unter `.github/workflows/`.
-- Preview- und Main-Deploy verwenden explizites FTPS auf Port 21:
+- Preview-Deploy verwendet explizites FTPS auf Port 21:
   `FTP_HOST` enthält nur den Hostnamen, ohne Schema oder Port.
   TLS für Anmeldung und Datenkanal sowie Zertifikatsprüfung sind Pflicht.
   `FTP_TARGET_DIR` bleibt ein Environment-Secret und bezeichnet einen
@@ -62,6 +63,10 @@
   Netzwerkoperationen haben 20 Sekunden Timeout und höchstens einen Versuch;
   der Verbindungstest ist auf zwei Minuten, der Deploy-Job auf zehn Minuten
   begrenzt. FTPS-Fehler brechen den Job ab.
+- CI prüft die Preview nach dem Upload per HTTP auf Startseite und Health-API.
+  Datenbankdateien und Runtime-Storage gehören nicht ins öffentliche Paket;
+  eine Produktions-Storage-Probe und ein Produktions-Rollback existieren noch
+  nicht. Siehe `docs/setup-und-deploy.md`.
 
 ## Datenmodell-Leitplanken
 
