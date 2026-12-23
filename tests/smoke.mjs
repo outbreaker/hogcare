@@ -31,4 +31,14 @@ assert.match(app,/storeInvite\('', false\)/);
 assert.match(app,/bitte kopieren Sie ihn jetzt und geben Sie ihn weiter\.<\/strong>\{' '\}/);
 assert.match(app,/data\.code === 'invite_invalid'/);
 assert.match(app,/Einladung abbrechen und zur Anmeldung/);
+// E-Mail-Abgleich normalisiert wie Backend (Bestand mit Grossschreibung).
+assert.match(app,/function normalizeEmail\(email: string\)/);
+assert.match(app,/sameEmail\(user\.email, invitePreview\.email\)/);
+assert.match(app,/!sameEmail\(user\.email, invitePreview\.email\)/);
+assert.doesNotMatch(app,/user\.email [!=]== invitePreview\.email/);
+// Token im Fragment statt Query (kein Server-Access-Log), Alt-Query lesbar.
+assert.match(app,/window\.location\.pathname\}#invite=\$\{encodeURIComponent\(data\.invitation\.token\)\}/);
+assert.doesNotMatch(app,/\?invite=\$\{/);
+assert.match(app,/window\.location\.hash\.replace\(\/\^#\/, ''\)/);
+assert.match(app,/new URLSearchParams\(window\.location\.search\)\.get\('invite'\)/);
 console.log('smoke ok');

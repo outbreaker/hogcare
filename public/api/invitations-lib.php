@@ -429,7 +429,8 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
         }
         $invitationId = (int)$invitation['id'];
         $tenantId = (int)$invitation['tenant_id'];
-        $email = (string)$invitation['email'];
+        // Defensiv normalisieren (Alt-Zeilen), Erstellen speichert normalisiert.
+        $email = hogcare_normalize_email((string)$invitation['email']);
         $roleStmt = $db->prepare('SELECT role_key FROM invitation_roles WHERE invitation_id = ? ORDER BY role_key');
         $roleStmt->execute([$invitationId]);
         $roles = array_values(array_filter(
@@ -453,9 +454,22 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
             );
         }
 
-        $userStmt = $db->prepare('SELECT id, is_active FROM users WHERE email = ? LIMIT 1' . $forUpdate);
+        // Normalisiert vergleichen wie die UI: Bestandskonten (z. B.
+        // Bootstrap) koennen Grossschreibung enthalten, Einladungen
+        // sind normalisiert. Nicht auf DB-Collation verlassen. Bei
+        // Alt-Duplikaten nur in Schreibweise gewinnt die Session.
+        $userStmt = $db->prepare(
+            'SELECT id, is_active FROM users WHERE LOWER(TRIM(email)) = ?' . $forUpdate
+        );
         $userStmt->execute([$email]);
-        $existing = $userStmt->fetch();
+        $existing = null;
+        foreach ($userStmt->fetchAll() as $candidate) {
+            $existing ??= $candidate;
+            if ($sessionUserId !== null && (int)$candidate['id'] === $sessionUserId) {
+                $existing = $candidate;
+                break;
+            }
+        }
         $isNewUser = false;
         if ($existing) {
             // Bestehendes Konto: nie Name/Passwort ueberschreiben und nie

@@ -47,6 +47,26 @@ const NAV: { view: View; label: string; icon: string; permission?: string }[] = 
   { view: 'verwaltung', label: 'Verwaltung', icon: '⚙', permission: 'stations.view' },
 ];
 
+// Wie Backend hogcare_normalize_email (strtolower(trim(...)), ASCII):
+// Einladungen sind normalisiert gespeichert, Bestandskonten (z. B.
+// Bootstrap) können Großschreibung enthalten.
+function normalizeEmail(email: string) {
+  return email.trim().replace(/[A-Z]/g, c => c.toLowerCase());
+}
+function sameEmail(a: string, b: string) {
+  return normalizeEmail(a) === normalizeEmail(b);
+}
+// Neue Links tragen den Token im Fragment (#invite=…): Fragmente werden
+// nicht an den Server gesendet und landen so nicht in Access-Logs.
+// Alte ?invite=-Links werden rückwärtskompatibel gelesen und sofort
+// aus der URL entfernt (erster Document-Request kann sie aber schon
+// geloggt haben – Restrisiko nur für bereits verteilte Alt-Links).
+function inviteTokenFromUrl() {
+  const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  return fragment.get('invite')
+    || new URLSearchParams(window.location.search).get('invite');
+}
+
 // Einladungs-Token überlebt einen Reload (z. B. mobil versehentlich),
 // ohne in URL/Historie/Logs zu stehen: nur sessionStorage dieses Tabs,
 // pfad-skopiert (Preview /pr-<nr>/ vs. Prod), gelöscht bei Annahme/Abbruch.
@@ -87,7 +107,7 @@ export default function App() {
   const [tenantId, setTenantId] = useState<number | null>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [inviteToken, setInviteToken] = useState(
-    () => new URLSearchParams(window.location.search).get('invite') ?? storedInvite().token);
+    () => inviteTokenFromUrl() ?? storedInvite().token);
   const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
   const [inviteError, setInviteError] = useState('');
   const [inviteLoading, setInviteLoading] = useState(false);
@@ -96,7 +116,7 @@ export default function App() {
   const [invitePassword2, setInvitePassword2] = useState('');
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
   const [inviteNeedsLogin, setInviteNeedsLogin] = useState(
-    () => !new URLSearchParams(window.location.search).get('invite') && storedInvite().needsLogin);
+    () => !inviteTokenFromUrl() && storedInvite().needsLogin);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -131,9 +151,10 @@ export default function App() {
 
   useEffect(() => {
     if (!inviteToken) return;
-    // Token sofort aus der URL entfernen (Browser-Historie/Referer);
-    // er lebt nur noch im State/sessionStorage dieses Tabs. Vorschau per POST mit
-    // Token im Body, damit er nicht in Server-Access-Logs landet.
+    // Token sofort aus der URL entfernen (Fragment bzw. Alt-Query,
+    // Browser-Historie/Referer); er lebt nur noch im
+    // State/sessionStorage dieses Tabs. Vorschau per POST mit Token
+    // im Body, damit er nicht in Server-Access-Logs landet.
     window.history.replaceState(null, '', window.location.pathname);
     setInviteLoading(true);
     fetch('api/invitation-accept.php', {
@@ -172,7 +193,7 @@ export default function App() {
   async function acceptInvite(event: React.FormEvent) {
     event.preventDefault();
     if (inviteSubmitting) return;
-    const matchingUser = user && invitePreview && user.email === invitePreview.email;
+    const matchingUser = user && invitePreview && sameEmail(user.email, invitePreview.email);
     if (!matchingUser && invitePassword !== invitePassword2) {
       setInviteError('Die Passwörter stimmen nicht überein.');
       return;
@@ -284,8 +305,8 @@ export default function App() {
   }
 
   if (inviteToken) {
-    const matchingUser = user && invitePreview && user.email === invitePreview.email;
-    const otherUser = user && invitePreview && user.email !== invitePreview.email;
+    const matchingUser = user && invitePreview && sameEmail(user.email, invitePreview.email);
+    const otherUser = user && invitePreview && !sameEmail(user.email, invitePreview.email);
     return <main className="login-main">
       <header><p className="eyebrow">HogCare</p><h1>Einladung</h1>
         <p>Beitritt per Einladungslink.</p></header>
@@ -519,7 +540,7 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
         action: 'create', email, roles: selectedRoles,
         teamId: teamId === '' ? null : Number(teamId),
       });
-      setCreatedLink(`${window.location.origin}${window.location.pathname}?invite=${data.invitation.token}`);
+      setCreatedLink(`${window.location.origin}${window.location.pathname}#invite=${encodeURIComponent(data.invitation.token)}`);
       setEmail('');
       setSelectedRoles([]);
       setTeamId('');

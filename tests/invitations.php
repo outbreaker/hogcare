@@ -239,4 +239,21 @@ assertTrue(hogcare_session_identity($db) === null, 'alte session ungueltig');
 assertTrue((int)$db->query('SELECT COUNT(*) FROM auth_sessions WHERE user_id = 5 AND revoked_at IS NULL')->fetchColumn() === 1, 'genau eine neue aktive session');
 unset($_COOKIE[HOGCARE_SESSION_COOKIE]);
 
+// Bestandskonto mit Grossschreibung (z. B. Bootstrap), Einladung
+// normalisiert: Backend erkennt dasselbe Konto (kein Duplikat, kein
+// Takeover ohne Login, Annahme eingeloggt mit genau diesem Konto).
+$mixedHash = password_hash('gemischtes-passwort', PASSWORD_ARGON2ID);
+$db->prepare("INSERT INTO users (id,email,password_hash,display_name,is_active) VALUES (1000,'Gemischt@Example.INVALID',?,'Gemischt',1)")->execute([$mixedHash]);
+$db->exec("INSERT INTO tenant_memberships (tenant_id,user_id,role_key,is_active) VALUES (2,1000,'member',1)");
+$db->exec("INSERT INTO membership_roles SELECT id,'innenpaeppler' FROM tenant_memberships WHERE user_id = 1000");
+$mixedInvite = hogcare_create_invitation($db, 1, 1, '  GEMISCHT@example.invalid ', ['labor'], null);
+assertTrue(hogcare_invitation_preview($db, $mixedInvite['token'])['email'] === 'gemischt@example.invalid', 'preview email normalisiert');
+expectInviteError(fn() => hogcare_accept_invitation($db, $mixedInvite['token'], 'Uebernahme', 'neues-passwort-123', null, $ip), 409, 'gemischt ohne login', 'existing_user_login_required');
+expectInviteError(fn() => hogcare_accept_invitation($db, $mixedInvite['token'], '', '', 1, $ip), 409, 'gemischt fremde session', 'existing_user_login_required');
+$result = hogcare_accept_invitation($db, $mixedInvite['token'], 'Ignoriert', 'ignoriertes-passwort', 1000, $ip);
+assertTrue(!$result['isNewUser'] && $result['userId'] === 1000, 'gemischt eingeloggt beigetreten');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM users WHERE LOWER(email) = 'gemischt@example.invalid'")->fetchColumn() === 1, 'kein duplikat-konto');
+$mixedRow = $db->query('SELECT email, password_hash, display_name FROM users WHERE id = 1000')->fetch();
+assertTrue($mixedRow['email'] === 'Gemischt@Example.INVALID' && $mixedRow['password_hash'] === $mixedHash && $mixedRow['display_name'] === 'Gemischt', 'bestand gemischt unveraendert');
+
 echo "invitation tests ok\n";
