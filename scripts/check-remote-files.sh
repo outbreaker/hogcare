@@ -18,7 +18,7 @@ while IFS= read -r entry || [[ -n "$entry" ]]; do
   esac
 
   case "$relative" in
-    index.html|api/health.php|api/bootstrap.php) ;;
+    index.html|api/health.php|api/bootstrap.php|api/auth-lib.php|api/login.php|api/logout.php|api/me.php) ;;
     assets/*.js|assets/*.css)
       [[ "$relative" != assets/*/* ]] || {
         echo "Prod-Document-Root enthält nicht freigegebene Dateien; Deploy abgebrochen." >&2

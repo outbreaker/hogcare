@@ -57,3 +57,27 @@ Alle DEV-Preview-Migrationen und -Deploys verwenden eine gemeinsame Concurrency-
 Änderungen unter `.github/workflows/` haben outbreaker als CODEOWNER. Die Branch-Protection auf `main` muss deshalb für diese Pfade die vorgeschriebene Codeowner-Freigabe erzwingen; dadurch können Copilot/outbreaker Workflow-Änderungen einbringen, während andere Schreib-Collaborators wie robodev2026 sie nicht alleine übernehmen können.
 
 Da der Preview-Deploy über ein lokales reusable Workflow vom PR-CI-Workflow aufgerufen wird, verwenden auch seine Workflow-Änderungen in diesem PR bereits die PR-Version. Die echte Verifikation läuft über Issue #67 mit einem kleinen Folge-PR (Demo e.V.): Preview-Deploy-Check, Inhalts- und Health-Check sowie Desktop- und Mobilansicht prüfen; nach Merge oder Schließen des PR den Cleanup der `pr-<nr>`-Preview verifizieren. Issue #11 bleibt offen, bis ein echter Produktions-Rollback bzw. dessen Probe umgesetzt ist.
+
+## Runtime-Konfiguration und erster Admin (Auth)
+
+Die PHP-API liest DB-Zugangsdaten aus der Umgebung oder aus
+`hogcare-config.php` eine Ebene oberhalb des App-Verzeichnisses
+(Preview: im Document Root von `hogcare.test.outbreaker.org`, also
+oberhalb aller `pr-<nr>/`-Verzeichnisse; Prod: oberhalb des Document
+Roots oder notfalls darin). Die Datei gibt ein Array mit `DB_HOST`,
+`DB_DATABASE`, `DB_USER`, `DB_PASSWORD` zurück und liegt nie im Repo.
+Ohne sie meldet die Auth-API „Datenbank ist nicht konfiguriert“,
+Health bleibt ok.
+
+Ersten Admin nur per CLI anlegen, kein Web-Setup und kein Demo-Passwort:
+
+```bash
+DB_HOST=... DB_DATABASE=... DB_USER=... DB_PASSWORD=... \
+HOGCARE_BOOTSTRAP_ADMIN_EMAIL=... HOGCARE_BOOTSTRAP_ADMIN_PASSWORD=... \
+php database/bootstrap-admin.php
+```
+
+Das Skript ist idempotent und nicht-destruktiv: Existiert bereits ein
+aktiver Admin für den Verein, ändert es nichts. Passwort mindestens
+12 Zeichen. Google-Login, Einladungen, Passwort-Reset und 2FA folgen
+in eigenen PRs zu Issue #14.

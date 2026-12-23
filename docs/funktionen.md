@@ -149,3 +149,16 @@ beschrieben, dann umgesetzt.
   später, Import später.
 - Hilfebereich mit Videos und Einführungs-Guide später; Kontaktformular
   später; KI-Assistent ggf. später.
+
+## Anmeldung (Auth-Grundlage)
+
+- E-Mail/Passwort-Login, Logout und Sitzungsprüfung sind umgesetzt.
+  Eine Identität kann Mitglied in mehreren Vereinen sein; die
+  Mitgliedschaft trägt vorläufig `admin` oder `member`, die feine
+  Rollenmatrix folgt in Issue #16.
+- Sessions sind serverseitig widerrufbar (14 Tage absolut, 48 Stunden
+  Inaktivität). Deaktivierte Personen oder Mitgliedschaften verlieren
+  den Zugriff sofort, auch mit noch gültigem Cookie.
+- Kein öffentliches Registrieren und kein Demo-Passwort: Der erste
+  Admin wird per CLI-Bootstrap angelegt (siehe Setup-Doku).
+  Google-Login, Einladungen, Passwort-Reset und 2FA folgen.

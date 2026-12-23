@@ -1,0 +1,115 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/bootstrap.php';
+
+const HOGCARE_SESSION_COOKIE = 'hogcare_session';
+const HOGCARE_SESSION_DAYS = 14;
+const HOGCARE_SESSION_IDLE_HOURS = 48;
+
+function hogcare_normalize_email(string $email): string {
+    return strtolower(trim($email));
+}
+function hogcare_valid_email(string $email): bool {
+    return strlen($email) <= 190 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+}
+function hogcare_token(): string {
+    return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+}
+function hogcare_token_hash(string $token): string {
+    return hash('sha256', $token);
+}
+function hogcare_cookie_path(?string $scriptName = null): string {
+    $scriptName ??= (string)($_SERVER['SCRIPT_NAME'] ?? '/api/login.php');
+    $apiDir = rtrim(str_replace('\\', '/', dirname($scriptName)), '/');
+    $base = rtrim(dirname($apiDir), '/');
+    return ($base === '' || $base === '.') ? '/' : $base . '/';
+}
+function hogcare_is_https(): bool {
+    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+}
+function hogcare_set_session_cookie(string $token, int $expires): void {
+    setcookie(HOGCARE_SESSION_COOKIE, $token, [
+        'expires' => $expires,
+        'path' => hogcare_cookie_path(),
+        'secure' => hogcare_is_https(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+function hogcare_clear_session_cookie(): void {
+    hogcare_set_session_cookie('', time() - 3600);
+}
+function hogcare_user_payload(PDO $db, array $user): array {
+    $stmt = $db->prepare(
+        'SELECT t.id, t.slug, t.name, m.role_key
+         FROM tenant_memberships m JOIN tenants t ON t.id = m.tenant_id
+         WHERE m.user_id = ? AND m.is_active = 1 ORDER BY t.name'
+    );
+    $stmt->execute([(int)$user['id']]);
+    $tenants = array_map(static fn(array $row): array => [
+        'id' => (int)$row['id'],
+        'slug' => (string)$row['slug'],
+        'name' => (string)$row['name'],
+        'role' => (string)$row['role_key'],
+    ], $stmt->fetchAll());
+    return [
+        'id' => (int)$user['id'],
+        'email' => (string)$user['email'],
+        'displayName' => (string)$user['display_name'],
+        'tenants' => $tenants,
+    ];
+}
+function hogcare_current_session(PDO $db): ?array {
+    $token = (string)($_COOKIE[HOGCARE_SESSION_COOKIE] ?? '');
+    if ($token === '' || strlen($token) > 200) { return null; }
+    $stmt = $db->prepare(
+        'SELECT s.id AS session_id, s.csrf_hash, s.expires_at, s.last_seen_at,
+                u.id, u.email, u.display_name, u.is_active
+         FROM auth_sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.revoked_at IS NULL LIMIT 1'
+    );
+    $stmt->execute([hogcare_token_hash($token)]);
+    $row = $stmt->fetch();
+    if (!$row || (int)$row['is_active'] !== 1) { return null; }
+    $now = time();
+    if (strtotime((string)$row['expires_at']) <= $now) { return null; }
+    $lastSeen = $row['last_seen_at'] ? strtotime((string)$row['last_seen_at']) : strtotime((string)$row['expires_at']) - HOGCARE_SESSION_DAYS * 86400;
+    if ($lastSeen <= $now - HOGCARE_SESSION_IDLE_HOURS * 3600) { return null; }
+    if ($lastSeen <= $now - 300) {
+        $db->prepare('UPDATE auth_sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?')
+            ->execute([(int)$row['session_id']]);
+    }
+    $payload = hogcare_user_payload($db, $row);
+    if ($payload['tenants'] === []) { return null; }
+    return ['sessionId' => (int)$row['session_id'], 'csrfHash' => (string)$row['csrf_hash'], 'user' => $payload];
+}
+function hogcare_require_auth(PDO $db): array {
+    $session = hogcare_current_session($db);
+    if ($session === null) { hogcare_respond(['error' => 'Bitte melden Sie sich an.'], 401); }
+    return $session;
+}
+function hogcare_require_csrf(array $session): void {
+    $token = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    if ($token === '' || !hash_equals($session['csrfHash'], hogcare_token_hash($token))) {
+        hogcare_respond(['error' => 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.', 'code' => 'csrf_invalid'], 403);
+    }
+}
+function hogcare_login_throttled(PDO $db, string $emailHash, string $ipHash): bool {
+    $window = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+        ? "created_at >= datetime('now', '-15 minutes')"
+        : 'created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 15 MINUTE)';
+    $pair = $db->prepare("SELECT COUNT(*) FROM login_attempts WHERE success = 0 AND $window AND email_hash = ? AND ip_hash = ?");
+    $pair->execute([$emailHash, $ipHash]);
+    if ((int)$pair->fetchColumn() >= 5) { return true; }
+    $ip = $db->prepare("SELECT COUNT(*) FROM login_attempts WHERE success = 0 AND $window AND ip_hash = ?");
+    $ip->execute([$ipHash]);
+    return (int)$ip->fetchColumn() >= 30;
+}
+function hogcare_record_login_attempt(PDO $db, string $emailHash, string $ipHash, bool $success): void {
+    $db->prepare('INSERT INTO login_attempts (email_hash, ip_hash, success) VALUES (?, ?, ?)')
+        ->execute([$emailHash, $ipHash, $success ? 1 : 0]);
+    $db->exec($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+        ? "DELETE FROM login_attempts WHERE created_at < datetime('now', '-1 day')"
+        : 'DELETE FROM login_attempts WHERE created_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 1 DAY)');
+}
