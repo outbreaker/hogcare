@@ -36,6 +36,8 @@ vorhanden, bleibt er unverändert und der Bootstrap wird erfolgreich
 Nutzer übernommen. Bei neu angelegtem Admin sind die Secrets die Login-Daten.
 Der Preview-Caller gibt die drei Secret-Namen explizit an den wiederverwendbaren
 Workflow weiter; dessen Deploy-Job verwendet die Werte aus Environment `dev`.
+CI prüft den Deploy-Bootstrap mit fiktiven Daten gegen die isolierte MySQL-
+Testdatenbank, einschließlich Admin-Rolle und unverändertem erneutem Aufruf.
 
 `FTP_TARGET_DIR` muss in den Environment-Einstellungen von `dev` und `prod` als Variable angelegt werden. Ein gleichnamiges Secret bitte entfernen; GitHub maskiert Secret-Werte auch dann in Logs, wenn derselbe Wert zusätzlich als Variable gesetzt ist.
 

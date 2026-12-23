@@ -376,6 +376,15 @@ test('preview forwards optional bootstrap secrets to the reusable workflow', () 
   assert.match(previewWorkflow, /^    environment: dev$/m);
 });
 
+test('CI runs bootstrap integration against the migrated and seeded MySQL service', () => {
+  const migration = workflow.match(/^      - name: Migrate demo database twice\n([\s\S]*?)(?=^  build-pr:)/m)?.[1];
+  assert.ok(migration, 'Missing CI migration step');
+  assert.match(migration, /DB_HOST: 127\.0\.0\.1/);
+  assert.match(migration, /DB_DATABASE: hogcare_demo/);
+  assert.ok(migration.indexOf('database/seed-demo.sql') < migration.indexOf('php tests/bootstrap-admin-integration.php'));
+  assert.ok(migration.includes('php tests/bootstrap-admin-integration.php'));
+});
+
 test('main deployment remains available in prod behind its toggle and preserves remote files', () => {
   const job = workflow.match(/^  deploy:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0];
   assert.ok(job, 'Missing deploy job');
