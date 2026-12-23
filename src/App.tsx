@@ -96,20 +96,48 @@ export default function App() {
   }
 
   async function logout() {
+    if (submitting) return;
     setUserMenuOpen(false);
     setSubmitting(true);
     setAuthError('');
-    try {
-      const response = await fetch('api/logout.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken },
-        body: '{}',
-      });
-      if (!response.ok) throw new Error('Abmeldung fehlgeschlagen. Bitte laden Sie die Seite neu.');
+    const finishLogout = () => {
       setUser(null);
       setCsrfToken('');
+      setTenantId(null);
+      setPassword('');
       setView('uebersicht');
+    };
+    const requestLogout = (token: string) => fetch('api/logout.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+      body: '{}',
+    });
+    try {
+      let response = await requestLogout(csrfToken);
+      // 401 heißt: Sitzung ist bereits weg (z. B. Doppelklick/zweiter Tab) –
+      // das ist eine erfolgreiche Abmeldung, kein Fehler.
+      if (response.ok || response.status === 401) { finishLogout(); return; }
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 403 && data.code === 'csrf_invalid') {
+        // CSRF-Token veraltet (z. B. Login in anderem Tab): Sitzung prüfen,
+        // frisches Token holen und genau einmal erneut abmelden.
+        const me = await fetch('api/me.php');
+        if (me.status === 401) { finishLogout(); return; }
+        if (me.ok) {
+          const fresh = await me.json().catch(() => null) as AuthResponse | null;
+          if (fresh?.csrfToken) {
+            setCsrfToken(fresh.csrfToken);
+            response = await requestLogout(fresh.csrfToken);
+            if (response.ok || response.status === 401) { finishLogout(); return; }
+          }
+        }
+      }
+      throw new Error('Abmeldung fehlgeschlagen. Bitte laden Sie die Seite neu.');
     } catch (error) {
+      // Antwort kann verloren gehen, obwohl der Server die Sitzung bereits
+      // widerrufen hat: dann zeigt me.php 401 und die UI meldet korrekt ab.
+      const me = await fetch('api/me.php').catch(() => null);
+      if (me?.status === 401) { finishLogout(); return; }
       setAuthError(error instanceof Error ? error.message : 'Abmeldung fehlgeschlagen.');
     } finally {
       setSubmitting(false);
