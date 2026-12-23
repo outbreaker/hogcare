@@ -48,7 +48,7 @@ function hogcare_clear_session_cookie(): void {
 }
 function hogcare_user_payload(PDO $db, array $user): array {
     $stmt = $db->prepare(
-        'SELECT t.id, t.slug, t.name, m.id AS membership_id, m.role_key
+        'SELECT t.id, t.slug, t.name, m.id AS membership_id
          FROM tenant_memberships m JOIN tenants t ON t.id = m.tenant_id
          WHERE m.user_id = ? AND m.is_active = 1 ORDER BY t.name'
     );
@@ -56,7 +56,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
     $tenants = [];
     foreach ($stmt->fetchAll() as $row) {
         $tenantId = (int)$row['id'];
-        $roles = hogcare_membership_roles($db, (int)$row['membership_id'], (string)$row['role_key']);
+        $roles = hogcare_membership_roles($db, (int)$row['membership_id']);
         $stations = $db->prepare('SELECT id, slug, name, code FROM stations WHERE tenant_id = ? ORDER BY name');
         $stations->execute([$tenantId]);
         // Teams nur ueber die eigene Mitgliedschaft desselben Vereins:
@@ -72,7 +72,9 @@ function hogcare_user_payload(PDO $db, array $user): array {
             'id' => $tenantId,
             'slug' => (string)$row['slug'],
             'name' => (string)$row['name'],
-            'role' => (string)$row['role_key'],
+            // Legacy-Feld nur noch abgeleitet: entzogene Admin-Rolle
+            // darf auch in der Payload nicht als 'admin' auftauchen.
+            'role' => in_array('admin', $roles, true) ? 'admin' : 'member',
             'roles' => $roles,
             'roleLabels' => array_map(static fn(string $r): string => HOGCARE_ROLES[$r], $roles),
             'permissions' => hogcare_permissions_for_roles($roles),
@@ -93,6 +95,79 @@ function hogcare_user_payload(PDO $db, array $user): array {
         'tenants' => $tenants,
     ];
 }
+/**
+ * Alle Sessions eines Nutzers widerrufen (Offboarding/Deaktivierung, #21).
+ * Der spaetere Offboarding-Endpunkt ruft das in derselben Transaktion wie
+ * die Deaktivierung auf; bis dahin nutzt es die Session-Pruefung unten.
+ * Gibt die Zahl der widerrufenen Sessions zurueck.
+ */
+function hogcare_revoke_user_sessions(PDO $db, int $userId): int {
+    $stmt = $db->prepare(
+        'UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP
+         WHERE user_id = ? AND revoked_at IS NULL'
+    );
+    $stmt->execute([$userId]);
+    return $stmt->rowCount();
+}
+/**
+ * Nutzer global deaktivieren und alle Sessions atomar widerrufen (#21).
+ * Einziger vorgesehener Weg, users.is_active auf 0 zu setzen: nur so ist
+ * garantiert, dass De- und Reaktivierung ohne zwischenzeitlichen
+ * Token-Aufruf alte Sessions nicht wiederbelebt. Der spaetere
+ * Offboarding-/Verwaltungs-Endpunkt ruft diese Funktion auf; die
+ * Lazy-Pruefung in hogcare_current_session bleibt nur Fallback fuer
+ * direkt in der DB deaktivierte Konten. Laeuft der Aufrufer bereits in
+ * einer Transaktion, gehoert Commit/Rollback ihm.
+ */
+function hogcare_deactivate_user(PDO $db, int $userId): int {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $db->prepare('UPDATE users SET is_active = 0 WHERE id = ?')->execute([$userId]);
+        $revoked = hogcare_revoke_user_sessions($db, $userId);
+        if ($ownTransaction) { $db->commit(); }
+        return $revoked;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+/**
+ * Session nur fuer einen weiterhin aktiven Nutzer anlegen (#21).
+ * Login prueft is_active vor dem langsamen password_verify; ohne diese
+ * atomare Pruefung beim Insert koennte eine Deaktivierung dazwischen
+ * laufen und die neue Session bliebe offen (und wuerde bei Reaktivierung
+ * ohne Token-Aufruf wieder gueltig). Die Sperre auf der users-Zeile
+ * serialisiert gegen hogcare_deactivate_user: entweder entsteht die
+ * Session vor dem Widerruf und wird mit widerrufen, oder die
+ * Deaktivierung war zuerst da und es entsteht keine Session.
+ * Rueckgabe false, wenn der Nutzer (inzwischen) deaktiviert ist.
+ */
+function hogcare_create_session(PDO $db, int $userId, string $token, int $expires): bool {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+        $stmt->execute([$userId]);
+        if ((int)$stmt->fetchColumn() !== 1) {
+            if ($ownTransaction) { $db->rollBack(); }
+            return false;
+        }
+        $expiryExpression = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? "datetime(?, 'unixepoch')"
+            : 'FROM_UNIXTIME(?)';
+        $db->prepare(
+            "INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at)
+             VALUES (?, ?, ?, $expiryExpression, CURRENT_TIMESTAMP)"
+        )->execute([$userId, hogcare_token_hash($token), hogcare_token_hash(hogcare_csrf_token($token)), $expires]);
+        if ($ownTransaction) { $db->commit(); }
+        return true;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
 function hogcare_current_session(PDO $db): ?array {
     $token = (string)($_COOKIE[HOGCARE_SESSION_COOKIE] ?? '');
     if ($token === '' || strlen($token) > 200) { return null; }
@@ -104,7 +179,16 @@ function hogcare_current_session(PDO $db): ?array {
     );
     $stmt->execute([hogcare_token_hash($token)]);
     $row = $stmt->fetch();
-    if (!$row || (int)$row['is_active'] !== 1) { return null; }
+    if (!$row) { return null; }
+    if ((int)$row['is_active'] !== 1) {
+        // Deaktiviert (#21): Sessions endgueltig widerrufen, damit eine
+        // spaetere Reaktivierung alte Tokens nicht wiederbelebt.
+        // Nur globale Deaktivierung; eine deaktivierte Mitgliedschaft
+        // bei weiter aktivem Nutzer laeuft ueber die Payload-Pruefung
+        // unten und wird vom Offboarding-Endpunkt widerrufen.
+        hogcare_revoke_user_sessions($db, (int)$row['id']);
+        return null;
+    }
     $now = time();
     if (strtotime((string)$row['expires_at']) <= $now) { return null; }
     $lastSeen = $row['last_seen_at'] ? strtotime((string)$row['last_seen_at']) : strtotime((string)$row['expires_at']) - HOGCARE_SESSION_DAYS * 86400;

@@ -19,7 +19,7 @@ const HOGCARE_ROLES = [
 ];
 
 const HOGCARE_PERMISSIONS = [
-    'admin' => ['*'],
+    'admin' => ['*', 'dashboard.view'],
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
         'cases.assign', 'cases.close', 'teams.view', 'teams.manage',
@@ -45,7 +45,10 @@ const HOGCARE_PERMISSIONS = [
 ];
 
 function hogcare_permissions_for_roles(array $roleKeys): array {
-    $permissions = ['dashboard.view' => true];
+    // Fail-closed: keine bekannte Rolle = keine Berechtigung, auch kein
+    // dashboard.view. Jede bekannte Rolle fuehrt dashboard.view explizit
+    // in der Matrix oben (Admin zusaetzlich zu '*').
+    $permissions = [];
     foreach ($roleKeys as $roleKey) {
         foreach (HOGCARE_PERMISSIONS[$roleKey] ?? [] as $permission) {
             $permissions[$permission] = true;
@@ -61,24 +64,26 @@ function hogcare_role_can(string $roleKey, string $permission): bool {
     return in_array('*', $grants, true) || in_array($permission, $grants, true);
 }
 
-/** Rollen einer aktiven Mitgliedschaft, inkl. Legacy-Fallback role_key=admin. */
-function hogcare_membership_roles(PDO $db, int $membershipId, string $legacyRoleKey): array {
+/**
+ * Rollen einer aktiven Mitgliedschaft. Einzige Quelle ist
+ * membership_roles (Backfill in Migration 004); das Legacy-Feld
+ * tenant_memberships.role_key verleiht bewusst keine Rechte mehr,
+ * sonst wuerde ein entzogener Admin bei leerer Rollenliste
+ * wieder Admin (Audit Epic #55, P1.1).
+ */
+function hogcare_membership_roles(PDO $db, int $membershipId): array {
     $stmt = $db->prepare('SELECT role_key FROM membership_roles WHERE membership_id = ? ORDER BY role_key');
     $stmt->execute([$membershipId]);
-    $roles = array_values(array_filter(
+    return array_values(array_filter(
         array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)),
         static fn(string $role): bool => isset(HOGCARE_ROLES[$role])
     ));
-    if ($roles === [] && $legacyRoleKey === 'admin') {
-        $roles = ['admin'];
-    }
-    return $roles;
 }
 
 /** Serverseitige Rechtepruefung fuer einen Verein. */
 function hogcare_can(PDO $db, int $userId, int $tenantId, string $permission): bool {
     $stmt = $db->prepare(
-        'SELECT m.id, m.role_key FROM tenant_memberships m
+        'SELECT m.id FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
          WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
     );
@@ -87,10 +92,10 @@ function hogcare_can(PDO $db, int $userId, int $tenantId, string $permission): b
     if (!$membership) {
         return false;
     }
-    foreach (hogcare_membership_roles($db, (int)$membership['id'], (string)$membership['role_key']) as $role) {
+    foreach (hogcare_membership_roles($db, (int)$membership['id']) as $role) {
         if (hogcare_role_can($role, $permission)) {
             return true;
         }
     }
-    return $permission === 'dashboard.view';
+    return false;
 }

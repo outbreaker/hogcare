@@ -40,13 +40,55 @@ assertTrue($session['user']['tenants'][0]['teams'][0]['teamRole'] === 'leader', 
 assertTrue(in_array('*', $session['user']['tenants'][0]['permissions'], true), 'admin permissions in payload');
 $_SERVER['HTTP_X_CSRF_TOKEN'] = $csrf;
 hogcare_require_csrf($session);
+// Audit #55 P1.1: Admin-Rolle entzogen (membership_roles leer,
+// Legacy role_key bleibt 'admin') darf nirgends als Admin auftauchen.
+$db->exec("DELETE FROM membership_roles WHERE membership_id = 1 AND role_key = 'admin'");
+$payload = hogcare_user_payload($db, ['id' => 1, 'email' => 'demo@example.invalid', 'display_name' => 'Demo Admin']);
+assertTrue($payload['tenants'][0]['roles'] === [] && $payload['tenants'][0]['roleLabels'] === []
+    && $payload['tenants'][0]['role'] === 'member', 'revoked admin not in payload');
+assertTrue($payload['tenants'][0]['permissions'] === [], 'revoked admin no permissions at all');
+$db->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
 // Deactivated user loses access immediately, even with a valid session token.
 $db->exec('UPDATE users SET is_active = 0 WHERE id = 1');
 assertTrue(hogcare_current_session($db) === null, 'disabled user session rejected');
+// Deaktivierung widerruft Sessions endgueltig (#21): Reaktivierung
+// innerhalb des Idle-Fensters belebt das alte Token nicht wieder.
+assertTrue($db->query('SELECT revoked_at FROM auth_sessions WHERE id = 1')->fetchColumn() !== null, 'disabled user sessions revoked');
 $db->exec('UPDATE users SET is_active = 1 WHERE id = 1');
-// Revoked session is rejected.
-$db->exec('UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = 1');
+assertTrue(hogcare_current_session($db) === null, 'reactivation does not revive session');
+// Revoke-Helfer fuer den Offboarding-Endpunkt: widerruft offene
+// Sessions eines aktiven Nutzers, idempotent, zaehlt nur offene.
+$token2 = hogcare_token();
+$db->prepare('INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at) VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)')
+    ->execute([hogcare_token_hash($token2), hogcare_token_hash(hogcare_csrf_token($token2)), gmdate('Y-m-d H:i:s', time() + 86400)]);
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $token2;
+assertTrue(hogcare_current_session($db) !== null, 'second session accepted');
+assertTrue(hogcare_revoke_user_sessions($db, 1) === 1, 'revoke helper revokes open session');
 assertTrue(hogcare_current_session($db) === null, 'revoked session rejected');
+assertTrue(hogcare_revoke_user_sessions($db, 1) === 0, 'revoke helper idempotent');
+// Atomare Deaktivierung: De- und Reaktivierung ohne Token-Aufruf
+// dazwischen darf die Session nicht wiederbeleben (Copilot-Review #87).
+$token3 = hogcare_token();
+$db->prepare('INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at) VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)')
+    ->execute([hogcare_token_hash($token3), hogcare_token_hash(hogcare_csrf_token($token3)), gmdate('Y-m-d H:i:s', time() + 86400)]);
+assertTrue(hogcare_deactivate_user($db, 1) === 1, 'deactivate revokes sessions atomically');
+$db->exec('UPDATE users SET is_active = 1 WHERE id = 1');
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $token3;
+assertTrue(hogcare_current_session($db) === null, 'deactivate/reactivate without token use stays revoked');
+// Session-Erstellung atomar gegen Deaktivierung (#21): aktiv geht,
+// deaktiviert entsteht keine Session, die Reaktivierung beleben koennte.
+$token4 = hogcare_token();
+assertTrue(hogcare_create_session($db, 1, $token4, time() + 86400), 'create session for active user');
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $token4;
+assertTrue(hogcare_current_session($db) !== null, 'created session accepted');
+assertTrue(hogcare_deactivate_user($db, 1) === 1, 'deactivate revokes created session');
+$token5 = hogcare_token();
+assertTrue(!hogcare_create_session($db, 1, $token5, time() + 86400), 'no session for deactivated user');
+$stmt = $db->prepare('SELECT COUNT(*) FROM auth_sessions WHERE token_hash = ?');
+$stmt->execute([hogcare_token_hash($token5)]);
+assertTrue((int)$stmt->fetchColumn() === 0, 'deactivated login leaves no session row');
+$db->exec('UPDATE users SET is_active = 1 WHERE id = 1');
+assertTrue(hogcare_current_session($db) === null, 'reactivation does not revive created session');
 // Throttle after five failures for the same email/IP pair.
 $emailHash = hash('sha256', 'demo@example.invalid');
 $ipHash = hash('sha256', '127.0.0.1');

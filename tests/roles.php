@@ -16,6 +16,14 @@ assertTrue(!hogcare_role_can('labor', 'cases.view_all'), 'labor no all cases');
 assertTrue(!hogcare_role_can('labor', 'tasks.assign'), 'labor no tasks');
 assertTrue(hogcare_role_can('tierarzt', 'vet.document'), 'vet document');
 assertTrue(!hogcare_role_can('unbekannt', 'dashboard.view'), 'unknown role nothing');
+// Fail-closed: leere/unbekannte Rollen geben nichts, auch kein dashboard.view.
+assertTrue(hogcare_permissions_for_roles([]) === [], 'empty roles no permissions');
+assertTrue(hogcare_permissions_for_roles(['unbekannt']) === [], 'unknown role no permissions');
+// Jede bekannte Rolle hat dashboard.view explizit.
+foreach (array_keys(HOGCARE_ROLES) as $knownRole) {
+    assertTrue(hogcare_role_can($knownRole, 'dashboard.view'), "known role $knownRole dashboard");
+    assertTrue(in_array('dashboard.view', hogcare_permissions_for_roles([$knownRole]), true), "known role $knownRole dashboard in payload");
+}
 $multi = hogcare_permissions_for_roles(['labor', 'stationspersonal']);
 assertTrue(in_array('samples.result', $multi, true) && in_array('tasks.assign', $multi, true), 'multi roles union');
 
@@ -29,11 +37,23 @@ $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','An
 $db->exec("INSERT INTO users VALUES (1,'a@example.invalid','A',1),(2,'b@example.invalid','B',1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1),(2,2,2,'admin',1)");
 $db->exec("INSERT INTO membership_roles VALUES (1,'innenpaeppler'),(1,'labor')");
-assertTrue(hogcare_membership_roles($db, 1, 'member') === ['innenpaeppler', 'labor'], 'multi roles loaded');
+assertTrue(hogcare_membership_roles($db, 1) === ['innenpaeppler', 'labor'], 'multi roles loaded');
 assertTrue(hogcare_can($db, 1, 1, 'samples.result'), 'can via second role');
 assertTrue(!hogcare_can($db, 1, 1, 'cases.view_all'), 'cannot view all');
 assertTrue(!hogcare_can($db, 1, 2, 'dashboard.view'), 'no cross-tenant access');
-assertTrue(hogcare_can($db, 2, 2, 'export.run'), 'legacy admin fallback');
+// Audit #55 P1.1: Legacy role_key='admin' allein verleiht nichts.
+// Mitgliedschaft 2 steht auf role_key='admin', hat aber keine
+// membership_roles (wie nach Entzug aller Rollen).
+assertTrue(hogcare_membership_roles($db, 2) === [], 'legacy admin gives no roles');
+assertTrue(!hogcare_can($db, 2, 2, 'export.run'), 'legacy admin no export');
+assertTrue(!hogcare_can($db, 2, 2, 'roles.assign'), 'legacy admin no role assignment');
+assertTrue(!hogcare_can($db, 2, 2, 'dashboard.view'), 'legacy admin no dashboard');
+// Vergabe und Entzug ueber membership_roles wirken sofort.
+$db->exec("INSERT INTO membership_roles VALUES (2,'admin')");
+assertTrue(hogcare_can($db, 2, 2, 'export.run'), 'granted admin can export');
+$db->exec("DELETE FROM membership_roles WHERE membership_id = 2 AND role_key = 'admin'");
+assertTrue(!hogcare_can($db, 2, 2, 'export.run'), 'revoked admin stays revoked');
+assertTrue(!hogcare_can($db, 2, 2, 'dashboard.view'), 'revoked admin no dashboard');
 $db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 1');
 assertTrue(!hogcare_can($db, 1, 1, 'dashboard.view'), 'inactive membership no access');
 echo "role tests ok\n";
