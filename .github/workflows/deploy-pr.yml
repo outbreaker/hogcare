@@ -204,7 +204,9 @@ jobs:
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             pwd;
             ls;
+            set cmd:fail-exit no;
             mkdir -p \"$FTP_TARGET_DIR\";
+            set cmd:fail-exit yes;
             cd \"$FTP_TARGET_DIR\";
             ls;
             echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;

@@ -165,7 +165,9 @@ jobs:
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             pwd;
+            set cmd:fail-exit no;
             mkdir -p \"$FTP_TARGET_DIR\";
+            set cmd:fail-exit yes;
             cd \"$FTP_TARGET_DIR\";
             cls -1 > /dev/null;
             bye"
