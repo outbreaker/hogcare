@@ -40,6 +40,69 @@ foreach ($demoCounts as $key => $sql) {
     }
 }
 
+// Zeilen statt nur Summen: exakte Zuordnung Slug/Name/Code, Person/Rolle
+// (Mitgliedschaft und membership_roles) und Person/Team/Team-Rolle.
+// Der Tierarzt fehlt in der Team-Map und darf kein Team haben.
+$demoStations = [];
+foreach ($db->query(
+    "SELECT s.slug, s.name, s.code FROM stations s
+     JOIN tenants t ON t.id = s.tenant_id WHERE t.slug = 'demo-ev' ORDER BY s.slug"
+) as $row) {
+    $demoStations[$row['slug']] = [$row['name'], $row['code']];
+}
+if ($demoStations !== [
+    'demo-nebenstation' => ['Demo-Nebenstation', 'DEMO2'],
+    'demo-station' => ['Demo-Station', 'DEMO'],
+]) {
+    fwrite(STDERR, "Demo-Seed: Stationen falsch zugeordnet.\n");
+    exit(1);
+}
+$demoRoles = [];
+foreach ($db->query(
+    "SELECT u.email, m.role_key AS membership_role, mr.role_key AS role_key
+     FROM membership_roles mr
+     JOIN tenant_memberships m ON m.id = mr.membership_id
+     JOIN tenants t ON t.id = m.tenant_id
+     JOIN users u ON u.id = m.user_id
+     WHERE t.slug = 'demo-ev' AND u.email LIKE 'demo-%@example.invalid'
+     ORDER BY u.email"
+) as $row) {
+    $demoRoles[$row['email']] = [$row['membership_role'], $row['role_key']];
+}
+if ($demoRoles !== [
+    'demo-aussen@example.invalid' => ['aussenpaeppler', 'aussenpaeppler'],
+    'demo-innen@example.invalid' => ['innenpaeppler', 'innenpaeppler'],
+    'demo-labor@example.invalid' => ['labor', 'labor'],
+    'demo-leitung@example.invalid' => ['stationsleitung', 'stationsleitung'],
+    'demo-station@example.invalid' => ['stationspersonal', 'stationspersonal'],
+    'demo-tierarzt@example.invalid' => ['tierarzt', 'tierarzt'],
+]) {
+    fwrite(STDERR, "Demo-Seed: Rollen falsch zugeordnet.\n");
+    exit(1);
+}
+$demoTeamMembers = [];
+foreach ($db->query(
+    "SELECT u.email, te.name AS team_name, tm.team_role
+     FROM team_members tm
+     JOIN tenants t ON t.id = tm.tenant_id
+     JOIN teams te ON te.id = tm.team_id
+     JOIN tenant_memberships m ON m.id = tm.membership_id
+     JOIN users u ON u.id = m.user_id
+     WHERE t.slug = 'demo-ev' ORDER BY u.email"
+) as $row) {
+    $demoTeamMembers[$row['email']] = [$row['team_name'], $row['team_role']];
+}
+if ($demoTeamMembers !== [
+    'demo-aussen@example.invalid' => ['Demo-Team Pflege', 'deputy'],
+    'demo-innen@example.invalid' => ['Demo-Team Pflege', 'leader'],
+    'demo-labor@example.invalid' => ['Demo-Team Pflege', 'member'],
+    'demo-leitung@example.invalid' => ['Demo-Team Station', 'leader'],
+    'demo-station@example.invalid' => ['Demo-Team Station', 'member'],
+] || isset($demoTeamMembers['demo-tierarzt@example.invalid'])) {
+    fwrite(STDERR, "Demo-Seed: Team-Mitgliedschaften falsch zugeordnet.\n");
+    exit(1);
+}
+
 $email = 'bootstrap-ci@example.invalid';
 $password = 'bootstrap-ci-test-password';
 $name = 'Bootstrap CI';

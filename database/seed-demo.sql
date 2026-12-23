@@ -9,11 +9,17 @@
 -- sie existieren noch nicht und werden hier nicht vorweggenommen.
 INSERT INTO tenants (slug, name) VALUES ('demo-ev','Demo e.V.')
 ON DUPLICATE KEY UPDATE name=VALUES(name);
+-- stations hat zwei Unique-Keys: (tenant_id, slug) und (tenant_id, code).
+-- slug mit aktualisieren, damit auch eine Kollision nur ueber den Code
+-- (z. B. DEMO unter fremdem Slug) die Demo-Station wiederherstellt.
+-- Liegen Slug und Code dagegen auf zwei verschiedenen Zeilen, schlaegt
+-- das Update bewusst mit Duplicate-Key fehl, statt eine fremde Zeile zu
+-- kapern oder zu loeschen; dann im Demo-Mandanten manuell bereinigen.
 INSERT INTO stations (tenant_id, slug, name, code)
 SELECT id,'demo-station','Demo-Station','DEMO' FROM tenants WHERE slug='demo-ev'
 UNION ALL
 SELECT id,'demo-nebenstation','Demo-Nebenstation','DEMO2' FROM tenants WHERE slug='demo-ev'
-ON DUPLICATE KEY UPDATE name=VALUES(name), code=VALUES(code);
+ON DUPLICATE KEY UPDATE slug=VALUES(slug), name=VALUES(name), code=VALUES(code);
 
 -- Eine fiktive Person je Fachrolle (ohne Admin). Ein manuell gesetztes
 -- Passwort wird beim erneuten Seed nicht ueberschrieben.
