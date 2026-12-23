@@ -105,6 +105,81 @@ for (const jobName of ['deploy-pr']) {
   });
 
   if (jobName === 'deploy-pr') {
+    test('preview check is created only for the current same-repository PR head', () => {
+      const directory = mkdtempSync(join(tmpdir(), 'hogcare-preview-check-'));
+      try {
+        const output = join(directory, 'output');
+        const capture = join(directory, 'capture');
+        const sha = 'a'.repeat(64);
+        const env = {
+          ...process.env, GITHUB_REPOSITORY: 'outbreaker/hogcare', GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_RUN_ID: '123', GITHUB_OUTPUT: output, PR_NUMBER: '60', EXPECTED_HEAD_SHA: sha,
+          MOCK_PR: JSON.stringify({ state: 'open', head: { sha, repo: { full_name: 'outbreaker/hogcare' } } }),
+          CAPTURE: capture,
+        };
+        const mock = `gh() {
+  if [[ "$*" == *"/pulls/"* ]]; then printf '%s\\n' "$MOCK_PR"; return; fi
+  printf '%s\\n' "$@" > "$CAPTURE"
+  printf '42\\n'
+}\n`;
+        const run = (changes = {}) => {
+          writeFileSync(output, '');
+          rmSync(capture, { force: true });
+          return spawnSync('bash', ['-e', '-c', mock + script('Start preview PR check')], {
+            env: { ...env, ...changes }, encoding: 'utf8',
+          });
+        };
+        assert.equal(run().status, 0);
+        assert.equal(readFileSync(output, 'utf8'), `check_id=42\nhead_sha=${sha}\n`);
+        assert.match(readFileSync(capture, 'utf8'), /head_sha=a{64}[\s\S]*status=in_progress/);
+        assert.match(readFileSync(capture, 'utf8'), /https:\/\/hogcare\.test\.outbreaker\.org\/pr-60\//);
+        assert.equal(run({ EXPECTED_HEAD_SHA: '' }).status, 0, 'manual dispatch uses the current head');
+        for (const changes of [
+          { EXPECTED_HEAD_SHA: 'b'.repeat(64) },
+          { MOCK_PR: JSON.stringify({ state: 'closed', head: { sha, repo: { full_name: 'outbreaker/hogcare' } } }) },
+          { MOCK_PR: JSON.stringify({ state: 'open', head: { sha, repo: { full_name: 'fork/hogcare' } } }) },
+        ]) {
+          assert.equal(run(changes).status, 0);
+          assert.equal(readFileSync(output, 'utf8'), '');
+          assert.equal(existsSync(capture), false);
+        }
+        assert.notEqual(run({ PR_NUMBER: '60;bad' }).status, 0);
+        assert.equal(existsSync(capture), false);
+      } finally {
+        rmSync(directory, { recursive: true });
+      }
+    });
+
+    test('preview check reports verified success, failure, cancellation and skipped deployments', () => {
+      const directory = mkdtempSync(join(tmpdir(), 'hogcare-preview-result-'));
+      try {
+        const capture = join(directory, 'capture');
+        const env = {
+          ...process.env, GITHUB_REPOSITORY: 'outbreaker/hogcare', CHECK_ID: '42',
+          PR_NUMBER: '60', CAPTURE: capture,
+        };
+        const mock = 'gh() { printf "%s\\n" "$@" > "$CAPTURE"; }\n';
+        for (const [JOB_STATUS, VERIFY_OUTCOME, conclusion] of [
+          ['success', 'success', 'success'], ['failure', 'skipped', 'failure'],
+          ['cancelled', 'skipped', 'cancelled'], ['success', 'skipped', 'neutral'],
+        ]) {
+          const result = spawnSync('bash', ['-e', '-c', mock + script('Complete preview PR check')], {
+            env: { ...env, JOB_STATUS, VERIFY_OUTCOME }, encoding: 'utf8',
+          });
+          assert.equal(result.status, 0, result.stderr);
+          assert.ok(readFileSync(capture, 'utf8').includes(`conclusion=${conclusion}\n`));
+        }
+        assert.match(job, /checks: write/);
+        assert.match(job, /CHECK_HEAD: \$\{\{ steps\.preview-check\.outputs\.head_sha \}\}/);
+        assert.match(job, /run: test "\$CHECK_HEAD" = "\$RESOLVED_HEAD"/);
+        assert.match(job, /if: always\(\) && steps\.preview-check\.outputs\.check_id != ''/);
+        assert.ok(job.indexOf('Start preview PR check') < job.indexOf('Checkout trusted deployment tools'));
+        assert.ok(job.indexOf('Verify preview HTTP deployment') < job.indexOf('Complete preview PR check'));
+      } finally {
+        rmSync(directory, { recursive: true });
+      }
+    });
+
     test('preview FTP root diagnostic reports target presence without listing filenames', () => {
       const run = script('Inspect ');
       const env = {
