@@ -118,6 +118,7 @@ for (const jobName of ['deploy-pr']) {
           CAPTURE: capture,
         };
         const mock = `gh() {
+  [[ "\${MOCK_GH_FAILURE:-false}" == "true" ]] && return 1
   if [[ "$*" == *"/pulls/"* ]]; then printf '%s\\n' "$MOCK_PR"; return; fi
   printf '%s\\n' "$@" > "$CAPTURE"
   printf '42\\n'
@@ -145,6 +146,8 @@ for (const jobName of ['deploy-pr']) {
         }
         assert.notEqual(run({ PR_NUMBER: '60;bad' }).status, 0);
         assert.equal(existsSync(capture), false);
+        assert.notEqual(run({ MOCK_GH_FAILURE: 'true' }).status, 0);
+        assert.equal(readFileSync(output, 'utf8'), '');
       } finally {
         rmSync(directory, { recursive: true });
       }
@@ -167,11 +170,15 @@ for (const jobName of ['deploy-pr']) {
             env: { ...env, JOB_STATUS, VERIFY_OUTCOME }, encoding: 'utf8',
           });
           assert.equal(result.status, 0, result.stderr);
-          assert.ok(readFileSync(capture, 'utf8').includes(`conclusion=${conclusion}\n`));
+          const args = readFileSync(capture, 'utf8');
+          assert.match(args, /--method\nPATCH\nrepos\/outbreaker\/hogcare\/check-runs\/42/);
+          assert.ok(args.includes(`conclusion=${conclusion}\n`));
         }
         assert.match(job, /checks: write/);
+        assert.match(job, /persist-credentials: false/);
         assert.match(job, /CHECK_HEAD: \$\{\{ steps\.preview-check\.outputs\.head_sha \}\}/);
         assert.match(job, /run: test "\$CHECK_HEAD" = "\$RESOLVED_HEAD"/);
+        assert.match(job, /id: current-pr\n\s+if:.*steps\.preview-check\.outputs\.check_id != ''/);
         assert.match(job, /if: always\(\) && steps\.preview-check\.outputs\.check_id != ''/);
         assert.ok(job.indexOf('Start preview PR check') < job.indexOf('Checkout trusted deployment tools'));
         assert.ok(job.indexOf('Verify preview HTTP deployment') < job.indexOf('Complete preview PR check'));
