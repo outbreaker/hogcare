@@ -63,5 +63,6 @@ CREATE TABLE IF NOT EXISTS invitation_attempts (
   success TINYINT(1) NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_invitation_attempt_ip (ip_hash, success, created_at),
-  KEY idx_invitation_attempt_token (token_hash, success, created_at)
+  KEY idx_invitation_attempt_token (token_hash, success, created_at),
+  KEY idx_invitation_attempt_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

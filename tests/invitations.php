@@ -169,4 +169,74 @@ $joined = $db->prepare('SELECT COUNT(*) FROM team_members tm JOIN tenant_members
 $joined->execute([$result['userId']]);
 assertTrue((int)$joined->fetchColumn() === 1, 'teamzuordnung erfolgt');
 
+// Reaktivierung ersetzt alte Rechte: Bestand war in Verein 1 deaktiviert
+// und hatte dort Admin + Labor + Team; Einladung nur als Innenpaeppler
+// darf genau diese Rolle geben, nicht die alten zurueck.
+$bestandMembership = (int)$db->query('SELECT id FROM tenant_memberships WHERE tenant_id = 1 AND user_id = 5')->fetchColumn();
+$db->exec("UPDATE tenant_memberships SET is_active = 0, role_key = 'admin' WHERE id = $bestandMembership");
+$db->exec("INSERT OR IGNORE INTO membership_roles VALUES ($bestandMembership, 'admin')");
+$db->exec("INSERT OR IGNORE INTO team_members VALUES (1, 1, $bestandMembership, 'member')");
+$reactivateInvite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['innenpaeppler'], null);
+$result = hogcare_accept_invitation($db, $reactivateInvite['token'], '', '', 5, $ip);
+assertTrue(!$result['isNewUser'], 'reaktivierung bestand');
+$rolesNow = $db->query("SELECT role_key FROM membership_roles WHERE membership_id = $bestandMembership ORDER BY role_key")->fetchAll(PDO::FETCH_COLUMN);
+assertTrue($rolesNow === ['innenpaeppler'], 'reaktivierung nur Einladungsrollen, kein altes Admin/Labor');
+assertTrue($db->query("SELECT role_key FROM tenant_memberships WHERE id = $bestandMembership")->fetchColumn() === 'member', 'reaktivierung legacy role gesenkt');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM team_members WHERE membership_id = $bestandMembership")->fetchColumn() === 0, 'reaktivierung alte Teams entfernt');
+$auditMeta = (string)$db->query("SELECT metadata FROM audit_events WHERE event_type = 'invite.accepted' ORDER BY id DESC LIMIT 1")->fetchColumn();
+assertTrue(str_contains($auditMeta, '"reactivated":true') && str_contains($auditMeta, 'admin'), 'audit reaktivierung mit alten Rollen');
+// Aktive Mitgliedschaft: Einladungsrollen kommen hinzu (Vereinigung).
+$unionInvite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['labor'], null);
+hogcare_accept_invitation($db, $unionInvite['token'], '', '', 5, $ip);
+$rolesNow = $db->query("SELECT role_key FROM membership_roles WHERE membership_id = $bestandMembership ORDER BY role_key")->fetchAll(PDO::FETCH_COLUMN);
+assertTrue($rolesNow === ['innenpaeppler', 'labor'], 'aktive Mitgliedschaft Rollenvereinigung');
+
+// Einladende Berechtigung wird bei Vorschau/Annahme erneut geprueft:
+// Leitung laedt als Stationsleitung ein, wird dann demoted und
+// deaktiviert -> Link wirkt ungueltig bzw. 409, bleibt aber offen.
+$demoteInvite = hogcare_create_invitation($db, 2, 1, 'demote@example.invalid', ['stationsleitung'], null);
+$db->exec("DELETE FROM membership_roles WHERE membership_id = 2");
+$db->exec("INSERT INTO membership_roles VALUES (2, 'labor')");
+assertTrue(hogcare_invitation_preview($db, $demoteInvite['token']) === null, 'demoted einlader keine preview');
+expectInviteError(fn() => hogcare_accept_invitation($db, $demoteInvite['token'], 'Demote', 'sicheres-passwort-7', null, $ip), 409, 'demoted einlader annahme abgelehnt', 'invite_inviter_unauthorized');
+$db->exec("DELETE FROM membership_roles WHERE membership_id = 2");
+$db->exec("INSERT INTO membership_roles VALUES (2, 'stationsleitung')");
+$db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 2');
+assertTrue(hogcare_invitation_preview($db, $demoteInvite['token']) === null, 'deaktivierter einlader keine preview');
+expectInviteError(fn() => hogcare_accept_invitation($db, $demoteInvite['token'], 'Demote', 'sicheres-passwort-7', null, $ip), 409, 'deaktivierter einlader annahme abgelehnt', 'invite_inviter_unauthorized');
+$demoteRow = $db->query('SELECT accepted_at, revoked_at FROM invitations WHERE id = ' . (int)$demoteInvite['id'])->fetch();
+assertTrue($demoteRow['accepted_at'] === null && $demoteRow['revoked_at'] === null, 'einladung nach ablehnung offen');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'demote@example.invalid'")->fetchColumn() === 0, 'rollback kein konto bei einlader-409');
+// Berechtigung wiederhergestellt: derselbe Link geht durch.
+$db->exec('UPDATE tenant_memberships SET is_active = 1 WHERE id = 2');
+assertTrue(hogcare_invitation_preview($db, $demoteInvite['token']) !== null, 'preview nach wiederherstellung');
+$result = hogcare_accept_invitation($db, $demoteInvite['token'], 'Demote', 'sicheres-passwort-7', null, $ip);
+assertTrue($result['isNewUser'], 'annahme nach wiederherstellung');
+
+// Rate-Limit: 409 (Login noetig) bei gueltigem Token sperrt nicht aus.
+$rate409Invite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['tierarzt'], null);
+for ($i = 0; $i < 11; $i++) {
+    expectInviteError(fn() => hogcare_accept_invitation($db, $rate409Invite['token'], '', '', null, $ip), 409, '409 versuch zaehlt nicht', 'existing_user_login_required');
+}
+$failedForToken = $db->prepare('SELECT COUNT(*) FROM invitation_attempts WHERE token_hash = ? AND success = 0');
+$failedForToken->execute([hash('sha256', $rate409Invite['token'])]);
+assertTrue((int)$failedForToken->fetchColumn() === 0, 'keine fehlversuche durch 409');
+$result = hogcare_accept_invitation($db, $rate409Invite['token'], '', '', 5, $ip);
+assertTrue(!$result['isNewUser'], 'annahme nach 11x 409 ohne sperre');
+
+// Session-Rotation bei bestehendem Nutzer: alte Sitzung widerrufen,
+// neue Sitzung + neues CSRF-Token.
+$oldSessionToken = hogcare_token();
+$db->prepare('INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at) VALUES (5, ?, ?, ?, CURRENT_TIMESTAMP)')
+    ->execute([hogcare_token_hash($oldSessionToken), hogcare_token_hash(hogcare_csrf_token($oldSessionToken)), gmdate('Y-m-d H:i:s', time() + 86400)]);
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $oldSessionToken;
+$newCsrf = hogcare_rotate_session($db, 5);
+assertTrue($newCsrf !== hogcare_csrf_token($oldSessionToken), 'csrf rotiert');
+$oldRow = $db->prepare('SELECT revoked_at FROM auth_sessions WHERE token_hash = ?');
+$oldRow->execute([hogcare_token_hash($oldSessionToken)]);
+assertTrue($oldRow->fetchColumn() !== null, 'alte session widerrufen');
+assertTrue(hogcare_session_identity($db) === null, 'alte session ungueltig');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM auth_sessions WHERE user_id = 5 AND revoked_at IS NULL')->fetchColumn() === 1, 'genau eine neue aktive session');
+unset($_COOKIE[HOGCARE_SESSION_COOKIE]);
+
 echo "invitation tests ok\n";

@@ -111,8 +111,16 @@ export default function App() {
 
   useEffect(() => {
     if (!inviteToken) return;
+    // Token sofort aus der URL entfernen (Browser-Historie/Referer);
+    // er lebt nur noch im State dieser Seite. Vorschau per POST mit
+    // Token im Body, damit er nicht in Server-Access-Logs landet.
+    window.history.replaceState(null, '', window.location.pathname);
     setInviteLoading(true);
-    fetch(`api/invitation-accept.php?token=${encodeURIComponent(inviteToken)}`)
+    fetch('api/invitation-accept.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1' },
+      body: JSON.stringify({ action: 'preview', token: inviteToken }),
+    })
       .then(async r => {
         const data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data.error || 'Diese Einladung ist ungültig oder abgelaufen.');

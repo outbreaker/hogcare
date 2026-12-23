@@ -11,6 +11,9 @@ require_once __DIR__ . '/auth-lib.php';
  *   mit der eingeladenen E-Mail, Name/Passwort bleiben unveraendert.
  * - Cross-Tenant ist ausgeschlossen: Jede Abfrage ist an tenant_id
  *   gebunden, zusammengesetzte FKs erzwingen es zusaetzlich in der DB.
+ * - Bei Vorschau/Annahme wird die einladende Berechtigung erneut
+ *   geprueft; eine inaktive Mitgliedschaft wird nur mit den Rollen
+ *   der Einladung reaktiviert (alte Rollen/Teams werden ersetzt).
  */
 
 const HOGCARE_INVITE_DAYS = 7;
@@ -38,11 +41,12 @@ function hogcare_audit(PDO $db, int $tenantId, ?int $actorUserId, string $eventT
 }
 
 /** Mitgliedschaft + Rollen des Akteurs, wenn er einladen darf. */
-function hogcare_invite_actor(PDO $db, int $userId, int $tenantId): array {
+function hogcare_invite_actor(PDO $db, int $userId, int $tenantId, bool $forUpdate = false): array {
+    $lock = $forUpdate && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
     $stmt = $db->prepare(
         'SELECT m.id, m.role_key FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1' . $lock
     );
     $stmt->execute([$userId, $tenantId]);
     $membership = $stmt->fetch();
@@ -51,13 +55,53 @@ function hogcare_invite_actor(PDO $db, int $userId, int $tenantId): array {
     if (!$membership) {
         throw new HogcareInviteException('Dafür fehlt die Berechtigung.', 403);
     }
-    $roles = hogcare_membership_roles($db, (int)$membership['id'], (string)$membership['role_key']);
+    $roles = hogcare_membership_roles($db, (int)$membership['id'], $forUpdate);
     foreach ($roles as $role) {
         if (hogcare_role_can($role, 'members.invite')) {
             return ['membershipId' => (int)$membership['id'], 'roles' => $roles];
         }
     }
     throw new HogcareInviteException('Dafür fehlt die Berechtigung.', 403);
+}
+
+/**
+ * Darf die einladende Mitgliedschaft diese Einladung heute noch
+ * ausstellen? Bei Annahme/Vorschau erneut geprueft: Wer nach dem
+ * Erstellen deaktiviert oder demoted wurde, dessen Link (bis 7 Tage
+ * gueltig) darf keine Rollen mehr vergeben, die er selbst nicht mehr
+ * vergeben duerfte. Die Einladung bleibt offen; ein berechtigtes
+ * Mitglied kann sie widerrufen oder neu ausstellen.
+ */
+function hogcare_invite_inviter_authorized(PDO $db, int $tenantId, int $inviterMembershipId, array $roles, bool $forUpdate = false): bool {
+    $lock = $forUpdate && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $stmt = $db->prepare(
+        'SELECT m.role_key FROM tenant_memberships m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1' . $lock
+    );
+    $stmt->execute([$inviterMembershipId, $tenantId]);
+    $membership = $stmt->fetch();
+    if (!$membership) {
+        return false;
+    }
+    $inviterRoles = hogcare_membership_roles($db, $inviterMembershipId, $forUpdate);
+    $canInvite = false;
+    foreach ($inviterRoles as $role) {
+        if (hogcare_role_can($role, 'members.invite')) {
+            $canInvite = true;
+            break;
+        }
+    }
+    if (!$canInvite) {
+        return false;
+    }
+    $assignable = hogcare_invite_assignable_roles($inviterRoles);
+    foreach ($roles as $role) {
+        if (!in_array($role, $assignable, true)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /** Vergabebare Rollen: Admin alle, sonst nur die eigenen Rollen. */
@@ -72,7 +116,6 @@ function hogcare_invite_expiry_expression(PDO $db): string {
 }
 
 function hogcare_create_invitation(PDO $db, int $actorUserId, int $tenantId, string $email, array $roles, ?int $teamId): array {
-    $actor = hogcare_invite_actor($db, $actorUserId, $tenantId);
     $email = hogcare_normalize_email($email);
     if (!hogcare_valid_email($email)) {
         throw new HogcareInviteException('Bitte geben Sie eine gültige E-Mail-Adresse an.', 400);
@@ -86,20 +129,6 @@ function hogcare_create_invitation(PDO $db, int $actorUserId, int $tenantId, str
             throw new HogcareInviteException('Unbekannte Rolle.', 400);
         }
     }
-    $assignable = hogcare_invite_assignable_roles($actor['roles']);
-    foreach ($roles as $role) {
-        if (!in_array($role, $assignable, true)) {
-            throw new HogcareInviteException('Diese Rolle dürfen Sie nicht vergeben.', 403);
-        }
-    }
-    if ($teamId !== null) {
-        $team = $db->prepare('SELECT id FROM teams WHERE id = ? AND tenant_id = ? AND is_active = 1');
-        $team->execute([$teamId, $tenantId]);
-        if (!$team->fetch()) {
-            throw new HogcareInviteException('Das gewählte Team gibt es in diesem Verein nicht.', 400);
-        }
-    }
-
     $token = hogcare_token();
     $expires = time() + HOGCARE_INVITE_DAYS * 86400;
     $forUpdate = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
@@ -115,6 +144,24 @@ function hogcare_create_invitation(PDO $db, int $actorUserId, int $tenantId, str
         $tenantLock->execute([$tenantId]);
         if (!$tenantLock->fetch()) {
             throw new HogcareInviteException('Dafür fehlt die Berechtigung.', 403);
+        }
+        // Berechtigung und Team erst hier, in der Transaktion und mit
+        // Zeilensperren pruefen (Lock-Reihenfolge Verein -> Mitgliedschaft
+        // -> Einladungen, wie bei der Annahme): Ein paralleler
+        // Rollenentzug/Deaktivierung laeuft so nicht an der Pruefung vorbei.
+        $actor = hogcare_invite_actor($db, $actorUserId, $tenantId, true);
+        $assignable = hogcare_invite_assignable_roles($actor['roles']);
+        foreach ($roles as $role) {
+            if (!in_array($role, $assignable, true)) {
+                throw new HogcareInviteException('Diese Rolle dürfen Sie nicht vergeben.', 403);
+            }
+        }
+        if ($teamId !== null) {
+            $team = $db->prepare('SELECT id FROM teams WHERE id = ? AND tenant_id = ? AND is_active = 1');
+            $team->execute([$teamId, $tenantId]);
+            if (!$team->fetch()) {
+                throw new HogcareInviteException('Das gewählte Team gibt es in diesem Verein nicht.', 400);
+            }
         }
         // Offene aeltere Einladungen an dieselbe Adresse widerrufen, damit
         // immer nur ein gueltiger Link je Person und Verein existiert.
@@ -258,7 +305,7 @@ function hogcare_invitation_preview(PDO $db, string $token): ?array {
         return null;
     }
     $stmt = $db->prepare(
-        'SELECT i.id, i.email, i.expires_at, tn.name AS tenant_name, t.name AS team_name
+        'SELECT i.id, i.tenant_id, i.invited_by_membership_id, i.email, i.expires_at, tn.name AS tenant_name, t.name AS team_name
          FROM invitations i
          JOIN tenants tn ON tn.id = i.tenant_id
          LEFT JOIN teams t ON t.id = i.team_id AND t.tenant_id = i.tenant_id
@@ -276,6 +323,13 @@ function hogcare_invitation_preview(PDO $db, string $token): ?array {
         array_map('strval', $roleStmt->fetchAll(PDO::FETCH_COLUMN)),
         static fn(string $r): bool => isset(HOGCARE_ROLES[$r])
     ));
+    // Einladende Person inzwischen deaktiviert/demoted: Link wirkt wie
+    // ungueltig (Annahme prueft dasselbe noch einmal mit Sperren).
+    if ($roles === [] || !hogcare_invite_inviter_authorized(
+        $db, (int)$row['tenant_id'], (int)$row['invited_by_membership_id'], $roles
+    )) {
+        return null;
+    }
     return [
         'tenantName' => (string)$row['tenant_name'],
         'email' => (string)$row['email'],
@@ -314,6 +368,16 @@ function hogcare_finish_invitation_attempt(PDO $db, int $id): void {
 }
 
 /**
+ * Versuch nicht als Fehlversuch werten: Nur ein ungueltiger Token ist
+ * ein Rate-Limit-Fehlversuch. Wer den gueltigen Link besitzt, aber z. B.
+ * erst einloggen muss (409), darf die eingeladene Person nicht fuer
+ * 15 Minuten aussperren koennen.
+ */
+function hogcare_discard_invitation_attempt(PDO $db, int $id): void {
+    $db->prepare('DELETE FROM invitation_attempts WHERE id = ?')->execute([$id]);
+}
+
+/**
  * Annahme transaktional: Mitgliedschaft + Rollen (+ Team) und das
  * Einloesen des Tokens passieren gemeinsam oder gar nicht.
  * $sessionUserId ist der eingeloggte Nutzer oder null.
@@ -335,10 +399,25 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
     $isMysql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
     $forUpdate = $isMysql ? ' FOR UPDATE' : '';
     $ignore = $isMysql ? 'INSERT IGNORE' : 'INSERT OR IGNORE';
+    // Verein vorab (ohne Sperre) ermitteln, damit die Lock-Reihenfolge
+    // Verein -> Einladung -> Mitgliedschaft dieselbe ist wie beim
+    // Erstellen (Supersede) und kein Deadlock entsteht. Der Zustand
+    // der Einladung wird danach unter Sperre erneut geprueft.
+    $tenantStmt = $db->prepare('SELECT tenant_id FROM invitations WHERE token_hash = ? LIMIT 1');
+    $tenantStmt->execute([$tokenHash]);
+    $knownTenantId = $tenantStmt->fetchColumn();
+    if ($knownTenantId === false) {
+        throw $invalid();
+    }
     $db->beginTransaction();
     try {
+        $tenantLock = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $forUpdate);
+        $tenantLock->execute([(int)$knownTenantId]);
+        if (!$tenantLock->fetch()) {
+            throw $invalid();
+        }
         $stmt = $db->prepare(
-            'SELECT id, tenant_id, email, team_id, accepted_at, revoked_at,
+            'SELECT id, tenant_id, email, team_id, invited_by_membership_id, accepted_at, revoked_at,
                     CASE WHEN expires_at <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS is_expired
              FROM invitations WHERE token_hash = ? LIMIT 1' . $forUpdate
         );
@@ -359,6 +438,19 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
         ));
         if ($roles === []) {
             throw $invalid();
+        }
+        // Einladende Berechtigung erneut pruefen: Wurde die einladende
+        // Person seit dem Erstellen deaktiviert oder demoted, vergibt
+        // der Link keine Rollen mehr. Einladung bleibt offen (Rollback),
+        // ein berechtigtes Mitglied kann widerrufen/neu ausstellen.
+        if (!hogcare_invite_inviter_authorized(
+            $db, $tenantId, (int)$invitation['invited_by_membership_id'], $roles, true
+        )) {
+            throw new HogcareInviteException(
+                'Diese Einladung kann derzeit nicht angenommen werden. Bitte wenden Sie sich an den Verein, damit die Einladung geprüft wird.',
+                409,
+                'invite_inviter_unauthorized'
+            );
         }
 
         $userStmt = $db->prepare('SELECT id, is_active FROM users WHERE email = ? LIMIT 1' . $forUpdate);
@@ -413,16 +505,37 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
 
         $legacyRole = in_array('admin', $roles, true) ? 'admin' : 'member';
         $membershipStmt = $db->prepare(
-            'SELECT id, role_key FROM tenant_memberships WHERE tenant_id = ? AND user_id = ? LIMIT 1' . $forUpdate
+            'SELECT id, role_key, is_active FROM tenant_memberships WHERE tenant_id = ? AND user_id = ? LIMIT 1' . $forUpdate
         );
         $membershipStmt->execute([$tenantId, $userId]);
         $membership = $membershipStmt->fetch();
+        $reactivated = false;
+        $previousRoles = [];
         if ($membership) {
             $membershipId = (int)$membership['id'];
-            // Vorhandene Admin-Legacyrolle nie durch eine Einladung senken.
-            $keptRole = $legacyRole === 'admin' || (string)$membership['role_key'] === 'admin' ? 'admin' : 'member';
-            $db->prepare('UPDATE tenant_memberships SET is_active = 1, role_key = ? WHERE id = ?')
-                ->execute([$keptRole, $membershipId]);
+            if ((int)$membership['is_active'] !== 1) {
+                // Reaktivierung ersetzt die alten Rechte vollstaendig:
+                // Wer z. B. als Admin deaktiviert wurde und nur als
+                // einfaches Mitglied neu eingeladen wird, bekommt nicht
+                // seine alten Rollen/Teams zurueck, sondern genau die
+                // Rollen (und ggf. das Team) dieser Einladung.
+                $reactivated = true;
+                $previousRoles = hogcare_membership_roles(
+                    $db, $membershipId, true
+                );
+                $db->prepare('DELETE FROM membership_roles WHERE membership_id = ?')
+                    ->execute([$membershipId]);
+                $db->prepare('DELETE FROM team_members WHERE tenant_id = ? AND membership_id = ?')
+                    ->execute([$tenantId, $membershipId]);
+                $db->prepare('UPDATE tenant_memberships SET is_active = 1, role_key = ? WHERE id = ?')
+                    ->execute([$legacyRole, $membershipId]);
+            } else {
+                // Aktive Mitgliedschaft: Einladungsrollen kommen hinzu,
+                // vorhandene Admin-Legacyrolle wird nie gesenkt.
+                $keptRole = $legacyRole === 'admin' || (string)$membership['role_key'] === 'admin' ? 'admin' : 'member';
+                $db->prepare('UPDATE tenant_memberships SET is_active = 1, role_key = ? WHERE id = ?')
+                    ->execute([$keptRole, $membershipId]);
+            }
         } else {
             $db->prepare('INSERT INTO tenant_memberships (tenant_id, user_id, role_key, is_active) VALUES (?, ?, ?, 1)')
                 ->execute([$tenantId, $userId, $legacyRole]);
@@ -459,16 +572,25 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
 
         hogcare_audit($db, $tenantId, $userId, 'invite.accepted', 'invitation', $invitationId, [
             'roles' => $roles, 'teamId' => $teamJoined ? $teamId : null, 'existingUser' => !$isNewUser,
+            'reactivated' => $reactivated,
+            'previousRoles' => $reactivated ? $previousRoles : [],
         ]);
         $db->commit();
     } catch (HogcareInviteException $e) {
         if ($db->inTransaction()) { $db->rollBack(); }
+        // Nur ein ungueltiger Token zaehlt als Fehlversuch; 409-Faelle
+        // und Validierungsfehler bei gueltigem Link nicht (sonst kann
+        // ein Linkbesitzer die eingeladene Person aussperren).
+        if ($e->errorCode !== 'invite_invalid') {
+            hogcare_discard_invitation_attempt($db, $attemptId);
+        }
         throw $e;
     } catch (PDOException $e) {
         if ($db->inTransaction()) { $db->rollBack(); }
         // Parallele Annahme derselben E-Mail ueber einen zweiten Link:
         // das Konto existiert jetzt, also sicherer Login-Weg statt Fehler 500.
         if ((string)$e->getCode() === '23000') {
+            hogcare_discard_invitation_attempt($db, $attemptId);
             throw new HogcareInviteException(
                 'Für diese E-Mail-Adresse gibt es bereits ein Konto. Bitte melden Sie sich mit dieser E-Mail-Adresse an und öffnen Sie den Einladungslink danach erneut.',
                 409,

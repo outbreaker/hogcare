@@ -274,6 +274,22 @@ function hogcare_finish_login_attempt(PDO $db, int $id, bool $success): void {
     }
 }
 
+/**
+ * Sitzung rotieren (Rechtezuwachs, z. B. Einladungsannahme eines
+ * bestehenden Nutzers): alte Sitzung aus dem Cookie widerrufen und
+ * eine neue mit neuem CSRF-Token ausstellen.
+ */
+function hogcare_rotate_session(PDO $db, int $userId): string {
+    $oldToken = (string)($_COOKIE[HOGCARE_SESSION_COOKIE] ?? '');
+    if ($oldToken !== '' && strlen($oldToken) <= 200) {
+        $db->prepare(
+            'UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP
+             WHERE token_hash = ? AND user_id = ? AND revoked_at IS NULL'
+        )->execute([hogcare_token_hash($oldToken), $userId]);
+    }
+    return hogcare_start_session($db, $userId);
+}
+
 /** Neue Sitzung anlegen und Cookie setzen; gibt CSRF-Token zurueck. */
 function hogcare_start_session(PDO $db, int $userId): string {
     $token = hogcare_token();
