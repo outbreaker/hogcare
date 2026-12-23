@@ -132,6 +132,42 @@ function hogcare_deactivate_user(PDO $db, int $userId): int {
         throw $e;
     }
 }
+/**
+ * Session nur fuer einen weiterhin aktiven Nutzer anlegen (#21).
+ * Login prueft is_active vor dem langsamen password_verify; ohne diese
+ * atomare Pruefung beim Insert koennte eine Deaktivierung dazwischen
+ * laufen und die neue Session bliebe offen (und wuerde bei Reaktivierung
+ * ohne Token-Aufruf wieder gueltig). Die Sperre auf der users-Zeile
+ * serialisiert gegen hogcare_deactivate_user: entweder entsteht die
+ * Session vor dem Widerruf und wird mit widerrufen, oder die
+ * Deaktivierung war zuerst da und es entsteht keine Session.
+ * Rueckgabe false, wenn der Nutzer (inzwischen) deaktiviert ist.
+ */
+function hogcare_create_session(PDO $db, int $userId, string $token, int $expires): bool {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+        $stmt->execute([$userId]);
+        if ((int)$stmt->fetchColumn() !== 1) {
+            if ($ownTransaction) { $db->rollBack(); }
+            return false;
+        }
+        $expiryExpression = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? "datetime(?, 'unixepoch')"
+            : 'FROM_UNIXTIME(?)';
+        $db->prepare(
+            "INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at)
+             VALUES (?, ?, ?, $expiryExpression, CURRENT_TIMESTAMP)"
+        )->execute([$userId, hogcare_token_hash($token), hogcare_token_hash(hogcare_csrf_token($token)), $expires]);
+        if ($ownTransaction) { $db->commit(); }
+        return true;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
 function hogcare_current_session(PDO $db): ?array {
     $token = (string)($_COOKIE[HOGCARE_SESSION_COOKIE] ?? '');
     if ($token === '' || strlen($token) > 200) { return null; }

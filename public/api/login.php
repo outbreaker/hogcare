@@ -38,13 +38,11 @@ if (password_needs_rehash($hash, PASSWORD_ARGON2ID)) {
 $token = hogcare_token();
 $csrf = hogcare_csrf_token($token);
 $expires = time() + HOGCARE_SESSION_DAYS * 86400;
-$expiryExpression = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
-    ? "datetime(?, 'unixepoch')"
-    : 'FROM_UNIXTIME(?)';
-$db->prepare(
-    "INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at)
-     VALUES (?, ?, ?, $expiryExpression, CURRENT_TIMESTAMP)"
-)->execute([(int)$user['id'], hogcare_token_hash($token), hogcare_token_hash($csrf), $expires]);
+// Atomar gegen eine Deaktivierung waehrend password_verify (#21):
+// keine Session fuer einen inzwischen deaktivierten Nutzer.
+if (!hogcare_create_session($db, (int)$user['id'], $token, $expires)) {
+    hogcare_respond(['error' => 'E-Mail oder Passwort ist nicht korrekt.'], 401);
+}
 $db->prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([(int)$user['id']]);
 hogcare_finish_login_attempt($db, $attemptId, true);
 hogcare_set_session_cookie($token, $expires);

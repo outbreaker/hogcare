@@ -76,6 +76,20 @@ assertTrue(hogcare_deactivate_user($db, 1) === 1, 'deactivate revokes sessions a
 $db->exec('UPDATE users SET is_active = 1 WHERE id = 1');
 $_COOKIE[HOGCARE_SESSION_COOKIE] = $token3;
 assertTrue(hogcare_current_session($db) === null, 'deactivate/reactivate without token use stays revoked');
+// Session-Erstellung atomar gegen Deaktivierung (#21): aktiv geht,
+// deaktiviert entsteht keine Session, die Reaktivierung beleben koennte.
+$token4 = hogcare_token();
+assertTrue(hogcare_create_session($db, 1, $token4, time() + 86400), 'create session for active user');
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $token4;
+assertTrue(hogcare_current_session($db) !== null, 'created session accepted');
+assertTrue(hogcare_deactivate_user($db, 1) === 1, 'deactivate revokes created session');
+$token5 = hogcare_token();
+assertTrue(!hogcare_create_session($db, 1, $token5, time() + 86400), 'no session for deactivated user');
+$stmt = $db->prepare('SELECT COUNT(*) FROM auth_sessions WHERE token_hash = ?');
+$stmt->execute([hogcare_token_hash($token5)]);
+assertTrue((int)$stmt->fetchColumn() === 0, 'deactivated login leaves no session row');
+$db->exec('UPDATE users SET is_active = 1 WHERE id = 1');
+assertTrue(hogcare_current_session($db) === null, 'reactivation does not revive created session');
 // Throttle after five failures for the same email/IP pair.
 $emailHash = hash('sha256', 'demo@example.invalid');
 $ipHash = hash('sha256', '127.0.0.1');
