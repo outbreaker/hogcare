@@ -1,8 +1,23 @@
 name: Deploy trusted PR preview
 on:
-  workflow_run:
-    workflows: ["CI and deployment"]
-    types: [completed]
+  workflow_call:
+    secrets:
+      GH_TOKEN:
+        required: true
+      DB_DATABASE:
+        required: true
+      DB_HOST:
+        required: true
+      DB_PASSWORD:
+        required: true
+      DB_USER:
+        required: true
+      FTP_HOST:
+        required: true
+      FTP_PASSWORD:
+        required: true
+      FTP_USER:
+        required: true
   workflow_dispatch:
     inputs:
       pr_number:
@@ -15,12 +30,11 @@ permissions:
   pull-requests: read
 jobs:
   deploy-pr:
+    name: Preview-Deploy
     if: >-
-      (github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.pull_requests[0].number > 0) ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.fork == false) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     permissions:
       actions: read
@@ -36,7 +50,7 @@ jobs:
     env:
       FTP_HOST: ${{ secrets.FTP_HOST }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_TARGET_DIR: ${{ vars.FTP_TARGET_DIR }}
       FTP_USER: ${{ secrets.FTP_USER }}
       HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
       LFTP_SETTINGS: >-
@@ -50,9 +64,9 @@ jobs:
       - name: Start preview PR check
         id: preview-check
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number }}
-          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "Ungültige PR-Nummer." >&2; exit 1; }
           pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
@@ -72,15 +86,15 @@ jobs:
           [[ "$check_id" =~ ^[1-9][0-9]*$ ]] || { echo "Preview-Check konnte nicht erstellt werden." >&2; exit 1; }
           echo "check_id=$check_id" >> "$GITHUB_OUTPUT"
           echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
-      - name: Checkout trusted deployment tools
+      - name: Checkout PR deployment tools
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
           persist-credentials: false
       - name: Resolve current PR and successful CI artifact
         id: preview-inputs
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: bash scripts/resolve-preview-run.sh
       - name: Match preview check to resolved PR head
         if: steps.preview-inputs.outputs.ready == 'true' && steps.preview-check.outputs.check_id != ''
@@ -94,7 +108,7 @@ jobs:
         env:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Validate preview deployment configuration
         id: configuration
@@ -114,12 +128,11 @@ jobs:
             || { echo "Environment-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
           test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
             || { echo "Datenbank-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
-          if [[ "$FTP_TARGET_DIR" != /* ||
-                "$FTP_TARGET_DIR" == "/" ||
+          if [[ "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
                 "$FTP_TARGET_DIR" == */ ||
                 "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ]]; then
-            echo "FTP_TARGET_DIR muss ein sicherer absoluter Unterpfad sein." >&2
+            echo "FTP_TARGET_DIR muss ein sicherer Unterpfad ohne abschließenden Slash sein." >&2
             exit 1
           fi
           IFS='/' read -r -a path_components <<< "$FTP_TARGET_DIR"
@@ -139,13 +152,13 @@ jobs:
         env:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: bash scripts/check-pr-migration-approval.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Download package from completed CI run
         if: steps.configuration.outputs.enabled == 'true'
         uses: actions/download-artifact@v4
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.GH_TOKEN }}
           run-id: ${{ steps.preview-inputs.outputs.run_id }}
           name: hogcare-pr-${{ steps.preview-inputs.outputs.pr_number }}-${{ steps.preview-inputs.outputs.run_id }}-${{ steps.preview-inputs.outputs.run_attempt }}
           path: dist-package
@@ -156,7 +169,7 @@ jobs:
         if: steps.configuration.outputs.enabled == 'true'
         uses: actions/download-artifact@v4
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.GH_TOKEN }}
           run-id: ${{ steps.preview-inputs.outputs.run_id }}
           name: hogcare-pr-migrations-${{ steps.preview-inputs.outputs.pr_number }}-${{ steps.preview-inputs.outputs.run_id }}-${{ steps.preview-inputs.outputs.run_attempt }}
           path: migration-input
@@ -166,31 +179,15 @@ jobs:
       - name: Install FTPS client
         if: steps.configuration.outputs.enabled == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-      - name: Inspect preview FTP root
-        if: steps.configuration.outputs.enabled == 'true'
-        timeout-minutes: 2
-        run: |
-          entries=$(lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            cd /;
-            cls -1a;
-            bye")
-          target="${FTP_TARGET_DIR#/}"
-          first_component="${target%%/*}"
-          if grep -Fxq -- "$first_component" <<< "$entries"; then
-            echo "FTP-Wurzel erreichbar; erste Zielpfad-Komponente im Listing vorhanden."
-          else
-            echo "FTP-Wurzel erreichbar; erste Zielpfad-Komponente im Listing nicht gefunden."
-          fi
       - name: Check preview FTPS connection and target directory
         if: steps.configuration.outputs.enabled == 'true'
         timeout-minutes: 2
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            pwd;
-            ls;
-            cd \"$FTP_TARGET_DIR\" || mkdir -p \"$FTP_TARGET_DIR\";
-            cd \"$FTP_TARGET_DIR\";
-            ls;
+            set cmd:fail-exit no;
+            mkdir -p $FTP_TARGET_DIR;
+            set cmd:fail-exit yes;
+            cd $FTP_TARGET_DIR;
             echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
             cls -1 > /dev/null;
             echo FTPS-Datenkanal erfolgreich;
@@ -205,7 +202,7 @@ jobs:
         env:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Recheck approval immediately before migration
         id: approval-before-migrate
@@ -213,11 +210,11 @@ jobs:
         env:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: bash scripts/check-pr-migration-approval.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Apply preview database migrations
         id: migrate-preview
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && (github.event_name == 'workflow_run' || steps.approval-before-migrate.outcome == 'success')
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && (github.event_name == 'pull_request' || steps.approval-before-migrate.outcome == 'success')
         env:
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_HOST: ${{ secrets.DB_HOST }}
@@ -231,7 +228,7 @@ jobs:
         env:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: bash scripts/check-current-pr.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Deploy preview via FTPS
         id: deploy-preview
@@ -240,7 +237,7 @@ jobs:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            mirror -R --overwrite --delete dist-package \"$FTP_TARGET_DIR/pr-$PR_NUMBER\";
+            mirror -R --overwrite --delete dist-package $FTP_TARGET_DIR/pr-$PR_NUMBER;
             bye"
       - name: Verify preview HTTP deployment
         id: verify-preview
@@ -256,9 +253,9 @@ jobs:
       - name: Complete preview PR check
         if: always() && steps.preview-check.outputs.check_id != ''
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
           CHECK_ID: ${{ steps.preview-check.outputs.check_id }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
           JOB_STATUS: ${{ job.status }}
           VERIFY_OUTCOME: ${{ steps.verify-preview.outcome }}
         run: |

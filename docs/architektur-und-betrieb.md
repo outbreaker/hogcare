@@ -26,9 +26,10 @@
   Frontend-Build.
 - `build-pr`: PR-Paket nur für PRs aus dem eigenen Repository bauen;
   Fork-PRs erhalten keine Deploy-Secrets.
-- `deploy-pr`: separates, default-branch-kontrolliertes `workflow_run` nach
-  erfolgreichem CI-Lauf; lädt nur dessen PR-Artefakt und deployt per FTPS
-  für same-repository PRs automatisch nach
+- `deploy-pr`: lokales reusable Workflow, das der PR-CI-Workflow nach
+  erfolgreicher Validierung und Paket-Erstellung aus derselben PR-Version
+  aufruft; lädt nur die Artefakte dieses Laufs und deployt per FTPS für
+  same-repository PRs automatisch nach
   `hogcare.test.outbreaker.org/pr-<nr>/`, wenn
   `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist.
 - `deploy`: Main-Deploy verwendet Environment `prod`, läuft nur bei Push auf

@@ -63,6 +63,28 @@ jobs:
           name: hogcare-pr-migrations-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: database/migrations/*.sql
           if-no-files-found: error
+  preview:
+    name: Preview-Deploy
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.fork == false
+    needs: [validate, build-pr]
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/deploy-pr.yml
+    secrets:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DB_DATABASE: ${{ secrets.DB_DATABASE }}
+      DB_HOST: ${{ secrets.DB_HOST }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      DB_USER: ${{ secrets.DB_USER }}
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_USER: ${{ secrets.FTP_USER }}
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
@@ -78,7 +100,7 @@ jobs:
     env:
       FTP_HOST: ${{ secrets.FTP_HOST }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_TARGET_DIR: ${{ vars.FTP_TARGET_DIR }}
       FTP_USER: ${{ secrets.FTP_USER }}
       HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
       LFTP_SETTINGS: >-
@@ -108,12 +130,11 @@ jobs:
             || { echo "Environment-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
           test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
             || { echo "Datenbank-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
-          if [[ "$FTP_TARGET_DIR" != /* ||
-                "$FTP_TARGET_DIR" == "/" ||
+          if [[ "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
                 "$FTP_TARGET_DIR" == */ ||
                 "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ]]; then
-            echo "FTP_TARGET_DIR muss ein kanonischer absoluter Unterpfad ohne abschließenden Slash sein." >&2
+            echo "FTP_TARGET_DIR muss ein kanonischer Unterpfad ohne abschließenden Slash sein." >&2
             exit 1
           fi
           IFS='/' read -r -a path_components <<< "$FTP_TARGET_DIR"
@@ -141,8 +162,10 @@ jobs:
         timeout-minutes: 2
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            pwd;
-            cd \"$FTP_TARGET_DIR\";
+            set cmd:fail-exit no;
+            mkdir -p $FTP_TARGET_DIR;
+            set cmd:fail-exit yes;
+            cd $FTP_TARGET_DIR;
             cls -1 > /dev/null;
             bye"
       - name: Reject non-allowlisted files already in production document root
@@ -150,7 +173,7 @@ jobs:
         timeout-minutes: 2
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            find -f \"$FTP_TARGET_DIR\";
+            find -f $FTP_TARGET_DIR;
             bye" | bash scripts/check-remote-files.sh "$FTP_TARGET_DIR"
       - name: Recheck main is current before upload
         id: current-main
@@ -182,7 +205,7 @@ jobs:
         if: steps.configuration.outputs.enabled == 'true' && steps.migrate-main.outcome == 'success' && steps.current-main-before-upload.outputs.current == 'true'
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            mirror -R --overwrite dist-package \"$FTP_TARGET_DIR\";
+            mirror -R --overwrite dist-package $FTP_TARGET_DIR;
             bye"
       - name: Verify production deployment
         if: steps.deploy-main.outcome == 'success'
