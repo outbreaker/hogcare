@@ -131,9 +131,6 @@ jobs:
             || { echo "Environment-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
           test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
             || { echo "Datenbank-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
-          if [[ "$FTP_TARGET_DIR" != /* ]]; then
-            FTP_TARGET_DIR="/$FTP_TARGET_DIR"
-          fi
           if [[ "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
                 "$FTP_TARGET_DIR" == */ ||
@@ -148,7 +145,6 @@ jobs:
               exit 1
             fi
           done
-          echo "FTP_TARGET_DIR=$FTP_TARGET_DIR" >> "$GITHUB_ENV"
           echo "enabled=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         if: steps.configuration.outputs.enabled == 'true'
@@ -172,6 +168,7 @@ jobs:
             mkdir -p \"$FTP_TARGET_DIR\";
             set cmd:fail-exit yes;
             cd \"$FTP_TARGET_DIR\";
+            pwd;
             cls -1 > /dev/null;
             bye"
       - name: Reject non-allowlisted files already in production document root

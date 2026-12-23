@@ -42,14 +42,14 @@ for (const jobName of ['deploy-pr']) {
         FTP_TARGET_DIR: '/preview', PR_NUMBER: '60', HOGCARE_DEPLOY_ENABLED: 'true',
         GITHUB_OUTPUT: output, GITHUB_ENV: environment,
       };
-      for (const [changes, status, expected, expectedEnvironment] of [
-        [{}, 0, 'enabled=true\n', 'FTP_TARGET_DIR=/preview\n'],
-        [{ FTP_TARGET_DIR: 'hogcare.test' }, 0, 'enabled=true\n', 'FTP_TARGET_DIR=/hogcare.test\n'],
-        [{ HOGCARE_DEPLOY_ENABLED: 'false' }, 0, '', ''],
-        [{ DB_PASSWORD: '' }, 1, '', ''],
-        [{ FTP_PASSWORD: '' }, 1, '', ''],
+      for (const [changes, status, expected] of [
+        [{}, 0, 'enabled=true\n'],
+        [{ FTP_TARGET_DIR: 'hogcare.test' }, 0, 'enabled=true\n'],
+        [{ HOGCARE_DEPLOY_ENABLED: 'false' }, 0, ''],
+        [{ DB_PASSWORD: '' }, 1, ''],
+        [{ FTP_PASSWORD: '' }, 1, ''],
         ...['/', '/./', '//', '/pr-60//', '/./pr-60', '/preview/'].map((FTP_TARGET_DIR) => [
-          { FTP_TARGET_DIR }, 1, '', '',
+          { FTP_TARGET_DIR }, 1, '',
         ]),
       ]) {
         writeFileSync(output, '');
@@ -59,7 +59,7 @@ for (const jobName of ['deploy-pr']) {
         });
         assert.equal(result.status, status, result.stderr);
         assert.equal(readFileSync(output, 'utf8'), expected);
-        assert.equal(readFileSync(environment, 'utf8'), expectedEnvironment);
+        assert.equal(readFileSync(environment, 'utf8'), '');
       }
     } finally {
       rmSync(directory, { recursive: true });
@@ -432,7 +432,7 @@ test('production FTPS target check creates missing directory and fails on later 
   const result = spawnSync('bash', ['-e', '-c', mock + run], { env, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const commands = readFileSync(capture, 'utf8').split('\0')[4];
-  assert.match(commands, /pwd;\s*set cmd:fail-exit no;\s*mkdir -p "\/production";\s*set cmd:fail-exit yes;\s*cd "\/production";\s*cls -1 > \/dev\/null;/);
+  assert.match(commands, /pwd;\s*set cmd:fail-exit no;\s*mkdir -p "\/production";\s*set cmd:fail-exit yes;\s*cd "\/production";\s*pwd;\s*cls -1 > \/dev\/null;/);
   const failure = spawnSync('bash', ['-e', '-c', mock + run], {
     env: { ...env, LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
   });
@@ -463,7 +463,7 @@ test('production config normalizes relative target and enables with prod toggle'
     const enabled = spawnSync('bash', ['-e', '-c', run], { env, encoding: 'utf8' });
     assert.equal(enabled.status, 0, enabled.stderr);
     assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
-    assert.equal(readFileSync(environment, 'utf8'), 'FTP_TARGET_DIR=/production\n');
+    assert.equal(readFileSync(environment, 'utf8'), '');
     writeFileSync(output, '');
     writeFileSync(environment, '');
     const relative = spawnSync('bash', ['-e', '-c', run], {
@@ -471,7 +471,7 @@ test('production config normalizes relative target and enables with prod toggle'
     });
     assert.equal(relative.status, 0, relative.stderr);
     assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
-    assert.equal(readFileSync(environment, 'utf8'), 'FTP_TARGET_DIR=/hogcare.test\n');
+    assert.equal(readFileSync(environment, 'utf8'), '');
     writeFileSync(output, '');
     writeFileSync(environment, '');
     const missingDbSecret = spawnSync('bash', ['-e', '-c', run], {
@@ -755,10 +755,11 @@ test('production deploy skips stale main heads and fails closed on API errors', 
 
 test('FTP_TARGET_DIR docs require no trailing slash and owner dev validation', () => {
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
-  assert.match(setup, /abschließender Slash sind unzulässig/);
+  assert.match(setup, /Workflow verwendet den Secret-Wert exakt wie angegeben/);
   assert.match(setup, /outbreaker prüft.*Environment `dev`/);
-  assert.match(setup, /`hogcare\.test` wird beispielsweise zu `\/hogcare\.test` normalisiert/);
+  assert.match(setup, /`hogcare\.test` wird exakt als `hogcare\.test` verwendet/);
   assert.match(setup, /protokollieren das Upload-Ziel/);
+  assert.match(setup, /Arbeitsverzeichnis \(`pwd`\)/);
 });
 
 test('workflow changes require the repository owner as code owner', () => {
@@ -795,7 +796,7 @@ lftp() { printf '%s\\n' "$*" > "$LFTP_CAPTURE"; }
   const command = readFileSync(capture, 'utf8');
   assert.match(command, /net:timeout 20/);
   assert.match(command, /net:max-retries 1/);
-  assert.match(command, /cd "\/hogcare\.test"; rm -rf "pr-60"/);
+  assert.match(command, /cd "hogcare\.test"; pwd; rm -rf "pr-60"/);
   assert.match(cleanup, /timeout-minutes: 5/);
 });
 

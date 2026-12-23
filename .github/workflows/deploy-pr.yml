@@ -130,9 +130,6 @@ jobs:
             || { echo "Environment-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
           test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
             || { echo "Datenbank-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
-          if [[ "$FTP_TARGET_DIR" != /* ]]; then
-            FTP_TARGET_DIR="/$FTP_TARGET_DIR"
-          fi
           if [[ "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
                 "$FTP_TARGET_DIR" == */ ||
@@ -147,7 +144,6 @@ jobs:
               exit 1
             fi
           done
-          echo "FTP_TARGET_DIR=$FTP_TARGET_DIR" >> "$GITHUB_ENV"
           if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
             echo "Ungültige PR-Nummer" >&2
             exit 1
