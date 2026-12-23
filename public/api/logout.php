@@ -12,7 +12,17 @@ if ($session === null) {
     hogcare_respond(['error' => 'Bitte melden Sie sich an.'], 401);
 }
 hogcare_require_csrf($session);
-$db->prepare('UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?')
-    ->execute([$session['sessionId']]);
+// Audit und Widerruf atomar: schlaegt das Audit fehl, bleibt die
+// Sitzung bestehen und der Logout ist wiederholbar.
+try {
+    $db->beginTransaction();
+    hogcare_audit_log($db, null, (int)$session['user']['id'], 'auth.logout', 'auth_session', $session['sessionId']);
+    $db->prepare('UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?')
+        ->execute([$session['sessionId']]);
+    $db->commit();
+} catch (Throwable) {
+    if ($db->inTransaction()) { $db->rollBack(); }
+    hogcare_respond(['error' => 'Abmeldung ist gerade nicht möglich. Bitte versuchen Sie es erneut.'], 500);
+}
 hogcare_clear_session_cookie();
 hogcare_respond(['ok' => true]);
