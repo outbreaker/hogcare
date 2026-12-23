@@ -105,8 +105,9 @@ for (const jobName of ['deploy-pr']) {
   });
 
   test(`${jobName}: lftp accepts existing and missing target directories`, {
-    skip: spawnSync('lftp', ['--version']).error ? 'lftp not installed' : false,
+    skip: !process.env.CI && spawnSync('lftp', ['--version']).error ? 'lftp not installed' : false,
   }, () => {
+    assert.ifError(spawnSync('lftp', ['--version']).error);
     const directory = mkdtempSync(join(tmpdir(), 'hogcare-lftp-'));
     try {
       const capture = join(directory, 'arguments');
