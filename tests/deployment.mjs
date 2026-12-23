@@ -87,8 +87,8 @@ for (const jobName of ['deploy-pr']) {
           assert.ok(commands.includes(`set ${setting}${setting.startsWith('net:') ? ';' : ' yes;'}`));
         }
         if (prefix === 'Check preview FTPS') {
-          assert.match(commands, /pwd;\s*ls;\s*set cmd:fail-exit no;\s*cd "\/preview" \|\| mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";\s*ls;/);
-          assert.match(commands, /set cmd:fail-exit no;\s*cd "\/preview" \|\| mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";/);
+          assert.match(commands, /pwd;\s*ls;\s*mkdir -p "\/preview";\s*cd "\/preview";\s*ls;/);
+          assert.match(commands, /set cmd:fail-exit yes;[\s\S]*mkdir -p "\/preview";\s*cd "\/preview";/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
         } else {
@@ -120,7 +120,7 @@ for (const jobName of ['deploy-pr']) {
       const result = spawnSync('bash', ['-e', '-c', mock + script('Check preview FTPS')], { env, encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
       const commands = readFileSync(capture, 'utf8').split('\0')[4];
-      const directoryCommands = commands.match(/set cmd:fail-exit no;\s*cd "\/preview" \|\| mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";/)?.[0];
+      const directoryCommands = commands.match(/mkdir -p "\/preview";\s*cd "\/preview";/)?.[0];
       assert.ok(directoryCommands);
       const existing = join(directory, 'existing');
       const missing = join(directory, 'missing', 'nested');
@@ -352,9 +352,10 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /steps\.deploy-main\.outcome == 'success'/);
   assert.match(job, /verify-deployment\.sh/);
   const ftpsCheck = job.match(/^      - name: Check production FTPS connection and target directory\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1] ?? '';
-  assert.ok(ftpsCheck.includes('set cmd:fail-exit no;'));
-  assert.ok(ftpsCheck.includes('cd \\"$FTP_TARGET_DIR\\" || mkdir -p \\"$FTP_TARGET_DIR\\";'));
-  assert.ok(ftpsCheck.includes('set cmd:fail-exit yes;'));
+  assert.ok(ftpsCheck.includes('mkdir -p \\"$FTP_TARGET_DIR\\";'));
+  assert.ok(ftpsCheck.includes('cd \\"$FTP_TARGET_DIR\\";'));
+  assert.doesNotMatch(ftpsCheck, /set cmd:fail-exit no/);
+  assert.equal(ftpsCheck.includes('||'), false);
   assert.match(previewWorkflow, /workflow_call:/);
   assert.match(previewWorkflow, /workflow_call:\n    secrets:\n      GH_TOKEN:\n        required: true/);
   assert.doesNotMatch(previewWorkflow, /workflow_call:[\s\S]*?GITHUB_TOKEN:/);
@@ -426,7 +427,7 @@ test('production FTPS target check creates missing directory and fails on later 
   const result = spawnSync('bash', ['-e', '-c', mock + run], { env, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const commands = readFileSync(capture, 'utf8').split('\0')[4];
-  assert.match(commands, /pwd;\s*set cmd:fail-exit no;\s*cd "\/production" \|\| mkdir -p "\/production";\s*set cmd:fail-exit yes;\s*cd "\/production";\s*cls -1 > \/dev\/null;/);
+  assert.match(commands, /pwd;\s*mkdir -p "\/production";\s*cd "\/production";\s*cls -1 > \/dev\/null;/);
   const failure = spawnSync('bash', ['-e', '-c', mock + run], {
     env: { ...env, LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
   });
