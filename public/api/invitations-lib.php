@@ -260,10 +260,20 @@ function hogcare_list_invitations(PDO $db, int $actorUserId, int $tenantId): arr
 }
 
 function hogcare_revoke_invitation(PDO $db, int $actorUserId, int $tenantId, int $invitationId): void {
-    hogcare_invite_actor($db, $actorUserId, $tenantId);
     $forUpdate = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
     $db->beginTransaction();
     try {
+        // Berechtigung erst in der Transaktion und mit Zeilensperren
+        // pruefen (Lock-Reihenfolge Verein -> Mitgliedschaft ->
+        // Einladung, wie beim Erstellen): Eine Pruefung vor der
+        // Transaktion koennte mit veralteten Berechtigungen widerrufen,
+        // wenn Rolle/Mitgliedschaft parallel entzogen wird.
+        $tenantLock = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $forUpdate);
+        $tenantLock->execute([$tenantId]);
+        if (!$tenantLock->fetch()) {
+            throw new HogcareInviteException('Dafür fehlt die Berechtigung.', 403);
+        }
+        hogcare_invite_actor($db, $actorUserId, $tenantId, true);
         $stmt = $db->prepare(
             'SELECT id, accepted_at, revoked_at,
                     CASE WHEN expires_at <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS is_expired

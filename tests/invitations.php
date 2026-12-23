@@ -117,6 +117,12 @@ hogcare_revoke_invitation($db, 1, 1, (int)$otherInvite['id']);
 assertTrue(hogcare_invitation_preview($db, $otherInvite['token']) === null, 'widerrufen keine preview');
 expectInviteError(fn() => hogcare_accept_invitation($db, $otherInvite['token'], 'Frisch', 'sicheres-passwort-3', null, $ip), 400, 'widerrufen nicht annehmbar', 'invite_invalid');
 expectInviteError(fn() => hogcare_revoke_invitation($db, 1, 1, (int)$otherInvite['id']), 409, 'doppelter widerruf');
+// Akteur ohne members.invite (Labor) darf nicht widerrufen; die
+// Berechtigungspruefung laeuft in der Widerruf-Transaktion.
+$laborInvite = hogcare_create_invitation($db, 1, 1, 'labor-widerruf@example.invalid', ['labor'], null);
+expectInviteError(fn() => hogcare_revoke_invitation($db, 3, 1, (int)$laborInvite['id']), 403, 'labor darf nicht widerrufen');
+assertTrue(hogcare_invitation_preview($db, $laborInvite['token']) !== null, 'einladung nach unerlaubtem widerruf offen');
+hogcare_revoke_invitation($db, 1, 1, (int)$laborInvite['id']);
 $expired = hogcare_create_invitation($db, 1, 1, 'alt@example.invalid', ['labor'], null);
 $db->exec("UPDATE invitations SET expires_at = datetime('now', '-1 day') WHERE id = " . (int)$expired['id']);
 assertTrue(hogcare_invitation_preview($db, $expired['token']) === null, 'abgelaufen keine preview');
