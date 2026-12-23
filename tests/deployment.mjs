@@ -850,5 +850,5 @@ test('deployment documentation states production and shared-preview rollback lim
   assert.match(setup, /keinen automatischen Produktions-Code- oder Datenbank-Rollback/);
   assert.match(setup, /Cleanup entfernt nur dessen.*gemeinsame Test-DB und das gemeinsame Test-Storage werden nicht automatisch zurückgedreht/);
   assert.match(setup, /Issue #11 bleibt offen/);
-  assert.match(setup, /Workflow-Änderungen aus genau diesem PR-Branch ausgeführt/);
+  assert.match(setup, /Verifikation läuft über Issue #67/);
 });
