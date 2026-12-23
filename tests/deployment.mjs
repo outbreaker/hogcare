@@ -87,7 +87,7 @@ for (const jobName of ['deploy-pr']) {
           assert.ok(commands.includes(`set ${setting}${setting.startsWith('net:') ? ';' : ' yes;'}`));
         }
         if (prefix === 'Check preview FTPS') {
-          assert.match(commands, /pwd;\s*ls;\s*mkdir -p "\/preview";\s*cd "\/preview";\s*ls;/);
+          assert.match(commands, /pwd;\s*ls;\s*cd "\/preview" \|\| mkdir -p "\/preview";\s*cd "\/preview";\s*ls;/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
         } else {
@@ -99,6 +99,37 @@ for (const jobName of ['deploy-pr']) {
         assert.equal(failure.status, 7);
         assert.doesNotMatch(failure.stdout, /Preview: https:/);
       }
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
+  });
+
+  test(`${jobName}: lftp accepts existing and missing target directories`, {
+    skip: spawnSync('lftp', ['--version']).error ? 'lftp not installed' : false,
+  }, () => {
+    const directory = mkdtempSync(join(tmpdir(), 'hogcare-lftp-'));
+    try {
+      const capture = join(directory, 'arguments');
+      const env = {
+        ...process.env, FTP_HOST: 'ftp.invalid', FTP_USER: 'demo', FTP_PASSWORD: 'test-only',
+        FTP_TARGET_DIR: '/preview', LFTP_SETTINGS: settings, LFTP_CAPTURE: capture,
+      };
+      const mock = 'lftp() { printf "%s\\0" "$@" > "$LFTP_CAPTURE"; }\n';
+      const result = spawnSync('bash', ['-e', '-c', mock + script('Check preview FTPS')], { env, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      const commands = readFileSync(capture, 'utf8').split('\0')[4];
+      const directoryCommands = commands.match(/cd "\/preview" \|\| mkdir -p "\/preview";\s*cd "\/preview";/)?.[0];
+      assert.ok(directoryCommands);
+      const existing = join(directory, 'existing');
+      const missing = join(directory, 'missing', 'nested');
+      const blocked = join(directory, 'file', 'nested');
+      mkdirSync(existing);
+      writeFileSync(join(directory, 'file'), '');
+      for (const [target, status] of [[existing, 0], [missing, 0], [blocked, 1]]) {
+        const check = spawnSync('lftp', ['-e', `${settings} ${directoryCommands.replaceAll('/preview', target).replace(/\s*\n\s*/g, ' ')} bye`, 'file:///'], { encoding: 'utf8' });
+        assert.equal(check.status, status, `${target}: ${check.stderr}`);
+      }
+      assert.equal(existsSync(missing), true);
     } finally {
       rmSync(directory, { recursive: true });
     }
