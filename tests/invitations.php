@@ -150,4 +150,23 @@ $result = hogcare_accept_invitation($db, $ohneInvite['token'], '', '', $identity
 assertTrue(!$result['isNewUser'] && $result['userId'] === 99, 'ohne verein per link beigetreten');
 unset($_COOKIE[HOGCARE_SESSION_COOKIE]);
 
+// Team nach dem Erstellen deaktiviert: Annahme wird abgelehnt und
+// komplett zurueckgerollt (kein Konto, keine Mitgliedschaft, Link
+// bleibt offen), statt das versprochene Team still wegzulassen.
+$db->exec("INSERT INTO teams VALUES (10,1,'Spaeter inaktiv',1)");
+$teamInvite = hogcare_create_invitation($db, 1, 1, 'teamweg@example.invalid', ['innenpaeppler'], 10);
+$db->exec('UPDATE teams SET is_active = 0 WHERE id = 10');
+expectInviteError(fn() => hogcare_accept_invitation($db, $teamInvite['token'], 'Team Weg', 'sicheres-passwort-6', null, $ip), 409, 'inaktives team bei annahme', 'invite_team_inactive');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'teamweg@example.invalid'")->fetchColumn() === 0, 'rollback: kein konto angelegt');
+$teamRow = $db->query('SELECT accepted_at, revoked_at FROM invitations WHERE id = ' . (int)$teamInvite['id'])->fetch();
+assertTrue($teamRow['accepted_at'] === null && $teamRow['revoked_at'] === null, 'einladung bleibt offen');
+assertTrue(hogcare_invitation_preview($db, $teamInvite['token']) !== null, 'link nach ablehnung weiter gueltig');
+// Nach Reaktivierung geht dieselbe Einladung inklusive Team durch.
+$db->exec('UPDATE teams SET is_active = 1 WHERE id = 10');
+$result = hogcare_accept_invitation($db, $teamInvite['token'], 'Team Weg', 'sicheres-passwort-6', null, $ip);
+assertTrue($result['isNewUser'], 'nach reaktivierung beigetreten');
+$joined = $db->prepare('SELECT COUNT(*) FROM team_members tm JOIN tenant_memberships m ON m.id = tm.membership_id WHERE tm.team_id = 10 AND m.user_id = ?');
+$joined->execute([$result['userId']]);
+assertTrue((int)$joined->fetchColumn() === 1, 'teamzuordnung erfolgt');
+
 echo "invitation tests ok\n";

@@ -102,19 +102,38 @@ function hogcare_create_invitation(PDO $db, int $actorUserId, int $tenantId, str
 
     $token = hogcare_token();
     $expires = time() + HOGCARE_INVITE_DAYS * 86400;
+    $forUpdate = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
     $db->beginTransaction();
     try {
+        // Erstellen je Verein serialisieren: Die Sperre auf der
+        // Vereinszeile haelt parallele Create-Requests (auch fuer
+        // dieselbe Adresse) bis zum Commit zurueck, sonst koennten
+        // zwei Requests beide keine offene Einladung sehen und zwei
+        // gleichzeitig gueltige Links hinterlassen. SQLite (Tests)
+        // schreibt ohnehin nur mit einer Verbindung gleichzeitig.
+        $tenantLock = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $forUpdate);
+        $tenantLock->execute([$tenantId]);
+        if (!$tenantLock->fetch()) {
+            throw new HogcareInviteException('Dafür fehlt die Berechtigung.', 403);
+        }
         // Offene aeltere Einladungen an dieselbe Adresse widerrufen, damit
         // immer nur ein gueltiger Link je Person und Verein existiert.
         $old = $db->prepare(
             'SELECT id FROM invitations
-             WHERE tenant_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL'
+             WHERE tenant_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL' . $forUpdate
         );
         $old->execute([$tenantId, $email]);
         foreach ($old->fetchAll(PDO::FETCH_COLUMN) as $oldId) {
-            $db->prepare('UPDATE invitations SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?')
-                ->execute([(int)$oldId]);
-            hogcare_audit($db, $tenantId, $actorUserId, 'invite.revoked', 'invitation', (int)$oldId, ['reason' => 'superseded']);
+            // Bedingt widerrufen: Eine parallel angenommene Einladung
+            // wird nicht nachtraeglich widerrufen und nicht auditiert.
+            $revoke = $db->prepare(
+                'UPDATE invitations SET revoked_at = CURRENT_TIMESTAMP
+                 WHERE id = ? AND accepted_at IS NULL AND revoked_at IS NULL'
+            );
+            $revoke->execute([(int)$oldId]);
+            if ($revoke->rowCount() === 1) {
+                hogcare_audit($db, $tenantId, $actorUserId, 'invite.revoked', 'invitation', (int)$oldId, ['reason' => 'superseded']);
+            }
         }
         $db->prepare(
             'INSERT INTO invitations (tenant_id, email, token_hash, invited_by_membership_id, team_id, expires_at)
@@ -417,13 +436,25 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
         $teamId = $invitation['team_id'] === null ? null : (int)$invitation['team_id'];
         $teamJoined = false;
         if ($teamId !== null) {
-            $teamStmt = $db->prepare('SELECT id FROM teams WHERE id = ? AND tenant_id = ? AND is_active = 1');
+            // Versprochenes Team nicht still weglassen: Wurde es seit
+            // dem Erstellen deaktiviert (oder entfernt), Annahme
+            // ablehnen und alles zurueckrollen. Die Einladung bleibt
+            // offen, bis das Team wieder aktiv ist oder ein neuer
+            // Link erstellt wird. FOR UPDATE serialisiert gegen ein
+            // paralleles Deaktivieren.
+            $teamStmt = $db->prepare('SELECT is_active FROM teams WHERE id = ? AND tenant_id = ?' . $forUpdate);
             $teamStmt->execute([$teamId, $tenantId]);
-            if ($teamStmt->fetch()) {
-                $db->prepare("$ignore INTO team_members (tenant_id, team_id, membership_id, team_role) VALUES (?, ?, ?, 'member')")
-                    ->execute([$tenantId, $teamId, $membershipId]);
-                $teamJoined = true;
+            $team = $teamStmt->fetch();
+            if (!$team || (int)$team['is_active'] !== 1) {
+                throw new HogcareInviteException(
+                    'Das in dieser Einladung vorgesehene Team ist nicht mehr aktiv. Bitte wenden Sie sich an den Verein, damit die Einladung angepasst wird.',
+                    409,
+                    'invite_team_inactive'
+                );
             }
+            $db->prepare("$ignore INTO team_members (tenant_id, team_id, membership_id, team_role) VALUES (?, ?, ?, 'member')")
+                ->execute([$tenantId, $teamId, $membershipId]);
+            $teamJoined = true;
         }
 
         hogcare_audit($db, $tenantId, $userId, 'invite.accepted', 'invitation', $invitationId, [
