@@ -27,6 +27,28 @@ foreach (array_keys(HOGCARE_ROLES) as $knownRole) {
 $multi = hogcare_permissions_for_roles(['labor', 'stationspersonal']);
 assertTrue(in_array('samples.result', $multi, true) && in_array('tasks.assign', $multi, true), 'multi roles union');
 
+// Audit #16/#19: Negativ-Matrix vollstaendig statt Stichproben.
+// Labor darf ausser Proben nichts Fachliches, Paeppler keine fremden
+// Faelle/Zuweisung/Medikation, Tierarzt keine Verwaltung/Export.
+foreach (['cases.view_all','cases.view_assigned','cases.assign','cases.close',
+  'tasks.assign','teams.view','teams.view_own','teams.manage','stations.view','stations.manage',
+  'members.invite','roles.assign','export.run','medication.order','care.document',
+  'samples.manage','samples.submit'] as $perm) {
+    assertTrue(!hogcare_role_can('labor', $perm), "labor darf nicht: $perm");
+}
+foreach (['innenpaeppler','aussenpaeppler'] as $role) {
+    foreach (['cases.view_all','cases.assign','cases.close','medication.order',
+      'tasks.assign','export.run','roles.assign','members.invite',
+      'samples.view_pending','samples.result','stations.manage'] as $perm) {
+        assertTrue(!hogcare_role_can($role, $perm), "$role darf nicht: $perm");
+    }
+}
+foreach (['cases.assign','cases.close','export.run','roles.assign','members.invite','samples.result'] as $perm) {
+    assertTrue(!hogcare_role_can('tierarzt', $perm), "tierarzt darf nicht: $perm");
+}
+assertTrue(!hogcare_role_can('stationspersonal', 'export.run'), 'personal kein Export');
+assertTrue(!hogcare_role_can('stationspersonal', 'roles.assign'), 'personal keine Rollenvergabe (Matrix-Stand)');
+
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "role tests ok (sqlite skipped)\n"; exit(0); }
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
@@ -54,6 +76,25 @@ assertTrue(hogcare_can($db, 2, 2, 'export.run'), 'granted admin can export');
 $db->exec("DELETE FROM membership_roles WHERE membership_id = 2 AND role_key = 'admin'");
 assertTrue(!hogcare_can($db, 2, 2, 'export.run'), 'revoked admin stays revoked');
 assertTrue(!hogcare_can($db, 2, 2, 'dashboard.view'), 'revoked admin no dashboard');
+
+
+// Inaktiver Nutzer verliert Rechte sofort, auch als Legacy-Admin (#21).
+$db->exec("INSERT INTO users VALUES (3,'c@example.invalid','C',0)");
+$db->exec("INSERT INTO tenant_memberships VALUES (3,1,3,'admin',1)");
+assertTrue(!hogcare_can($db, 3, 1, 'export.run'), 'inactive user no access');
+// Unbekannte Rollen in der DB geben keine Rechte (fail-closed).
+// Isoliert pruefen: eigene Mitgliedschaft nur mit der unbekannten Rolle,
+// sonst verdecken die bekannten Rollen einen Fail-Open (Copilot-Review).
+$db->exec("INSERT INTO users VALUES (4,'d@example.invalid','D',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (4,1,4,'member',1)");
+$db->exec("INSERT INTO membership_roles VALUES (4,'gibtsnicht')");
+assertTrue(!hogcare_can($db, 4, 1, 'dashboard.view'), 'unknown db role no dashboard');
+assertTrue(!hogcare_can($db, 4, 1, 'export.run'), 'unknown db role no rights');
+assertTrue(hogcare_permissions_for_roles(['gibtsnicht']) === [], 'unknown role no permissions');
+assertTrue(hogcare_permissions_for_roles([]) === [], 'no role no permissions');
+// Bekannte Rollen behalten dashboard.view explizit, Admin ueber '*'.
+assertTrue(in_array('dashboard.view', hogcare_permissions_for_roles(['labor']), true), 'labor dashboard kept');
+assertTrue(in_array('*', hogcare_permissions_for_roles(['admin']), true), 'admin wildcard kept');
 $db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 1');
 assertTrue(!hogcare_can($db, 1, 1, 'dashboard.view'), 'inactive membership no access');
 echo "role tests ok\n";
