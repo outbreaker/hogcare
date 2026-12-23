@@ -8,6 +8,11 @@ assert.match(app,/aria-expanded=\{userMenuOpen\}/);
 assert.match(app,/role="menu" aria-label="Benutzermenü"/);
 assert.match(app,/aria-controls="user-menu"/);
 assert.match(app,/onClick=\{logout\}/);
+// Logout idempotent: 401 = Sitzung bereits weg, kein UI-Fehler bis Reload.
+assert.match(app,/response\.ok \|\| response\.status === 401/);
+// Veraltetes CSRF-Token: frisches Token per me.php holen und einmal retryen.
+assert.match(app,/data\.code === 'csrf_invalid'/);
+assert.match(app,/requestLogout\(fresh\.csrfToken\)/);
 const styles=readFileSync('src/styles.css','utf8');
 assert.match(styles,/\.user-dropdown\{/);
 assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
