@@ -48,6 +48,14 @@ JOIN tenants t ON t.id = m.tenant_id AND t.slug = 'demo-ev'
 JOIN users u ON u.id = m.user_id AND u.email LIKE 'demo-%@example.invalid'
 WHERE m.role_key <> 'admin';
 
+-- Ausnahme vom Nicht-Loeschen: Eine versehentliche Admin-Rolle einer
+-- Demo-Person wuerde den Bootstrap blockieren und wird entfernt.
+DELETE mr FROM membership_roles mr
+JOIN tenant_memberships m ON m.id = mr.membership_id
+JOIN tenants t ON t.id = m.tenant_id AND t.slug = 'demo-ev'
+JOIN users u ON u.id = m.user_id AND u.email LIKE 'demo-%@example.invalid'
+WHERE mr.role_key = 'admin';
+
 INSERT INTO teams (tenant_id, name, is_active)
 SELECT id, 'Demo-Team Station', 1 FROM tenants WHERE slug='demo-ev'
 UNION ALL
