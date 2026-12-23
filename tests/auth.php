@@ -87,4 +87,12 @@ foreach ([1, 0] as $active) {
     $row = $b->query('SELECT u.password_hash, u.display_name, u.is_active, m.role_key FROM users u JOIN tenant_memberships m ON m.user_id = u.id')->fetch();
     assertTrue($row['password_hash'] === $hash && $row['display_name'] === 'Member' && (int)$row['is_active'] === $active && $row['role_key'] === 'member', 'existing user unchanged');
 }
+// Mehrfachrollen-Admin (role_key member + membership_roles admin) zaehlt
+// als vorhandener Admin: Bootstrap legt keinen zweiten Admin an.
+$b = bootstrapDb();
+$b->exec("INSERT INTO users VALUES (1, 'multi@example.invalid', NULL, 'Multi Admin', 1)");
+$b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'member', 1)");
+$b->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
+assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'new@example.invalid', 'bootstrap-test-password', 'New Admin') === 'exists', 'multi-role admin skips bootstrap');
+assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'multi-role admin remains only user');
 echo "auth tests ok\n";

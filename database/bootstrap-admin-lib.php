@@ -23,8 +23,10 @@ function hogcare_bootstrap_admin(PDO $pdo, string $tenantSlug, string $email, st
         }
         $admin = $pdo->prepare(
             "SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
-             WHERE m.tenant_id = ? AND m.role_key = 'admin' AND m.is_active = 1
-               AND u.is_active = 1"
+             LEFT JOIN membership_roles mr
+               ON mr.membership_id = m.id AND mr.role_key = 'admin'
+             WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
+               AND (m.role_key = 'admin' OR mr.membership_id IS NOT NULL)"
         );
         $admin->execute([(int)$tenantId]);
         if ((int)$admin->fetchColumn() > 0) {
