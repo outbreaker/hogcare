@@ -518,7 +518,7 @@ printf 'Admin already exists, nothing changed\\n'
       }, encoding: 'utf8',
     });
     assert.equal(configured.status, 0, configured.stderr);
-    assert.equal(readFileSync(capture, 'utf8'), 'admin@example.invalid\\ntest-secret-password\\nTest Admin\\n');
+    assert.equal(readFileSync(capture, 'utf8'), 'admin@example.invalid\ntest-secret-password\nTest Admin\n');
     assert.match(configured.stdout, /Admin already exists, nothing changed/);
     assert.doesNotMatch(configured.stdout + configured.stderr, /test-secret-password/);
 
