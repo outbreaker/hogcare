@@ -53,8 +53,8 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--lime);outl
   .sidebar{display:none}
   .content{padding:18px 16px 96px}
   .login-main{padding:16px}
-  .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;background:var(--green);padding:8px 4px calc(8px + env(safe-area-inset-bottom));z-index:10}
-  .bottom-nav button{flex:1;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;gap:2px;padding:8px 2px;font-size:.72rem}
+  .bottom-nav{display:flex;gap:2px;position:fixed;left:0;right:0;bottom:0;background:var(--green);padding:8px 6px calc(8px + env(safe-area-inset-bottom));z-index:10}
+  .bottom-nav button{flex:1 1 0;min-width:0;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;gap:2px;padding:8px 2px;font-size:clamp(.6rem,3.1vw,.72rem);white-space:nowrap;overflow:hidden}
   .bottom-nav button span{font-size:1.25rem}
   .bottom-nav button.active{background:var(--lime);color:var(--dark)}
 }
