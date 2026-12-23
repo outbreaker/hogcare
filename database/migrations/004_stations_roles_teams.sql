@@ -15,7 +15,8 @@ DEALLOCATE PREPARE hogcare_stmt;
 ALTER TABLE stations MODIFY code VARCHAR(32) NULL;
 UPDATE stations
 SET code = CONCAT(LEFT(UPPER(REPLACE(slug, '-', '')), 11), '-', id)
-WHERE code IS NULL;
+WHERE code IS NULL OR code = ''
+   OR code = CONCAT(LEFT(UPPER(REPLACE(slug, '-', '')), 11), '-');
 ALTER TABLE stations MODIFY code VARCHAR(32) NOT NULL;
 SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stations' AND INDEX_NAME = 'uq_station_tenant_code');
 SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE stations ADD UNIQUE KEY uq_station_tenant_code (tenant_id, code)', 'DO 1');

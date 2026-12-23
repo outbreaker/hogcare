@@ -4,5 +4,6 @@
 ALTER TABLE stations MODIFY code VARCHAR(32) NULL;
 UPDATE stations
 SET code = CONCAT(LEFT(UPPER(REPLACE(slug, '-', '')), 11), '-', id)
-WHERE code IS NULL;
+WHERE code IS NULL OR code = ''
+   OR code = CONCAT(LEFT(UPPER(REPLACE(slug, '-', '')), 11), '-');
 ALTER TABLE stations MODIFY code VARCHAR(32) NOT NULL;
