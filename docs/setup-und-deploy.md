@@ -20,6 +20,8 @@ Für die Frontend-Entwicklung zusätzlich `npm run dev`. Die Demo-Startseite ruf
 
 Preview-Deploy und Cleanup laufen erst, wenn outbreaker die Environment-Variable `HOGCARE_DEPLOY_ENABLED=true` im Environment `dev` setzt. Der Main-Deploy auf `main` bleibt für das Environment `prod` bestehen und läuft nur, wenn dessen `HOGCARE_DEPLOY_ENABLED=true` ist. Ohne Freigabe werden keine Remote-Migrations-, FTP- oder Health-Check-Schritte ausgeführt.
 
+GitHub blockiert `pull_request_target` in öffentlichen Repositories standardmäßig. Für Cleanup muss outbreaker unter **Settings → Actions → Policies** eine aktive Workflow-Ausführungsrichtlinie konfigurieren, die für `.github/workflows/cleanup-pr.yml` das Event `pull_request_target` erlaubt; andere geltende Richtlinien dürfen es ebenfalls nicht blockieren. Siehe [GitHubs Anleitung zu Workflow-Ausführungsrichtlinien](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution). Cleanup führt keinen PR-Code aus und behält das `dev`-Environment sowie die gemeinsame Concurrency-Gruppe mit dem Preview-Deploy. Nach der Freigabe einen Cleanup-Lauf erneut starten oder einen eigenen Test-PR schließen und prüfen, dass nur dessen Preview-Verzeichnis entfernt wird und dessen URL 404 liefert.
+
 Vorhandene Environment-Secrets und -Variablen in `dev` und `prod`:
 
 - `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`
