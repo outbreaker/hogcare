@@ -755,7 +755,7 @@ test('production deploy skips stale main heads and fails closed on API errors', 
 
 test('FTP_TARGET_DIR docs require no trailing slash and owner dev validation', () => {
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
-  assert.match(setup, /kein abschließender Slash/);
+  assert.match(setup, /abschließender Slash sind unzulässig/);
   assert.match(setup, /outbreaker prüft.*Environment `dev`/);
   assert.match(setup, /`hogcare\.test` wird beispielsweise zu `\/hogcare\.test` normalisiert/);
   assert.match(setup, /protokollieren das Upload-Ziel/);
