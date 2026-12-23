@@ -364,6 +364,18 @@ else cp "$MOCK_INDEX" "$output"; fi
   }
 }
 
+test('preview forwards optional bootstrap secrets to the reusable workflow', () => {
+  const declarations = previewWorkflow.match(/^  workflow_call:\n    secrets:\n([\s\S]*?)(?=^  workflow_dispatch:)/m)?.[1];
+  const caller = workflow.match(/^  preview:\n[\s\S]*?(?=^  \S)/m)?.[0];
+  assert.ok(declarations, 'Missing reusable workflow secret declarations');
+  assert.ok(caller, 'Missing preview caller');
+  for (const secret of ['HOGCARE_ADMIN_EMAIL', 'HOGCARE_ADMIN_PASSWORD', 'HOGCARE_ADMIN_NAME']) {
+    assert.match(declarations, new RegExp(`^      ${secret}:\\n        required: false$`, 'm'));
+    assert.match(caller, new RegExp(`^      ${secret}: \\$\\{\\{ secrets\\.${secret} \\}\\}$`, 'm'));
+  }
+  assert.match(previewWorkflow, /^    environment: dev$/m);
+});
+
 test('main deployment remains available in prod behind its toggle and preserves remote files', () => {
   const job = workflow.match(/^  deploy:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0];
   assert.ok(job, 'Missing deploy job');

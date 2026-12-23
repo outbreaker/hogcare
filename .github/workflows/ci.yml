@@ -95,6 +95,9 @@ jobs:
       FTP_HOST: ${{ secrets.FTP_HOST }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
       FTP_USER: ${{ secrets.FTP_USER }}
+      HOGCARE_ADMIN_EMAIL: ${{ secrets.HOGCARE_ADMIN_EMAIL }}
+      HOGCARE_ADMIN_PASSWORD: ${{ secrets.HOGCARE_ADMIN_PASSWORD }}
+      HOGCARE_ADMIN_NAME: ${{ secrets.HOGCARE_ADMIN_NAME }}
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate

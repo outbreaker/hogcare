@@ -18,6 +18,12 @@ on:
         required: true
       FTP_USER:
         required: true
+      HOGCARE_ADMIN_EMAIL:
+        required: false
+      HOGCARE_ADMIN_PASSWORD:
+        required: false
+      HOGCARE_ADMIN_NAME:
+        required: false
   workflow_dispatch:
     inputs:
       pr_number:
