@@ -79,6 +79,8 @@ php database/bootstrap-admin.php
 ```
 
 Das Skript ist idempotent und nicht-destruktiv: Existiert bereits ein
-aktiver Admin für den Verein, ändert es nichts. Passwort mindestens
+aktiver Admin für den Verein, ändert es nichts. Eine bereits existierende
+E-Mail lehnt es ab (kein Passwort-Reset, keine Reaktivierung, keine
+Promotion) – Bootstrap nur mit ungenutzter E-Mail. Passwort mindestens
 12 Zeichen. Google-Login, Einladungen, Passwort-Reset und 2FA folgen
 in eigenen PRs zu Issue #14.

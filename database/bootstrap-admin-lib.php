@@ -1,0 +1,53 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Ersten Admin eines Vereins anlegen, ohne bestehende Konten zu veraendern.
+ *
+ * Rueckgabe: 'created' oder 'exists' (aktiver Admin bereits vorhanden).
+ * Existiert die E-Mail bereits als Nutzer, wird abgebrochen: kein
+ * Passwort-Reset, keine Reaktivierung, keine Promotion bestehender
+ * Mitgliedschaften. Fuer den Bootstrap ist eine ungenutzte E-Mail zu
+ * verwenden.
+ */
+function hogcare_bootstrap_admin(PDO $pdo, string $tenantSlug, string $email, string $password, string $name): string
+{
+    $pdo->beginTransaction();
+    try {
+        $forUpdate = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $tenant = $pdo->prepare('SELECT id FROM tenants WHERE slug = ?' . $forUpdate);
+        $tenant->execute([$tenantSlug]);
+        $tenantId = $tenant->fetchColumn();
+        if ($tenantId === false) {
+            throw new RuntimeException('Tenant not found: ' . $tenantSlug);
+        }
+        $admin = $pdo->prepare(
+            "SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
+             WHERE m.tenant_id = ? AND m.role_key = 'admin' AND m.is_active = 1
+               AND u.is_active = 1 AND u.password_hash IS NOT NULL"
+        );
+        $admin->execute([(int)$tenantId]);
+        if ((int)$admin->fetchColumn() > 0) {
+            $pdo->commit();
+            return 'exists';
+        }
+        $user = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+        $user->execute([$email]);
+        if ($user->fetchColumn() !== false) {
+            throw new RuntimeException('User already exists, bootstrap refused: use an unused email');
+        }
+        $pdo->prepare('INSERT INTO users (email, password_hash, display_name) VALUES (?, ?, ?)')
+            ->execute([$email, password_hash($password, PASSWORD_ARGON2ID), $name]);
+        $userId = $pdo->lastInsertId();
+        $pdo->prepare(
+            "INSERT INTO tenant_memberships (tenant_id, user_id, role_key, is_active) VALUES (?, ?, 'admin', 1)"
+        )->execute([(int)$tenantId, (int)$userId]);
+        $pdo->commit();
+        return 'created';
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
