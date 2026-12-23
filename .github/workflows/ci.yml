@@ -43,6 +43,16 @@ jobs:
           php database/migrate.php
           mysql -h127.0.0.1 -uroot -proot hogcare_demo < database/seed-demo.sql
           mysql -h127.0.0.1 -uroot -proot hogcare_demo < database/seed-demo.sql
+          php -S 127.0.0.1:8080 -t public >/tmp/hogcare-php-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in 1 2 3 4 5; do
+            if curl --silent --fail http://127.0.0.1:8080/api/health.php >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          bash scripts/check-anonymous-auth.sh http://127.0.0.1:8080
   build-pr:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     needs: validate
@@ -215,6 +225,17 @@ jobs:
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             mirror -R --overwrite dist-package $FTP_TARGET_DIR;
             bye"
+      - name: Bootstrap production admin
+        if: steps.deploy-main.outcome == 'success'
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+          HOGCARE_ADMIN_EMAIL: ${{ secrets.HOGCARE_ADMIN_EMAIL }}
+          HOGCARE_ADMIN_PASSWORD: ${{ secrets.HOGCARE_ADMIN_PASSWORD }}
+          HOGCARE_ADMIN_NAME: ${{ secrets.HOGCARE_ADMIN_NAME }}
+        run: bash scripts/bootstrap-deploy-admin.sh
       - name: Verify production deployment
         if: steps.deploy-main.outcome == 'success'
         timeout-minutes: 2

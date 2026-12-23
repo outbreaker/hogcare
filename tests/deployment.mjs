@@ -17,6 +17,8 @@ const remoteFilesGuard = 'scripts/check-remote-files.sh';
 const migrationsArtifactGuard = 'scripts/check-migrations-artifact.sh';
 const verifyDeployment = 'scripts/verify-deployment.sh';
 const runtimeConfigGenerator = 'scripts/create-runtime-config.php';
+const deployAdminBootstrap = 'scripts/bootstrap-deploy-admin.sh';
+const anonymousAuthCheck = 'scripts/check-anonymous-auth.sh';
 
 for (const jobName of ['deploy-pr']) {
   const job = previewWorkflow.match(new RegExp(`^  ${jobName}:\\n[\\s\\S]*?(?=^  \\S|$(?![\\s\\S]))`, 'm'))?.[0];
@@ -311,15 +313,21 @@ for (const jobName of ['deploy-pr']) {
         writeFileSync(served, 'old build');
         writeFileSync(join(bin, 'curl'), `#!/usr/bin/env bash
 output=
+write_status=false
 for ((i=1; i<=$#; i++)); do
   if [[ "\${!i}" == "--output" ]]; then
     j=$((i + 1))
     output="\${!j}"
+  elif [[ "\${!i}" == "--write-out" ]]; then
+    write_status=true
   fi
 done
 url="\${!#}"
 printf '%s\\n' "$url" >> "$CURL_CAPTURE"
-if [[ "$url" == */api/health.php ]]; then cp "$MOCK_HEALTH" "$output"
+if [[ "$url" == */api/me.php ]]; then
+  printf '{"error":"Bitte melden Sie sich an."}' > "$output"
+  if [[ "$write_status" == true ]]; then printf '%s' "$MOCK_AUTH_STATUS"; fi
+elif [[ "$url" == */api/health.php ]]; then cp "$MOCK_HEALTH" "$output"
 elif [[ "\${MOCK_STALE:-false}" == "true" ]]; then cp "$MOCK_STALE_INDEX" "$output"
 else cp "$MOCK_INDEX" "$output"; fi
 `);
@@ -329,13 +337,20 @@ else cp "$MOCK_INDEX" "$output"; fi
         const env = {
           ...process.env, CURL_CAPTURE: output, MOCK_INDEX: expected, MOCK_STALE_INDEX: served,
           MOCK_HEALTH: health, EXPECTED_INDEX: expected, DEPLOY_URL: 'https://example.test/pr-60',
-          GITHUB_SHA: 'current-sha', DEPLOY_SHA: 'current-sha', PATH: `${bin}:${process.env.PATH}`,
+          GITHUB_SHA: 'current-sha', DEPLOY_SHA: 'current-sha', MOCK_AUTH_STATUS: '401',
+          PATH: `${bin}:${process.env.PATH}`,
         };
         writeFileSync(health, '{"status":"ok"}');
         const current = spawnSync('bash', [command, env.DEPLOY_URL, expected, env.DEPLOY_SHA], { env, encoding: 'utf8' });
         assert.equal(current.status, 0, current.stderr);
         assert.match(readFileSync(output, 'utf8'), /deploy_sha=current-sha/);
         assert.match(readFileSync(output, 'utf8'), /\/api\/health\.php/);
+        assert.match(readFileSync(output, 'utf8'), /\/api\/me\.php/);
+        const authenticated = spawnSync('bash', [command, env.DEPLOY_URL, expected, env.DEPLOY_SHA], {
+          env: { ...env, MOCK_AUTH_STATUS: '200' }, encoding: 'utf8',
+        });
+        assert.equal(authenticated.status, 1);
+        assert.match(authenticated.stderr, /me\.php muss ohne Login HTTP 401 liefern/);
         writeFileSync(output, '');
         const stale = spawnSync('bash', [command, env.DEPLOY_URL, expected, env.DEPLOY_SHA], {
           env: { ...env, MOCK_STALE: 'true' }, encoding: 'utf8',
@@ -380,6 +395,9 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /check-current-main\.sh/);
   assert.match(job, /current-main\.outputs\.current == 'true'/);
   assert.match(job, /steps\.deploy-main\.outcome == 'success'/);
+  assert.match(job, /Bootstrap production admin[\s\S]*?HOGCARE_ADMIN_EMAIL: \$\{\{ secrets\.HOGCARE_ADMIN_EMAIL \}\}[\s\S]*?HOGCARE_ADMIN_PASSWORD: \$\{\{ secrets\.HOGCARE_ADMIN_PASSWORD \}\}[\s\S]*?HOGCARE_ADMIN_NAME: \$\{\{ secrets\.HOGCARE_ADMIN_NAME \}\}[\s\S]*?scripts\/bootstrap-deploy-admin\.sh/);
+  assert.ok(job.indexOf('Deploy main via FTPS') < job.indexOf('Bootstrap production admin'));
+  assert.ok(job.indexOf('Bootstrap production admin') < job.indexOf('Verify production deployment'));
   assert.match(job, /verify-deployment\.sh/);
   const ftpsCheck = job.match(/^      - name: Check production FTPS connection and target directory\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1] ?? '';
   assert.ok(ftpsCheck.includes('set cmd:fail-exit no;'));
@@ -424,6 +442,7 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.doesNotMatch(previewJobEnv, /DB_(?:DATABASE|HOST|USER|PASSWORD)/);
   const buildPrJob = workflow.match(/^  build-pr:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0] ?? '';
   assert.doesNotMatch(buildPrJob, /secrets\.(?:DB_|FTP_)/);
+  assert.doesNotMatch(buildPrJob, /secrets\.HOGCARE_ADMIN_/);
   assert.match(previewWorkflow, /head\.repo\.full_name == github\.repository/);
   assert.match(previewWorkflow, /head\.repo\.fork == false/);
   assert.match(previewWorkflow, /check-current-pr\.sh/);
@@ -433,6 +452,9 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewWorkflow, /Apply preview database migrations[\s\S]*?\(github\.event_name == 'pull_request' \|\| steps\.approval-before-migrate\.outcome == 'success'\)/);
   assert.match(previewWorkflow, /current-pr-before-deploy\.outputs\.current == 'true'/);
   assert.match(previewWorkflow, /steps\.deploy-preview\.outcome == 'success'/);
+  assert.match(previewWorkflow, /Bootstrap preview admin[\s\S]*?HOGCARE_ADMIN_EMAIL: \$\{\{ secrets\.HOGCARE_ADMIN_EMAIL \}\}[\s\S]*?HOGCARE_ADMIN_PASSWORD: \$\{\{ secrets\.HOGCARE_ADMIN_PASSWORD \}\}[\s\S]*?HOGCARE_ADMIN_NAME: \$\{\{ secrets\.HOGCARE_ADMIN_NAME \}\}[\s\S]*?scripts\/bootstrap-deploy-admin\.sh/);
+  assert.ok(previewWorkflow.indexOf('Deploy preview via FTPS') < previewWorkflow.indexOf('Bootstrap preview admin'));
+  assert.ok(previewWorkflow.indexOf('Bootstrap preview admin') < previewWorkflow.indexOf('Verify preview HTTP deployment'));
   assert.match(previewWorkflow, /GH_TOKEN: \$\{\{ secrets\.GH_TOKEN \}\}/);
   assert.doesNotMatch(previewWorkflow, /secrets\.GITHUB_TOKEN/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
@@ -451,6 +473,92 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(workflow, /php database\/migrate\.php\n\s+php database\/migrate\.php/);
   assert.match(workflow, /hogcare-pr-migrations-/);
   assert.doesNotMatch(workflow, /check-no-schema-changes\.sh|get-last-prod-deploy\.sh/);
+});
+
+test('deploy admin bootstrap warns and skips missing secrets without logging values', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-admin-bootstrap-'));
+  try {
+    const bin = join(directory, 'bin');
+    const capture = join(directory, 'captured-env');
+    mkdirSync(bin);
+    const php = join(bin, 'php');
+    writeFileSync(php, `#!/usr/bin/env bash
+if [[ "\${MOCK_PHP_FAILURE:-false}" == "true" ]]; then
+  printf '%s\\n' "$HOGCARE_BOOTSTRAP_ADMIN_PASSWORD" >&2
+  exit 1
+fi
+printf '%s\\n' "$HOGCARE_BOOTSTRAP_ADMIN_EMAIL" "$HOGCARE_BOOTSTRAP_ADMIN_PASSWORD" "$HOGCARE_BOOTSTRAP_ADMIN_NAME" > "$ADMIN_CAPTURE"
+printf 'Admin already exists, nothing changed\\n'
+`);
+    execFileSync('chmod', ['+x', php]);
+    const baseEnv = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      ADMIN_CAPTURE: capture,
+    };
+    const skipped = spawnSync('bash', [deployAdminBootstrap], {
+      env: {
+        ...baseEnv,
+        HOGCARE_ADMIN_EMAIL: 'email-secret-value',
+        HOGCARE_ADMIN_PASSWORD: '',
+        HOGCARE_ADMIN_NAME: '',
+      }, encoding: 'utf8',
+    });
+    assert.equal(skipped.status, 0, skipped.stderr);
+    assert.match(skipped.stdout, /HOGCARE_ADMIN_PASSWORD HOGCARE_ADMIN_NAME/);
+    assert.doesNotMatch(skipped.stdout + skipped.stderr, /email-secret-value/);
+    assert.equal(existsSync(capture), false, 'missing secrets must not invoke PHP bootstrap');
+
+    const configured = spawnSync('bash', [deployAdminBootstrap], {
+      env: {
+        ...baseEnv,
+        HOGCARE_ADMIN_EMAIL: 'admin@example.invalid',
+        HOGCARE_ADMIN_PASSWORD: 'test-secret-password',
+        HOGCARE_ADMIN_NAME: 'Test Admin',
+      }, encoding: 'utf8',
+    });
+    assert.equal(configured.status, 0, configured.stderr);
+    assert.equal(readFileSync(capture, 'utf8'), 'admin@example.invalid\\ntest-secret-password\\nTest Admin\\n');
+    assert.match(configured.stdout, /Admin already exists, nothing changed/);
+    assert.doesNotMatch(configured.stdout + configured.stderr, /test-secret-password/);
+
+    const failed = spawnSync('bash', [deployAdminBootstrap], {
+      env: {
+        ...baseEnv,
+        HOGCARE_ADMIN_EMAIL: 'admin@example.invalid',
+        HOGCARE_ADMIN_PASSWORD: 'test-secret-password',
+        HOGCARE_ADMIN_NAME: 'Test Admin',
+        MOCK_PHP_FAILURE: 'true',
+      }, encoding: 'utf8',
+    });
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /Details wurden zum Schutz der Secrets unterdrückt/);
+    assert.doesNotMatch(failed.stdout + failed.stderr, /test-secret-password/);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test('anonymous auth check only accepts HTTP 401', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-anonymous-auth-'));
+  try {
+    const curl = join(directory, 'curl');
+    writeFileSync(curl, `#!/usr/bin/env bash
+printf '%s' "$MOCK_AUTH_STATUS"
+`);
+    execFileSync('chmod', ['+x', curl]);
+    const check = (status) => spawnSync('bash', [anonymousAuthCheck, 'https://example.test/pr-60/'], {
+      env: { ...process.env, PATH: `${directory}:${process.env.PATH}`, MOCK_AUTH_STATUS: status },
+      encoding: 'utf8',
+    });
+    const unauthorized = check('401');
+    assert.equal(unauthorized.status, 0, unauthorized.stderr);
+    const authorized = check('200');
+    assert.equal(authorized.status, 1);
+    assert.match(authorized.stderr, /HTTP 401 liefern/);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });
 
 test('production FTPS target check creates missing directory and fails on later errors', () => {

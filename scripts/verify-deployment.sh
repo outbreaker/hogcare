@@ -29,3 +29,5 @@ grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$health" || {
   echo "Health-API meldet keinen Status ok." >&2
   exit 1
 }
+
+bash scripts/check-anonymous-auth.sh "$base_url"

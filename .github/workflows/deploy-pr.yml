@@ -250,6 +250,17 @@ jobs:
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             mirror -R --overwrite --delete dist-package $FTP_TARGET_DIR/pr-$PR_NUMBER;
             bye"
+      - name: Bootstrap preview admin
+        if: steps.deploy-preview.outcome == 'success'
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+          HOGCARE_ADMIN_EMAIL: ${{ secrets.HOGCARE_ADMIN_EMAIL }}
+          HOGCARE_ADMIN_PASSWORD: ${{ secrets.HOGCARE_ADMIN_PASSWORD }}
+          HOGCARE_ADMIN_NAME: ${{ secrets.HOGCARE_ADMIN_NAME }}
+        run: bash scripts/bootstrap-deploy-admin.sh
       - name: Verify preview HTTP deployment
         id: verify-preview
         if: steps.deploy-preview.outcome == 'success'
