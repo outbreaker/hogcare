@@ -36,7 +36,7 @@
   `main` und nur wenn `HOGCARE_DEPLOY_ENABLED=true` gesetzt ist. Ein Concurrency-
   Group serialisiert Deploys ohne ältere Läufe abzubrechen. Migrationen aus `database/migrations/` werden vom Runner
   `database/migrate.php` gegen die PROD-DB angewendet (`schema_migrations`).
-- `cleanup-pr`: `pull_request_target` beim Schließen eines PR-Verzeichnisses,
+- `cleanup-pr`: `pull_request` beim Schließen eines PR-Verzeichnisses,
   nur für PRs aus dem eigenen Repository und wenn
   `HOGCARE_DEPLOY_ENABLED=true` in Environment `dev` gesetzt ist. Preview-
   Deploy und Cleanup desselben PRs sind serialisiert; Cleanup löscht nur das

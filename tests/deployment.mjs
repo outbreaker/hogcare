@@ -771,8 +771,10 @@ test('preview cleanup rejects noncanonical paths and bounds FTPS operations', ()
   const step = cleanup.match(/^      - name: Delete only this PR preview via FTPS\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1];
   const run = step?.match(/        run: \|\n([\s\S]*)/)?.[1]?.replace(/^          /gm, '');
   assert.ok(run, 'Missing cleanup script');
-  assert.match(cleanup, /pull_request_target:/);
-  assert.doesNotMatch(cleanup, /pull_request:\n/);
+  assert.match(cleanup, /pull_request:\n    types: \[closed\]/);
+  assert.doesNotMatch(cleanup, /pull_request_target:/);
+  assert.match(cleanup, /head\.repo\.full_name == github\.repository/);
+  assert.doesNotMatch(cleanup, /^\s+uses:/m);
   const env = {
     ...process.env, FTP_HOST: 'ftp.invalid', FTP_USER: 'demo', FTP_PASSWORD: 'test-only',
     FTP_TARGET_DIR: '/preview', PR_NUMBER: '60', HOGCARE_DEPLOY_ENABLED: 'true',
@@ -838,7 +840,7 @@ test('configuration names match active environments and no stale workflow templa
   assert.equal(existsSync('docs/workflows/cleanup-pr.yml'), false);
   const architecture = readFileSync('docs/architektur-und-betrieb.md', 'utf8');
   assert.match(architecture, /PR-CI bekommt keine Deploy-Secrets/);
-  assert.match(architecture, /pull_request_target/);
+  assert.match(architecture, /`cleanup-pr`: `pull_request`/);
 });
 
 test('deployment documentation states production and shared-preview rollback limits', () => {
