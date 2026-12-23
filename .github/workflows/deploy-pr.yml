@@ -190,6 +190,7 @@ jobs:
             ls;
             mkdir -p \"$FTP_TARGET_DIR\";
             cd \"$FTP_TARGET_DIR\";
+            ls;
             echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
             cls -1 > /dev/null;
             echo FTPS-Datenkanal erfolgreich;
