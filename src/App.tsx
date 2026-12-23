@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import TeamsView from './TeamsView';
 
 type Health = { status: string; app: string; tenant: string };
-type Station = { id: number; slug: string; name: string; code: string };
+type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
 type Team = { id: number; name: string; teamRole: string };
 type InviteTeam = { id: number; name: string };
 type Tenant = {
@@ -96,6 +96,251 @@ function can(tenant: Tenant, permission?: string) {
     || (permission === 'cases.view_assigned' && tenant.permissions.includes('cases.view_all'))
     || (permission === 'teams.view_own' && tenant.permissions.includes('teams.view'))
     || (permission === 'care.document' && tenant.permissions.includes('cases.view_all'));
+}
+
+
+type ManagedStation = { id: number; slug: string; name: string; code: string; isActive: boolean };
+
+function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
+  tenant: Tenant;
+  csrfToken: string;
+  onCsrfToken: (token: string) => void;
+  onChanged: () => void;
+}) {
+  const [stations, setStations] = useState<ManagedStation[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newCode, setNewCode] = useState('');
+  const [editing, setEditing] = useState<ManagedStation | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editCode, setEditCode] = useState('');
+  const [confirmCodeChange, setConfirmCodeChange] = useState(false);
+  const [confirmDeactivate, setConfirmDeactivate] = useState<number | null>(null);
+  const tenantId = tenant.id;
+
+  async function request(path: string, options: RequestInit = {}, retryCsrf = true): Promise<Response> {
+    const response = await fetch(path, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-HogCare-Request': '1',
+        'X-CSRF-Token': csrfToken,
+      },
+    });
+    if (response.status === 403 && retryCsrf) {
+      const data = await response.clone().json().catch(() => ({}));
+      if (data.code === 'csrf_invalid') {
+        const me = await fetch('api/me.php');
+        if (me.ok) {
+          const fresh = await me.json().catch(() => null) as AuthResponse | null;
+          if (fresh?.csrfToken) {
+            onCsrfToken(fresh.csrfToken);
+            return fetch(path, {
+              ...options,
+              headers: {
+                'Content-Type': 'application/json',
+                'X-HogCare-Request': '1',
+                'X-CSRF-Token': fresh.csrfToken,
+              },
+            });
+          }
+        }
+      }
+    }
+    return response;
+  }
+
+  async function load() {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch(`api/stations.php?tenantId=${tenantId}`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Stationen konnten nicht geladen werden.');
+      setStations(data.stations as ManagedStation[]);
+    } catch (loadError) {
+      setStations(null);
+      setError(loadError instanceof Error ? loadError.message : 'Stationen konnten nicht geladen werden.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    setNotice('');
+    setEditing(null);
+    setConfirmDeactivate(null);
+    fetch(`api/stations.php?tenantId=${tenantId}`)
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Stationen konnten nicht geladen werden.');
+        return data.stations as ManagedStation[];
+      })
+      .then(list => { if (!cancelled) setStations(list); })
+      .catch(loadError => {
+        if (!cancelled) {
+          setStations(null);
+          setError(loadError instanceof Error ? loadError.message : 'Stationen konnten nicht geladen werden.');
+        }
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [tenantId]);
+
+  function applyStation(station: ManagedStation) {
+    setStations(current => {
+      const list = current ?? [];
+      const next = list.some(s => s.id === station.id)
+        ? list.map(s => (s.id === station.id ? station : s))
+        : [...list, station];
+      return next.sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name, 'de'));
+    });
+    onChanged();
+  }
+
+  async function submit(path: string, method: string, body: unknown, success: string) {
+    if (busy) return null;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await request(path, { method, body: JSON.stringify(body) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Die Änderung konnte nicht gespeichert werden.');
+      applyStation(data.station as ManagedStation);
+      setNotice(success);
+      return data.station as ManagedStation;
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'Die Änderung konnte nicht gespeichert werden.');
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createStation(event: React.FormEvent) {
+    event.preventDefault();
+    const created = await submit('api/stations.php', 'POST',
+      { tenantId, name: newName, code: newCode }, 'Station wurde angelegt.');
+    if (created) { setNewName(''); setNewCode(''); }
+  }
+
+  function startEditing(station: ManagedStation) {
+    setEditing(station);
+    setEditName(station.name);
+    setEditCode(station.code);
+    setConfirmCodeChange(false);
+    setConfirmDeactivate(null);
+    setError('');
+    setNotice('');
+  }
+
+  async function saveStation(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editing) return;
+    const saved = await submit('api/stations.php', 'PATCH', {
+      tenantId, id: editing.id, name: editName, code: editCode, confirmCodeChange,
+    }, 'Station wurde gespeichert.');
+    if (saved) setEditing(null);
+  }
+
+  async function setActive(station: ManagedStation, isActive: boolean) {
+    const saved = await submit('api/stations.php', 'PATCH',
+      { tenantId, id: station.id, isActive },
+      isActive ? 'Station wurde aktiviert.' : 'Station wurde deaktiviert. Sie bleibt mit ihrer Historie erhalten.');
+    if (saved) setConfirmDeactivate(null);
+  }
+
+  const codeChanged = editing !== null
+    && editCode.trim().toUpperCase() !== editing.code.toUpperCase();
+
+  return <>
+    <section className="card">
+      <h2>Verein</h2>
+      <p className="big">{tenant.name}</p>
+      <p>Der Vereinsname wird hier nur angezeigt. Branding und weitere
+        Stammdaten folgen in einem eigenen Schritt.</p>
+    </section>
+    <section className="card" aria-live="polite">
+      <h2>Stationen verwalten</h2>
+      <p>Das Stationskürzel steckt in jeder Fallnummer (Jahr-Kürzel-Nummer)
+        und ist je Verein eindeutig. Stationen werden deaktiviert statt
+        gelöscht, damit Nummern und Historie stabil bleiben.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p className="ok" role="status">{notice}</p>}
+      {loading ? <p>Stationen werden geladen …</p>
+        : stations === null ? <button type="button" className="ghost" onClick={load}>Erneut laden</button>
+        : stations.length === 0 ? <p>Noch keine Station angelegt. Legen Sie unten die erste Station an.</p>
+        : <ul className="rows station-rows">{stations.map(station => <li key={station.id}>
+            <div className="station-main">
+              <strong>{station.name}</strong>
+              <span>Kürzel {station.code}</span>
+              <span className={station.isActive ? 'badge active' : 'badge'}>
+                {station.isActive ? 'Aktiv' : 'Deaktiviert'}</span>
+            </div>
+            <div className="station-actions">
+              <button type="button" className="ghost" disabled={busy}
+                onClick={() => startEditing(station)}>Bearbeiten</button>
+              {station.isActive
+                ? confirmDeactivate === station.id
+                  ? <>
+                      <span>Wirklich deaktivieren?</span>
+                      <button type="button" disabled={busy}
+                        onClick={() => setActive(station, false)}>Ja, deaktivieren</button>
+                      <button type="button" className="ghost" disabled={busy}
+                        onClick={() => setConfirmDeactivate(null)}>Abbrechen</button>
+                    </>
+                  : <button type="button" className="ghost" disabled={busy}
+                      onClick={() => setConfirmDeactivate(station.id)}>Deaktivieren</button>
+                : <button type="button" className="ghost" disabled={busy}
+                    onClick={() => setActive(station, true)}>Aktivieren</button>}
+            </div>
+          </li>)}</ul>}
+      {editing && <form className="station-form" onSubmit={saveStation}>
+        <h3>Station bearbeiten</h3>
+        <label>Stationsname
+          <input required minLength={2} maxLength={160} value={editName}
+            onChange={e => setEditName(e.target.value)} /></label>
+        <label>Stationskürzel
+          <input required maxLength={10} autoCapitalize="characters" value={editCode}
+            onChange={e => { setEditCode(e.target.value.toUpperCase()); setConfirmCodeChange(false); }} /></label>
+        {codeChanged && <>
+          <p className="error">Achtung: Das Kürzel steckt in Fallnummern.
+            Bereits vergebene Nummern ändern sich nicht rückwirkend.</p>
+          <label className="checkbox-label">
+            <input type="checkbox" checked={confirmCodeChange}
+              onChange={e => setConfirmCodeChange(e.target.checked)} />
+            Ich bestätige die Änderung des Stationskürzels ausdrücklich.
+          </label>
+        </>}
+        <div className="station-actions">
+          <button type="submit" disabled={busy || (codeChanged && !confirmCodeChange)}>
+            {busy ? 'Speichern läuft …' : 'Speichern'}</button>
+          <button type="button" className="ghost" disabled={busy}
+            onClick={() => setEditing(null)}>Abbrechen</button>
+        </div>
+      </form>}
+      <form className="station-form" onSubmit={createStation}>
+        <h3>Neue Station anlegen</h3>
+        <label>Stationsname
+          <input required minLength={2} maxLength={160} value={newName}
+            placeholder="z. B. Demo-Station" onChange={e => setNewName(e.target.value)} /></label>
+        <label>Stationskürzel
+          <input required minLength={2} maxLength={10} autoCapitalize="characters"
+            pattern="[A-Za-z][A-Za-z0-9]{1,9}" value={newCode} placeholder="z. B. DEMO"
+            onChange={e => setNewCode(e.target.value.toUpperCase())} />
+          <span className="hint">2 bis 10 Zeichen, beginnt mit einem Buchstaben,
+            nur Buchstaben und Ziffern. Beispiel Fallnummer: 2026-{newCode || 'DEMO'}-1</span></label>
+        <button type="submit" disabled={busy}>{busy ? 'Anlegen läuft …' : 'Station anlegen'}</button>
+      </form>
+    </section>
+  </>;
 }
 
 export default function App() {
@@ -292,6 +537,14 @@ export default function App() {
     }
   }
 
+  async function refreshUser() {
+    const me = await fetch('api/me.php').catch(() => null);
+    if (me?.ok) {
+      const fresh = await me.json().catch(() => null) as AuthResponse | null;
+      if (fresh) { setUser(fresh.user); setCsrfToken(fresh.csrfToken); }
+    }
+  }
+
   async function logout() {
     if (submitting) return;
     setUserMenuOpen(false);
@@ -448,7 +701,7 @@ export default function App() {
   const nav = NAV.filter(item => can(tenant, item.permission)
     || (item.view === 'teams' && tenant.teams.length > 0));
   const activeView = nav.some(item => item.view === view) ? view : 'uebersicht';
-  const station = tenant.stations[0];
+  const station = tenant.stations.find(s => s.isActive !== false) ?? tenant.stations[0];
 
   return <div className="shell">
     <aside className="sidebar">
@@ -520,10 +773,21 @@ export default function App() {
         <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'verwaltung' && <>
-        <section className="card"><h2>Stationen</h2>
-          <ul className="rows">{tenant.stations.map(s => <li key={s.id}><strong>{s.name}</strong><span>Kürzel {s.code}</span></li>)}</ul></section>
         {can(tenant, 'members.invite') &&
           <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
+        {tenant.roles.includes('admin')
+          ? <StationAdmin tenant={tenant} csrfToken={csrfToken}
+              onCsrfToken={setCsrfToken} onChanged={refreshUser} />
+          : <section className="card"><h2>Stationen</h2>
+              {tenant.stations.length === 0
+                ? <p>Noch keine Station angelegt.</p>
+                : <ul className="rows">{tenant.stations.map(s => <li key={s.id}>
+                    <strong>{s.name}</strong>
+                    <span>Kürzel {s.code}{s.isActive === false ? ' · Deaktiviert' : ''}</span>
+                  </li>)}</ul>}
+              <p>Stationen anlegen, bearbeiten und deaktivieren darf nur ein
+                Admin dieses Vereins. Sie sehen die Stationen hier nur lesend.</p>
+            </section>}
         <section className="card"><h2>Rollen</h2>
           <p>Admin, Stationsleitung, Stationspersonal, Innenpäppler, Außenpäppler, Labor und Tierarzt.
           Die Berechtigungsmatrix wird serverseitig geprüft.</p></section>

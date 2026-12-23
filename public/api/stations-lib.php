@@ -1,0 +1,233 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Stationen verwalten (Issue #15): listen, anlegen, bearbeiten,
+ * deaktivieren/aktivieren. Kein hartes Loeschen, damit Fallnummern
+ * und Historie spaeter stabil bleiben.
+ *
+ * Rechte prueft der Endpunkt (stations.admin, nur Admin-Rolle);
+ * diese Lib erzwingt zusaetzlich die Vereinsgrenze: Eine Station
+ * eines anderen Vereins ist hier schlicht "nicht gefunden" (404),
+ * nie ein Hinweis auf ihre Existenz.
+ */
+final class HogcareStationException extends RuntimeException {
+    public function __construct(
+        string $message,
+        public readonly int $status,
+        public readonly string $errorCode = '',
+    ) {
+        parent::__construct($message);
+    }
+}
+
+function hogcare_station_payload(array $row): array {
+    return [
+        'id' => (int)$row['id'],
+        'slug' => (string)$row['slug'],
+        'name' => (string)$row['name'],
+        'code' => (string)$row['code'],
+        'isActive' => (int)($row['is_active'] ?? 1) === 1,
+    ];
+}
+
+/** Name normalisieren und validieren; Rueckgabe ist der Speicherwert. */
+function hogcare_station_valid_name(string $name): string {
+    $name = trim((string)preg_replace('/\s+/u', ' ', $name));
+    $length = mb_strlen($name);
+    if ($length < 2 || $length > 160) {
+        throw new HogcareStationException('Der Stationsname muss 2 bis 160 Zeichen lang sein.', 422, 'name_invalid');
+    }
+    return $name;
+}
+
+/**
+ * Kuerzel fuer Fallnummern (Jahr-Kuerzel-Nummer): 2-10 Zeichen,
+ * beginnt mit einem Buchstaben, danach Buchstaben/Ziffern, ohne
+ * Bindestrich oder Umlaute, damit die Fallnummer eindeutig bleibt.
+ * Eingaben werden in Grossbuchstaben normalisiert.
+ */
+function hogcare_station_valid_code(string $code): string {
+    $code = strtoupper(trim($code));
+    if (!preg_match('/^[A-Z][A-Z0-9]{1,9}$/', $code)) {
+        throw new HogcareStationException(
+            'Das Stationskürzel muss 2 bis 10 Zeichen lang sein, mit einem Buchstaben beginnen und nur aus Buchstaben und Ziffern bestehen (z. B. DEMO).',
+            422,
+            'code_invalid'
+        );
+    }
+    return $code;
+}
+
+function hogcare_station_slug(string $name): string {
+    $slug = mb_strtolower($name);
+    $slug = strtr($slug, ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss']);
+    $slug = trim((string)preg_replace('/[^a-z0-9]+/', '-', $slug), '-');
+    if ($slug === '') {
+        $slug = 'station';
+    }
+    return mb_substr($slug, 0, 70);
+}
+
+function hogcare_stations_list(PDO $db, int $tenantId): array {
+    $stmt = $db->prepare(
+        'SELECT id, slug, name, code, is_active FROM stations
+         WHERE tenant_id = ? ORDER BY is_active DESC, name'
+    );
+    $stmt->execute([$tenantId]);
+    return array_map('hogcare_station_payload', $stmt->fetchAll(PDO::FETCH_ASSOC));
+}
+
+function hogcare_station_find(PDO $db, int $tenantId, int $stationId, bool $forUpdate = false): array {
+    $lock = $forUpdate && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $stmt = $db->prepare(
+        'SELECT id, slug, name, code, is_active FROM stations WHERE id = ? AND tenant_id = ?' . $lock
+    );
+    $stmt->execute([$stationId, $tenantId]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        // Auch fuer fremde Vereine: 404 statt 403, keine Existenzinfo.
+        throw new HogcareStationException('Station nicht gefunden.', 404, 'station_not_found');
+    }
+    return $row;
+}
+
+function hogcare_station_code_taken(PDO $db, int $tenantId, string $code, ?int $exceptStationId): bool {
+    $sql = 'SELECT COUNT(*) FROM stations WHERE tenant_id = ? AND UPPER(code) = ?';
+    $params = [$tenantId, strtoupper($code)];
+    if ($exceptStationId !== null) {
+        $sql .= ' AND id <> ?';
+        $params[] = $exceptStationId;
+    }
+    $stmt = $db->prepare($sql);
+    $stmt->execute($params);
+    return (int)$stmt->fetchColumn() > 0;
+}
+
+function hogcare_station_create(PDO $db, int $tenantId, string $name, string $code): array {
+    $name = hogcare_station_valid_name($name);
+    $code = hogcare_station_valid_code($code);
+    if (hogcare_station_code_taken($db, $tenantId, $code, null)) {
+        throw new HogcareStationException('Dieses Stationskürzel ist in diesem Verein bereits vergeben.', 409, 'code_taken');
+    }
+    // Slug ist interne Kennung und bleibt nach dem Anlegen stabil;
+    // Kollisionen loest ein numerisches Suffix, kein Fehler fuer Admins.
+    // Rennen paralleler Anlagen: Unique-Verletzung erneut versuchen,
+    // ausser das Kuerzel wurde inzwischen wirklich vergeben.
+    $baseSlug = hogcare_station_slug($name);
+    for ($attempt = 0; ; $attempt++) {
+        $slug = $baseSlug;
+        for ($suffix = 2; ; $suffix++) {
+            $stmt = $db->prepare('SELECT COUNT(*) FROM stations WHERE tenant_id = ? AND slug = ?');
+            $stmt->execute([$tenantId, $slug]);
+            if ((int)$stmt->fetchColumn() === 0) {
+                break;
+            }
+            $slug = $baseSlug . '-' . $suffix;
+        }
+        try {
+            $db->prepare('INSERT INTO stations (tenant_id, slug, name, code, is_active) VALUES (?, ?, ?, ?, 1)')
+                ->execute([$tenantId, $slug, $name, $code]);
+            break;
+        } catch (PDOException $e) {
+            if ((string)$e->getCode() !== '23000') {
+                throw $e;
+            }
+            if (hogcare_station_code_taken($db, $tenantId, $code, null)) {
+                throw new HogcareStationException('Dieses Stationskürzel ist in diesem Verein bereits vergeben.', 409, 'code_taken');
+            }
+            if ($attempt >= 4) {
+                throw new HogcareStationException('Die Station konnte gerade nicht angelegt werden. Bitte erneut versuchen.', 409, 'station_conflict');
+            }
+        }
+    }
+    return hogcare_station_payload(hogcare_station_find($db, $tenantId, (int)$db->lastInsertId()));
+}
+
+function hogcare_station_update(
+    PDO $db,
+    int $tenantId,
+    int $stationId,
+    string $name,
+    string $code,
+    bool $confirmCodeChange,
+): array {
+    $name = hogcare_station_valid_name($name);
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+    $existing = hogcare_station_find($db, $tenantId, $stationId, true);
+    $currentCode = (string)$existing['code'];
+    if (strtoupper(trim($code)) === strtoupper($currentCode)) {
+        // Unveraendertes Kuerzel exakt behalten: Alt-Kuerzel aus der
+        // Migration (z. B. mit Bindestrich) bleiben gueltig und werden
+        // nicht still in eine neue Schreibweise ueberfuehrt.
+        $code = $currentCode;
+    } else {
+        $code = hogcare_station_valid_code($code);
+        if (!$confirmCodeChange) {
+            throw new HogcareStationException(
+                'Das Stationskürzel steckt in Fallnummern. Bitte bestätigen Sie die Änderung ausdrücklich.',
+                422,
+                'code_change_confirmation_required'
+            );
+        }
+        if (hogcare_station_code_taken($db, $tenantId, $code, $stationId)) {
+            throw new HogcareStationException('Dieses Stationskürzel ist in diesem Verein bereits vergeben.', 409, 'code_taken');
+        }
+    }
+    try {
+        $db->prepare('UPDATE stations SET name = ?, code = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?')
+            ->execute([$name, $code, $stationId, $tenantId]);
+    } catch (PDOException $e) {
+        if ((string)$e->getCode() === '23000') {
+            throw new HogcareStationException('Dieses Stationskürzel ist in diesem Verein bereits vergeben.', 409, 'code_taken');
+        }
+        throw $e;
+    }
+    $station = hogcare_station_payload(hogcare_station_find($db, $tenantId, $stationId));
+    if ($ownTransaction) { $db->commit(); }
+    return $station;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+
+function hogcare_station_set_active(PDO $db, int $tenantId, int $stationId, bool $isActive): array {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        // Alle Stationen des Vereins sperren (MySQL), damit zwei
+        // parallele Deaktivierungen nicht beide die letzte aktive
+        // Station abschalten koennen.
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $db->prepare('SELECT id, is_active FROM stations WHERE tenant_id = ?' . $lock);
+        $stmt->execute([$tenantId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $target = null;
+        $activeCount = 0;
+        foreach ($rows as $row) {
+            if ((int)$row['is_active'] === 1) { $activeCount++; }
+            if ((int)$row['id'] === $stationId) { $target = $row; }
+        }
+        if ($target === null) {
+            throw new HogcareStationException('Station nicht gefunden.', 404, 'station_not_found');
+        }
+        if (!$isActive && (int)$target['is_active'] === 1 && $activeCount <= 1) {
+            throw new HogcareStationException(
+                'Die letzte aktive Station kann nicht deaktiviert werden. Legen Sie zuerst eine weitere Station an oder aktivieren Sie eine andere.',
+                409,
+                'last_active_station'
+            );
+        }
+        $db->prepare('UPDATE stations SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?')
+            ->execute([$isActive ? 1 : 0, $stationId, $tenantId]);
+        $station = hogcare_station_payload(hogcare_station_find($db, $tenantId, $stationId));
+        if ($ownTransaction) { $db->commit(); }
+        return $station;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}

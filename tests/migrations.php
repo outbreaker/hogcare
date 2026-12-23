@@ -40,4 +40,6 @@ assertTrue(str_contains($m007, 'token_hash CHAR(64) NOT NULL UNIQUE') && !str_co
 assertTrue(str_contains($m007, 'FOREIGN KEY (tenant_id, invited_by_membership_id)') && str_contains($m007, 'FOREIGN KEY (tenant_id, team_id)'), '007 composite tenant FKs');
 assertTrue(str_contains($m007, 'CREATE TABLE IF NOT EXISTS audit_events') && str_contains($m007, 'CREATE TABLE IF NOT EXISTS invitation_attempts'), '007 audit + rate-limit tabellen');
 assertTrue(str_contains($m007, 'KEY idx_invitation_attempt_created (created_at)'), '007 cleanup-index created_at');
+$m007station = file_get_contents(__DIR__ . '/../database/migrations/007_station_active.sql');
+assertTrue(str_contains($m007station, 'information_schema.COLUMNS') && str_contains($m007station, 'is_active TINYINT(1) NOT NULL DEFAULT 1'), '007 guarded active default');
 echo "migration tests ok\n";
