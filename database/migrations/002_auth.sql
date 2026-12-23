@@ -41,5 +41,6 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   ip_hash CHAR(64) NOT NULL,
   success TINYINT(1) NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_login_attempt_lookup (email_hash, ip_hash, success, created_at)
+  KEY idx_login_attempt_lookup (email_hash, ip_hash, success, created_at),
+  KEY idx_login_attempt_ip (ip_hash, success, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
