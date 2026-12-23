@@ -105,25 +105,32 @@ function hogcare_require_json_request(): void {
  * werden.
  *
  * Regeln: nur anfuegen, nie aendern/loeschen (Trigger in Migration 008).
- * Keine PII/Secrets: Metadaten sind auf Codes, IDs und Zahlen begrenzt,
- * sensible Schluessel und Freitext werden verworfen statt gespeichert.
+ * Keine PII/Secrets: Metadaten nur per Allowlist (Code-Schluessel,
+ * *_count/*_id, Rollenlisten), alles andere wird verworfen.
  */
 function hogcare_audit_sanitize_metadata(array $metadata, int $depth = 0): array {
-    if ($depth > 2) { return []; }
+    // Allowlist statt Muster: Nur bekannte Code-Schluessel duerfen
+    // String-Werte tragen, und auch die nur als Kleinbuchstaben-Code.
+    // Beliebige alphanumerische Werte (username, comment, ...) fallen
+    // raus, damit keine PII/Freitexte im Audit landen. Zahlen/Bool/
+    // NULL nur unter *_count/*_id oder Allowlist-Schluesseln,
+    // verschachtelt nur Rollenlisten aus Codes.
+    $codeKeys = ['status', 'reason', 'role', 'source', 'channel', 'result', 'outcome', 'method', 'scope', 'kind', 'type'];
     $clean = [];
     foreach ($metadata as $key => $value) {
         if (count($clean) >= 20) { break; }
         if (!is_string($key) || !preg_match('/^[a-z][a-z0-9_]{0,63}$/', $key)) { continue; }
-        if (preg_match('/password|passwd|token|secret|cookie|csrf|email|e_mail|phone|address|finder|display_name|full_name|first_name|last_name|(^|_)name$/', $key)) { continue; }
-        if (is_bool($value) || is_int($value) || (is_float($value) && is_finite($value)) || $value === null) {
-            $clean[$key] = $value;
-        } elseif (is_string($value) && preg_match('/^[A-Za-z0-9_.:-]{1,80}$/', $value)) {
-            // Nur Code-artige Werte (Status, Rolle, Kuerzel). Freitext,
-            // E-Mail-Adressen und Namen fallen durch das Muster.
-            $clean[$key] = $value;
-        } elseif (is_array($value)) {
-            $nested = hogcare_audit_sanitize_metadata($value, $depth + 1);
-            if ($nested !== []) { $clean[$key] = $nested; }
+        if (is_string($value)) {
+            if (in_array($key, $codeKeys, true) && preg_match('/^[a-z][a-z0-9_.-]{0,79}$/', $value)) {
+                $clean[$key] = $value;
+            }
+        } elseif (is_bool($value) || is_int($value) || (is_float($value) && is_finite($value)) || $value === null) {
+            if (in_array($key, $codeKeys, true) || preg_match('/(^|_)(count|id)$/', $key)) {
+                $clean[$key] = $value;
+            }
+        } elseif (is_array($value) && $depth === 0 && in_array($key, ['roles', 'previous_roles'], true)) {
+            $roles = array_values(array_filter($value, static fn($v) => is_string($v) && preg_match('/^[a-z][a-z0-9_]{0,49}$/', $v)));
+            if ($roles !== []) { $clean[$key] = array_slice($roles, 0, 20); }
         }
     }
     return $clean;
@@ -149,11 +156,13 @@ function hogcare_audit_log(
         throw new InvalidArgumentException('audit entity id');
     }
     $clean = hogcare_audit_sanitize_metadata($metadata);
+    // action und event_type tragen denselben Wert: kanonisches Schema
+    // aus 007 (#84) und 008, Alt-Schemata zieht 010 nach.
     $db->prepare(
-        'INSERT INTO audit_events (tenant_id, actor_user_id, action, entity_type, entity_id, metadata)
-         VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO audit_events (tenant_id, actor_user_id, action, event_type, entity_type, entity_id, metadata)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
     )->execute([
-        $tenantId, $actorUserId, $action, $entityType, $entityId,
+        $tenantId, $actorUserId, $action, $action, $entityType, $entityId,
         $clean === [] ? null : json_encode($clean, JSON_UNESCAPED_SLASHES),
     ]);
     return (int)$db->lastInsertId();

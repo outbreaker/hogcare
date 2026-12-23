@@ -1,16 +1,22 @@
 -- HogCare Audit-Log-Grundlage (Issue #20, Epic #55).
 -- Nummer 008 bewusst gewaehlt: 007 ist durch den offenen Einladungs-PR
--- belegt. Der Runner zeichnet Dateinamen auf, daher ist die Reihenfolge
--- der Merges unkritisch und diese Migration additiv/rueckwaertskompatibel.
+-- belegt. Beide definieren dasselbe kanonische Schema (siehe unten),
+-- 010 zieht bereits angelegte Alt-Schemata nach, daher ist die
+-- Merge-Reihenfolge von #84 und #88 unkritisch.
 -- Append-only: keine UPDATE-/DELETE-Helfer im Code und Trigger als
 -- zweite Verteidigungslinie, auch gegen Admins mit DB-Zugriff ueber die App.
 -- Keine PII/Secrets: nur IDs, Aktions-/Entitaetscodes und bereinigte
 -- Metadaten (siehe hogcare_audit_log in public/api/bootstrap.php).
+-- Kanonisches Audit-Schema, identisch in 007 (#84) und 008 (#88):
+-- action und event_type tragen denselben Wert (beide Helper schreiben
+-- beide Spalten), tenant_id ist fuer Login/Logout ohne Verein NULL.
+-- Bereits angelegte Alt-Schemata zieht 010_audit_events_compat.sql nach.
 CREATE TABLE IF NOT EXISTS audit_events (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   tenant_id BIGINT UNSIGNED NULL,
   actor_user_id BIGINT UNSIGNED NULL,
-  action VARCHAR(80) NOT NULL,
+  action VARCHAR(80) NULL,
+  event_type VARCHAR(80) NULL,
   entity_type VARCHAR(80) NOT NULL,
   entity_id VARCHAR(64) NULL,
   metadata JSON NULL,
