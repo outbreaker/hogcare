@@ -21,7 +21,7 @@ $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
 $db->exec("INSERT INTO users VALUES (1, 'demo@example.invalid', NULL, 'Demo Admin', 1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1)");
 $token = hogcare_token();
-$csrf = hogcare_token();
+$csrf = hogcare_csrf_token($token);
 $stmt = $db->prepare('INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at) VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)');
 $stmt->execute([hogcare_token_hash($token), hogcare_token_hash($csrf), gmdate('Y-m-d H:i:s', time() + 86400)]);
 $_COOKIE[HOGCARE_SESSION_COOKIE] = $token;
@@ -39,6 +39,6 @@ assertTrue(hogcare_current_session($db) === null, 'revoked session rejected');
 // Throttle after five failures for the same email/IP pair.
 $emailHash = hash('sha256', 'demo@example.invalid');
 $ipHash = hash('sha256', '127.0.0.1');
-for ($i = 0; $i < 5; $i++) { hogcare_record_login_attempt($db, $emailHash, $ipHash, false); }
-assertTrue(hogcare_login_throttled($db, $emailHash, $ipHash), 'login throttled');
+for ($i = 0; $i < 5; $i++) { assertTrue(hogcare_reserve_login_attempt($db, $emailHash, $ipHash) !== null, 'attempt reserved'); }
+assertTrue(hogcare_reserve_login_attempt($db, $emailHash, $ipHash) === null, 'login throttled');
 echo "auth tests ok\n";

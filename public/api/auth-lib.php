@@ -18,6 +18,11 @@ function hogcare_token(): string {
 function hogcare_token_hash(string $token): string {
     return hash('sha256', $token);
 }
+function hogcare_csrf_token(string $sessionToken): string {
+    // Deterministic per session: me.php can return it without rotating,
+    // so parallel tabs keep working and GET stays side-effect free.
+    return hash_hmac('sha256', 'hogcare-csrf', $sessionToken);
+}
 function hogcare_cookie_path(?string $scriptName = null): string {
     $scriptName ??= (string)($_SERVER['SCRIPT_NAME'] ?? '/api/login.php');
     $apiDir = rtrim(str_replace('\\', '/', dirname($scriptName)), '/');
@@ -82,7 +87,7 @@ function hogcare_current_session(PDO $db): ?array {
     }
     $payload = hogcare_user_payload($db, $row);
     if ($payload['tenants'] === []) { return null; }
-    return ['sessionId' => (int)$row['session_id'], 'csrfHash' => (string)$row['csrf_hash'], 'user' => $payload];
+    return ['sessionId' => (int)$row['session_id'], 'csrfHash' => (string)$row['csrf_hash'], 'csrfToken' => hogcare_csrf_token($token), 'user' => $payload];
 }
 function hogcare_require_auth(PDO $db): array {
     $session = hogcare_current_session($db);
@@ -95,21 +100,30 @@ function hogcare_require_csrf(array $session): void {
         hogcare_respond(['error' => 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.', 'code' => 'csrf_invalid'], 403);
     }
 }
-function hogcare_login_throttled(PDO $db, string $emailHash, string $ipHash): bool {
+function hogcare_reserve_login_attempt(PDO $db, string $emailHash, string $ipHash): ?int {
+    // Insert before password verification so parallel requests count
+    // against the limit instead of all passing a stale counter check.
+    $db->prepare('INSERT INTO login_attempts (email_hash, ip_hash, success) VALUES (?, ?, 0)')
+        ->execute([$emailHash, $ipHash]);
+    $id = (int)$db->lastInsertId();
     $window = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
         ? "created_at >= datetime('now', '-15 minutes')"
         : 'created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 15 MINUTE)';
     $pair = $db->prepare("SELECT COUNT(*) FROM login_attempts WHERE success = 0 AND $window AND email_hash = ? AND ip_hash = ?");
     $pair->execute([$emailHash, $ipHash]);
-    if ((int)$pair->fetchColumn() >= 5) { return true; }
     $ip = $db->prepare("SELECT COUNT(*) FROM login_attempts WHERE success = 0 AND $window AND ip_hash = ?");
     $ip->execute([$ipHash]);
-    return (int)$ip->fetchColumn() >= 30;
-}
-function hogcare_record_login_attempt(PDO $db, string $emailHash, string $ipHash, bool $success): void {
-    $db->prepare('INSERT INTO login_attempts (email_hash, ip_hash, success) VALUES (?, ?, ?)')
-        ->execute([$emailHash, $ipHash, $success ? 1 : 0]);
+    if ((int)$pair->fetchColumn() > 5 || (int)$ip->fetchColumn() > 30) {
+        $db->prepare('DELETE FROM login_attempts WHERE id = ?')->execute([$id]);
+        return null;
+    }
     $db->exec($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
         ? "DELETE FROM login_attempts WHERE created_at < datetime('now', '-1 day')"
         : 'DELETE FROM login_attempts WHERE created_at < DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 1 DAY)');
+    return $id;
+}
+function hogcare_finish_login_attempt(PDO $db, int $id, bool $success): void {
+    if ($success) {
+        $db->prepare('UPDATE login_attempts SET success = 1 WHERE id = ?')->execute([$id]);
+    }
 }

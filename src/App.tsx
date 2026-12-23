@@ -35,7 +35,7 @@ export default function App() {
     try {
       const response = await fetch('api/login.php', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1' },
         body: JSON.stringify({ email, password }),
       });
       const data = await response.json().catch(() => ({}));
@@ -56,7 +56,8 @@ export default function App() {
     try {
       const response = await fetch('api/logout.php', {
         method: 'POST',
-        headers: { 'X-CSRF-Token': csrfToken },
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken },
+        body: '{}',
       });
       if (!response.ok) throw new Error('Abmeldung fehlgeschlagen. Bitte laden Sie die Seite neu.');
       setUser(null);

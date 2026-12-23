@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/auth-lib.php';
 hogcare_require_method('POST');
+hogcare_require_json_request();
 $db = hogcare_db();
 $session = hogcare_require_auth($db);
 hogcare_require_csrf($session);
