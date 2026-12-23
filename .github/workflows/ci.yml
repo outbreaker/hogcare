@@ -84,7 +84,6 @@ jobs:
       DB_USER: ${{ secrets.DB_USER }}
       FTP_HOST: ${{ secrets.FTP_HOST }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
       FTP_USER: ${{ secrets.FTP_USER }}
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -101,7 +100,7 @@ jobs:
     env:
       FTP_HOST: ${{ secrets.FTP_HOST }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_TARGET_DIR: ${{ vars.FTP_TARGET_DIR }}
       FTP_USER: ${{ secrets.FTP_USER }}
       HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
       LFTP_SETTINGS: >-
@@ -165,9 +164,9 @@ jobs:
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             pwd;
             set cmd:fail-exit no;
-            mkdir -p \"$FTP_TARGET_DIR\";
+            mkdir -p $FTP_TARGET_DIR;
             set cmd:fail-exit yes;
-            cd \"$FTP_TARGET_DIR\";
+            cd $FTP_TARGET_DIR;
             pwd;
             cls -1 > /dev/null;
             bye"
@@ -176,7 +175,7 @@ jobs:
         timeout-minutes: 2
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            find -f \"$FTP_TARGET_DIR\";
+            find -f $FTP_TARGET_DIR;
             bye" | bash scripts/check-remote-files.sh "$FTP_TARGET_DIR"
       - name: Recheck main is current before upload
         id: current-main
@@ -209,7 +208,7 @@ jobs:
         run: |
           echo "Main-Upload-Ziel (FTP-root-relativ): $FTP_TARGET_DIR"
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            mirror -R --overwrite dist-package \"$FTP_TARGET_DIR\";
+            mirror -R --overwrite dist-package $FTP_TARGET_DIR;
             bye"
       - name: Verify production deployment
         if: steps.deploy-main.outcome == 'success'

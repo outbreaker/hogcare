@@ -16,7 +16,7 @@ jobs:
     env:
       FTP_HOST: ${{ secrets.FTP_HOST }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_TARGET_DIR: ${{ vars.FTP_TARGET_DIR }}
       FTP_USER: ${{ secrets.FTP_USER }}
       HOGCARE_DEPLOY_ENABLED: ${{ vars.HOGCARE_DEPLOY_ENABLED }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -30,7 +30,7 @@ jobs:
           : "${FTP_HOST:?Missing FTP_HOST secret}"
           : "${FTP_USER:?Missing FTP_USER secret}"
           : "${FTP_PASSWORD:?Missing FTP_PASSWORD secret}"
-          : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR secret}"
+          : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR variable}"
           if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
             echo "Ungültige PR-Nummer." >&2
             exit 1
@@ -51,4 +51,4 @@ jobs:
           done
           sudo apt-get update -qq && sudo apt-get install -y -qq lftp
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
-            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; set net:timeout 20; set net:max-retries 1; cd \"$FTP_TARGET_DIR\"; pwd; rm -rf \"pr-${PR_NUMBER}\"; bye"
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; set net:timeout 20; set net:max-retries 1; cd $FTP_TARGET_DIR; pwd; rm -rf pr-${PR_NUMBER}; bye"

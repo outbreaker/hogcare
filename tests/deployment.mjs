@@ -91,12 +91,13 @@ for (const jobName of ['deploy-pr']) {
           assert.ok(commands.includes(`set ${setting}${setting.startsWith('net:') ? ';' : ' yes;'}`));
         }
         if (prefix === 'Check preview FTPS') {
-          assert.match(commands, /pwd;\s*ls;\s*set cmd:fail-exit no;\s*mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";\s*pwd;\s*ls;/);
+          assert.match(commands, /pwd;\s*ls;\s*set cmd:fail-exit no;\s*mkdir -p \/preview;\s*set cmd:fail-exit yes;\s*cd \/preview;\s*pwd;\s*ls;/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
         } else {
-          assert.ok(commands.includes('mirror -R --overwrite --delete dist-package "/preview/pr-60";'));
+          assert.ok(commands.includes('mirror -R --overwrite --delete dist-package /preview/pr-60;'));
           assert.match(success.stdout, /Preview-Upload-Ziel \(FTP-root-relativ\): \/preview\/pr-60/);
+          assert.doesNotMatch(commands, /\\?"/);
         }
         const failure = spawnSync('bash', ['-e', '-c', mock + run], {
           env: { ...env, LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
@@ -109,7 +110,7 @@ for (const jobName of ['deploy-pr']) {
       });
       assert.equal(relative.status, 0, relative.stderr);
       assert.match(relative.stdout, /Preview-Upload-Ziel \(FTP-root-relativ\): hogcare\.test\/pr-60/);
-      assert.ok(readFileSync(capture, 'utf8').split('\0')[4].includes('mirror -R --overwrite --delete dist-package "hogcare.test/pr-60";'));
+      assert.ok(readFileSync(capture, 'utf8').split('\0')[4].includes('mirror -R --overwrite --delete dist-package hogcare.test/pr-60;'));
     } finally {
       rmSync(directory, { recursive: true });
     }
@@ -130,7 +131,7 @@ for (const jobName of ['deploy-pr']) {
       const result = spawnSync('bash', ['-e', '-c', mock + script('Check preview FTPS')], { env, encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
       const commands = readFileSync(capture, 'utf8').split('\0')[4];
-      const directoryCommands = commands.match(/set cmd:fail-exit no;\s*mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";/)?.[0];
+      const directoryCommands = commands.match(/set cmd:fail-exit no;\s*mkdir -p \/preview;\s*set cmd:fail-exit yes;\s*cd \/preview;\s*pwd;/)?.[0];
       assert.ok(directoryCommands);
       const existing = join(directory, 'existing');
       const missing = join(directory, 'missing', 'nested');
@@ -339,6 +340,7 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /needs: validate/);
   assert.match(job, /environment: prod/);
   assert.match(job, /HOGCARE_DEPLOY_ENABLED: \$\{\{ vars\.HOGCARE_DEPLOY_ENABLED \}\}/);
+  assert.match(job, /FTP_TARGET_DIR: \$\{\{ vars\.FTP_TARGET_DIR \}\}/);
   const prodJobEnv = job.match(/^    env:\n((?:      .*\n)+)/m)?.[1] ?? '';
   assert.doesNotMatch(prodJobEnv, /DB_(?:DATABASE|HOST|USER|PASSWORD)/);
   for (const secret of ['DB_DATABASE', 'DB_HOST', 'DB_USER', 'DB_PASSWORD']) {
@@ -363,16 +365,18 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /verify-deployment\.sh/);
   const ftpsCheck = job.match(/^      - name: Check production FTPS connection and target directory\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1] ?? '';
   assert.ok(ftpsCheck.includes('set cmd:fail-exit no;'));
-  assert.ok(ftpsCheck.includes('mkdir -p \\"$FTP_TARGET_DIR\\";'));
+  assert.ok(ftpsCheck.includes('mkdir -p $FTP_TARGET_DIR;'));
   assert.ok(ftpsCheck.includes('set cmd:fail-exit yes;'));
-  assert.ok(ftpsCheck.includes('cd \\"$FTP_TARGET_DIR\\";'));
+  assert.ok(ftpsCheck.includes('cd $FTP_TARGET_DIR;'));
   assert.equal(ftpsCheck.includes('||'), false);
   assert.match(previewWorkflow, /workflow_call:/);
   assert.match(previewWorkflow, /workflow_call:\n    secrets:\n      GH_TOKEN:\n        required: true/);
   assert.doesNotMatch(previewWorkflow, /workflow_call:[\s\S]*?GITHUB_TOKEN:/);
-  for (const secret of ['DB_DATABASE', 'DB_HOST', 'DB_PASSWORD', 'DB_USER', 'FTP_HOST', 'FTP_PASSWORD', 'FTP_TARGET_DIR', 'FTP_USER']) {
+  for (const secret of ['DB_DATABASE', 'DB_HOST', 'DB_PASSWORD', 'DB_USER', 'FTP_HOST', 'FTP_PASSWORD', 'FTP_USER']) {
     assert.match(previewWorkflow, new RegExp(`${secret}:\\n\\s+required: true`));
   }
+  assert.match(previewWorkflow, /FTP_TARGET_DIR: \$\{\{ vars\.FTP_TARGET_DIR \}\}/);
+  assert.doesNotMatch(previewWorkflow, /secrets\.FTP_TARGET_DIR/);
   assert.doesNotMatch(previewWorkflow, /workflow_run:/);
   assert.match(previewWorkflow, /workflow_dispatch:\n    inputs:\n      pr_number:/);
   assert.match(previewWorkflow, /- name: Checkout PR deployment tools\n        uses: actions\/checkout@v7\.0\.1/);
@@ -387,9 +391,10 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewCaller, /uses: \.\/\.github\/workflows\/deploy-pr\.yml/);
   assert.match(previewCaller, /checks: write/);
   assert.match(previewCaller, /GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
-  for (const secret of ['DB_DATABASE', 'DB_HOST', 'DB_PASSWORD', 'DB_USER', 'FTP_HOST', 'FTP_PASSWORD', 'FTP_TARGET_DIR', 'FTP_USER']) {
+  for (const secret of ['DB_DATABASE', 'DB_HOST', 'DB_PASSWORD', 'DB_USER', 'FTP_HOST', 'FTP_PASSWORD', 'FTP_USER']) {
     assert.match(previewCaller, new RegExp(`${secret}: \\$\\{\\{ secrets\\.${secret} \\}\\}`));
   }
+  assert.doesNotMatch(previewCaller, /FTP_TARGET_DIR:/);
   assert.doesNotMatch(previewCaller, /secrets: inherit/);
   const previewJob = previewWorkflow.match(/^  deploy-pr:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0] ?? '';
   const previewJobEnv = previewJob.match(/^    env:\n((?:      .*\n)+)/m)?.[1] ?? '';
@@ -438,7 +443,7 @@ test('production FTPS target check creates missing directory and fails on later 
   const result = spawnSync('bash', ['-e', '-c', mock + run], { env, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   const commands = readFileSync(capture, 'utf8').split('\0')[4];
-  assert.match(commands, /pwd;\s*set cmd:fail-exit no;\s*mkdir -p "\/production";\s*set cmd:fail-exit yes;\s*cd "\/production";\s*pwd;\s*cls -1 > \/dev\/null;/);
+  assert.match(commands, /pwd;\s*set cmd:fail-exit no;\s*mkdir -p \/production;\s*set cmd:fail-exit yes;\s*cd \/production;\s*pwd;\s*cls -1 > \/dev\/null;/);
   const failure = spawnSync('bash', ['-e', '-c', mock + run], {
     env: { ...env, LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
   });
@@ -759,10 +764,12 @@ test('production deploy skips stale main heads and fails closed on API errors', 
 
 test('FTP_TARGET_DIR docs require no trailing slash and owner dev validation', () => {
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
-  assert.match(setup, /Workflow verwendet den Secret-Wert exakt wie angegeben/);
+  assert.match(setup, /Workflow verwendet den Variablenwert exakt wie angegeben/);
   assert.match(setup, /outbreaker prüft.*Environment `dev`/);
   assert.match(setup, /`hogcare\.test` wird exakt als `hogcare\.test` verwendet/);
-  assert.match(setup, /protokollieren außerdem das konfigurierte Upload-Ziel/);
+  assert.match(setup, /Variable: `FTP_TARGET_DIR`/);
+  assert.match(setup, /gleichnamiges Secret bitte entfernen/);
+  assert.match(setup, /FTP-`pwd` im Deploy-Log/);
   assert.match(setup, /Arbeitsverzeichnis \(`pwd`\)/);
 });
 
@@ -774,6 +781,7 @@ test('workflow changes require the repository owner as code owner', () => {
 test('preview cleanup rejects noncanonical paths and bounds FTPS operations', () => {
   const cleanup = readFileSync('.github/workflows/cleanup-pr.yml', 'utf8');
   assert.match(cleanup, /group: hogcare-dev-preview/);
+  assert.match(cleanup, /FTP_TARGET_DIR: \$\{\{ vars\.FTP_TARGET_DIR \}\}/);
   const step = cleanup.match(/^      - name: Delete only this PR preview via FTPS\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1];
   const run = step?.match(/        run: \|\n([\s\S]*)/)?.[1]?.replace(/^          /gm, '');
   assert.ok(run, 'Missing cleanup script');
@@ -800,7 +808,7 @@ lftp() { printf '%s\\n' "$*" > "$LFTP_CAPTURE"; }
   const command = readFileSync(capture, 'utf8');
   assert.match(command, /net:timeout 20/);
   assert.match(command, /net:max-retries 1/);
-  assert.match(command, /cd "hogcare\.test"; pwd; rm -rf "pr-60"/);
+  assert.match(command, /cd hogcare\.test; pwd; rm -rf pr-60/);
   assert.match(cleanup, /timeout-minutes: 5/);
 });
 
