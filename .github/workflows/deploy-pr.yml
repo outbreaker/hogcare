@@ -22,6 +22,11 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.pull_requests[0].number > 0) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -42,18 +47,50 @@ jobs:
         set net:timeout 20;
         set net:max-retries 1;
     steps:
+      - name: Start preview PR check
+        id: preview-check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "Ungültige PR-Nummer." >&2; exit 1; }
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          head_sha=$(jq -r '.head.sha' <<< "$pr")
+          if [[ "$(jq -r '.state' <<< "$pr")" != "open" ||
+                "$(jq -r '.head.repo.full_name // ""' <<< "$pr")" != "$GITHUB_REPOSITORY" ||
+                ( -n "$EXPECTED_HEAD_SHA" && "$head_sha" != "$EXPECTED_HEAD_SHA" ) ]]; then
+            echo "PR ist geschlossen, extern oder nicht mehr aktuell; kein Preview-Check."
+            exit 0
+          fi
+          [[ "$head_sha" =~ ^[0-9a-f]{40,64}$ ]] || { echo "Ungültiger PR-Head." >&2; exit 1; }
+          check_id=$(gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" \
+            -f name="Preview-Deploy" -f head_sha="$head_sha" -f status=in_progress \
+            -f details_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f 'output[title]=Preview-Deploy läuft' \
+            -f "output[summary]=[Preview öffnen](https://hogcare.test.outbreaker.org/pr-$PR_NUMBER/)" --jq '.id')
+          [[ "$check_id" =~ ^[1-9][0-9]*$ ]] || { echo "Preview-Check konnte nicht erstellt werden." >&2; exit 1; }
+          echo "check_id=$check_id" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
       - name: Checkout trusted deployment tools
         uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
       - name: Resolve current PR and successful CI artifact
         id: preview-inputs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/resolve-preview-run.sh
+      - name: Match preview check to resolved PR head
+        if: steps.preview-inputs.outputs.ready == 'true' && steps.preview-check.outputs.check_id != ''
+        env:
+          CHECK_HEAD: ${{ steps.preview-check.outputs.head_sha }}
+          RESOLVED_HEAD: ${{ steps.preview-inputs.outputs.head_sha }}
+        run: test "$CHECK_HEAD" = "$RESOLVED_HEAD"
       - name: Check PR is open at this exact head
         id: current-pr
-        if: steps.preview-inputs.outputs.ready == 'true'
+        if: steps.preview-inputs.outputs.ready == 'true' && steps.preview-check.outputs.check_id != ''
         env:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ steps.preview-inputs.outputs.head_sha }}
@@ -153,6 +190,7 @@ jobs:
             ls;
             mkdir -p \"$FTP_TARGET_DIR\";
             cd \"$FTP_TARGET_DIR\";
+            ls;
             echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
             cls -1 > /dev/null;
             echo FTPS-Datenkanal erfolgreich;
@@ -205,6 +243,7 @@ jobs:
             mirror -R --overwrite --delete dist-package \"$FTP_TARGET_DIR/pr-$PR_NUMBER\";
             bye"
       - name: Verify preview HTTP deployment
+        id: verify-preview
         if: steps.deploy-preview.outcome == 'success'
         timeout-minutes: 2
         env:
@@ -214,3 +253,35 @@ jobs:
           preview_url="https://hogcare.test.outbreaker.org/pr-$PR_NUMBER"
           bash scripts/verify-deployment.sh "$preview_url" dist-package/index.html "$DEPLOY_SHA"
           echo "Preview erreichbar: $preview_url/"
+      - name: Complete preview PR check
+        if: always() && steps.preview-check.outputs.check_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHECK_ID: ${{ steps.preview-check.outputs.check_id }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number }}
+          JOB_STATUS: ${{ job.status }}
+          VERIFY_OUTCOME: ${{ steps.verify-preview.outcome }}
+        run: |
+          if [[ "$VERIFY_OUTCOME" == "success" ]]; then
+            conclusion=success
+            title="Preview-Deploy und HTTP-/Health-Check erfolgreich"
+          elif [[ "$JOB_STATUS" == "cancelled" ]]; then
+            conclusion=cancelled
+            title="Preview-Deploy abgebrochen"
+          elif [[ "$JOB_STATUS" == "failure" ]]; then
+            conclusion=failure
+            title="Preview-Deploy fehlgeschlagen"
+          else
+            conclusion=neutral
+            title="Preview-Deploy nicht ausgeführt"
+          fi
+          for attempt in 1 2 3; do
+            if gh api --method PATCH "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_ID" \
+              -f status=completed -f conclusion="$conclusion" -f "output[title]=$title" \
+              -f "output[summary]=[Preview öffnen](https://hogcare.test.outbreaker.org/pr-$PR_NUMBER/)"; then
+              exit 0
+            fi
+            sleep "$attempt"
+          done
+          echo "Preview-Check konnte nicht abgeschlossen werden." >&2
+          exit 1
