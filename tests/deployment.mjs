@@ -87,7 +87,7 @@ for (const jobName of ['deploy-pr']) {
           assert.ok(commands.includes(`set ${setting}${setting.startsWith('net:') ? ';' : ' yes;'}`));
         }
         if (prefix === 'Check preview FTPS') {
-          assert.match(commands, /pwd;\s*ls;\s*cd "\/preview";/);
+          assert.match(commands, /pwd;\s*ls;\s*mkdir -p "\/preview";\s*cd "\/preview";/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
         } else {

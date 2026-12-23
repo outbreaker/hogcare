@@ -151,6 +151,7 @@ jobs:
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             pwd;
             ls;
+            mkdir -p \"$FTP_TARGET_DIR\";
             cd \"$FTP_TARGET_DIR\";
             echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
             cls -1 > /dev/null;
