@@ -27,9 +27,18 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--lime);outl
 .sidebar-user span{opacity:.85;font-size:.9rem}
 .sidebar-user .ghost{color:#fff;justify-self:start;margin-top:8px}
 .content{padding:28px;max-width:1100px;width:100%;margin:0 auto}
-.topbar{display:flex;justify-content:space-between;align-items:end;gap:16px;border-bottom:4px solid var(--lime);padding-bottom:16px}
+.topbar{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap;border-bottom:4px solid var(--lime);padding-bottom:16px}
 .topbar h1{font-size:clamp(1.9rem,5vw,3rem)}
 .tenant-select{font-size:.9rem}
+.topbar-actions{display:flex;align-items:center;gap:12px}
+.user-menu{position:relative;flex:none}
+.user-button{min-width:56px;height:48px;padding:0;display:grid;place-items:center;font-size:1.35rem;background:#fff;color:var(--green);border:1px solid var(--sage)}
+.user-dropdown{position:absolute;right:0;top:calc(100% + 8px);z-index:30;width:min(280px,calc(100vw - 32px));background:#fff;border:1px solid var(--sage);border-radius:16px;box-shadow:0 16px 40px rgba(47,61,47,.22);padding:8px;display:grid;gap:4px}
+.user-dropdown-head{display:grid;gap:2px;padding:10px 12px;border-bottom:1px solid var(--sage);margin-bottom:4px;overflow-wrap:anywhere}
+.user-dropdown-head span{opacity:.8;font-size:.9rem}
+.user-dropdown button{background:transparent;color:var(--dark);text-align:left;border-radius:10px;padding:11px 12px}
+.user-dropdown button:hover:not(:disabled){background:var(--cream)}
+.user-dropdown button:disabled{opacity:.55;cursor:not-allowed}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:20px}
 .cards .card{margin:0}
 .card h2{margin-top:0;font-size:1rem;text-transform:uppercase;letter-spacing:.08em;color:#5f855f}

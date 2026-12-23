@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string };
@@ -39,6 +39,25 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [view, setView] = useState<View>('uebersicht');
   const [tenantId, setTenantId] = useState<number | null>(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  const userButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    function close(event: MouseEvent | KeyboardEvent) {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event instanceof MouseEvent && userMenuRef.current?.contains(event.target as Node)) return;
+      setUserMenuOpen(false);
+      if (event instanceof KeyboardEvent) userButtonRef.current?.focus();
+    }
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [userMenuOpen]);
 
   useEffect(() => {
     fetch('api/health.php').then(r => { if (!r.ok) throw new Error('API nicht erreichbar'); return r.json(); })
@@ -77,6 +96,7 @@ export default function App() {
   }
 
   async function logout() {
+    setUserMenuOpen(false);
     setSubmitting(true);
     setAuthError('');
     try {
@@ -134,17 +154,36 @@ export default function App() {
       <div className="sidebar-user">
         <strong>{user.displayName}</strong>
         <span>{tenant.roleLabels.join(', ') || 'Mitglied'}</span>
-        <button type="button" className="ghost" onClick={logout} disabled={submitting}>Abmelden</button>
       </div>
     </aside>
     <div className="content">
       <header className="topbar">
         <div><p className="eyebrow">{station ? `${station.name} · ${station.code}` : tenant.name}</p>
           <h1>{NAV.find(item => item.view === activeView)?.label}</h1></div>
-        {user.tenants.length > 1 && <label className="tenant-select">Verein
-          <select value={tenant.id} onChange={e => { setTenantId(Number(e.target.value)); setView('uebersicht'); }}>
-            {user.tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select></label>}
+        <div className="topbar-actions">
+          {user.tenants.length > 1 && <label className="tenant-select">Verein
+            <select value={tenant.id} onChange={e => { setTenantId(Number(e.target.value)); setView('uebersicht'); }}>
+              {user.tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select></label>}
+          <div className="user-menu" ref={userMenuRef}>
+            <button type="button" className="user-button" ref={userButtonRef} aria-label={`Kontomenü für ${user.displayName} öffnen`}
+              aria-haspopup="menu" aria-expanded={userMenuOpen} aria-controls="user-menu"
+              onClick={() => setUserMenuOpen(open => !open)}>
+              <span aria-hidden="true">👤⌄</span>
+            </button>
+            {userMenuOpen && <div id="user-menu" className="user-dropdown" role="menu" aria-label="Benutzermenü">
+              <div className="user-dropdown-head">
+                <strong>{user.displayName}</strong>
+                <span>{user.email}</span>
+                <span>{tenant.roleLabels.join(', ') || 'Mitglied'}</span>
+              </div>
+              {/* Spätere User-Funktionen hier ergänzen: Profil, Meine Plätze, Einstellungen. */}
+              <button type="button" role="menuitem" onClick={logout} disabled={submitting}>
+                {submitting ? 'Abmeldung läuft …' : 'Abmelden'}
+              </button>
+            </div>}
+          </div>
+        </div>
       </header>
       {authError && <p className="error" role="alert">{authError}</p>}
       {activeView === 'uebersicht' && <>
