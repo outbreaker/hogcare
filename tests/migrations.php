@@ -35,4 +35,8 @@ assertTrue(str_contains($m005, 'DELETE tm FROM team_members') && str_contains($m
 $m006 = file_get_contents(__DIR__ . '/../database/migrations/006_station_code_length.sql');
 assertTrue(str_contains($m004, 'VARCHAR(32)') && str_contains($m004, 'WHERE code IS NULL'), '004 code fits BIGINT id, backfill only NULL');
 assertTrue(str_contains($m006, 'VARCHAR(32)') && str_contains($m006, 'WHERE code IS NULL'), '006 repairs applied 004 code length');
+$m007 = file_get_contents(__DIR__ . '/../database/migrations/007_invitations.sql');
+assertTrue(str_contains($m007, 'token_hash CHAR(64) NOT NULL UNIQUE') && !str_contains($m007, 'token VARCHAR'), '007 nur Token-Hash');
+assertTrue(str_contains($m007, 'FOREIGN KEY (tenant_id, invited_by_membership_id)') && str_contains($m007, 'FOREIGN KEY (tenant_id, team_id)'), '007 composite tenant FKs');
+assertTrue(str_contains($m007, 'CREATE TABLE IF NOT EXISTS audit_events') && str_contains($m007, 'CREATE TABLE IF NOT EXISTS invitation_attempts'), '007 audit + rate-limit tabellen');
 echo "migration tests ok\n";

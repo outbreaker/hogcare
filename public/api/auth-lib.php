@@ -68,6 +68,17 @@ function hogcare_user_payload(PDO $db, array $user): array {
              WHERE tm.membership_id = ? ORDER BY t.name'
         );
         $teams->execute([$tenantId, (int)$row['membership_id']]);
+        // Wer einladen darf, braucht alle aktiven Teams des Vereins fuer die
+        // optionale Team-Zuordnung der Einladung, nicht nur die eigenen.
+        $permissions = hogcare_permissions_for_roles($roles);
+        $inviteTeams = [];
+        if (in_array('*', $permissions, true) || in_array('members.invite', $permissions, true)) {
+            $allTeams = $db->prepare('SELECT id, name FROM teams WHERE tenant_id = ? AND is_active = 1 ORDER BY name');
+            $allTeams->execute([$tenantId]);
+            $inviteTeams = array_map(static fn(array $t): array => [
+                'id' => (int)$t['id'], 'name' => (string)$t['name'],
+            ], $allTeams->fetchAll());
+        }
         $tenants[] = [
             'id' => $tenantId,
             'slug' => (string)$row['slug'],
@@ -77,7 +88,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
             'role' => in_array('admin', $roles, true) ? 'admin' : 'member',
             'roles' => $roles,
             'roleLabels' => array_map(static fn(string $r): string => HOGCARE_ROLES[$r], $roles),
-            'permissions' => hogcare_permissions_for_roles($roles),
+            'permissions' => $permissions,
             'stations' => array_map(static fn(array $s): array => [
                 'id' => (int)$s['id'], 'slug' => (string)$s['slug'],
                 'name' => (string)$s['name'], 'code' => (string)$s['code'],
@@ -86,6 +97,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
                 'id' => (int)$t['id'], 'name' => (string)$t['name'],
                 'teamRole' => (string)$t['team_role'],
             ], $teams->fetchAll()),
+            'inviteTeams' => $inviteTeams,
         ];
     }
     return [
@@ -168,6 +180,28 @@ function hogcare_create_session(PDO $db, int $userId, string $token, int $expire
         throw $e;
     }
 }
+/**
+ * Gueltige Session ohne Tenant-Pflicht: fuer die Einladungsannahme eines
+ * bestehenden Nutzers, der gerade in keinem Verein aktiv ist und sich
+ * deshalb nicht regulaer anmelden kann. Gibt Nutzer-ID + CSRF zurueck.
+ */
+function hogcare_session_identity(PDO $db): ?array {
+    $token = (string)($_COOKIE[HOGCARE_SESSION_COOKIE] ?? '');
+    if ($token === '' || strlen($token) > 200) { return null; }
+    $stmt = $db->prepare(
+        'SELECT s.expires_at, s.last_seen_at, u.id, u.is_active
+         FROM auth_sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.revoked_at IS NULL LIMIT 1'
+    );
+    $stmt->execute([hogcare_token_hash($token)]);
+    $row = $stmt->fetch();
+    if (!$row || (int)$row['is_active'] !== 1) { return null; }
+    $now = time();
+    if (strtotime((string)$row['expires_at']) <= $now) { return null; }
+    $lastSeen = $row['last_seen_at'] ? strtotime((string)$row['last_seen_at']) : strtotime((string)$row['expires_at']) - HOGCARE_SESSION_DAYS * 86400;
+    if ($lastSeen <= $now - HOGCARE_SESSION_IDLE_HOURS * 3600) { return null; }
+    return ['userId' => (int)$row['id'], 'csrfToken' => hogcare_csrf_token($token)];
+}
 function hogcare_current_session(PDO $db): ?array {
     $token = (string)($_COOKIE[HOGCARE_SESSION_COOKIE] ?? '');
     if ($token === '' || strlen($token) > 200) { return null; }
@@ -238,4 +272,15 @@ function hogcare_finish_login_attempt(PDO $db, int $id, bool $success): void {
     if ($success) {
         $db->prepare('UPDATE login_attempts SET success = 1 WHERE id = ?')->execute([$id]);
     }
+}
+
+/** Neue Sitzung anlegen und Cookie setzen; gibt CSRF-Token zurueck. */
+function hogcare_start_session(PDO $db, int $userId): string {
+    $token = hogcare_token();
+    $expires = time() + HOGCARE_SESSION_DAYS * 86400;
+    if (!hogcare_create_session($db, $userId, $token, $expires)) {
+        throw new RuntimeException('session for inactive user');
+    }
+    hogcare_set_session_cookie($token, $expires);
+    return hogcare_csrf_token($token);
 }

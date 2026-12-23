@@ -1,0 +1,153 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/../public/api/invitations-lib.php';
+function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
+function expectInviteError(callable $fn, int $status, string $m, ?string $code = null): void {
+    try { $fn(); } catch (HogcareInviteException $e) {
+        assertTrue($e->status === $status, "$m (status {$e->status} statt $status: {$e->getMessage()})");
+        if ($code !== null) { assertTrue($e->errorCode === $code, "$m (code {$e->errorCode})"); }
+        return;
+    }
+    assertTrue(false, "$m (kein Fehler)");
+}
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "invitation tests ok (sqlite skipped)\n"; exit(0); }
+
+$db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+$db->exec('PRAGMA foreign_keys = ON');
+$db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
+$db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT, display_name TEXT, is_active INTEGER DEFAULT 1)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER DEFAULT 1, UNIQUE(tenant_id, user_id))');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT)');
+$db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, is_active INTEGER DEFAULT 1)');
+$db->exec('CREATE TABLE team_members (tenant_id INTEGER, team_id INTEGER, membership_id INTEGER, team_role TEXT, PRIMARY KEY (team_id, membership_id))');
+$db->exec('CREATE TABLE invitations (id INTEGER PRIMARY KEY, tenant_id INTEGER, email TEXT, token_hash TEXT UNIQUE, invited_by_membership_id INTEGER, team_id INTEGER, expires_at TEXT, accepted_at TEXT, accepted_by_user_id INTEGER, revoked_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+$db->exec('CREATE TABLE invitation_roles (invitation_id INTEGER, role_key TEXT, PRIMARY KEY (invitation_id, role_key))');
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, event_type TEXT, entity_type TEXT, entity_id INTEGER, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+$db->exec('CREATE TABLE auth_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, token_hash TEXT, csrf_hash TEXT, expires_at TEXT, revoked_at TEXT, last_seen_at TEXT)');
+$db->exec('CREATE TABLE invitation_attempts (id INTEGER PRIMARY KEY, ip_hash TEXT, token_hash TEXT, success INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+$db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
+// 1 Admin (Verein 1), 2 Stationsleitung (1), 3 Labor (1), 4 Admin (Verein 2), 5 bestehender Nutzer (Verein 2)
+$db->exec("INSERT INTO users (id,email,password_hash,display_name,is_active) VALUES
+  (1,'admin@example.invalid',NULL,'Admin',1),(2,'leitung@example.invalid',NULL,'Leitung',1),
+  (3,'labor@example.invalid',NULL,'Labor',1),(4,'fremd@example.invalid',NULL,'Fremd',1)");
+$existingHash = password_hash('bestehendes-passwort', PASSWORD_ARGON2ID);
+$db->prepare("INSERT INTO users (id,email,password_hash,display_name,is_active) VALUES (5,'bestand@example.invalid',?,'Bestand',1)")->execute([$existingHash]);
+$db->exec("INSERT INTO tenant_memberships (id,tenant_id,user_id,role_key,is_active) VALUES
+  (1,1,1,'admin',1),(2,1,2,'member',1),(3,1,3,'member',1),(4,2,4,'admin',1),(5,2,5,'member',1)");
+$db->exec("INSERT INTO membership_roles VALUES (1,'admin'),(2,'stationsleitung'),(3,'labor'),(4,'admin'),(5,'innenpaeppler')");
+$db->exec("INSERT INTO teams VALUES (1,1,'Demo-Team',1),(2,2,'Fremdes Team',1),(3,1,'Inaktiv',0)");
+$ip = hash('sha256', '127.0.0.1');
+
+// Erstellen durch Admin: Token nur als Hash, 7 Tage, Audit.
+$invite = hogcare_create_invitation($db, 1, 1, 'Neu@Example.INVALID ', ['innenpaeppler', 'labor'], 1);
+assertTrue(strlen($invite['token']) >= 40, 'token erzeugt');
+$row = $db->query('SELECT * FROM invitations WHERE id = ' . (int)$invite['id'])->fetch();
+assertTrue($row['token_hash'] === hash('sha256', $invite['token']) && $row['token_hash'] !== $invite['token'], 'nur SHA256-Hash gespeichert');
+assertTrue($row['email'] === 'neu@example.invalid', 'email normalisiert');
+$days = (strtotime($row['expires_at'] . ' UTC') - time()) / 86400;
+assertTrue($days > 6.9 && $days <= 7.0, "7 Tage gueltig ($days)");
+assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE event_type='invite.created'")->fetchColumn() === 1, 'audit invite.created');
+$preview = hogcare_invitation_preview($db, $invite['token']);
+assertTrue($preview !== null && $preview['tenantName'] === 'Demo e.V.' && $preview['teamName'] === 'Demo-Team', 'preview zeigt Verein/Team');
+assertTrue($preview['roleLabels'] === ['Innenpäppler', 'Labor'], 'preview Rollen deutsch');
+$list = hogcare_list_invitations($db, 1, 1);
+assertTrue(count($list) === 1 && $list[0]['status'] === 'open' && !isset($list[0]['token']), 'liste offen ohne Token');
+
+// Keine Eskalation: Leitung nur eigene Rollen, Labor gar nicht.
+expectInviteError(fn() => hogcare_create_invitation($db, 2, 1, 'x@example.invalid', ['admin'], null), 403, 'leitung kein Admin');
+expectInviteError(fn() => hogcare_create_invitation($db, 2, 1, 'x@example.invalid', ['innenpaeppler'], null), 403, 'leitung nur eigene Rollen');
+$leitungInvite = hogcare_create_invitation($db, 2, 1, 'leitung2@example.invalid', ['stationsleitung'], null);
+assertTrue($leitungInvite['roles'] === ['stationsleitung'], 'leitung eigene Rolle ok');
+expectInviteError(fn() => hogcare_create_invitation($db, 3, 1, 'x@example.invalid', ['labor'], null), 403, 'labor darf nicht einladen');
+expectInviteError(fn() => hogcare_create_invitation($db, 1, 1, 'x@example.invalid', [], null), 400, 'rolle pflicht');
+expectInviteError(fn() => hogcare_create_invitation($db, 1, 1, 'keine-mail', ['labor'], null), 400, 'email pruefung');
+expectInviteError(fn() => hogcare_create_invitation($db, 1, 1, 'x@example.invalid', ['unbekannt'], null), 400, 'unbekannte rolle');
+// Admin darf Admin vergeben.
+$adminInvite = hogcare_create_invitation($db, 1, 1, 'admin2@example.invalid', ['admin'], null);
+assertTrue($adminInvite['roles'] === ['admin'], 'admin vergibt admin');
+
+// Cross-Tenant: fremder Admin, fremdes Team, fremde Liste/Widerruf.
+expectInviteError(fn() => hogcare_create_invitation($db, 4, 1, 'x@example.invalid', ['labor'], null), 403, 'cross-tenant erstellen');
+expectInviteError(fn() => hogcare_create_invitation($db, 1, 1, 'x@example.invalid', ['labor'], 2), 400, 'cross-tenant team');
+expectInviteError(fn() => hogcare_create_invitation($db, 1, 1, 'x@example.invalid', ['labor'], 3), 400, 'inaktives team');
+expectInviteError(fn() => hogcare_list_invitations($db, 4, 1), 403, 'cross-tenant liste');
+expectInviteError(fn() => hogcare_revoke_invitation($db, 4, 2, (int)$invite['id']), 404, 'cross-tenant widerruf');
+
+// Neuer Link an dieselbe Adresse widerruft den alten.
+$invite2 = hogcare_create_invitation($db, 1, 1, 'neu@example.invalid', ['innenpaeppler'], 1);
+assertTrue(hogcare_invitation_preview($db, $invite['token']) === null, 'alter link superseded');
+expectInviteError(fn() => hogcare_accept_invitation($db, $invite['token'], 'Neu Person', 'sicheres-passwort-1', null, $ip), 400, 'alter link nicht annehmbar', 'invite_invalid');
+
+// Annahme neuer Nutzer: Argon2id, Mitgliedschaft, Rollen, Team, einmalig.
+expectInviteError(fn() => hogcare_accept_invitation($db, $invite2['token'], 'N', 'sicheres-passwort-1', null, $ip), 400, 'name zu kurz');
+expectInviteError(fn() => hogcare_accept_invitation($db, $invite2['token'], 'Neu Person', 'kurz', null, $ip), 400, 'passwort zu kurz');
+$result = hogcare_accept_invitation($db, $invite2['token'], 'Neu Person', 'sicheres-passwort-1', null, $ip);
+assertTrue($result['isNewUser'] && $result['tenantId'] === 1, 'neuer nutzer beigetreten');
+$user = $db->prepare('SELECT * FROM users WHERE id = ?');
+$user->execute([$result['userId']]);
+$user = $user->fetch();
+assertTrue(str_starts_with((string)$user['password_hash'], '$argon2id$') && password_verify('sicheres-passwort-1', $user['password_hash']), 'argon2id passwort');
+$payload = hogcare_user_payload($db, $user);
+assertTrue($payload['tenants'][0]['roles'] === ['innenpaeppler'], 'rolle in payload');
+assertTrue($payload['tenants'][0]['teams'][0]['name'] === 'Demo-Team', 'team in payload');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE event_type='invite.accepted'")->fetchColumn() === 1, 'audit invite.accepted');
+expectInviteError(fn() => hogcare_accept_invitation($db, $invite2['token'], 'Nochmal', 'sicheres-passwort-2', null, $ip), 400, 'einmalig', 'invite_invalid');
+expectInviteError(fn() => hogcare_revoke_invitation($db, 1, 1, (int)$invite2['id']), 409, 'angenommen nicht widerrufbar');
+
+// Bestehender Nutzer: ohne Login kein Takeover, eingeloggt sicher.
+$bestandInvite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['labor'], null);
+expectInviteError(fn() => hogcare_accept_invitation($db, $bestandInvite['token'], 'Uebernahme', 'neues-passwort-123', null, $ip), 409, 'bestand ohne login', 'existing_user_login_required');
+expectInviteError(fn() => hogcare_accept_invitation($db, $bestandInvite['token'], 'Uebernahme', 'neues-passwort-123', 1, $ip), 409, 'bestand fremde session', 'existing_user_login_required');
+$before = $db->query('SELECT password_hash, display_name FROM users WHERE id = 5')->fetch();
+assertTrue($before['password_hash'] === $existingHash && $before['display_name'] === 'Bestand', 'bestand unveraendert');
+$result = hogcare_accept_invitation($db, $bestandInvite['token'], 'Ignoriert', 'ignoriertes-passwort', 5, $ip);
+assertTrue(!$result['isNewUser'] && $result['userId'] === 5, 'bestand eingeloggt beigetreten');
+$after = $db->query('SELECT password_hash, display_name FROM users WHERE id = 5')->fetch();
+assertTrue($after === $before, 'name/passwort bestand unveraendert');
+$payload = hogcare_user_payload($db, ['id' => 5, 'email' => 'bestand@example.invalid', 'display_name' => 'Bestand']);
+assertTrue(count($payload['tenants']) === 2, 'bestand jetzt zwei vereine');
+
+// Eingeloggt als anderer Nutzer + neue E-Mail: erst abmelden.
+$otherInvite = hogcare_create_invitation($db, 1, 1, 'frisch@example.invalid', ['tierarzt'], null);
+expectInviteError(fn() => hogcare_accept_invitation($db, $otherInvite['token'], 'Frisch', 'sicheres-passwort-3', 1, $ip), 409, 'fremde session neue email', 'logout_required');
+
+// Widerruf und Ablauf.
+hogcare_revoke_invitation($db, 1, 1, (int)$otherInvite['id']);
+assertTrue(hogcare_invitation_preview($db, $otherInvite['token']) === null, 'widerrufen keine preview');
+expectInviteError(fn() => hogcare_accept_invitation($db, $otherInvite['token'], 'Frisch', 'sicheres-passwort-3', null, $ip), 400, 'widerrufen nicht annehmbar', 'invite_invalid');
+expectInviteError(fn() => hogcare_revoke_invitation($db, 1, 1, (int)$otherInvite['id']), 409, 'doppelter widerruf');
+$expired = hogcare_create_invitation($db, 1, 1, 'alt@example.invalid', ['labor'], null);
+$db->exec("UPDATE invitations SET expires_at = datetime('now', '-1 day') WHERE id = " . (int)$expired['id']);
+assertTrue(hogcare_invitation_preview($db, $expired['token']) === null, 'abgelaufen keine preview');
+expectInviteError(fn() => hogcare_accept_invitation($db, $expired['token'], 'Alt', 'sicheres-passwort-4', null, $ip), 400, 'abgelaufen nicht annehmbar', 'invite_invalid');
+$statuses = array_column(hogcare_list_invitations($db, 1, 1), 'status', 'email');
+assertTrue($statuses['alt@example.invalid'] === 'expired' && $statuses['frisch@example.invalid'] === 'revoked', 'status abgelaufen/widerrufen');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE event_type='invite.revoked'")->fetchColumn() >= 2, 'audit invite.revoked');
+// Audit enthaelt nie Tokens.
+$auditDump = implode(' ', $db->query('SELECT COALESCE(metadata, \'\') FROM audit_events')->fetchAll(PDO::FETCH_COLUMN));
+assertTrue(!str_contains($auditDump, $invite2['token']) && !str_contains($auditDump, 'sicheres-passwort'), 'audit ohne secrets');
+
+// Rate-Limit Annahme je IP.
+$rateIp = hash('sha256', '10.0.0.9');
+for ($i = 0; $i < 30; $i++) {
+    expectInviteError(fn() => hogcare_accept_invitation($db, hogcare_token(), 'Rate', 'sicheres-passwort-5', null, $rateIp), 400, 'rate versuch');
+}
+expectInviteError(fn() => hogcare_accept_invitation($db, hogcare_token(), 'Rate', 'sicheres-passwort-5', null, $rateIp), 429, 'rate limit greift');
+
+// Bestehender Nutzer ohne aktive Mitgliedschaft: Session-Identitaet geht,
+// regulaere Session (mit Tenant-Pflicht) nicht.
+$db->exec("INSERT INTO users (id,email,password_hash,display_name,is_active) VALUES (99,'ohne@example.invalid',NULL,'Ohne Verein',1)");
+$sessionToken = hogcare_token();
+$db->prepare('INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at) VALUES (99, ?, ?, ?, CURRENT_TIMESTAMP)')
+    ->execute([hogcare_token_hash($sessionToken), hogcare_token_hash(hogcare_csrf_token($sessionToken)), gmdate('Y-m-d H:i:s', time() + 86400)]);
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $sessionToken;
+assertTrue(hogcare_current_session($db) === null, 'ohne verein keine regulaere session');
+$identity = hogcare_session_identity($db);
+assertTrue($identity !== null && $identity['userId'] === 99, 'identitaet ohne verein');
+$ohneInvite = hogcare_create_invitation($db, 1, 1, 'ohne@example.invalid', ['aussenpaeppler'], null);
+$result = hogcare_accept_invitation($db, $ohneInvite['token'], '', '', $identity['userId'], $ip);
+assertTrue(!$result['isNewUser'] && $result['userId'] === 99, 'ohne verein per link beigetreten');
+unset($_COOKIE[HOGCARE_SESSION_COOKIE]);
+
+echo "invitation tests ok\n";
