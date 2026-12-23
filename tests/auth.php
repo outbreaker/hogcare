@@ -95,4 +95,10 @@ $b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'member', 1)");
 $b->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
 assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'new@example.invalid', 'bootstrap-test-password', 'New Admin') === 'exists', 'multi-role admin skips bootstrap');
 assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'multi-role admin remains only user');
+// Frische DB ohne Seed/Tenant: Bootstrap legt Verein + Admin an.
+$b = bootstrapDb();
+$b->exec("DELETE FROM tenants");
+assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'fresh@example.invalid', 'bootstrap-test-password', 'Fresh Admin') === 'created', 'bootstrap creates tenant and admin on fresh db');
+assertTrue((int)$b->query("SELECT COUNT(*) FROM tenants WHERE slug='demo-ev'")->fetchColumn() === 1, 'bootstrap tenant created');
+assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'bootstrap fresh user created');
 echo "auth tests ok\n";

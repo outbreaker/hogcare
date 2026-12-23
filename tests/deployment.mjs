@@ -497,6 +497,7 @@ test('deploy admin bootstrap warns and skips missing secrets without logging val
     writeFileSync(php, `#!/usr/bin/env bash
 if [[ "\${MOCK_PHP_FAILURE:-false}" == "true" ]]; then
   printf '%s\\n' "$HOGCARE_BOOTSTRAP_ADMIN_PASSWORD" >&2
+  printf 'HOGCARE_BOOTSTRAP_ERROR=tenant_failed\\n' >&2
   exit 1
 fi
 printf '%s\\n' "$HOGCARE_BOOTSTRAP_ADMIN_EMAIL" "$HOGCARE_BOOTSTRAP_ADMIN_PASSWORD" "$HOGCARE_BOOTSTRAP_ADMIN_NAME" > "$ADMIN_CAPTURE"
@@ -544,7 +545,7 @@ printf 'Admin already exists, nothing changed\\n'
       }, encoding: 'utf8',
     });
     assert.equal(failed.status, 1);
-    assert.match(failed.stderr, /Details wurden zum Schutz der Secrets unterdrückt/);
+    assert.match(failed.stderr, /Fehlerkategorie: tenant_failed/);
     assert.doesNotMatch(failed.stdout + failed.stderr, /test-secret-password/);
   } finally {
     rmSync(directory, { recursive: true });

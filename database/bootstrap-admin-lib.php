@@ -19,7 +19,17 @@ function hogcare_bootstrap_admin(PDO $pdo, string $tenantSlug, string $email, st
         $tenant->execute([$tenantSlug]);
         $tenantId = $tenant->fetchColumn();
         if ($tenantId === false) {
-            throw new RuntimeException('Tenant not found: ' . $tenantSlug);
+            // Initiale Registrierung auf frischer DB: Seed laeuft nicht im
+            // Deploy, daher Verein hier idempotent anlegen statt abzubrechen.
+            $tenantName = $tenantSlug === 'demo-ev' ? 'Demo e.V.' : $tenantSlug;
+            $ignore = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
+            $pdo->prepare("$ignore INTO tenants (slug, name) VALUES (?, ?)")
+                ->execute([$tenantSlug, $tenantName]);
+            $tenant->execute([$tenantSlug]);
+            $tenantId = $tenant->fetchColumn();
+            if ($tenantId === false) {
+                throw new RuntimeException('Tenant could not be created');
+            }
         }
         $admin = $pdo->prepare(
             "SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
