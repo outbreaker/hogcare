@@ -39,17 +39,23 @@ CREATE TABLE IF NOT EXISTS invitation_roles (
 -- Minimales Audit-Log, append-only: Die Anwendung schreibt nur INSERTs,
 -- es gibt keine Update-/Delete-Pfade und keine Admin-Oberflaeche dafuer.
 -- Keine Tokens, Passwoerter oder Finder-Daten in metadata.
+-- Kanonisches Audit-Schema, identisch in 007 (#84) und 008 (#88):
+-- action und event_type tragen denselben Wert (beide Helper schreiben
+-- beide Spalten), tenant_id ist fuer Login/Logout ohne Verein NULL.
+-- Bereits angelegte Alt-Schemata zieht 010_audit_events_compat.sql nach.
 CREATE TABLE IF NOT EXISTS audit_events (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  tenant_id BIGINT UNSIGNED NOT NULL,
+  tenant_id BIGINT UNSIGNED NULL,
   actor_user_id BIGINT UNSIGNED NULL,
-  event_type VARCHAR(80) NOT NULL,
+  action VARCHAR(80) NULL,
+  event_type VARCHAR(80) NULL,
   entity_type VARCHAR(80) NOT NULL,
-  entity_id BIGINT UNSIGNED NULL,
+  entity_id VARCHAR(64) NULL,
   metadata JSON NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   KEY idx_audit_tenant_created (tenant_id, created_at),
-  KEY idx_audit_entity (entity_type, entity_id),
+  KEY idx_audit_actor_created (actor_user_id, created_at),
+  KEY idx_audit_entity (entity_type, entity_id, created_at),
   CONSTRAINT fk_audit_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id),
   CONSTRAINT fk_audit_actor FOREIGN KEY (actor_user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

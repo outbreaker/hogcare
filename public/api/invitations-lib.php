@@ -31,11 +31,13 @@ final class HogcareInviteException extends RuntimeException {
 
 function hogcare_audit(PDO $db, int $tenantId, ?int $actorUserId, string $eventType, string $entityType, ?int $entityId, array $metadata = []): void {
     // Append-only: hier gibt es bewusst nur INSERT, keine Update-/Delete-Pfade.
+    // action und event_type tragen denselben Wert: kanonisches Schema
+    // aus 007/008, Alt-Schemata zieht 010 nach (PR #88).
     $db->prepare(
-        'INSERT INTO audit_events (tenant_id, actor_user_id, event_type, entity_type, entity_id, metadata)
-         VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO audit_events (tenant_id, actor_user_id, action, event_type, entity_type, entity_id, metadata)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
     )->execute([
-        $tenantId, $actorUserId, $eventType, $entityType, $entityId,
+        $tenantId, $actorUserId, $eventType, $eventType, $entityType, $entityId,
         $metadata === [] ? null : json_encode($metadata, JSON_UNESCAPED_UNICODE),
     ]);
 }

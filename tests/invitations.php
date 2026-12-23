@@ -23,7 +23,7 @@ $db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name T
 $db->exec('CREATE TABLE team_members (tenant_id INTEGER, team_id INTEGER, membership_id INTEGER, team_role TEXT, PRIMARY KEY (team_id, membership_id))');
 $db->exec('CREATE TABLE invitations (id INTEGER PRIMARY KEY, tenant_id INTEGER, email TEXT, token_hash TEXT UNIQUE, invited_by_membership_id INTEGER, team_id INTEGER, expires_at TEXT, accepted_at TEXT, accepted_by_user_id INTEGER, revoked_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec('CREATE TABLE invitation_roles (invitation_id INTEGER, role_key TEXT, PRIMARY KEY (invitation_id, role_key))');
-$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, event_type TEXT, entity_type TEXT, entity_id INTEGER, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec('CREATE TABLE auth_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, token_hash TEXT, csrf_hash TEXT, expires_at TEXT, revoked_at TEXT, last_seen_at TEXT)');
 $db->exec('CREATE TABLE invitation_attempts (id INTEGER PRIMARY KEY, ip_hash TEXT, token_hash TEXT, success INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
@@ -47,7 +47,7 @@ assertTrue($row['token_hash'] === hash('sha256', $invite['token']) && $row['toke
 assertTrue($row['email'] === 'neu@example.invalid', 'email normalisiert');
 $days = (strtotime($row['expires_at'] . ' UTC') - time()) / 86400;
 assertTrue($days > 6.9 && $days <= 7.0, "7 Tage gueltig ($days)");
-assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE event_type='invite.created'")->fetchColumn() === 1, 'audit invite.created');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE event_type='invite.created' AND action='invite.created'")->fetchColumn() === 1, 'audit invite.created action+event_type');
 $preview = hogcare_invitation_preview($db, $invite['token']);
 assertTrue($preview !== null && $preview['tenantName'] === 'Demo e.V.' && $preview['teamName'] === 'Demo-Team', 'preview zeigt Verein/Team');
 assertTrue($preview['roleLabels'] === ['Innenpäppler', 'Labor'], 'preview Rollen deutsch');
