@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -16,6 +16,7 @@ const currentMainGuard = 'scripts/check-current-main.sh';
 const remoteFilesGuard = 'scripts/check-remote-files.sh';
 const migrationsArtifactGuard = 'scripts/check-migrations-artifact.sh';
 const verifyDeployment = 'scripts/verify-deployment.sh';
+const runtimeConfigGenerator = 'scripts/create-runtime-config.php';
 
 for (const jobName of ['deploy-pr']) {
   const job = previewWorkflow.match(new RegExp(`^  ${jobName}:\\n[\\s\\S]*?(?=^  \\S|$(?![\\s\\S]))`, 'm'))?.[0];
@@ -62,6 +63,41 @@ for (const jobName of ['deploy-pr']) {
         assert.equal(readFileSync(output, 'utf8'), expected);
         assert.equal(readFileSync(environment, 'utf8'), '');
       }
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
+  });
+
+  test('runtime config generator writes secret values safely with restricted permissions', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'hogcare-runtime-config-'));
+    try {
+      const configFile = join(directory, 'hogcare-config.php');
+      const env = {
+        ...process.env,
+        DB_HOST: 'db.example.invalid',
+        DB_DATABASE: 'hogcare',
+        DB_USER: 'hogcare-user',
+        DB_PASSWORD: `quoted'\\$value\nsecond-line`,
+      };
+      const generated = spawnSync('php', [runtimeConfigGenerator, directory], { env, encoding: 'utf8' });
+      assert.equal(generated.status, 0, generated.stderr);
+      assert.equal(statSync(configFile).mode & 0o777, 0o600);
+      const loaded = spawnSync('php', ['-r', 'echo json_encode(require $argv[1]);', configFile], {
+        encoding: 'utf8',
+      });
+      assert.equal(loaded.status, 0, loaded.stderr);
+      assert.deepEqual(JSON.parse(loaded.stdout), {
+        DB_HOST: 'db.example.invalid',
+        DB_DATABASE: 'hogcare',
+        DB_USER: 'hogcare-user',
+        DB_PASSWORD: `quoted'\\$value\nsecond-line`,
+      });
+
+      const missingSecret = spawnSync('php', [runtimeConfigGenerator, directory], {
+        env: { ...env, DB_PASSWORD: '' }, encoding: 'utf8',
+      });
+      assert.equal(missingSecret.status, 1);
+      assert.match(missingSecret.stderr, /Datenbank-Secrets unvollständig/);
     } finally {
       rmSync(directory, { recursive: true });
     }
@@ -338,6 +374,8 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /current-main-before-upload\.outputs\.current == 'true'/);
   assert.doesNotMatch(job, /check-no-schema-changes\.sh|get-last-prod-deploy\.sh/);
   assert.match(job, /check-deploy-artifact\.sh/);
+  assert.match(job, /php scripts\/create-runtime-config\.php dist-package/);
+  assert.match(job, /Add production runtime configuration[\s\S]*?DB_PASSWORD: \$\{\{ secrets\.DB_PASSWORD \}\}/);
   assert.match(job, /check-remote-files\.sh/);
   assert.match(job, /check-current-main\.sh/);
   assert.match(job, /current-main\.outputs\.current == 'true'/);
@@ -407,6 +445,8 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.ok(previewWorkflow.indexOf('setup-php@v2') < previewWorkflow.indexOf('Recheck PR is open at this exact head before migration'));
   assert.ok(previewWorkflow.indexOf('Recheck approval immediately before migration') < previewWorkflow.indexOf('Apply preview database migrations'));
   assert.match(previewWorkflow, /check-deploy-artifact\.sh/);
+  assert.match(previewWorkflow, /php scripts\/create-runtime-config\.php dist-package/);
+  assert.match(previewWorkflow, /Add preview runtime configuration[\s\S]*?DB_PASSWORD: \$\{\{ secrets\.DB_PASSWORD \}\}/);
   assert.match(previewWorkflow, /verify-deployment\.sh/);
   assert.match(workflow, /php database\/migrate\.php\n\s+php database\/migrate\.php/);
   assert.match(workflow, /hogcare-pr-migrations-/);
@@ -487,13 +527,14 @@ test('production config preserves relative target and enables with prod toggle',
   }
 });
 
-test('deployment artifact allowlist excludes runtime and database files', () => {
+test('deployment artifact allowlist permits runtime config and rejects unrelated files', () => {
   const directory = mkdtempSync(join(tmpdir(), 'hogcare-artifact-'));
   try {
     const artifact = join(directory, 'dist-package');
     mkdirSync(join(artifact, 'assets'), { recursive: true });
     mkdirSync(join(artifact, 'api'), { recursive: true });
     writeFileSync(join(artifact, 'index.html'), 'app');
+    writeFileSync(join(artifact, 'hogcare-config.php'), '<?php return [];');
     writeFileSync(join(artifact, 'assets/app.js'), 'js');
     writeFileSync(join(artifact, 'assets/app.css'), 'css');
     writeFileSync(join(artifact, 'api/health.php'), 'health');
@@ -702,7 +743,7 @@ esac
 test('production remote-file check rejects legacy public files and permits only app paths', () => {
   for (const [entries, expectedStatus] of [
     ['', 0],
-    ['index.html\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/login.php\napi/logout.php\napi/me.php\nassets/app.js\nassets/app.css\n', 0],
+    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/login.php\napi/logout.php\napi/me.php\nassets/app.js\nassets/app.css\n', 0],
     ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],
     ['api/legacy.php\n', 1],
     ['data.sql\n', 1],
@@ -813,11 +854,13 @@ test('package excludes database artifacts and runtime storage from public tree',
     mkdirSync(join(directory, 'db'), { recursive: true });
     writeFileSync(join(directory, 'dist/index.html'), 'app');
     writeFileSync(join(directory, 'public/api/health.php'), 'health');
+    writeFileSync(join(directory, 'hogcare-config.php'), '<?php return [];');
     writeFileSync(join(directory, 'public/uploads/runtime.txt'), 'upload');
     writeFileSync(join(directory, 'public/storage/runtime.txt'), 'storage');
     writeFileSync(join(directory, 'db/schema.sql'), 'schema');
     execFileSync('bash', [join(process.cwd(), 'scripts/package.sh')], { cwd: directory });
     assert.equal(existsSync(join(directory, 'dist-package/index.html')), true);
+    assert.equal(existsSync(join(directory, 'dist-package/hogcare-config.php')), false);
     assert.equal(existsSync(join(directory, 'dist-package/api/health.php')), true);
     assert.equal(existsSync(join(directory, 'dist-package/db')), false);
     assert.equal(existsSync(join(directory, 'dist-package/uploads')), false);

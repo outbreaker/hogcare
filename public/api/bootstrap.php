@@ -1,12 +1,12 @@
 <?php
 declare(strict_types=1);
-// Gemeinsamer Einstieg für API-Endpunkte. Konfiguration nur per Umgebung
-// oder hogcare-config.php ausserhalb des PR-/App-Verzeichnisses (wie FeWoDashboard).
+// Gemeinsamer Einstieg für API-Endpunkte. Konfiguration per Umgebung oder
+// hogcare-config.php im App-Verzeichnis; eine Datei im Parent bleibt kompatibel.
 (function (): void {
     $configFile = getenv('HOGCARE_CONFIG');
     if ($configFile === false || $configFile === '') {
         $appRoot = dirname(__DIR__);
-        foreach ([dirname($appRoot) . '/hogcare-config.php', $appRoot . '/hogcare-config.php'] as $candidate) {
+        foreach ([$appRoot . '/hogcare-config.php', dirname($appRoot) . '/hogcare-config.php'] as $candidate) {
             if (is_file($candidate)) { $configFile = $candidate; break; }
         }
     }

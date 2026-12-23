@@ -165,6 +165,21 @@ jobs:
       - name: Reject unsafe preview artifact files
         if: steps.configuration.outputs.enabled == 'true'
         run: bash scripts/check-deploy-artifact.sh dist-package
+      - uses: shivammathur/setup-php@v2
+        if: steps.configuration.outputs.enabled == 'true'
+        with:
+          php-version: '8.5'
+      - name: Add preview runtime configuration
+        if: steps.configuration.outputs.enabled == 'true'
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+        run: php scripts/create-runtime-config.php dist-package
+      - name: Validate preview package including runtime configuration
+        if: steps.configuration.outputs.enabled == 'true'
+        run: bash scripts/check-deploy-artifact.sh dist-package
       - name: Download migration SQL from completed CI run
         if: steps.configuration.outputs.enabled == 'true'
         uses: actions/download-artifact@v4
@@ -192,10 +207,6 @@ jobs:
             cls -1 > /dev/null;
             echo FTPS-Datenkanal erfolgreich;
             bye"
-      - uses: shivammathur/setup-php@v2
-        if: steps.configuration.outputs.enabled == 'true'
-        with:
-          php-version: '8.5'
       - name: Recheck PR is open at this exact head before migration
         id: current-pr-before-migrate
         if: steps.configuration.outputs.enabled == 'true'

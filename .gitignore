@@ -3,5 +3,6 @@ dist/
 dist-package/
 *.tsbuildinfo
 .env
+hogcare-config.php
 vendor/
 *.log

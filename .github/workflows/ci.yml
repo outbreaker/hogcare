@@ -145,12 +145,24 @@ jobs:
             fi
           done
           echo "enabled=true" >> "$GITHUB_OUTPUT"
+      - uses: shivammathur/setup-php@v2
+        if: steps.configuration.outputs.enabled == 'true'
+        with:
+          php-version: '8.5'
       - uses: actions/setup-node@v4
         if: steps.configuration.outputs.enabled == 'true'
         with: {node-version: 22, cache: npm}
       - name: Build production package
         if: steps.configuration.outputs.enabled == 'true'
         run: npm ci && npm run build && bash scripts/package.sh
+      - name: Add production runtime configuration
+        if: steps.configuration.outputs.enabled == 'true'
+        env:
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_USER: ${{ secrets.DB_USER }}
+        run: php scripts/create-runtime-config.php dist-package
       - name: Validate production artifact allowlist
         if: steps.configuration.outputs.enabled == 'true'
         run: bash scripts/check-deploy-artifact.sh dist-package
@@ -181,10 +193,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/check-current-main.sh "${{ github.sha }}"
-      - uses: shivammathur/setup-php@v2
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true'
-        with:
-          php-version: '8.5'
       - name: Apply production database migrations
         id: migrate-main
         if: steps.configuration.outputs.enabled == 'true' && steps.current-main.outputs.current == 'true'
