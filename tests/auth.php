@@ -67,6 +67,15 @@ assertTrue(hogcare_current_session($db) !== null, 'second session accepted');
 assertTrue(hogcare_revoke_user_sessions($db, 1) === 1, 'revoke helper revokes open session');
 assertTrue(hogcare_current_session($db) === null, 'revoked session rejected');
 assertTrue(hogcare_revoke_user_sessions($db, 1) === 0, 'revoke helper idempotent');
+// Atomare Deaktivierung: De- und Reaktivierung ohne Token-Aufruf
+// dazwischen darf die Session nicht wiederbeleben (Copilot-Review #87).
+$token3 = hogcare_token();
+$db->prepare('INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at) VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)')
+    ->execute([hogcare_token_hash($token3), hogcare_token_hash(hogcare_csrf_token($token3)), gmdate('Y-m-d H:i:s', time() + 86400)]);
+assertTrue(hogcare_deactivate_user($db, 1) === 1, 'deactivate revokes sessions atomically');
+$db->exec('UPDATE users SET is_active = 1 WHERE id = 1');
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $token3;
+assertTrue(hogcare_current_session($db) === null, 'deactivate/reactivate without token use stays revoked');
 // Throttle after five failures for the same email/IP pair.
 $emailHash = hash('sha256', 'demo@example.invalid');
 $ipHash = hash('sha256', '127.0.0.1');

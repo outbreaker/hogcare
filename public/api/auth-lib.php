@@ -109,6 +109,29 @@ function hogcare_revoke_user_sessions(PDO $db, int $userId): int {
     $stmt->execute([$userId]);
     return $stmt->rowCount();
 }
+/**
+ * Nutzer global deaktivieren und alle Sessions atomar widerrufen (#21).
+ * Einziger vorgesehener Weg, users.is_active auf 0 zu setzen: nur so ist
+ * garantiert, dass De- und Reaktivierung ohne zwischenzeitlichen
+ * Token-Aufruf alte Sessions nicht wiederbelebt. Der spaetere
+ * Offboarding-/Verwaltungs-Endpunkt ruft diese Funktion auf; die
+ * Lazy-Pruefung in hogcare_current_session bleibt nur Fallback fuer
+ * direkt in der DB deaktivierte Konten. Laeuft der Aufrufer bereits in
+ * einer Transaktion, gehoert Commit/Rollback ihm.
+ */
+function hogcare_deactivate_user(PDO $db, int $userId): int {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $db->prepare('UPDATE users SET is_active = 0 WHERE id = ?')->execute([$userId]);
+        $revoked = hogcare_revoke_user_sessions($db, $userId);
+        if ($ownTransaction) { $db->commit(); }
+        return $revoked;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
 function hogcare_current_session(PDO $db): ?array {
     $token = (string)($_COOKIE[HOGCARE_SESSION_COOKIE] ?? '');
     if ($token === '' || strlen($token) > 200) { return null; }
