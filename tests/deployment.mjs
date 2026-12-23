@@ -34,28 +34,32 @@ for (const jobName of ['deploy-pr']) {
     const directory = mkdtempSync(join(tmpdir(), 'hogcare-deploy-'));
     try {
       const output = join(directory, 'output');
+      const environment = join(directory, 'environment');
       const env = {
         ...process.env,
         DB_DATABASE: 'demo', DB_HOST: 'db.invalid', DB_PASSWORD: 'test-only', DB_USER: 'demo',
         FTP_HOST: 'ftp.invalid', FTP_PASSWORD: 'test-only', FTP_USER: 'demo',
         FTP_TARGET_DIR: '/preview', PR_NUMBER: '60', HOGCARE_DEPLOY_ENABLED: 'true',
-        GITHUB_OUTPUT: output,
+        GITHUB_OUTPUT: output, GITHUB_ENV: environment,
       };
-      for (const [changes, status, expected] of [
-        [{}, 0, 'enabled=true\n'],
-        [{ HOGCARE_DEPLOY_ENABLED: 'false' }, 0, ''],
-        [{ DB_PASSWORD: '' }, 1, ''],
-        [{ FTP_PASSWORD: '' }, 1, ''],
+      for (const [changes, status, expected, expectedEnvironment] of [
+        [{}, 0, 'enabled=true\n', 'FTP_TARGET_DIR=/preview\n'],
+        [{ FTP_TARGET_DIR: 'hogcare.test' }, 0, 'enabled=true\n', 'FTP_TARGET_DIR=/hogcare.test\n'],
+        [{ HOGCARE_DEPLOY_ENABLED: 'false' }, 0, '', ''],
+        [{ DB_PASSWORD: '' }, 1, '', ''],
+        [{ FTP_PASSWORD: '' }, 1, '', ''],
         ...['/', '/./', '//', '/pr-60//', '/./pr-60', '/preview/'].map((FTP_TARGET_DIR) => [
-          { FTP_TARGET_DIR }, 1, '',
+          { FTP_TARGET_DIR }, 1, '', '',
         ]),
       ]) {
         writeFileSync(output, '');
+        writeFileSync(environment, '');
         const result = spawnSync('bash', ['-e', '-c', script('Validate ')], {
           env: { ...env, ...changes }, encoding: 'utf8',
         });
         assert.equal(result.status, status, result.stderr);
         assert.equal(readFileSync(output, 'utf8'), expected);
+        assert.equal(readFileSync(environment, 'utf8'), expectedEnvironment);
       }
     } finally {
       rmSync(directory, { recursive: true });
@@ -87,11 +91,12 @@ for (const jobName of ['deploy-pr']) {
           assert.ok(commands.includes(`set ${setting}${setting.startsWith('net:') ? ';' : ' yes;'}`));
         }
         if (prefix === 'Check preview FTPS') {
-          assert.match(commands, /pwd;\s*ls;\s*set cmd:fail-exit no;\s*mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";\s*ls;/);
+          assert.match(commands, /pwd;\s*ls;\s*set cmd:fail-exit no;\s*mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";\s*pwd;\s*ls;/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
         } else {
           assert.ok(commands.includes('mirror -R --overwrite --delete dist-package "/preview/pr-60";'));
+          assert.match(success.stdout, /Preview-Upload-Ziel \(FTP-root-relativ\): \/preview\/pr-60/);
         }
         const failure = spawnSync('bash', ['-e', '-c', mock + run], {
           env: { ...env, LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
@@ -434,7 +439,7 @@ test('production FTPS target check creates missing directory and fails on later 
   assert.equal(failure.status, 7);
 });
 
-test('production config only enables with prod toggle and canonical target', () => {
+test('production config normalizes relative target and enables with prod toggle', () => {
   const job = workflow.match(/^  deploy:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0];
   const step = job?.match(/^      - name: Validate production deployment configuration\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1];
   const run = step?.match(/        run: \|\n([\s\S]*)/)?.[1]?.replace(/^          /gm, '');
@@ -442,11 +447,13 @@ test('production config only enables with prod toggle and canonical target', () 
   const directory = mkdtempSync(join(tmpdir(), 'hogcare-prod-'));
   try {
     const output = join(directory, 'output');
+    const environment = join(directory, 'environment');
     const env = {
       ...process.env,
       DB_DATABASE: 'demo', DB_HOST: 'db.invalid', DB_PASSWORD: 'test-only', DB_USER: 'demo',
       FTP_HOST: 'ftp.invalid', FTP_PASSWORD: 'test-only', FTP_TARGET_DIR: '/production',
       FTP_USER: 'demo', HOGCARE_DEPLOY_ENABLED: 'true', GITHUB_OUTPUT: output,
+      GITHUB_ENV: environment,
     };
     const disabled = spawnSync('bash', ['-e', '-c', run], {
       env: { ...env, HOGCARE_DEPLOY_ENABLED: 'false' }, encoding: 'utf8',
@@ -456,13 +463,23 @@ test('production config only enables with prod toggle and canonical target', () 
     const enabled = spawnSync('bash', ['-e', '-c', run], { env, encoding: 'utf8' });
     assert.equal(enabled.status, 0, enabled.stderr);
     assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
+    assert.equal(readFileSync(environment, 'utf8'), 'FTP_TARGET_DIR=/production\n');
     writeFileSync(output, '');
+    writeFileSync(environment, '');
+    const relative = spawnSync('bash', ['-e', '-c', run], {
+      env: { ...env, FTP_TARGET_DIR: 'hogcare.test' }, encoding: 'utf8',
+    });
+    assert.equal(relative.status, 0, relative.stderr);
+    assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
+    assert.equal(readFileSync(environment, 'utf8'), 'FTP_TARGET_DIR=/hogcare.test\n');
+    writeFileSync(output, '');
+    writeFileSync(environment, '');
     const missingDbSecret = spawnSync('bash', ['-e', '-c', run], {
       env: { ...env, DB_PASSWORD: '' }, encoding: 'utf8',
     });
     assert.equal(missingDbSecret.status, 1, 'missing DB password should fail closed');
     assert.equal(readFileSync(output, 'utf8'), '');
-    for (const FTP_TARGET_DIR of ['/', '/./', '//', '/production//', '/./production', '/production/']) {
+    for (const FTP_TARGET_DIR of ['/', '/./', '//', '/production//', '/./production', '/production/', 'foo//bar', 'foo/../bar']) {
       writeFileSync(output, '');
       const invalid = spawnSync('bash', ['-e', '-c', run], {
         env: { ...env, FTP_TARGET_DIR }, encoding: 'utf8',
@@ -740,6 +757,8 @@ test('FTP_TARGET_DIR docs require no trailing slash and owner dev validation', (
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
   assert.match(setup, /kein abschließender Slash/);
   assert.match(setup, /outbreaker prüft.*Environment `dev`/);
+  assert.match(setup, /`hogcare\.test` wird beispielsweise zu `\/hogcare\.test` normalisiert/);
+  assert.match(setup, /protokollieren das Upload-Ziel/);
 });
 
 test('workflow changes require the repository owner as code owner', () => {
@@ -759,7 +778,7 @@ test('preview cleanup rejects noncanonical paths and bounds FTPS operations', ()
     ...process.env, FTP_HOST: 'ftp.invalid', FTP_USER: 'demo', FTP_PASSWORD: 'test-only',
     FTP_TARGET_DIR: '/preview', PR_NUMBER: '60', HOGCARE_DEPLOY_ENABLED: 'true',
   };
-  for (const FTP_TARGET_DIR of ['/', '/./', '//', '/pr-60//', '/./pr-60', '/preview/']) {
+  for (const FTP_TARGET_DIR of ['/', '/./', '//', '/pr-60//', '/./pr-60', '/preview/', 'foo//bar', 'foo/../bar']) {
     const result = spawnSync('bash', ['-e', '-c', run], {
       env: { ...env, FTP_TARGET_DIR }, encoding: 'utf8',
     });
@@ -770,13 +789,13 @@ test('preview cleanup rejects noncanonical paths and bounds FTPS operations', ()
 lftp() { printf '%s\\n' "$*" > "$LFTP_CAPTURE"; }
 `;
   const valid = spawnSync('bash', ['-e', '-c', mocks + run], {
-    env: { ...env, LFTP_CAPTURE: capture }, encoding: 'utf8',
+    env: { ...env, FTP_TARGET_DIR: 'hogcare.test', LFTP_CAPTURE: capture }, encoding: 'utf8',
   });
   assert.equal(valid.status, 0, valid.stderr);
   const command = readFileSync(capture, 'utf8');
   assert.match(command, /net:timeout 20/);
   assert.match(command, /net:max-retries 1/);
-  assert.match(command, /cd "\/preview"; rm -rf "pr-60"/);
+  assert.match(command, /cd "\/hogcare\.test"; rm -rf "pr-60"/);
   assert.match(cleanup, /timeout-minutes: 5/);
 });
 

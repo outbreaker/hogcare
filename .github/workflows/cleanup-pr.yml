@@ -35,12 +35,14 @@ jobs:
             echo "Ungültige PR-Nummer." >&2
             exit 1
           fi
-          if [[ "$FTP_TARGET_DIR" != /* ||
-                "$FTP_TARGET_DIR" == "/" ||
+          if [[ "$FTP_TARGET_DIR" != /* ]]; then
+            FTP_TARGET_DIR="/$FTP_TARGET_DIR"
+          fi
+          if [[ "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
                 "$FTP_TARGET_DIR" == */ ||
                 "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ]]; then
-            echo "FTP_TARGET_DIR muss ein sicherer absoluter Unterpfad sein." >&2
+            echo "FTP_TARGET_DIR muss ein sicherer Unterpfad ohne abschließenden Slash sein." >&2
             exit 1
           fi
           IFS='/' read -r -a path_components <<< "$FTP_TARGET_DIR"

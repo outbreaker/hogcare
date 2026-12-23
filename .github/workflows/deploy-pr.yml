@@ -130,12 +130,14 @@ jobs:
             || { echo "Environment-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
           test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
             || { echo "Datenbank-Secrets unvollständig; Deploy abgebrochen"; exit 1; }
-          if [[ "$FTP_TARGET_DIR" != /* ||
-                "$FTP_TARGET_DIR" == "/" ||
+          if [[ "$FTP_TARGET_DIR" != /* ]]; then
+            FTP_TARGET_DIR="/$FTP_TARGET_DIR"
+          fi
+          if [[ "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
                 "$FTP_TARGET_DIR" == */ ||
                 "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ]]; then
-            echo "FTP_TARGET_DIR muss ein sicherer absoluter Unterpfad sein." >&2
+            echo "FTP_TARGET_DIR muss ein sicherer Unterpfad ohne abschließenden Slash sein." >&2
             exit 1
           fi
           IFS='/' read -r -a path_components <<< "$FTP_TARGET_DIR"
@@ -145,6 +147,7 @@ jobs:
               exit 1
             fi
           done
+          echo "FTP_TARGET_DIR=$FTP_TARGET_DIR" >> "$GITHUB_ENV"
           if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
             echo "Ungültige PR-Nummer" >&2
             exit 1
@@ -208,6 +211,7 @@ jobs:
             mkdir -p \"$FTP_TARGET_DIR\";
             set cmd:fail-exit yes;
             cd \"$FTP_TARGET_DIR\";
+            pwd;
             ls;
             echo FTPS-Anmeldung und Zielverzeichnis erfolgreich;
             cls -1 > /dev/null;
@@ -257,6 +261,7 @@ jobs:
         env:
           PR_NUMBER: ${{ steps.preview-inputs.outputs.pr_number }}
         run: |
+          echo "Preview-Upload-Ziel (FTP-root-relativ): $FTP_TARGET_DIR/pr-$PR_NUMBER"
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             mirror -R --overwrite --delete dist-package \"$FTP_TARGET_DIR/pr-$PR_NUMBER\";
             bye"

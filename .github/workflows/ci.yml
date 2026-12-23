@@ -131,12 +131,14 @@ jobs:
             || { echo "Environment-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
           test -n "$DB_DATABASE" && test -n "$DB_HOST" && test -n "$DB_PASSWORD" && test -n "$DB_USER" \
             || { echo "Datenbank-Secrets unvollständig; Deploy abgebrochen." >&2; exit 1; }
-          if [[ "$FTP_TARGET_DIR" != /* ||
-                "$FTP_TARGET_DIR" == "/" ||
+          if [[ "$FTP_TARGET_DIR" != /* ]]; then
+            FTP_TARGET_DIR="/$FTP_TARGET_DIR"
+          fi
+          if [[ "$FTP_TARGET_DIR" == "/" ||
                 "$FTP_TARGET_DIR" == *//* ||
                 "$FTP_TARGET_DIR" == */ ||
                 "$FTP_TARGET_DIR" == *[!A-Za-z0-9_./-]* ]]; then
-            echo "FTP_TARGET_DIR muss ein kanonischer absoluter Unterpfad ohne abschließenden Slash sein." >&2
+            echo "FTP_TARGET_DIR muss ein kanonischer Unterpfad ohne abschließenden Slash sein." >&2
             exit 1
           fi
           IFS='/' read -r -a path_components <<< "$FTP_TARGET_DIR"
@@ -146,6 +148,7 @@ jobs:
               exit 1
             fi
           done
+          echo "FTP_TARGET_DIR=$FTP_TARGET_DIR" >> "$GITHUB_ENV"
           echo "enabled=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         if: steps.configuration.outputs.enabled == 'true'
@@ -207,6 +210,7 @@ jobs:
         id: deploy-main
         if: steps.configuration.outputs.enabled == 'true' && steps.migrate-main.outcome == 'success' && steps.current-main-before-upload.outputs.current == 'true'
         run: |
+          echo "Main-Upload-Ziel (FTP-root-relativ): $FTP_TARGET_DIR"
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             mirror -R --overwrite dist-package \"$FTP_TARGET_DIR\";
             bye"
