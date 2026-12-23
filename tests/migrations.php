@@ -26,4 +26,13 @@ assertTrue($code!==0 && str_contains($out,'Missing'), "missing secrets: $out");
 // Package must not contain SQL / database dir
 $pkg = file_get_contents(__DIR__ . '/../scripts/package.sh');
 assertTrue(!str_contains($pkg,'database') && !str_contains($pkg,'db/'), 'package excludes SQL');
+// 004/005: rerunnable guards, collision-free codes, tenant FKs.
+$m004 = file_get_contents(__DIR__ . '/../database/migrations/004_stations_roles_teams.sql');
+$m005 = file_get_contents(__DIR__ . '/../database/migrations/005_team_members_tenant_fk.sql');
+assertTrue(str_contains($m004, 'information_schema.COLUMNS') && str_contains($m004, "'-', id"), '004 guarded collision-free code');
+assertTrue(str_contains($m004, 'FOREIGN KEY (tenant_id, team_id)') && str_contains($m004, 'FOREIGN KEY (tenant_id, membership_id)'), '004 composite tenant FKs');
+assertTrue(str_contains($m005, 'DELETE tm FROM team_members') && str_contains($m005, 'DROP FOREIGN KEY fk_team_member_team'), '005 repairs applied 004');
+$m006 = file_get_contents(__DIR__ . '/../database/migrations/006_station_code_length.sql');
+assertTrue(str_contains($m004, 'VARCHAR(32)') && str_contains($m004, 'WHERE code IS NULL'), '004 code fits BIGINT id, backfill only NULL');
+assertTrue(str_contains($m006, 'VARCHAR(32)') && str_contains($m006, 'WHERE code IS NULL'), '006 repairs applied 004 code length');
 echo "migration tests ok\n";

@@ -162,3 +162,17 @@ beschrieben, dann umgesetzt.
 - Kein öffentliches Registrieren und kein Demo-Passwort: Der erste
   Admin wird per CLI-Bootstrap angelegt (siehe Setup-Doku).
   Google-Login, Einladungen, Passwort-Reset und 2FA folgen.
+
+
+## App-Shell, Rollen und Teams (Grundlage, Issues #15–#17)
+
+- Nach dem Login zeigt HogCare eine App-Shell wie in den Konzeptbildern:
+  Sidebar auf PC/Tablet, Bottom-Navigation auf dem Handy, Ansichten
+  Übersicht, Tagesliste, Fälle, Teams und Verwaltung (rollenabhängig sichtbar).
+- Stationen haben ein Kürzel für Fallnummern (Demo-Station: `DEMO`).
+- Mehrfachrollen je Mitgliedschaft: Admin, Stationsleitung, Stationspersonal,
+  Innenpäppler, Außenpäppler, Labor, Tierarzt. Die Berechtigungsmatrix
+  wird serverseitig geprüft (`public/api/permissions-lib.php`); die UI
+  nutzt Berechtigungen nur zur Sichtbarkeit.
+- Teams sind frei benennbar, unabhängig von Rollen, mit Teamleiter und
+  Stellvertreter; Verwaltung der Teams folgt im eigenen Schritt.

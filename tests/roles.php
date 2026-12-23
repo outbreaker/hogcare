@@ -1,0 +1,39 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/../public/api/permissions-lib.php';
+function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
+
+// Matrix: jede Rolle, kritische Aktionen.
+assertTrue(hogcare_role_can('admin', 'export.run'), 'admin all');
+assertTrue(hogcare_role_can('stationsleitung', 'roles.assign'), 'leitung roles');
+assertTrue(!hogcare_role_can('stationsleitung', 'medication.order'), 'leitung no medication order');
+assertTrue(hogcare_role_can('stationspersonal', 'medication.order'), 'personal medication');
+assertTrue(hogcare_role_can('innenpaeppler', 'cases.view_assigned'), 'innen assigned');
+assertTrue(!hogcare_role_can('innenpaeppler', 'cases.view_all'), 'innen no all cases');
+assertTrue(!hogcare_role_can('aussenpaeppler', 'cases.assign'), 'aussen no assign');
+assertTrue(hogcare_role_can('labor', 'samples.result'), 'labor result');
+assertTrue(!hogcare_role_can('labor', 'cases.view_all'), 'labor no all cases');
+assertTrue(!hogcare_role_can('labor', 'tasks.assign'), 'labor no tasks');
+assertTrue(hogcare_role_can('tierarzt', 'vet.document'), 'vet document');
+assertTrue(!hogcare_role_can('unbekannt', 'dashboard.view'), 'unknown role nothing');
+$multi = hogcare_permissions_for_roles(['labor', 'stationspersonal']);
+assertTrue(in_array('samples.result', $multi, true) && in_array('tasks.assign', $multi, true), 'multi roles union');
+
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "role tests ok (sqlite skipped)\n"; exit(0); }
+$db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+$db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
+$db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
+$db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
+$db->exec("INSERT INTO users VALUES (1,'a@example.invalid','A',1),(2,'b@example.invalid','B',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1),(2,2,2,'admin',1)");
+$db->exec("INSERT INTO membership_roles VALUES (1,'innenpaeppler'),(1,'labor')");
+assertTrue(hogcare_membership_roles($db, 1, 'member') === ['innenpaeppler', 'labor'], 'multi roles loaded');
+assertTrue(hogcare_can($db, 1, 1, 'samples.result'), 'can via second role');
+assertTrue(!hogcare_can($db, 1, 1, 'cases.view_all'), 'cannot view all');
+assertTrue(!hogcare_can($db, 1, 2, 'dashboard.view'), 'no cross-tenant access');
+assertTrue(hogcare_can($db, 2, 2, 'export.run'), 'legacy admin fallback');
+$db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 1');
+assertTrue(!hogcare_can($db, 1, 1, 'dashboard.view'), 'inactive membership no access');
+echo "role tests ok\n";

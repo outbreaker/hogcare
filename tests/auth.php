@@ -16,10 +16,18 @@ $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)')
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, display_name TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE auth_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, token_hash TEXT, csrf_hash TEXT, expires_at TEXT, revoked_at TEXT, last_seen_at TEXT)');
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT)');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+$db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE team_members (team_id INTEGER, membership_id INTEGER, team_role TEXT)');
 $db->exec('CREATE TABLE login_attempts (id INTEGER PRIMARY KEY, email_hash TEXT, ip_hash TEXT, success INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
 $db->exec("INSERT INTO users VALUES (1, 'demo@example.invalid', NULL, 'Demo Admin', 1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1)");
+$db->exec("INSERT INTO stations VALUES (1, 1, 'demo-station', 'Demo-Station', 'DEMO')");
+$db->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
+$db->exec("INSERT INTO teams VALUES (1, 1, 'Demo-Team', 1)");
+$db->exec("INSERT INTO team_members VALUES (1, 1, 'leader')");
 $token = hogcare_token();
 $csrf = hogcare_csrf_token($token);
 $stmt = $db->prepare('INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at) VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)');
@@ -27,6 +35,9 @@ $stmt->execute([hogcare_token_hash($token), hogcare_token_hash($csrf), gmdate('Y
 $_COOKIE[HOGCARE_SESSION_COOKIE] = $token;
 $session = hogcare_current_session($db);
 assertTrue($session !== null && $session['user']['tenants'][0]['role'] === 'admin', 'session user');
+assertTrue($session['user']['tenants'][0]['stations'][0]['code'] === 'DEMO', 'station code in payload');
+assertTrue($session['user']['tenants'][0]['teams'][0]['teamRole'] === 'leader', 'team in payload');
+assertTrue(in_array('*', $session['user']['tenants'][0]['permissions'], true), 'admin permissions in payload');
 $_SERVER['HTTP_X_CSRF_TOKEN'] = $csrf;
 hogcare_require_csrf($session);
 // Deactivated user loses access immediately, even with a valid session token.
@@ -48,6 +59,8 @@ function bootstrapDb(): PDO {
     $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT UNIQUE, name TEXT)');
     $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT, display_name TEXT, is_active INTEGER DEFAULT 1)');
     $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE(tenant_id, user_id))');
+    $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
+    $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, UNIQUE(tenant_id, slug), UNIQUE(tenant_id, code))');
     $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
     return $db;
 }
@@ -57,6 +70,11 @@ $row = $b->query("SELECT u.password_hash, m.role_key FROM users u JOIN tenant_me
 assertTrue($row['role_key'] === 'admin' && password_verify('bootstrap-test-password', $row['password_hash']), 'bootstrap admin usable');
 assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'other@example.invalid', 'bootstrap-test-password', 'Other') === 'exists', 'bootstrap idempotent with admin');
 assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'bootstrap second run creates nobody');
+$b = bootstrapDb();
+$b->exec("INSERT INTO users VALUES (1, 'sso-admin@example.invalid', NULL, 'Existing Admin', 1)");
+$b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1)");
+assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'new@example.invalid', 'bootstrap-test-password', 'New Admin') === 'exists', 'passwordless admin also skips bootstrap');
+assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'passwordless admin remains unchanged');
 // Existing member / offboarded account must be rejected unchanged.
 foreach ([1, 0] as $active) {
     $b = bootstrapDb();
@@ -70,4 +88,21 @@ foreach ([1, 0] as $active) {
     $row = $b->query('SELECT u.password_hash, u.display_name, u.is_active, m.role_key FROM users u JOIN tenant_memberships m ON m.user_id = u.id')->fetch();
     assertTrue($row['password_hash'] === $hash && $row['display_name'] === 'Member' && (int)$row['is_active'] === $active && $row['role_key'] === 'member', 'existing user unchanged');
 }
+// Mehrfachrollen-Admin (role_key member + membership_roles admin) zaehlt
+// als vorhandener Admin: Bootstrap legt keinen zweiten Admin an.
+$b = bootstrapDb();
+$b->exec("INSERT INTO users VALUES (1, 'multi@example.invalid', NULL, 'Multi Admin', 1)");
+$b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'member', 1)");
+$b->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
+assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'new@example.invalid', 'bootstrap-test-password', 'New Admin') === 'exists', 'multi-role admin skips bootstrap');
+assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'multi-role admin remains only user');
+// Frische DB ohne Seed/Tenant: Bootstrap legt Verein + Admin an.
+$b = bootstrapDb();
+$b->exec("DELETE FROM tenants");
+assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'fresh@example.invalid', 'bootstrap-test-password', 'Fresh Admin') === 'created', 'bootstrap creates tenant and admin on fresh db');
+assertTrue((int)$b->query("SELECT COUNT(*) FROM tenants WHERE slug='demo-ev'")->fetchColumn() === 1, 'bootstrap tenant created');
+assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'bootstrap fresh user created');
+assertTrue($b->query("SELECT name || '|' || code FROM stations WHERE slug='demo-station'")->fetchColumn() === 'Demo-Station|DEMO', 'bootstrap creates demo station on fresh db');
+assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'again@example.invalid', 'bootstrap-test-password', 'Again') === 'exists', 'bootstrap rerun exists');
+assertTrue((int)$b->query('SELECT COUNT(*) FROM stations')->fetchColumn() === 1, 'bootstrap demo station idempotent');
 echo "auth tests ok\n";

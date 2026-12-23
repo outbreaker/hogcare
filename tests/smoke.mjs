@@ -2,4 +2,25 @@ import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 const app=readFileSync('src/App.tsx','utf8');
 assert.match(app,/Demo e\.V\./);
+assert.match(app,/Kontomenü für/);
+assert.match(app,/aria-haspopup="menu"/);
+assert.match(app,/aria-expanded=\{userMenuOpen\}/);
+assert.match(app,/role="menu" aria-label="Benutzermenü"/);
+assert.match(app,/aria-controls="user-menu"/);
+// User-Icon ohne Chevron („v“) daneben.
+assert.match(app,/<span aria-hidden="true">👤<\/span>/);
+assert.doesNotMatch(app,/👤⌄/);
+assert.match(app,/onClick=\{logout\}/);
+// Logout idempotent: 401 = Sitzung bereits weg, kein UI-Fehler bis Reload.
+assert.match(app,/response\.ok \|\| response\.status === 401/);
+// Veraltetes CSRF-Token: frisches Token per me.php holen und einmal retryen.
+assert.match(app,/data\.code === 'csrf_invalid'/);
+assert.match(app,/requestLogout\(fresh\.csrfToken\)/);
+const styles=readFileSync('src/styles.css','utf8');
+assert.match(styles,/\.user-dropdown\{/);
+assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
+// Bottom-Nav: lange Labels („Verwaltung“) dürfen nicht über die aktive
+// Hervorhebung ragen – Button darf schrumpfen, Schrift skaliert mit Viewport.
+assert.match(styles,/\.bottom-nav button\{flex:1 1 0;min-width:0;/);
+assert.match(styles,/font-size:clamp\(\.6rem,3\.1vw,\.72rem\);white-space:nowrap;overflow:hidden/);
 console.log('smoke ok');

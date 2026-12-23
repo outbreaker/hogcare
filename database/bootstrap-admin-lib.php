@@ -19,12 +19,36 @@ function hogcare_bootstrap_admin(PDO $pdo, string $tenantSlug, string $email, st
         $tenant->execute([$tenantSlug]);
         $tenantId = $tenant->fetchColumn();
         if ($tenantId === false) {
-            throw new RuntimeException('Tenant not found: ' . $tenantSlug);
+            // Initiale Registrierung auf frischer DB: Seed laeuft nicht im
+            // Deploy, daher Verein hier idempotent anlegen statt abzubrechen.
+            $tenantName = $tenantSlug === 'demo-ev' ? 'Demo e.V.' : $tenantSlug;
+            $ignore = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
+            $pdo->prepare("$ignore INTO tenants (slug, name) VALUES (?, ?)")
+                ->execute([$tenantSlug, $tenantName]);
+            $tenant->execute([$tenantSlug]);
+            $tenantId = $tenant->fetchColumn();
+            if ($tenantId === false) {
+                throw new RuntimeException('Tenant could not be created');
+            }
+        }
+        if ($tenantSlug === 'demo-ev') {
+            // Seed laeuft nicht im Deploy: Demo-Station idempotent sichern,
+            // auch wenn Admin/Verein bereits existieren.
+            $ignore = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
+            $pdo->prepare("$ignore INTO stations (tenant_id, slug, name, code) VALUES (?, 'demo-station', 'Demo-Station', 'DEMO')")
+                ->execute([(int)$tenantId]);
+            $station = $pdo->prepare("SELECT COUNT(*) FROM stations WHERE tenant_id = ? AND slug = 'demo-station' AND code = 'DEMO'");
+            $station->execute([(int)$tenantId]);
+            if ((int)$station->fetchColumn() !== 1) {
+                throw new RuntimeException('Demo station conflict');
+            }
         }
         $admin = $pdo->prepare(
             "SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
-             WHERE m.tenant_id = ? AND m.role_key = 'admin' AND m.is_active = 1
-               AND u.is_active = 1 AND u.password_hash IS NOT NULL"
+             LEFT JOIN membership_roles mr
+               ON mr.membership_id = m.id AND mr.role_key = 'admin'
+             WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
+               AND (m.role_key = 'admin' OR mr.membership_id IS NOT NULL)"
         );
         $admin->execute([(int)$tenantId]);
         if ((int)$admin->fetchColumn() > 0) {
@@ -42,6 +66,10 @@ function hogcare_bootstrap_admin(PDO $pdo, string $tenantSlug, string $email, st
         $pdo->prepare(
             "INSERT INTO tenant_memberships (tenant_id, user_id, role_key, is_active) VALUES (?, ?, 'admin', 1)"
         )->execute([(int)$tenantId, (int)$userId]);
+        $membershipId = $pdo->lastInsertId();
+        $ignore = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
+        $pdo->prepare("$ignore INTO membership_roles (membership_id, role_key) VALUES (?, 'admin')")
+            ->execute([(int)$membershipId]);
         $pdo->commit();
         return 'created';
     } catch (Throwable $e) {

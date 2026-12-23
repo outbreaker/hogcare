@@ -23,8 +23,21 @@ Preview-Deploy und Cleanup laufen erst, wenn outbreaker die Environment-Variable
 Vorhandene Environment-Secrets und -Variablen in `dev` und `prod`:
 
 - `DB_DATABASE`, `DB_HOST`, `DB_PASSWORD`, `DB_USER`
+- `HOGCARE_ADMIN_EMAIL`, `HOGCARE_ADMIN_NAME`, `HOGCARE_ADMIN_PASSWORD`
 - Secrets: `FTP_HOST`, `FTP_PASSWORD`, `FTP_USER`
 - Variable: `FTP_TARGET_DIR` (kein Zugangsdaten-Secret; der Zielpfad ist keine Zugangsinformation)
+
+Die Admin-Werte als GitHub-Environment-Secrets jeweils in `dev` und `prod`
+anlegen. Nach erfolgreichem Upload verwendet der Deploy die vorhandene CLI-
+Bootstrap-Logik. Fehlt eines der drei Secrets, wird der Bootstrap mit einer
+Warnung übersprungen; die Deploys laufen weiter. Ist bereits ein aktiver Admin
+vorhanden, bleibt er unverändert und der Bootstrap wird erfolgreich
+übersprungen. Das Passwort wird weder zurückgesetzt noch für bestehende
+Nutzer übernommen. Bei neu angelegtem Admin sind die Secrets die Login-Daten.
+Der Preview-Caller gibt die drei Secret-Namen explizit an den wiederverwendbaren
+Workflow weiter; dessen Deploy-Job verwendet die Werte aus Environment `dev`.
+CI prüft den Deploy-Bootstrap mit fiktiven Daten gegen die isolierte MySQL-
+Testdatenbank, einschließlich Admin-Rolle und unverändertem erneutem Aufruf.
 
 `FTP_TARGET_DIR` muss in den Environment-Einstellungen von `dev` und `prod` als Variable angelegt werden. Ein gleichnamiges Secret bitte entfernen; GitHub maskiert Secret-Werte auch dann in Logs, wenn derselbe Wert zusätzlich als Variable gesetzt ist.
 
@@ -32,7 +45,7 @@ Die PR-CI erhält keine FTP- oder DB-Secrets in ihren normalen Jobs. Nach erfolg
 
 Der Deploy meldet auf dem exakten PR-Head den nativen Job-Check `Preview-Deploy` sowie einen detaillierten `Preview-Deploy`-Check mit Link zur Preview und zum Workflow-Lauf. Grün bedeutet, dass Upload und HTTP-/Health-Prüfung erfolgreich waren; bei Fehlern ist der Check rot, bei deaktiviertem oder überholtem Deploy neutral. Der Check erscheint erst, wenn der serialisierte Deploy-Job startet und eine gegebenenfalls konfigurierte Environment-Freigabe vorliegt. Forks erhalten keinen Preview-Deploy-Check. Der Check darf deshalb nicht pauschal als Pflicht-Check für alle PRs konfiguriert werden. Bei Runner-Ausfall oder erzwungenem Abbruch kann ein Check offen bleiben; den Workflow-Lauf prüfen und gegebenenfalls erneut starten.
 
-`FTP_TARGET_DIR` muss in `dev` und `prod` ein kanonischer Unterpfad innerhalb der eingeschränkten FTP-Wurzel sein. Der Workflow verwendet den Variablenwert exakt wie angegeben; ein führender Slash wird nicht ergänzt. Root-, Dot-Segment-, doppelte Slash-Pfade und ein abschließender Slash sind unzulässig. outbreaker prüft das gesetzte Format im Environment `dev` vor dem Merge. Preview- und Main-Deploy prüfen Anmeldung und Datenkanal, tolerieren einen `mkdir -p`-Fehler für ein bereits vorhandenes Zielverzeichnis, schalten danach den FTPS-Fehlerabbruch wieder ein und prüfen den Verzeichniswechsel fail-closed. lftp erhält die validierten Pfade ohne eingebettete Anführungszeichen. Preview schreibt Inhalte ausschließlich in `$FTP_TARGET_DIR/pr-<nr>/`; Cleanup löscht ausschließlich dieses PR-Verzeichnis. Nach dem Upload vergleicht der Workflow den HTTP-Inhalt der Startseite bytegenau mit `dist-package/index.html` (bis zu drei Versuche; der Deploy-SHA-Query-Parameter dient nur als Cache-Buster) und prüft zusätzlich die Health-API.
+`FTP_TARGET_DIR` muss in `dev` und `prod` ein kanonischer Unterpfad innerhalb der eingeschränkten FTP-Wurzel sein. Der Workflow verwendet den Variablenwert exakt wie angegeben; ein führender Slash wird nicht ergänzt. Root-, Dot-Segment-, doppelte Slash-Pfade und ein abschließender Slash sind unzulässig. outbreaker prüft das gesetzte Format im Environment `dev` vor dem Merge. Preview- und Main-Deploy prüfen Anmeldung und Datenkanal, tolerieren einen `mkdir -p`-Fehler für ein bereits vorhandenes Zielverzeichnis, schalten danach den FTPS-Fehlerabbruch wieder ein und prüfen den Verzeichniswechsel fail-closed. lftp erhält die validierten Pfade ohne eingebettete Anführungszeichen. Preview schreibt Inhalte ausschließlich in `$FTP_TARGET_DIR/pr-<nr>/`; Cleanup löscht ausschließlich dieses PR-Verzeichnis. Nach dem Upload vergleicht der Workflow den HTTP-Inhalt der Startseite bytegenau mit `dist-package/index.html` (bis zu drei Versuche; der Deploy-SHA-Query-Parameter dient nur als Cache-Buster), prüft die Health-API und verlangt für `api/me.php` ohne Session-Cookie HTTP 401. Der gleiche anonyme Auth-Check läuft in CI gegen die lokale PHP-API.
 
 Für `dev` muss `FTP_TARGET_DIR` dem Document Root von `hogcare.test.outbreaker.org` entsprechen, damit das PR-Unterverzeichnis unter der Preview-URL erreichbar ist. `hogcare.test` wird exakt als `hogcare.test` verwendet; falls der FTP-Server einen führenden Slash benötigt, muss er in der Variable gesetzt werden. Ein erfolgreicher FTPS-Upload beweist die Zuordnung zum HTTP-Document-Root nicht: Bei HTTP 404 die Domain-/Document-Root-Zuordnung beim Hosting prüfen und den Environment-Variablenwert korrigieren. Auch andere Server- oder Routingfehler können 404 verursachen; Preview und Health nach der Korrektur erneut prüfen.
 
