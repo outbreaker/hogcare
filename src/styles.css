@@ -32,7 +32,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--lime);outl
 .tenant-select{font-size:.9rem}
 .topbar-actions{display:flex;align-items:center;gap:12px}
 .user-menu{position:relative;flex:none}
-.user-button{min-width:56px;height:48px;padding:0;display:grid;place-items:center;font-size:1.35rem;background:#fff;color:var(--green);border:1px solid var(--sage)}
+.user-button{width:48px;height:48px;padding:0;display:grid;place-items:center;font-size:1.35rem;background:#fff;color:var(--green);border:1px solid var(--sage)}
 .user-dropdown{position:absolute;right:0;top:calc(100% + 8px);z-index:30;width:min(280px,calc(100vw - 32px));background:#fff;border:1px solid var(--sage);border-radius:16px;box-shadow:0 16px 40px rgba(47,61,47,.22);padding:8px;display:grid;gap:4px}
 .user-dropdown-head{display:grid;gap:2px;padding:10px 12px;border-bottom:1px solid var(--sage);margin-bottom:4px;overflow-wrap:anywhere}
 .user-dropdown-head span{opacity:.8;font-size:.9rem}

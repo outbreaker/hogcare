@@ -197,7 +197,7 @@ export default function App() {
             <button type="button" className="user-button" ref={userButtonRef} aria-label={`Kontomenü für ${user.displayName} öffnen`}
               aria-haspopup="menu" aria-expanded={userMenuOpen} aria-controls="user-menu"
               onClick={() => setUserMenuOpen(open => !open)}>
-              <span aria-hidden="true">👤⌄</span>
+              <span aria-hidden="true">👤</span>
             </button>
             {userMenuOpen && <div id="user-menu" className="user-dropdown" role="menu" aria-label="Benutzermenü">
               <div className="user-dropdown-head">

@@ -7,6 +7,9 @@ assert.match(app,/aria-haspopup="menu"/);
 assert.match(app,/aria-expanded=\{userMenuOpen\}/);
 assert.match(app,/role="menu" aria-label="Benutzermenü"/);
 assert.match(app,/aria-controls="user-menu"/);
+// User-Icon ohne Chevron („v“) daneben.
+assert.match(app,/<span aria-hidden="true">👤<\/span>/);
+assert.doesNotMatch(app,/👤⌄/);
 assert.match(app,/onClick=\{logout\}/);
 // Logout idempotent: 401 = Sitzung bereits weg, kein UI-Fehler bis Reload.
 assert.match(app,/response\.ok \|\| response\.status === 401/);
