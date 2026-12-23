@@ -104,6 +104,12 @@ for (const jobName of ['deploy-pr']) {
         assert.equal(failure.status, 7);
         assert.doesNotMatch(failure.stdout, /Preview: https:/);
       }
+      const relative = spawnSync('bash', ['-e', '-c', mock + script('Deploy preview')], {
+        env: { ...env, FTP_TARGET_DIR: 'hogcare.test' }, encoding: 'utf8',
+      });
+      assert.equal(relative.status, 0, relative.stderr);
+      assert.match(relative.stdout, /Preview-Upload-Ziel \(FTP-root-relativ\): hogcare\.test\/pr-60/);
+      assert.ok(readFileSync(capture, 'utf8').split('\0')[4].includes('mirror -R --overwrite --delete dist-package "hogcare.test/pr-60";'));
     } finally {
       rmSync(directory, { recursive: true });
     }
@@ -439,7 +445,7 @@ test('production FTPS target check creates missing directory and fails on later 
   assert.equal(failure.status, 7);
 });
 
-test('production config normalizes relative target and enables with prod toggle', () => {
+test('production config preserves relative target and enables with prod toggle', () => {
   const job = workflow.match(/^  deploy:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0];
   const step = job?.match(/^      - name: Validate production deployment configuration\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1];
   const run = step?.match(/        run: \|\n([\s\S]*)/)?.[1]?.replace(/^          /gm, '');
@@ -463,17 +469,15 @@ test('production config normalizes relative target and enables with prod toggle'
     const enabled = spawnSync('bash', ['-e', '-c', run], { env, encoding: 'utf8' });
     assert.equal(enabled.status, 0, enabled.stderr);
     assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
-    assert.equal(readFileSync(environment, 'utf8'), '');
+    assert.equal(existsSync(environment), false);
     writeFileSync(output, '');
-    writeFileSync(environment, '');
     const relative = spawnSync('bash', ['-e', '-c', run], {
       env: { ...env, FTP_TARGET_DIR: 'hogcare.test' }, encoding: 'utf8',
     });
     assert.equal(relative.status, 0, relative.stderr);
     assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
-    assert.equal(readFileSync(environment, 'utf8'), '');
+    assert.equal(existsSync(environment), false);
     writeFileSync(output, '');
-    writeFileSync(environment, '');
     const missingDbSecret = spawnSync('bash', ['-e', '-c', run], {
       env: { ...env, DB_PASSWORD: '' }, encoding: 'utf8',
     });
@@ -758,7 +762,7 @@ test('FTP_TARGET_DIR docs require no trailing slash and owner dev validation', (
   assert.match(setup, /Workflow verwendet den Secret-Wert exakt wie angegeben/);
   assert.match(setup, /outbreaker prüft.*Environment `dev`/);
   assert.match(setup, /`hogcare\.test` wird exakt als `hogcare\.test` verwendet/);
-  assert.match(setup, /protokollieren das Upload-Ziel/);
+  assert.match(setup, /protokollieren außerdem das konfigurierte Upload-Ziel/);
   assert.match(setup, /Arbeitsverzeichnis \(`pwd`\)/);
 });
 
