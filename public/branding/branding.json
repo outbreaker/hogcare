@@ -1,0 +1,14 @@
+{
+  "clubName": "Demo e.V.",
+  "productName": "HogCare",
+  "title": "HogCare – Demo e.V.",
+  "tagline": "Die Igelstations-Verwaltung für Station, Innen- und Außenpäppler, Labor und Tierarzt.",
+  "logo": "branding/logo.svg",
+  "colors": {
+    "primary": "#364a36",
+    "dark": "#2f3d2f",
+    "accent": "#98d01a",
+    "border": "#ced6ce",
+    "background": "#fff5f0"
+  }
+}
