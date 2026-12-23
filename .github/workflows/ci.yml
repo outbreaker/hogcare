@@ -77,7 +77,15 @@ jobs:
       pull-requests: read
     uses: ./.github/workflows/deploy-pr.yml
     secrets:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DB_DATABASE: ${{ secrets.DB_DATABASE }}
+      DB_HOST: ${{ secrets.DB_HOST }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      DB_USER: ${{ secrets.DB_USER }}
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+      FTP_USER: ${{ secrets.FTP_USER }}
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
@@ -157,6 +165,9 @@ jobs:
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             pwd;
+            set cmd:fail-exit no;
+            cd \"$FTP_TARGET_DIR\" || mkdir -p \"$FTP_TARGET_DIR\";
+            set cmd:fail-exit yes;
             cd \"$FTP_TARGET_DIR\";
             cls -1 > /dev/null;
             bye"

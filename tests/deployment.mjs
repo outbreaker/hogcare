@@ -87,7 +87,8 @@ for (const jobName of ['deploy-pr']) {
           assert.ok(commands.includes(`set ${setting}${setting.startsWith('net:') ? ';' : ' yes;'}`));
         }
         if (prefix === 'Check preview FTPS') {
-          assert.match(commands, /pwd;\s*ls;\s*cd "\/preview" \|\| mkdir -p "\/preview";\s*cd "\/preview";\s*ls;/);
+          assert.match(commands, /pwd;\s*ls;\s*set cmd:fail-exit no;\s*cd "\/preview" \|\| mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";\s*ls;/);
+          assert.match(commands, /set cmd:fail-exit no;\s*cd "\/preview" \|\| mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";/);
           assert.match(commands, /cls -1 > \/dev\/null;/);
           assert.doesNotMatch(commands, /mirror|rm -/);
         } else {
@@ -119,7 +120,7 @@ for (const jobName of ['deploy-pr']) {
       const result = spawnSync('bash', ['-e', '-c', mock + script('Check preview FTPS')], { env, encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
       const commands = readFileSync(capture, 'utf8').split('\0')[4];
-      const directoryCommands = commands.match(/cd "\/preview" \|\| mkdir -p "\/preview";\s*cd "\/preview";/)?.[0];
+      const directoryCommands = commands.match(/set cmd:fail-exit no;\s*cd "\/preview" \|\| mkdir -p "\/preview";\s*set cmd:fail-exit yes;\s*cd "\/preview";/)?.[0];
       assert.ok(directoryCommands);
       const existing = join(directory, 'existing');
       const missing = join(directory, 'missing', 'nested');
@@ -350,8 +351,16 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /current-main\.outputs\.current == 'true'/);
   assert.match(job, /steps\.deploy-main\.outcome == 'success'/);
   assert.match(job, /verify-deployment\.sh/);
+  const ftpsCheck = job.match(/^      - name: Check production FTPS connection and target directory\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1] ?? '';
+  assert.ok(ftpsCheck.includes('set cmd:fail-exit no;'));
+  assert.ok(ftpsCheck.includes('cd \\"$FTP_TARGET_DIR\\" || mkdir -p \\"$FTP_TARGET_DIR\\";'));
+  assert.ok(ftpsCheck.includes('set cmd:fail-exit yes;'));
   assert.match(previewWorkflow, /workflow_call:/);
-  assert.match(previewWorkflow, /workflow_call:\n    secrets:\n      GITHUB_TOKEN:\n        required: true/);
+  assert.match(previewWorkflow, /workflow_call:\n    secrets:\n      GH_TOKEN:\n        required: true/);
+  assert.doesNotMatch(previewWorkflow, /workflow_call:[\s\S]*?GITHUB_TOKEN:/);
+  for (const secret of ['DB_DATABASE', 'DB_HOST', 'DB_PASSWORD', 'DB_USER', 'FTP_HOST', 'FTP_PASSWORD', 'FTP_TARGET_DIR', 'FTP_USER']) {
+    assert.match(previewWorkflow, new RegExp(`${secret}:\\n\\s+required: true`));
+  }
   assert.doesNotMatch(previewWorkflow, /workflow_run:/);
   assert.match(previewWorkflow, /workflow_dispatch:\n    inputs:\n      pr_number:/);
   assert.match(previewWorkflow, /- name: Checkout PR deployment tools\n        uses: actions\/checkout@v7\.0\.1/);
@@ -365,12 +374,16 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewCaller, /head\.repo\.fork == false/);
   assert.match(previewCaller, /uses: \.\/\.github\/workflows\/deploy-pr\.yml/);
   assert.match(previewCaller, /checks: write/);
-  assert.match(previewCaller, /GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  assert.match(previewCaller, /GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  for (const secret of ['DB_DATABASE', 'DB_HOST', 'DB_PASSWORD', 'DB_USER', 'FTP_HOST', 'FTP_PASSWORD', 'FTP_TARGET_DIR', 'FTP_USER']) {
+    assert.match(previewCaller, new RegExp(`${secret}: \\$\\{\\{ secrets\\.${secret} \\}\\}`));
+  }
   assert.doesNotMatch(previewCaller, /secrets: inherit/);
   const previewJob = previewWorkflow.match(/^  deploy-pr:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0] ?? '';
   const previewJobEnv = previewJob.match(/^    env:\n((?:      .*\n)+)/m)?.[1] ?? '';
   assert.doesNotMatch(previewJobEnv, /DB_(?:DATABASE|HOST|USER|PASSWORD)/);
-  assert.doesNotMatch(workflow.split('  deploy:\n')[0], /secrets\.(?:DB_|FTP_)/);
+  const buildPrJob = workflow.match(/^  build-pr:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0] ?? '';
+  assert.doesNotMatch(buildPrJob, /secrets\.(?:DB_|FTP_)/);
   assert.match(previewWorkflow, /head\.repo\.full_name == github\.repository/);
   assert.match(previewWorkflow, /head\.repo\.fork == false/);
   assert.match(previewWorkflow, /check-current-pr\.sh/);
@@ -380,6 +393,8 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewWorkflow, /Apply preview database migrations[\s\S]*?\(github\.event_name == 'pull_request' \|\| steps\.approval-before-migrate\.outcome == 'success'\)/);
   assert.match(previewWorkflow, /current-pr-before-deploy\.outputs\.current == 'true'/);
   assert.match(previewWorkflow, /steps\.deploy-preview\.outcome == 'success'/);
+  assert.match(previewWorkflow, /GH_TOKEN: \$\{\{ secrets\.GH_TOKEN \}\}/);
+  assert.doesNotMatch(previewWorkflow, /secrets\.GITHUB_TOKEN/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
   assert.match(previewWorkflow, /steps\.preview-inputs\.outputs\.run_attempt/);
   assert.match(previewWorkflow, /hogcare-pr-migrations-/);
@@ -394,6 +409,28 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(workflow, /php database\/migrate\.php\n\s+php database\/migrate\.php/);
   assert.match(workflow, /hogcare-pr-migrations-/);
   assert.doesNotMatch(workflow, /check-no-schema-changes\.sh|get-last-prod-deploy\.sh/);
+});
+
+test('production FTPS target check creates missing directory and fails on later errors', () => {
+  const job = workflow.match(/^  deploy:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0];
+  const step = job?.match(/^      - name: Check production FTPS connection and target directory\n([\s\S]*?)(?=^      - |$(?![\s\S]))/m)?.[1];
+  const run = step?.match(/        run: \|\n([\s\S]*)/)?.[1]?.replace(/^          /gm, '');
+  assert.ok(run, 'Missing production FTPS connection check');
+  const capture = join(mkdtempSync(join(tmpdir(), 'hogcare-prod-ftps-')), 'arguments');
+  const mock = 'lftp() { printf "%s\\0" "$@" > "$LFTP_CAPTURE"; return "$LFTP_EXIT_CODE"; }\n';
+  const env = {
+    ...process.env, FTP_HOST: 'ftp.invalid', FTP_USER: 'demo', FTP_PASSWORD: 'test-only',
+    FTP_TARGET_DIR: '/production', LFTP_SETTINGS: 'set cmd:fail-exit yes;',
+    LFTP_CAPTURE: capture, LFTP_EXIT_CODE: '0',
+  };
+  const result = spawnSync('bash', ['-e', '-c', mock + run], { env, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const commands = readFileSync(capture, 'utf8').split('\0')[4];
+  assert.match(commands, /pwd;\s*set cmd:fail-exit no;\s*cd "\/production" \|\| mkdir -p "\/production";\s*set cmd:fail-exit yes;\s*cd "\/production";\s*cls -1 > \/dev\/null;/);
+  const failure = spawnSync('bash', ['-e', '-c', mock + run], {
+    env: { ...env, LFTP_EXIT_CODE: '7' }, encoding: 'utf8',
+  });
+  assert.equal(failure.status, 7);
 });
 
 test('production config only enables with prod toggle and canonical target', () => {
