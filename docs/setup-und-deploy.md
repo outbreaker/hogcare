@@ -31,6 +31,8 @@ Der vertrauenswürdige Deploy meldet auf dem exakten PR-Head den Check `Preview-
 
 `FTP_TARGET_DIR` muss in `dev` und `prod` ein absoluter, kanonischer Unterpfad innerhalb der eingeschränkten FTP-Wurzel sein: keine Root-, Dot-Segment- oder doppelten Slash-Pfade und **kein abschließender Slash**. outbreaker prüft das gesetzte Format im Environment `dev` vor dem Merge; der Secret-Wert wird dabei nicht ausgegeben. Der Preview-Deploy legt das validierte Zielverzeichnis bei Bedarf an und schreibt Inhalte ausschließlich in `$FTP_TARGET_DIR/pr-<nr>/`; Cleanup löscht ausschließlich dieses PR-Verzeichnis. Nach dem Upload vergleicht der Workflow den HTTP-Inhalt der Startseite bytegenau mit `dist-package/index.html` (bis zu drei Versuche; der Deploy-SHA-Query-Parameter dient nur als Cache-Buster) und prüft zusätzlich die Health-API.
 
+Für `dev` muss `FTP_TARGET_DIR` dem Document Root von `hogcare.test.outbreaker.org` entsprechen, damit das PR-Unterverzeichnis unter der Preview-URL erreichbar ist. Ein erfolgreicher FTPS-Upload beweist diese Zuordnung nicht: Bei HTTP 404 die Domain-/Document-Root-Zuordnung beim Hosting prüfen und den Environment-Secret-Wert vertraulich korrigieren. Auch andere Server- oder Routingfehler können 404 verursachen; Preview und Health nach der Korrektur erneut prüfen.
+
 Fork-PRs bekommen keine Secrets und lösen keinen Preview-Deploy aus. Ohne `HOGCARE_DEPLOY_ENABLED=true` laufen Tests und Build weiter; Remote-Migrationen und FTPS-Aktionen werden übersprungen.
 
 ## Migrationen und Produktions-Deploy

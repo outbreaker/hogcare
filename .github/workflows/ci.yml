@@ -29,6 +29,7 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run typecheck
       - run: find public tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
       - run: npm test
       - run: npm run build
       - name: Migrate demo database twice
