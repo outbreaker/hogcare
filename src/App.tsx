@@ -47,6 +47,25 @@ const NAV: { view: View; label: string; icon: string; permission?: string }[] = 
   { view: 'verwaltung', label: 'Verwaltung', icon: '⚙', permission: 'stations.view' },
 ];
 
+// Einladungs-Token überlebt einen Reload (z. B. mobil versehentlich),
+// ohne in URL/Historie/Logs zu stehen: nur sessionStorage dieses Tabs,
+// pfad-skopiert (Preview /pr-<nr>/ vs. Prod), gelöscht bei Annahme/Abbruch.
+const INVITE_STORAGE_KEY = `hogcare.invite:${window.location.pathname}`;
+function storedInvite(): { token: string; needsLogin: boolean } {
+  try {
+    const raw = window.sessionStorage.getItem(INVITE_STORAGE_KEY);
+    if (!raw) return { token: '', needsLogin: false };
+    const parsed = JSON.parse(raw) as { token?: string; needsLogin?: boolean };
+    return { token: parsed.token ?? '', needsLogin: parsed.needsLogin === true };
+  } catch { return { token: '', needsLogin: false }; }
+}
+function storeInvite(token: string, needsLogin: boolean) {
+  try {
+    if (token) window.sessionStorage.setItem(INVITE_STORAGE_KEY, JSON.stringify({ token, needsLogin }));
+    else window.sessionStorage.removeItem(INVITE_STORAGE_KEY);
+  } catch { /* Storage nicht verfügbar: Token bleibt im State */ }
+}
+
 function can(tenant: Tenant, permission?: string) {
   return !permission || tenant.permissions.includes('*') || tenant.permissions.includes(permission)
     || (permission === 'cases.view_assigned' && tenant.permissions.includes('cases.view_all'))
@@ -68,7 +87,7 @@ export default function App() {
   const [tenantId, setTenantId] = useState<number | null>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [inviteToken, setInviteToken] = useState(
-    () => new URLSearchParams(window.location.search).get('invite') ?? '');
+    () => new URLSearchParams(window.location.search).get('invite') ?? storedInvite().token);
   const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
   const [inviteError, setInviteError] = useState('');
   const [inviteLoading, setInviteLoading] = useState(false);
@@ -76,7 +95,8 @@ export default function App() {
   const [invitePassword, setInvitePassword] = useState('');
   const [invitePassword2, setInvitePassword2] = useState('');
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
-  const [inviteNeedsLogin, setInviteNeedsLogin] = useState(false);
+  const [inviteNeedsLogin, setInviteNeedsLogin] = useState(
+    () => !new URLSearchParams(window.location.search).get('invite') && storedInvite().needsLogin);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -112,7 +132,7 @@ export default function App() {
   useEffect(() => {
     if (!inviteToken) return;
     // Token sofort aus der URL entfernen (Browser-Historie/Referer);
-    // er lebt nur noch im State dieser Seite. Vorschau per POST mit
+    // er lebt nur noch im State/sessionStorage dieses Tabs. Vorschau per POST mit
     // Token im Body, damit er nicht in Server-Access-Logs landet.
     window.history.replaceState(null, '', window.location.pathname);
     setInviteLoading(true);
@@ -123,15 +143,25 @@ export default function App() {
     })
       .then(async r => {
         const data = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(data.error || 'Diese Einladung ist ungültig oder abgelaufen.');
+        if (!r.ok) {
+          // Nur definitiv ungültige Einladung aus dem Storage löschen;
+          // Netzwerk/429/5xx behalten, damit Reload erneut versuchen kann.
+          if (data.code === 'invite_invalid') storeInvite('', false);
+          throw new Error(data.error || 'Diese Einladung ist ungültig oder abgelaufen.');
+        }
         return data.invitation as InvitePreview;
       })
       .then(setInvitePreview)
-      .catch(error => setInviteError(error instanceof Error ? error.message : 'Einladung konnte nicht geladen werden.'))
+      .catch(error => setInviteError(
+        error instanceof Error ? error.message : 'Einladung konnte nicht geladen werden.'))
       .finally(() => setInviteLoading(false));
   }, [inviteToken]);
 
+  useEffect(() => { if (inviteToken) storeInvite(inviteToken, inviteNeedsLogin); },
+    [inviteToken, inviteNeedsLogin]);
+
   function clearInvite() {
+    storeInvite('', false);
     setInviteToken('');
     setInvitePreview(null);
     setInviteError('');
@@ -267,8 +297,8 @@ export default function App() {
           </>
         : <>
             <h2>{invitePreview.tenantName}</h2>
-            <p>Sie wurden als <strong>{invitePreview.roleLabels.join(', ')}</strong> eingeladen
-              {invitePreview.teamName ? <> für das Team <strong>{invitePreview.teamName}</strong></> : null}.
+            <p>Sie wurden als <strong>{invitePreview.roleLabels.join(', ')}</strong> eingeladen{invitePreview.teamName
+              ? <> für das Team <strong>{invitePreview.teamName}</strong></> : null}.{' '}
               Der Link gilt bis {formatDate(invitePreview.expiresAt)} und kann nur einmal verwendet werden.</p>
             <p>Einladung für: <strong>{invitePreview.email}</strong></p>
             {matchingUser ? <form onSubmit={acceptInvite}>
@@ -305,6 +335,8 @@ export default function App() {
               </form>}
             {inviteError && <p className="error" role="alert">{inviteError}</p>}
             {authError && <p className="error" role="alert">{authError}</p>}
+            <button type="button" className="ghost" onClick={clearInvite}>
+              Einladung abbrechen und zur Anmeldung</button>
           </>}
       </section>
     </main>;
@@ -549,7 +581,7 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
         {submitting ? 'Erstelle …' : 'Einladungslink erstellen'}</button>
     </form>
     {createdLink && <div className="invite-link" aria-live="polite">
-      <p><strong>Link erstellt – bitte jetzt kopieren und weitergeben.</strong>
+      <p><strong>Link erstellt – bitte kopieren Sie ihn jetzt und geben Sie ihn weiter.</strong>{' '}
         Er wird aus Sicherheitsgründen nicht erneut angezeigt.</p>
       <input type="text" readOnly value={createdLink} aria-label="Einladungslink"
         onFocus={e => e.target.select()} />

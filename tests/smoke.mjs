@@ -23,4 +23,12 @@ assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
 // Hervorhebung ragen – Button darf schrumpfen, Schrift skaliert mit Viewport.
 assert.match(styles,/\.bottom-nav button\{flex:1 1 0;min-width:0;/);
 assert.match(styles,/font-size:clamp\(\.6rem,3\.1vw,\.72rem\);white-space:nowrap;overflow:hidden/);
+// Einladung: Token überlebt Reload per sessionStorage, nicht in der URL.
+assert.match(app,/sessionStorage\.getItem\(INVITE_STORAGE_KEY\)/);
+assert.match(app,/storeInvite\(inviteToken, inviteNeedsLogin\)/);
+assert.match(app,/storeInvite\('', false\)/);
+// Erfolgstext mit Leerzeichen und konsistenter Sie-Anrede.
+assert.match(app,/bitte kopieren Sie ihn jetzt und geben Sie ihn weiter\.<\/strong>\{' '\}/);
+assert.match(app,/data\.code === 'invite_invalid'/);
+assert.match(app,/Einladung abbrechen und zur Anmeldung/);
 console.log('smoke ok');
