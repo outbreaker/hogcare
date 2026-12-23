@@ -162,12 +162,10 @@ jobs:
         timeout-minutes: 2
         run: |
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
-            pwd;
             set cmd:fail-exit no;
             mkdir -p $FTP_TARGET_DIR;
             set cmd:fail-exit yes;
             cd $FTP_TARGET_DIR;
-            pwd;
             cls -1 > /dev/null;
             bye"
       - name: Reject non-allowlisted files already in production document root
@@ -206,7 +204,6 @@ jobs:
         id: deploy-main
         if: steps.configuration.outputs.enabled == 'true' && steps.migrate-main.outcome == 'success' && steps.current-main-before-upload.outputs.current == 'true'
         run: |
-          echo "Main-Upload-Ziel (FTP-root-relativ): $FTP_TARGET_DIR"
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST:21" -e "$LFTP_SETTINGS
             mirror -R --overwrite dist-package $FTP_TARGET_DIR;
             bye"
