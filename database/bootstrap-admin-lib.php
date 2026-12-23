@@ -31,6 +31,13 @@ function hogcare_bootstrap_admin(PDO $pdo, string $tenantSlug, string $email, st
                 throw new RuntimeException('Tenant could not be created');
             }
         }
+        if ($tenantSlug === 'demo-ev') {
+            // Seed laeuft nicht im Deploy: Demo-Station idempotent sichern,
+            // auch wenn Admin/Verein bereits existieren.
+            $ignore = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
+            $pdo->prepare("$ignore INTO stations (tenant_id, slug, name, code) VALUES (?, 'demo-station', 'Demo-Station', 'DEMO')")
+                ->execute([(int)$tenantId]);
+        }
         $admin = $pdo->prepare(
             "SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
              LEFT JOIN membership_roles mr
