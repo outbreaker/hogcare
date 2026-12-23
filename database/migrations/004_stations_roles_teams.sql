@@ -3,19 +3,20 @@
 -- MySQL committet DDL implizit: Jeder ALTER-Schritt ist daher einzeln
 -- per information_schema abgesichert und nach Teilfehlern erneut ausfuehrbar.
 SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stations' AND COLUMN_NAME = 'code');
-SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE stations ADD COLUMN code VARCHAR(12) NULL', 'DO 1');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE stations ADD COLUMN code VARCHAR(32) NULL', 'DO 1');
 PREPARE hogcare_stmt FROM @hogcare_sql;
 EXECUTE hogcare_stmt;
 DEALLOCATE PREPARE hogcare_stmt;
--- Kollisionsfrei durch die global eindeutige Stations-ID als Suffix.
--- Nur das neu eingefuehrte Kuerzel wird normalisiert, Seed-Daten setzen
--- danach z. B. DEMO. Gleicher Slug-Praefix kann so nicht kollidieren.
+-- Bestehende Kuerzel (z. B. DEMO) bleiben unveraendert. Nur neue NULL-
+-- Werte werden gefuellt, kollisionsfrei durch die global eindeutige
+-- Stations-ID als Suffix. VARCHAR(32) traegt auch 20-stellige BIGINT-IDs
+-- plus Praefix und Bindestrich; vor dem Backfill vergroessern, falls eine
+-- Teilausfuehrung die Spalte noch schmaler angelegt hat.
+ALTER TABLE stations MODIFY code VARCHAR(32) NULL;
 UPDATE stations
-SET code = CONCAT(
-  LEFT(UPPER(REPLACE(slug, '-', '')), GREATEST(0, 11 - CHAR_LENGTH(id))),
-  '-', id
-);
-ALTER TABLE stations MODIFY code VARCHAR(12) NOT NULL;
+SET code = CONCAT(LEFT(UPPER(REPLACE(slug, '-', '')), 11), '-', id)
+WHERE code IS NULL;
+ALTER TABLE stations MODIFY code VARCHAR(32) NOT NULL;
 SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stations' AND INDEX_NAME = 'uq_station_tenant_code');
 SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE stations ADD UNIQUE KEY uq_station_tenant_code (tenant_id, code)', 'DO 1');
 PREPARE hogcare_stmt FROM @hogcare_sql;
