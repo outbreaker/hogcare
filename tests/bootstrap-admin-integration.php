@@ -14,9 +14,30 @@ $db = new PDO(
     getenv('DB_PASSWORD'),
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
 );
-if ((int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn() !== 0) {
-    fwrite(STDERR, "Bootstrap-Integrationstest benötigt eine leere Benutzertabelle.\n");
-    exit(1);
+// CI hat Migrationen und Demo-Seed zweimal ausgeführt: genau die sechs
+// fiktiven Demo-Personen ohne Passwort und ohne Admin-Rolle, keine
+// Duplikate, keine fremden Nutzer (Issue #12).
+$demoCounts = [
+    'users' => "SELECT COUNT(*) FROM users WHERE email LIKE 'demo-%@example.invalid'",
+    'users_with_password' => "SELECT COUNT(*) FROM users WHERE email LIKE 'demo-%@example.invalid' AND password_hash IS NOT NULL",
+    'all_users' => 'SELECT COUNT(*) FROM users',
+    'stations' => "SELECT COUNT(*) FROM stations s JOIN tenants t ON t.id = s.tenant_id WHERE t.slug = 'demo-ev'",
+    'memberships' => "SELECT COUNT(*) FROM tenant_memberships m JOIN tenants t ON t.id = m.tenant_id JOIN users u ON u.id = m.user_id WHERE t.slug = 'demo-ev' AND u.email LIKE 'demo-%@example.invalid' AND m.is_active = 1",
+    'roles' => "SELECT COUNT(*) FROM membership_roles mr JOIN tenant_memberships m ON m.id = mr.membership_id JOIN tenants t ON t.id = m.tenant_id JOIN users u ON u.id = m.user_id WHERE t.slug = 'demo-ev' AND u.email LIKE 'demo-%@example.invalid'",
+    'admin_roles' => "SELECT COUNT(*) FROM membership_roles mr JOIN tenant_memberships m ON m.id = mr.membership_id JOIN users u ON u.id = m.user_id WHERE u.email LIKE 'demo-%@example.invalid' AND mr.role_key = 'admin'",
+    'teams' => "SELECT COUNT(*) FROM teams te JOIN tenants t ON t.id = te.tenant_id WHERE t.slug = 'demo-ev' AND te.name LIKE 'Demo-Team %'",
+    'team_members' => "SELECT COUNT(*) FROM team_members tm JOIN tenants t ON t.id = tm.tenant_id WHERE t.slug = 'demo-ev'",
+];
+$expectedDemoCounts = [
+    'users' => 6, 'users_with_password' => 0, 'all_users' => 6,
+    'stations' => 2, 'memberships' => 6, 'roles' => 6,
+    'admin_roles' => 0, 'teams' => 2, 'team_members' => 5,
+];
+foreach ($demoCounts as $key => $sql) {
+    if ((int)$db->query($sql)->fetchColumn() !== $expectedDemoCounts[$key]) {
+        fwrite(STDERR, "Demo-Seed ist nicht idempotent oder unvollständig: $key\n");
+        exit(1);
+    }
 }
 
 $email = 'bootstrap-ci@example.invalid';
@@ -77,7 +98,7 @@ if (runBootstrap($env) !== 'Admin already exists, nothing changed') {
     throw new RuntimeException('Bootstrap-Integrationstest: vorhandener Admin nicht übersprungen.');
 }
 $query->execute([$email]);
-if ($query->fetchAll() !== $rows || (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn() !== 1) {
+if ($query->fetchAll() !== $rows || (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn() !== 7) {
     throw new RuntimeException('Bootstrap-Integrationstest: vorhandener Admin wurde verändert.');
 }
 echo "bootstrap admin integration ok\n";

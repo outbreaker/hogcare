@@ -14,7 +14,11 @@ Für die Frontend-Entwicklung zusätzlich `npm run dev`. Die Demo-Startseite ruf
 
 ## Datenbanken
 
-`database/migrations/001_foundation.sql` und `database/seed-demo.sql` sind idempotent und enthalten in dieser Foundation nur Demo e.V./Demo-Station. Rollen, Teams, Fälle, Laborproben und Plätze folgen mit den Fachtabellen in Issue #12 und eigenen Issues. Datenbankdateien werden nicht in `dist-package` kopiert und nicht öffentlich ausgeliefert.
+`database/migrations/001_foundation.sql` und `database/seed-demo.sql` sind idempotent. Der Demo-Seed (Issue #12) enthält Demo e.V. mit Demo-Station (`DEMO`) und Demo-Nebenstation (`DEMO2`), je eine fiktive Person für Stationsleitung, Stationspersonal, Innen-/Außenpäppler, Labor und Tierarzt sowie zwei Demo-Teams. Eindeutige Präfixe für die gemeinsame Test-DB: Slug `demo-…`, E-Mail `demo-…@example.invalid`, Teams `Demo-Team …`. Die Demo-Personen haben kein Passwort (`password_hash` ist `NULL`, kein Login möglich) und bewusst keine Admin-Rolle, damit der Bootstrap-Admin der einzige Admin bleibt. Fälle, Laborproben und Plätze folgen erst mit ihren Fachtabellen in eigenen Issues; Issue #12 bleibt dafür offen. Datenbankdateien werden nicht in `dist-package` kopiert und nicht öffentlich ausgeliefert.
+
+### Demo-Daten und Reset
+
+Der Seed läuft nicht im Deploy und nur in CI/DEV, niemals in PROD. In der gemeinsamen DEV-Datenbank führt ihn nur outbreaker bzw. eine ausdrücklich beauftragte Person manuell aus. Reset heißt: `database/seed-demo.sql` erneut ausführen. Das stellt Namen, Stationen, Rollen, Teams und Aktiv-Status der Demo-Daten wieder her, ohne Duplikate und ohne fremde Testdaten zu löschen. Zusatzdaten (weitere Rollen, manuell gesetzte Passwörter, spätere Fachdaten) entfernt der Seed bewusst nicht. Eine vollständige Entfernung ist nur in einer isolierten Datenbank oder über einen geprüften Snapshot vorgesehen; in der gemeinsamen Test-DB nur separat autorisiert und in Fremdschlüssel-Reihenfolge (Team-Mitglieder, Teams, Rollen, Mitgliedschaften, Demo-Nutzer, Stationen, Verein), wobei spätere Fachtabellen das Löschen per Fremdschlüssel blockieren können.
 
 ## GitHub Owner-Einstellungen
 
