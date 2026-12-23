@@ -63,6 +63,21 @@ jobs:
           name: hogcare-pr-migrations-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: database/migrations/*.sql
           if-no-files-found: error
+  preview:
+    name: Preview-Deploy
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.fork == false
+    needs: [validate, build-pr]
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/deploy-pr.yml
+    secrets:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate

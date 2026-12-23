@@ -8,20 +8,19 @@ event="$(cat "$event_path")"
 
 ready=false
 case "$event_name" in
-  workflow_run)
-    if [[ "$(jq -r '.workflow_run.conclusion' <<< "$event")" != "success" ||
-          "$(jq -r '.workflow_run.event' <<< "$event")" != "pull_request" ||
-          "$(jq -r '.workflow_run.head_repository.full_name' <<< "$event")" != "$repository" ]]; then
-      echo "Workflow-Run ist kein erfolgreicher same-repository PR-CI-Lauf." >&2
+  pull_request)
+    if [[ "$(jq -r '.pull_request.state' <<< "$event")" != "open" ||
+          "$(jq -r '.pull_request.head.repo.full_name // ""' <<< "$event")" != "$repository" ]]; then
+      echo "PR ist geschlossen oder stammt nicht aus diesem Repository." >&2
       exit 1
     fi
-    pr_number="$(jq -r '.workflow_run.pull_requests[0].number // empty' <<< "$event")"
-    expected_sha="$(jq -r '.workflow_run.head_sha' <<< "$event")"
-    run_id="$(jq -r '.workflow_run.id' <<< "$event")"
-    run_attempt="$(jq -r '.workflow_run.run_attempt' <<< "$event")"
+    pr_number="$(jq -r '.pull_request.number // empty' <<< "$event")"
+    expected_sha="$(jq -r '.pull_request.head.sha' <<< "$event")"
+    run_id="${GITHUB_RUN_ID:?}"
+    run_attempt="${GITHUB_RUN_ATTEMPT:?}"
     [[ "$pr_number" =~ ^[1-9][0-9]*$ && "$expected_sha" =~ ^[0-9a-f]{40,64}$ &&
       "$run_id" =~ ^[1-9][0-9]*$ && "$run_attempt" =~ ^[1-9][0-9]*$ ]] || {
-      echo "Workflow-Run-Daten sind unvollständig." >&2
+      echo "PR-Workflow-Daten sind unvollständig." >&2
       exit 1
     }
     ready=true

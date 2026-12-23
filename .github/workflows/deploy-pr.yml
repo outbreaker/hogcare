@@ -1,8 +1,9 @@
 name: Deploy trusted PR preview
 on:
-  workflow_run:
-    workflows: ["CI and deployment"]
-    types: [completed]
+  workflow_call:
+    secrets:
+      GITHUB_TOKEN:
+        required: true
   workflow_dispatch:
     inputs:
       pr_number:
@@ -15,12 +16,11 @@ permissions:
   pull-requests: read
 jobs:
   deploy-pr:
+    name: Preview-Deploy
     if: >-
-      (github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.pull_requests[0].number > 0) ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.repo.fork == false) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     permissions:
       actions: read
@@ -51,8 +51,8 @@ jobs:
         id: preview-check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number }}
-          EXPECTED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "Ungültige PR-Nummer." >&2; exit 1; }
           pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
@@ -72,10 +72,10 @@ jobs:
           [[ "$check_id" =~ ^[1-9][0-9]*$ ]] || { echo "Preview-Check konnte nicht erstellt werden." >&2; exit 1; }
           echo "check_id=$check_id" >> "$GITHUB_OUTPUT"
           echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
-      - name: Checkout trusted deployment tools
+      - name: Checkout PR deployment tools
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
           persist-credentials: false
       - name: Resolve current PR and successful CI artifact
         id: preview-inputs
@@ -217,7 +217,7 @@ jobs:
         run: bash scripts/check-pr-migration-approval.sh "$PR_NUMBER" "$EXPECTED_HEAD_SHA"
       - name: Apply preview database migrations
         id: migrate-preview
-        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && (github.event_name == 'workflow_run' || steps.approval-before-migrate.outcome == 'success')
+        if: steps.configuration.outputs.enabled == 'true' && steps.current-pr-before-migrate.outputs.current == 'true' && (github.event_name == 'pull_request' || steps.approval-before-migrate.outcome == 'success')
         env:
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_HOST: ${{ secrets.DB_HOST }}
@@ -258,7 +258,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHECK_ID: ${{ steps.preview-check.outputs.check_id }}
-          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
           JOB_STATUS: ${{ job.status }}
           VERIFY_OUTCOME: ${{ steps.verify-preview.outcome }}
         run: |

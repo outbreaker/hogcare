@@ -212,7 +212,7 @@ for (const jobName of ['deploy-pr']) {
         assert.match(job, /run: test "\$CHECK_HEAD" = "\$RESOLVED_HEAD"/);
         assert.match(job, /id: current-pr\n\s+if:.*steps\.preview-check\.outputs\.check_id != ''/);
         assert.match(job, /if: always\(\) && steps\.preview-check\.outputs\.check_id != ''/);
-        assert.ok(job.indexOf('Start preview PR check') < job.indexOf('Checkout trusted deployment tools'));
+        assert.ok(job.indexOf('Start preview PR check') < job.indexOf('Checkout PR deployment tools'));
         assert.ok(job.indexOf('Verify preview HTTP deployment') < job.indexOf('Complete preview PR check'));
       } finally {
         rmSync(directory, { recursive: true });
@@ -350,22 +350,34 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(job, /current-main\.outputs\.current == 'true'/);
   assert.match(job, /steps\.deploy-main\.outcome == 'success'/);
   assert.match(job, /verify-deployment\.sh/);
-  assert.match(previewWorkflow, /workflow_run:\n    workflows: \["CI and deployment"\]/);
+  assert.match(previewWorkflow, /workflow_call:/);
+  assert.match(previewWorkflow, /workflow_call:\n    secrets:\n      GITHUB_TOKEN:\n        required: true/);
+  assert.doesNotMatch(previewWorkflow, /workflow_run:/);
   assert.match(previewWorkflow, /workflow_dispatch:\n    inputs:\n      pr_number:/);
-  assert.match(previewWorkflow, /- name: Checkout trusted deployment tools\n        uses: actions\/checkout@v7\.0\.1/);
+  assert.match(previewWorkflow, /- name: Checkout PR deployment tools\n        uses: actions\/checkout@v7\.0\.1/);
+  assert.match(previewWorkflow, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.ref \}\}/);
   assert.match(previewWorkflow, /group: hogcare-dev-preview/);
   assert.match(previewWorkflow, /Resolve current PR and successful CI artifact/);
   assert.match(previewWorkflow, /steps\.preview-inputs\.outputs\.run_id/);
+  const previewCaller = workflow.match(/^  preview:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0] ?? '';
+  assert.match(previewCaller, /needs: \[validate, build-pr\]/);
+  assert.match(previewCaller, /head\.repo\.full_name == github\.repository/);
+  assert.match(previewCaller, /head\.repo\.fork == false/);
+  assert.match(previewCaller, /uses: \.\/\.github\/workflows\/deploy-pr\.yml/);
+  assert.match(previewCaller, /checks: write/);
+  assert.match(previewCaller, /GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  assert.doesNotMatch(previewCaller, /secrets: inherit/);
   const previewJob = previewWorkflow.match(/^  deploy-pr:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0] ?? '';
   const previewJobEnv = previewJob.match(/^    env:\n((?:      .*\n)+)/m)?.[1] ?? '';
   assert.doesNotMatch(previewJobEnv, /DB_(?:DATABASE|HOST|USER|PASSWORD)/);
   assert.doesNotMatch(workflow.split('  deploy:\n')[0], /secrets\.(?:DB_|FTP_)/);
-  assert.match(previewWorkflow, /workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(previewWorkflow, /head\.repo\.full_name == github\.repository/);
+  assert.match(previewWorkflow, /head\.repo\.fork == false/);
   assert.match(previewWorkflow, /check-current-pr\.sh/);
   assert.match(previewWorkflow, /check-pr-migration-approval\.sh/);
   assert.match(previewWorkflow, /Require approved review of this exact PR head before migration\n\s+if:.*github\.event_name == 'workflow_dispatch'/);
   assert.match(previewWorkflow, /Recheck approval immediately before migration[\s\S]*?if:.*github\.event_name == 'workflow_dispatch'/);
-  assert.match(previewWorkflow, /Apply preview database migrations[\s\S]*?\(github\.event_name == 'workflow_run' \|\| steps\.approval-before-migrate\.outcome == 'success'\)/);
+  assert.match(previewWorkflow, /Apply preview database migrations[\s\S]*?\(github\.event_name == 'pull_request' \|\| steps\.approval-before-migrate\.outcome == 'success'\)/);
   assert.match(previewWorkflow, /current-pr-before-deploy\.outputs\.current == 'true'/);
   assert.match(previewWorkflow, /steps\.deploy-preview\.outcome == 'success'/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
@@ -554,7 +566,7 @@ esac
   }
 });
 
-test('preview run resolver supports automatic CI completion and approved manual dispatch', () => {
+test('preview run resolver uses the calling PR run and supports approved manual dispatch', () => {
   const directory = mkdtempSync(join(tmpdir(), 'hogcare-preview-inputs-'));
   try {
     const eventPath = join(directory, 'event.json');
@@ -580,6 +592,8 @@ esac
       GITHUB_REPOSITORY: 'outbreaker/hogcare',
       GITHUB_EVENT_PATH: eventPath,
       GITHUB_OUTPUT: output,
+      GITHUB_RUN_ID: '12345',
+      GITHUB_RUN_ATTEMPT: '1',
       MOCK_PR_DATA: `open\t${'a'.repeat(40)}\toutbreaker/hogcare`,
       MOCK_CI_RUN: '98765\t2',
     };
@@ -592,21 +606,28 @@ esac
       return { ...result, outputs: readFileSync(output, 'utf8') };
     };
 
-    const workflowRun = run('workflow_run', {
-      workflow_run: {
-        conclusion: 'success',
-        event: 'pull_request',
-        head_repository: { full_name: 'outbreaker/hogcare' },
-        pull_requests: [{ number: 60 }],
-        head_sha: 'a'.repeat(40),
-        id: 12345,
-        run_attempt: 1,
+    const pullRequest = run('pull_request', {
+      pull_request: {
+        state: 'open',
+        number: 60,
+        head: {
+          sha: 'a'.repeat(40),
+          repo: { full_name: 'outbreaker/hogcare' },
+        },
       },
     });
-    assert.equal(workflowRun.status, 0, workflowRun.stderr);
-    assert.match(workflowRun.outputs, /ready=true/);
-    assert.match(workflowRun.outputs, /run_id=12345/);
-    assert.match(workflowRun.outputs, /run_attempt=1/);
+    assert.equal(pullRequest.status, 0, pullRequest.stderr);
+    assert.match(pullRequest.outputs, /ready=true/);
+    assert.match(pullRequest.outputs, /pr_number=60/);
+    assert.match(pullRequest.outputs, /head_sha=a{40}/);
+    assert.match(pullRequest.outputs, /run_id=12345/);
+    assert.match(pullRequest.outputs, /run_attempt=1/);
+    for (const invalidPr of [
+      { state: 'closed', number: 60, head: { sha: 'a'.repeat(40), repo: { full_name: 'outbreaker/hogcare' } } },
+      { state: 'open', number: 60, head: { sha: 'a'.repeat(40), repo: { full_name: 'fork/hogcare' } } },
+    ]) {
+      assert.equal(run('pull_request', { pull_request: invalidPr }).status, 1);
+    }
 
     const approvedAfterCi = run('workflow_dispatch', {
       inputs: { pr_number: '60' },
@@ -770,5 +791,5 @@ test('deployment documentation states production and shared-preview rollback lim
   assert.match(setup, /keinen automatischen Produktions-Code- oder Datenbank-Rollback/);
   assert.match(setup, /Cleanup entfernt nur dessen.*gemeinsame Test-DB und das gemeinsame Test-Storage werden nicht automatisch zurückgedreht/);
   assert.match(setup, /Issue #11 bleibt offen/);
-  assert.match(setup, /Issue #65 wird nicht automatisch geschlossen/);
+  assert.match(setup, /Workflow-Änderungen aus genau diesem PR-Branch ausgeführt/);
 });
