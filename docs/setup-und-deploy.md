@@ -42,7 +42,7 @@ Fork-PRs bekommen keine Secrets und lösen keinen Preview-Deploy aus. Ohne `HOGC
 
 Migrationen liegen nummeriert im Repo unter `database/migrations/NNN_name.sql` und werden wie bei FeWoDashboard vom Runner `database/migrate.php` in Dateinamen-Reihenfolge gegen die Remote-DB angewendet, aufgezeichnet in `schema_migrations`, idempotent bei erneutem Lauf. DEV-Preview und PROD-Main nutzen die vorhandenen Secret-Namen `DB_DATABASE`, `DB_HOST`, `DB_USER`, `DB_PASSWORD`. SQL-Dateien liegen nicht im öffentlichen Paket. CI führt den Runner zweimal gegen die isolierte MySQL-Datenbank aus, damit auch der erneute idempotente Lauf geprüft wird. Der frühere Schema-Diff-Guard ist entfernt; Deploys brechen stattdessen bei fehlenden DB-Secrets oder fehlgeschlagener Migration ab.
 
-Das Produktionspaket wird vor dem Upload gegen eine Allowlist geprüft: `index.html`, JavaScript-/CSS-Dateien direkt unter `assets/` sowie `api/health.php` und `api/bootstrap.php`; auch Verzeichnisse werden geprüft, nur `assets/` und `api/` sind erlaubt. Zusätzlich prüft der Prod-Job die vorhandenen Dateien im Document Root gegen dieselbe Liste und bricht bei alten/unerwarteten öffentlichen Dateien ab. Vor dem Aktivieren muss outbreaker vorhandene Altdateien, z. B. weitere PHP-/SQL-Dateien oder Uploads, außerhalb des Document Roots sichern/entfernen; der Workflow löscht solche Dateien nicht automatisch. Der Prod-Deploy verwendet FTPS `mirror -R` **ohne `--delete`**, damit Dateien auf dem Server nicht pauschal entfernt werden. Vorschau verwendet weiter `--delete`, aber ausschließlich im einzelnen `pr-<nr>`-Unterverzeichnis und erst nach vollständiger Datei- und Verzeichnis-Allowlist.
+Das Deploy-Paket wird im geschützten Deploy-Job aus den DB-Secrets um `hogcare-config.php` ergänzt und danach gegen eine Allowlist geprüft: `index.html`, `hogcare-config.php`, JavaScript-/CSS-Dateien direkt unter `assets/` sowie API-Dateien; auch Verzeichnisse werden geprüft, nur `assets/` und `api/` sind erlaubt. In Preview liegt die erzeugte Datei damit im jeweiligen `pr-<nr>`-Ordner, in Produktion direkt im Document Root. Die normale PR-CI erhält keine DB-Secrets, und die Config wird weder manuell auf dem Server abgelegt noch ins Repository aufgenommen. Zusätzlich prüft der Prod-Job die vorhandenen Dateien im Document Root gegen dieselbe Liste und bricht bei alten/unerwarteten öffentlichen Dateien ab. Vor dem Aktivieren muss outbreaker vorhandene Altdateien, z. B. weitere PHP-/SQL-Dateien oder Uploads, außerhalb des Document Roots sichern/entfernen; der Workflow löscht solche Dateien nicht automatisch. Der Prod-Deploy verwendet FTPS `mirror -R` **ohne `--delete`**, damit Dateien auf dem Server nicht pauschal entfernt werden. Vorschau verwendet weiter `--delete`, aber ausschließlich im einzelnen `pr-<nr>`-Unterverzeichnis und erst nach vollständiger Datei- und Verzeichnis-Allowlist.
 
 Vor der Migration und unmittelbar vor dem Upload prüft der Main-Job per GitHub API, dass sein Commit noch der aktuelle `main`-Head ist. Ältere queued Runs werden so übersprungen; die nicht-abbrechende Concurrency-Gruppe bleibt erhalten.
 
@@ -57,3 +57,30 @@ Alle DEV-Preview-Migrationen und -Deploys verwenden eine gemeinsame Concurrency-
 Änderungen unter `.github/workflows/` haben outbreaker als CODEOWNER. Die Branch-Protection auf `main` muss deshalb für diese Pfade die vorgeschriebene Codeowner-Freigabe erzwingen; dadurch können Copilot/outbreaker Workflow-Änderungen einbringen, während andere Schreib-Collaborators wie robodev2026 sie nicht alleine übernehmen können.
 
 Da der Preview-Deploy über ein lokales reusable Workflow vom PR-CI-Workflow aufgerufen wird, verwenden auch seine Workflow-Änderungen in diesem PR bereits die PR-Version. Die echte Verifikation läuft über Issue #67 mit einem kleinen Folge-PR (Demo e.V.): Preview-Deploy-Check, Inhalts- und Health-Check sowie Desktop- und Mobilansicht prüfen; nach Merge oder Schließen des PR den Cleanup der `pr-<nr>`-Preview verifizieren. Issue #11 bleibt offen, bis ein echter Produktions-Rollback bzw. dessen Probe umgesetzt ist.
+
+## Runtime-Konfiguration und erster Admin (Auth)
+
+Die PHP-API liest DB-Zugangsdaten aus der Umgebung oder aus
+`hogcare-config.php` direkt im App-Verzeichnis (Preview: im jeweiligen
+`pr-<nr>/`-Ordner; Prod: im Document Root). Die Deploy-Pipeline erzeugt
+diese Datei für beide Umgebungen aus den jeweiligen `DB_HOST`,
+`DB_DATABASE`, `DB_USER`, `DB_PASSWORD`-Secrets. Sie gibt ein Array mit
+diesen Werten zurück und liegt nie im Repo; eine vorhandene Config im
+übergeordneten Verzeichnis bleibt als Kompatibilitäts-Fallback möglich.
+Ohne sie meldet die Auth-API „Datenbank ist nicht konfiguriert“,
+Health bleibt ok.
+
+Ersten Admin nur per CLI anlegen, kein Web-Setup und kein Demo-Passwort:
+
+```bash
+DB_HOST=... DB_DATABASE=... DB_USER=... DB_PASSWORD=... \
+HOGCARE_BOOTSTRAP_ADMIN_EMAIL=... HOGCARE_BOOTSTRAP_ADMIN_PASSWORD=... \
+php database/bootstrap-admin.php
+```
+
+Das Skript ist idempotent und nicht-destruktiv: Existiert bereits ein
+aktiver Admin für den Verein, ändert es nichts. Eine bereits existierende
+E-Mail lehnt es ab (kein Passwort-Reset, keine Reaktivierung, keine
+Promotion) – Bootstrap nur mit ungenutzter E-Mail. Passwort mindestens
+12 Zeichen. Google-Login, Einladungen, Passwort-Reset und 2FA folgen
+in eigenen PRs zu Issue #14.
