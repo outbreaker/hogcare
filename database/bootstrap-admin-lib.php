@@ -37,6 +37,11 @@ function hogcare_bootstrap_admin(PDO $pdo, string $tenantSlug, string $email, st
             $ignore = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
             $pdo->prepare("$ignore INTO stations (tenant_id, slug, name, code) VALUES (?, 'demo-station', 'Demo-Station', 'DEMO')")
                 ->execute([(int)$tenantId]);
+            $station = $pdo->prepare("SELECT COUNT(*) FROM stations WHERE tenant_id = ? AND slug = 'demo-station' AND code = 'DEMO'");
+            $station->execute([(int)$tenantId]);
+            if ((int)$station->fetchColumn() !== 1) {
+                throw new RuntimeException('Demo station conflict');
+            }
         }
         $admin = $pdo->prepare(
             "SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
