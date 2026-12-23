@@ -42,6 +42,10 @@ function hogcare_bootstrap_admin(PDO $pdo, string $tenantSlug, string $email, st
         $pdo->prepare(
             "INSERT INTO tenant_memberships (tenant_id, user_id, role_key, is_active) VALUES (?, ?, 'admin', 1)"
         )->execute([(int)$tenantId, (int)$userId]);
+        $membershipId = $pdo->lastInsertId();
+        $ignore = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
+        $pdo->prepare("$ignore INTO membership_roles (membership_id, role_key) VALUES (?, 'admin')")
+            ->execute([(int)$membershipId]);
         $pdo->commit();
         return 'created';
     } catch (Throwable $e) {

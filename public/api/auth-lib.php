@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/permissions-lib.php';
 
 const HOGCARE_SESSION_COOKIE = 'hogcare_session';
 const HOGCARE_SESSION_DAYS = 14;
@@ -47,17 +48,44 @@ function hogcare_clear_session_cookie(): void {
 }
 function hogcare_user_payload(PDO $db, array $user): array {
     $stmt = $db->prepare(
-        'SELECT t.id, t.slug, t.name, m.role_key
+        'SELECT t.id, t.slug, t.name, m.id AS membership_id, m.role_key
          FROM tenant_memberships m JOIN tenants t ON t.id = m.tenant_id
          WHERE m.user_id = ? AND m.is_active = 1 ORDER BY t.name'
     );
     $stmt->execute([(int)$user['id']]);
-    $tenants = array_map(static fn(array $row): array => [
-        'id' => (int)$row['id'],
-        'slug' => (string)$row['slug'],
-        'name' => (string)$row['name'],
-        'role' => (string)$row['role_key'],
-    ], $stmt->fetchAll());
+    $tenants = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $tenantId = (int)$row['id'];
+        $roles = hogcare_membership_roles($db, (int)$row['membership_id'], (string)$row['role_key']);
+        $stations = $db->prepare('SELECT id, slug, name, code FROM stations WHERE tenant_id = ? ORDER BY name');
+        $stations->execute([$tenantId]);
+        // Teams nur ueber die eigene Mitgliedschaft desselben Vereins:
+        // kein Cross-Tenant-Zugriff ueber team_members moeglich.
+        $teams = $db->prepare(
+            'SELECT tm.team_id AS id, t.name, tm.team_role
+             FROM team_members tm
+             JOIN teams t ON t.id = tm.team_id AND t.tenant_id = ? AND t.is_active = 1
+             WHERE tm.membership_id = ? ORDER BY t.name'
+        );
+        $teams->execute([$tenantId, (int)$row['membership_id']]);
+        $tenants[] = [
+            'id' => $tenantId,
+            'slug' => (string)$row['slug'],
+            'name' => (string)$row['name'],
+            'role' => (string)$row['role_key'],
+            'roles' => $roles,
+            'roleLabels' => array_map(static fn(string $r): string => HOGCARE_ROLES[$r], $roles),
+            'permissions' => hogcare_permissions_for_roles($roles),
+            'stations' => array_map(static fn(array $s): array => [
+                'id' => (int)$s['id'], 'slug' => (string)$s['slug'],
+                'name' => (string)$s['name'], 'code' => (string)$s['code'],
+            ], $stations->fetchAll()),
+            'teams' => array_map(static fn(array $t): array => [
+                'id' => (int)$t['id'], 'name' => (string)$t['name'],
+                'teamRole' => (string)$t['team_role'],
+            ], $teams->fetchAll()),
+        ];
+    }
     return [
         'id' => (int)$user['id'],
         'email' => (string)$user['email'],

@@ -16,10 +16,18 @@ $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)')
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, display_name TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE auth_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, token_hash TEXT, csrf_hash TEXT, expires_at TEXT, revoked_at TEXT, last_seen_at TEXT)');
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT)');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+$db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE team_members (team_id INTEGER, membership_id INTEGER, team_role TEXT)');
 $db->exec('CREATE TABLE login_attempts (id INTEGER PRIMARY KEY, email_hash TEXT, ip_hash TEXT, success INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
 $db->exec("INSERT INTO users VALUES (1, 'demo@example.invalid', NULL, 'Demo Admin', 1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1)");
+$db->exec("INSERT INTO stations VALUES (1, 1, 'demo-station', 'Demo-Station', 'DEMO')");
+$db->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
+$db->exec("INSERT INTO teams VALUES (1, 1, 'Demo-Team', 1)");
+$db->exec("INSERT INTO team_members VALUES (1, 1, 'leader')");
 $token = hogcare_token();
 $csrf = hogcare_csrf_token($token);
 $stmt = $db->prepare('INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at) VALUES (1, ?, ?, ?, CURRENT_TIMESTAMP)');
@@ -27,6 +35,9 @@ $stmt->execute([hogcare_token_hash($token), hogcare_token_hash($csrf), gmdate('Y
 $_COOKIE[HOGCARE_SESSION_COOKIE] = $token;
 $session = hogcare_current_session($db);
 assertTrue($session !== null && $session['user']['tenants'][0]['role'] === 'admin', 'session user');
+assertTrue($session['user']['tenants'][0]['stations'][0]['code'] === 'DEMO', 'station code in payload');
+assertTrue($session['user']['tenants'][0]['teams'][0]['teamRole'] === 'leader', 'team in payload');
+assertTrue(in_array('*', $session['user']['tenants'][0]['permissions'], true), 'admin permissions in payload');
 $_SERVER['HTTP_X_CSRF_TOKEN'] = $csrf;
 hogcare_require_csrf($session);
 // Deactivated user loses access immediately, even with a valid session token.
@@ -48,6 +59,7 @@ function bootstrapDb(): PDO {
     $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT UNIQUE, name TEXT)');
     $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT, display_name TEXT, is_active INTEGER DEFAULT 1)');
     $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE(tenant_id, user_id))');
+    $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
     $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
     return $db;
 }
