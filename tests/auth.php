@@ -60,6 +60,7 @@ function bootstrapDb(): PDO {
     $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT, display_name TEXT, is_active INTEGER DEFAULT 1)');
     $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE(tenant_id, user_id))');
     $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
+    $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, UNIQUE(tenant_id, slug), UNIQUE(tenant_id, code))');
     $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
     return $db;
 }
@@ -101,4 +102,7 @@ $b->exec("DELETE FROM tenants");
 assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'fresh@example.invalid', 'bootstrap-test-password', 'Fresh Admin') === 'created', 'bootstrap creates tenant and admin on fresh db');
 assertTrue((int)$b->query("SELECT COUNT(*) FROM tenants WHERE slug='demo-ev'")->fetchColumn() === 1, 'bootstrap tenant created');
 assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'bootstrap fresh user created');
+assertTrue($b->query("SELECT name || '|' || code FROM stations WHERE slug='demo-station'")->fetchColumn() === 'Demo-Station|DEMO', 'bootstrap creates demo station on fresh db');
+assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'again@example.invalid', 'bootstrap-test-password', 'Again') === 'exists', 'bootstrap rerun exists');
+assertTrue((int)$b->query('SELECT COUNT(*) FROM stations')->fetchColumn() === 1, 'bootstrap demo station idempotent');
 echo "auth tests ok\n";
