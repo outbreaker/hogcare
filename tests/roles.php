@@ -16,6 +16,14 @@ assertTrue(!hogcare_role_can('labor', 'cases.view_all'), 'labor no all cases');
 assertTrue(!hogcare_role_can('labor', 'tasks.assign'), 'labor no tasks');
 assertTrue(hogcare_role_can('tierarzt', 'vet.document'), 'vet document');
 assertTrue(!hogcare_role_can('unbekannt', 'dashboard.view'), 'unknown role nothing');
+// Fail-closed: leere/unbekannte Rollen geben nichts, auch kein dashboard.view.
+assertTrue(hogcare_permissions_for_roles([]) === [], 'empty roles no permissions');
+assertTrue(hogcare_permissions_for_roles(['unbekannt']) === [], 'unknown role no permissions');
+// Jede bekannte Rolle hat dashboard.view explizit.
+foreach (array_keys(HOGCARE_ROLES) as $knownRole) {
+    assertTrue(hogcare_role_can($knownRole, 'dashboard.view'), "known role $knownRole dashboard");
+    assertTrue(in_array('dashboard.view', hogcare_permissions_for_roles([$knownRole]), true), "known role $knownRole dashboard in payload");
+}
 $multi = hogcare_permissions_for_roles(['labor', 'stationspersonal']);
 assertTrue(in_array('samples.result', $multi, true) && in_array('tasks.assign', $multi, true), 'multi roles union');
 
@@ -39,11 +47,13 @@ assertTrue(!hogcare_can($db, 1, 2, 'dashboard.view'), 'no cross-tenant access');
 assertTrue(hogcare_membership_roles($db, 2) === [], 'legacy admin gives no roles');
 assertTrue(!hogcare_can($db, 2, 2, 'export.run'), 'legacy admin no export');
 assertTrue(!hogcare_can($db, 2, 2, 'roles.assign'), 'legacy admin no role assignment');
+assertTrue(!hogcare_can($db, 2, 2, 'dashboard.view'), 'legacy admin no dashboard');
 // Vergabe und Entzug ueber membership_roles wirken sofort.
 $db->exec("INSERT INTO membership_roles VALUES (2,'admin')");
 assertTrue(hogcare_can($db, 2, 2, 'export.run'), 'granted admin can export');
 $db->exec("DELETE FROM membership_roles WHERE membership_id = 2 AND role_key = 'admin'");
 assertTrue(!hogcare_can($db, 2, 2, 'export.run'), 'revoked admin stays revoked');
+assertTrue(!hogcare_can($db, 2, 2, 'dashboard.view'), 'revoked admin no dashboard');
 $db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 1');
 assertTrue(!hogcare_can($db, 1, 1, 'dashboard.view'), 'inactive membership no access');
 echo "role tests ok\n";

@@ -46,8 +46,7 @@ $db->exec("DELETE FROM membership_roles WHERE membership_id = 1 AND role_key = '
 $payload = hogcare_user_payload($db, ['id' => 1, 'email' => 'demo@example.invalid', 'display_name' => 'Demo Admin']);
 assertTrue($payload['tenants'][0]['roles'] === [] && $payload['tenants'][0]['roleLabels'] === []
     && $payload['tenants'][0]['role'] === 'member', 'revoked admin not in payload');
-assertTrue(!in_array('*', $payload['tenants'][0]['permissions'], true)
-    && !in_array('export.run', $payload['tenants'][0]['permissions'], true), 'revoked admin no permissions');
+assertTrue($payload['tenants'][0]['permissions'] === [], 'revoked admin no permissions at all');
 $db->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
 // Deactivated user loses access immediately, even with a valid session token.
 $db->exec('UPDATE users SET is_active = 0 WHERE id = 1');

@@ -19,7 +19,7 @@ const HOGCARE_ROLES = [
 ];
 
 const HOGCARE_PERMISSIONS = [
-    'admin' => ['*'],
+    'admin' => ['*', 'dashboard.view'],
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
         'cases.assign', 'cases.close', 'teams.view', 'teams.manage',
@@ -45,7 +45,10 @@ const HOGCARE_PERMISSIONS = [
 ];
 
 function hogcare_permissions_for_roles(array $roleKeys): array {
-    $permissions = ['dashboard.view' => true];
+    // Fail-closed: keine bekannte Rolle = keine Berechtigung, auch kein
+    // dashboard.view. Jede bekannte Rolle fuehrt dashboard.view explizit
+    // in der Matrix oben (Admin zusaetzlich zu '*').
+    $permissions = [];
     foreach ($roleKeys as $roleKey) {
         foreach (HOGCARE_PERMISSIONS[$roleKey] ?? [] as $permission) {
             $permissions[$permission] = true;
@@ -94,5 +97,5 @@ function hogcare_can(PDO $db, int $userId, int $tenantId, string $permission): b
             return true;
         }
     }
-    return $permission === 'dashboard.view';
+    return false;
 }
