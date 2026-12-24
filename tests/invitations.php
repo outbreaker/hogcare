@@ -151,6 +151,10 @@ $_COOKIE[HOGCARE_SESSION_COOKIE] = $sessionToken;
 assertTrue(hogcare_current_session($db) === null, 'ohne verein keine regulaere session');
 $identity = hogcare_session_identity($db);
 assertTrue($identity !== null && $identity['userId'] === 99, 'identitaet ohne verein');
+assertTrue($identity['email'] === 'ohne@example.invalid' && $identity['sessionId'] > 0, 'tenantlose identitaet mit email/session');
+$_SERVER['HTTP_X_CSRF_TOKEN'] = $identity['csrfToken'];
+hogcare_require_csrf($identity); // Logout einer tenantlosen Sitzung muss per CSRF gehen
+unset($_SERVER['HTTP_X_CSRF_TOKEN']);
 $ohneInvite = hogcare_create_invitation($db, 1, 1, 'ohne@example.invalid', ['aussenpaeppler'], null);
 $result = hogcare_accept_invitation($db, $ohneInvite['token'], '', '', $identity['userId'], $ip);
 assertTrue(!$result['isNewUser'] && $result['userId'] === 99, 'ohne verein per link beigetreten');

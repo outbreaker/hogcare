@@ -28,9 +28,11 @@ if (!$user || (int)$user['is_active'] !== 1 || !$passwordOk) {
     hogcare_respond(['error' => 'E-Mail oder Passwort ist nicht korrekt.'], 401);
 }
 $payload = hogcare_user_payload($db, $user);
-if ($payload['tenants'] === []) {
-    hogcare_respond(['error' => 'E-Mail oder Passwort ist nicht korrekt.'], 401);
-}
+// Kein aktiver Verein: Passwort ist geprueft, also Sitzung ausstellen
+// und Identitaet melden statt generischem 401. Nur so kann die Person
+// eine Einladung fuer diese E-Mail annehmen (oder sich abmelden);
+// regulaerer Zugang bleibt ohne Verein ausgeschlossen (me.php 401).
+$tenantless = $payload['tenants'] === [];
 if (password_needs_rehash($hash, PASSWORD_ARGON2ID)) {
     $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
         ->execute([password_hash($password, PASSWORD_ARGON2ID), (int)$user['id']]);
@@ -46,4 +48,10 @@ if (!hogcare_create_session($db, (int)$user['id'], $token, $expires)) {
 $db->prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([(int)$user['id']]);
 hogcare_finish_login_attempt($db, $attemptId, true);
 hogcare_set_session_cookie($token, $expires);
+if ($tenantless) {
+    hogcare_respond([
+        'user' => null, 'code' => 'tenantless_session',
+        'email' => (string)$user['email'], 'csrfToken' => $csrf,
+    ]);
+}
 hogcare_respond(['user' => $payload, 'csrfToken' => $csrf]);

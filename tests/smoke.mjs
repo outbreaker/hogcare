@@ -33,8 +33,12 @@ assert.match(app,/data\.code === 'invite_invalid'/);
 assert.match(app,/Einladung abbrechen und zur Anmeldung/);
 // E-Mail-Abgleich normalisiert wie Backend (Bestand mit Grossschreibung).
 assert.match(app,/function normalizeEmail\(email: string\)/);
-assert.match(app,/sameEmail\(user\.email, invitePreview\.email\)/);
-assert.match(app,/!sameEmail\(user\.email, invitePreview\.email\)/);
+assert.match(app,/sameEmail\(sessionEmail, invitePreview\.email\)/);
+assert.match(app,/!sameEmail\(sessionEmail, invitePreview\.email\)/);
+// Tenantlose Sitzung: Identitaet aus me.php/login.php, Abmelde-Weg offen.
+assert.match(app,/tenantless_session/);
+assert.match(app,/setIdentityEmail\(data\.email\)/);
+assert.match(app,/keinem Verein zugeordnet/);
 assert.doesNotMatch(app,/user\.email [!=]== invitePreview\.email/);
 // Token im Fragment statt Query (kein Server-Access-Log), Alt-Query lesbar.
 assert.match(app,/window\.location\.pathname\}#invite=\$\{encodeURIComponent\(data\.invitation\.token\)\}/);

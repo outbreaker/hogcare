@@ -183,13 +183,16 @@ function hogcare_create_session(PDO $db, int $userId, string $token, int $expire
 /**
  * Gueltige Session ohne Tenant-Pflicht: fuer die Einladungsannahme eines
  * bestehenden Nutzers, der gerade in keinem Verein aktiv ist und sich
- * deshalb nicht regulaer anmelden kann. Gibt Nutzer-ID + CSRF zurueck.
+ * deshalb nicht regulaer anmelden kann. Gibt Nutzer-ID, E-Mail,
+ * Session-ID und CSRF zurueck, damit die UI eine solche tenantlose
+ * Sitzung anzeigen und per Logout beenden kann (sonst Sackgasse:
+ * me.php/logout.php verlangten eine Session mit Verein).
  */
 function hogcare_session_identity(PDO $db): ?array {
     $token = (string)($_COOKIE[HOGCARE_SESSION_COOKIE] ?? '');
     if ($token === '' || strlen($token) > 200) { return null; }
     $stmt = $db->prepare(
-        'SELECT s.expires_at, s.last_seen_at, u.id, u.is_active
+        'SELECT s.id AS session_id, s.csrf_hash, s.expires_at, s.last_seen_at, u.id, u.email, u.is_active
          FROM auth_sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ? AND s.revoked_at IS NULL LIMIT 1'
     );
@@ -200,7 +203,9 @@ function hogcare_session_identity(PDO $db): ?array {
     if (strtotime((string)$row['expires_at']) <= $now) { return null; }
     $lastSeen = $row['last_seen_at'] ? strtotime((string)$row['last_seen_at']) : strtotime((string)$row['expires_at']) - HOGCARE_SESSION_DAYS * 86400;
     if ($lastSeen <= $now - HOGCARE_SESSION_IDLE_HOURS * 3600) { return null; }
-    return ['userId' => (int)$row['id'], 'csrfToken' => hogcare_csrf_token($token)];
+    return ['userId' => (int)$row['id'], 'email' => (string)$row['email'],
+        'sessionId' => (int)$row['session_id'], 'csrfHash' => (string)$row['csrf_hash'],
+        'csrfToken' => hogcare_csrf_token($token)];
 }
 function hogcare_current_session(PDO $db): ?array {
     $token = (string)($_COOKIE[HOGCARE_SESSION_COOKIE] ?? '');

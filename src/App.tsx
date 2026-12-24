@@ -37,6 +37,10 @@ function formatDate(value: string) {
 }
 type User = { id: number; email: string; displayName: string; tenants: Tenant[] };
 type AuthResponse = { user: User; csrfToken: string };
+// Tenantlose Sitzung (gueltig, aber kein aktiver Verein): me.php
+// antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
+// mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
+type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
 type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'teams' | 'verwaltung';
 
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
@@ -97,6 +101,7 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState('');
   const [user, setUser] = useState<User | null>(null);
+  const [identityEmail, setIdentityEmail] = useState('');
   const [csrfToken, setCsrfToken] = useState('');
   const [authLoading, setAuthLoading] = useState(true);
   const [email, setEmail] = useState('');
@@ -140,9 +145,17 @@ export default function App() {
     fetch('api/health.php').then(r => { if (!r.ok) throw new Error('API nicht erreichbar'); return r.json(); })
       .then(setHealth).catch(() => setHealthError('Die Demo-API ist gerade nicht erreichbar.'));
     fetch('api/me.php').then(async r => {
-      if (r.status === 401) return null;
-      if (!r.ok) throw new Error('Sitzung konnte nicht geprüft werden.');
-      return r.json() as Promise<AuthResponse>;
+      const data = await r.json().catch(() => null) as
+        (AuthResponse & TenantlessResponse) | null;
+      if (r.status === 401) {
+        if (data?.code === 'tenantless_session' && data.email) {
+          setIdentityEmail(data.email);
+          if (data.csrfToken) setCsrfToken(data.csrfToken);
+        }
+        return null;
+      }
+      if (!r.ok || !data) throw new Error('Sitzung konnte nicht geprüft werden.');
+      return data;
     }).then(data => {
       if (data) { setUser(data.user); setCsrfToken(data.csrfToken); setTenantId(data.user.tenants[0]?.id ?? null); }
     }).catch(() => setAuthError('Die Anmeldung ist gerade nicht erreichbar.'))
@@ -193,7 +206,8 @@ export default function App() {
   async function acceptInvite(event: React.FormEvent) {
     event.preventDefault();
     if (inviteSubmitting) return;
-    const matchingUser = user && invitePreview && sameEmail(user.email, invitePreview.email);
+    const sessionEmail = user?.email ?? identityEmail;
+    const matchingUser = sessionEmail && invitePreview && sameEmail(sessionEmail, invitePreview.email);
     if (!matchingUser && invitePassword !== invitePassword2) {
       setInviteError('Die Passwörter stimmen nicht überein.');
       return;
@@ -217,9 +231,20 @@ export default function App() {
           setEmail(invitePreview.email);
           setPassword('');
         }
+        if (data.code === 'logout_required') {
+          // Sitzung kam erst nach dem Laden dazu (anderer Tab):
+          // Identitaet nachladen, damit der Abmelde-Button erscheint.
+          const me = await fetch('api/me.php').catch(() => null);
+          const meData = await me?.json().catch(() => null) as TenantlessResponse | null;
+          if (meData?.code === 'tenantless_session' && meData.email) {
+            setIdentityEmail(meData.email);
+            if (meData.csrfToken) setCsrfToken(meData.csrfToken);
+          }
+        }
         throw new Error(data.error || 'Beitritt fehlgeschlagen.');
       }
       setUser(data.user);
+      setIdentityEmail('');
       setCsrfToken(data.csrfToken);
       setTenantId(data.tenantId ?? data.user.tenants[0]?.id ?? null);
       setInvitePassword('');
@@ -244,6 +269,17 @@ export default function App() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Anmeldung fehlgeschlagen.');
+      if (!data.user) {
+        // Konto ohne aktiven Verein: Identitaet merken; auf der
+        // Einladungsseite kann die Einladung jetzt angenommen werden.
+        setIdentityEmail(data.email ?? email);
+        setCsrfToken(data.csrfToken ?? '');
+        setInviteNeedsLogin(false);
+        setPassword('');
+        setAuthError('Ihr Konto ist derzeit keinem Verein zugeordnet.');
+        return;
+      }
+      setIdentityEmail('');
       setUser(data.user);
       setCsrfToken(data.csrfToken);
       setTenantId(data.user.tenants[0]?.id ?? null);
@@ -262,6 +298,7 @@ export default function App() {
     setAuthError('');
     const finishLogout = () => {
       setUser(null);
+      setIdentityEmail('');
       setCsrfToken('');
       setTenantId(null);
       setPassword('');
@@ -282,7 +319,16 @@ export default function App() {
         // CSRF-Token veraltet (z. B. Login in anderem Tab): Sitzung prüfen,
         // frisches Token holen und genau einmal erneut abmelden.
         const me = await fetch('api/me.php');
-        if (me.status === 401) { finishLogout(); return; }
+        if (me.status === 401) {
+          // Tenantlose Sitzung: frisches CSRF aus der 401-Antwort
+          // holen und damit erneut abmelden statt fertig zu melden.
+          const meData = await me.json().catch(() => null) as TenantlessResponse | null;
+          if (meData?.code === 'tenantless_session' && meData.csrfToken) {
+            setCsrfToken(meData.csrfToken);
+            response = await requestLogout(meData.csrfToken);
+            if (response.ok || response.status === 401) { finishLogout(); return; }
+          } else { finishLogout(); return; }
+        }
         if (me.ok) {
           const fresh = await me.json().catch(() => null) as AuthResponse | null;
           if (fresh?.csrfToken) {
@@ -297,7 +343,12 @@ export default function App() {
       // Antwort kann verloren gehen, obwohl der Server die Sitzung bereits
       // widerrufen hat: dann zeigt me.php 401 und die UI meldet korrekt ab.
       const me = await fetch('api/me.php').catch(() => null);
-      if (me?.status === 401) { finishLogout(); return; }
+      if (me?.status === 401) {
+        const meData = await me.json().catch(() => null) as TenantlessResponse | null;
+        if (meData?.code !== 'tenantless_session') { finishLogout(); return; }
+        if (meData.email) setIdentityEmail(meData.email);
+        if (meData.csrfToken) setCsrfToken(meData.csrfToken);
+      }
       setAuthError(error instanceof Error ? error.message : 'Abmeldung fehlgeschlagen.');
     } finally {
       setSubmitting(false);
@@ -305,8 +356,9 @@ export default function App() {
   }
 
   if (inviteToken) {
-    const matchingUser = user && invitePreview && sameEmail(user.email, invitePreview.email);
-    const otherUser = user && invitePreview && !sameEmail(user.email, invitePreview.email);
+    const sessionEmail = user?.email ?? identityEmail;
+    const matchingUser = sessionEmail && invitePreview && sameEmail(sessionEmail, invitePreview.email);
+    const otherUser = sessionEmail && invitePreview && !sameEmail(sessionEmail, invitePreview.email);
     return <main className="login-main">
       <header><p className="eyebrow">HogCare</p><h1>Einladung</h1>
         <p>Beitritt per Einladungslink.</p></header>
@@ -338,7 +390,7 @@ export default function App() {
                 </form>
               </>
             : otherUser ? <>
-                <p className="error" role="alert">Sie sind als {user.email} angemeldet, die Einladung gilt aber
+                <p className="error" role="alert">Sie sind als {sessionEmail} angemeldet, die Einladung gilt aber
                   für {invitePreview.email}. Bitte melden Sie sich ab und öffnen Sie den Link erneut.</p>
                 <button type="button" onClick={logout} disabled={submitting}>Abmelden</button>
               </>
@@ -378,6 +430,14 @@ export default function App() {
           <button type="submit" disabled={submitting}>{submitting ? 'Anmeldung läuft …' : 'Anmelden'}</button>
         </form>}
         {authError && <p className="error" role="alert">{authError}</p>}
+        {identityEmail && <>
+          <p>Sie sind als {identityEmail} angemeldet, Ihr Konto ist aber
+            derzeit keinem Verein zugeordnet. Öffnen Sie einen
+            Einladungslink für diese E-Mail-Adresse oder melden Sie
+            sich ab, um ein anderes Konto zu verwenden.</p>
+          <button type="button" onClick={logout} disabled={submitting}>
+            {submitting ? 'Abmeldung läuft …' : 'Abmelden'}</button>
+        </>}
       </section>
     </main>;
   }
