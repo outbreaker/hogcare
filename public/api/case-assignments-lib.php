@@ -389,7 +389,8 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
     $placeStmt = $db->prepare(
         'SELECT p.id, p.name, p.station_id, p.owner_membership_id, p.location_kind,
                 p.capacity, p.occupied_count
-         FROM places p WHERE p.tenant_id = ? AND p.is_active = 1 ORDER BY p.name'
+         FROM places p WHERE p.tenant_id = ? AND p.is_active = 1
+           AND p.occupied_count < p.capacity ORDER BY p.name'
     );
     $placeStmt->execute([$tenantId]);
     $places = array_map(static fn(array $row): array => [
@@ -688,7 +689,8 @@ function hogcare_case_decline(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
 ): array {
     $caseId = $data['caseId'] ?? null;
-    if (!is_int($caseId) || $caseId < 1) {
+    $expectedId = $data['expectedCurrentAssignmentId'] ?? null;
+    if (!is_int($caseId) || $caseId < 1 || !is_int($expectedId) || $expectedId < 1) {
         throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'decline_invalid');
     }
     $reason = hogcare_case_assignment_text($data['reason'] ?? null, 1000, 'Ablehnungsgrund', true);
@@ -698,7 +700,32 @@ function hogcare_case_decline(
         $current = $case === null ? null
             : hogcare_case_active_assignment($db, $tenantId, $caseId, true);
         if ($case === null || $current === null
+            || (int)$current['id'] !== $expectedId
             || (int)$current['membership_id'] !== $actorMembershipId) {
+            // Netzwerk-Retry: Diese Zuweisung wurde von mir bereits
+            // abgelehnt, eine neuere Zuweisung bleibt unberuehrt.
+            if ($case !== null) {
+                $stmt = $db->prepare(
+                    'SELECT id FROM case_assignments
+                     WHERE tenant_id = ? AND case_id = ? AND id = ?
+                       AND membership_id = ? AND ended_at IS NOT NULL
+                       AND end_reason = \'ablehnung\''
+                );
+                $stmt->execute([$tenantId, $caseId, $expectedId, $actorMembershipId]);
+                if ($stmt->fetch() !== false) {
+                    $db->commit();
+                    return ['assignmentId' => null, 'replayed' => true];
+                }
+            }
+            // Veraltete Ablehnung gegen meine neuere Zuweisung: 409,
+            // statt die neue Zuweisung zu beenden.
+            if ($current !== null
+                && (int)$current['membership_id'] === $actorMembershipId) {
+                throw new HogcareCaseAssignmentException(
+                    'Die Zuweisung wurde inzwischen geändert. Bitte neu laden.',
+                    409, 'assignment_changed'
+                );
+            }
             // Sichtbar, aber nicht meine Zuweisung: 403. Sonst 404.
             $visible = $case !== null
                 && hogcare_cases_roles_can($actorRoles, 'cases.view_all');
@@ -716,7 +743,7 @@ function hogcare_case_decline(
             'previous_membership_id' => $actorMembershipId,
         ]);
         $db->commit();
-        return ['assignmentId' => null];
+        return ['assignmentId' => null, 'replayed' => false];
     } catch (HogcarePlaceException $e) {
         if ($db->inTransaction()) {
             $db->rollBack();

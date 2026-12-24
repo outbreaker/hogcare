@@ -137,6 +137,10 @@ expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
     409,'place_full','full place no overbooking');
 assertTrue(hogcare_case_detail($db,1,3,$roles(3),1) !== null, 'failed handover keeps assignment');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 1, 'failed handover keeps place');
+// Candidates-Vertrag: volle Plaetze (Box 1: 1/1) fehlen, freie bleiben.
+$candidatePlaceIds = array_column(hogcare_case_assignment_candidates($db,1,$roles(2))['places'], 'id');
+assertTrue(!in_array(1, $candidatePlaceIds, true) && in_array(3, $candidatePlaceIds, true),
+    'candidates exclude full places');
 // Belegter Platz: Ownerwechsel durch Leitung blockiert.
 expectError(fn() => hogcare_place_update($db,1,2,1,true,[
     'name'=>'Innen zuhause','locationKind'=>'innen','purposes'=>['box'],'capacity'=>2,
@@ -159,10 +163,24 @@ assertTrue(hogcare_case_detail($db,1,1,$roles(1),1)['releaseRequestedAt'] !== nu
 expectError(fn() => hogcare_case_close($db,1,4,$roles(4),4,['caseId'=>1,'closureType'=>'auswilderung']),
     403,'close_forbidden','carer cannot close');
 
-// Ablehnung: Grund Pflicht, Fall unzugeordnet, Platz frei, Historie mit Grund.
-expectError(fn() => hogcare_case_decline($db,1,4,$roles(4),4,['caseId'=>1,'reason'=>'']),
+// Ablehnung: Grund und expectedCurrentAssignmentId Pflicht, Fall
+// unzugeordnet, Platz frei, Historie mit Grund.
+expectError(fn() => hogcare_case_decline($db,1,4,$roles(4),4,
+    ['caseId'=>1,'expectedCurrentAssignmentId'=>$a2,'reason'=>'']),
     422,'field_required','decline reason required');
-hogcare_case_decline($db,1,4,$roles(4),4,['caseId'=>1,'reason'=>'Demo Grund']);
+expectError(fn() => hogcare_case_decline($db,1,4,$roles(4),4,
+    ['caseId'=>1,'reason'=>'Demo Grund']),
+    422,'decline_invalid','decline expected assignment required');
+expectError(fn() => hogcare_case_decline($db,1,4,$roles(4),4,
+    ['caseId'=>1,'expectedCurrentAssignmentId'=>$a1,'reason'=>'Demo Grund']),
+    409,'assignment_changed','stale decline does not end newer assignment');
+assertTrue(hogcare_case_detail($db,1,4,$roles(4),1) !== null, 'stale decline keeps assignment');
+hogcare_case_decline($db,1,4,$roles(4),4,
+    ['caseId'=>1,'expectedCurrentAssignmentId'=>$a2,'reason'=>'Demo Grund']);
+// Netzwerk-Retry derselben Ablehnung ist Replay ohne neue Historie.
+assertTrue(hogcare_case_decline($db,1,4,$roles(4),4,
+    ['caseId'=>1,'expectedCurrentAssignmentId'=>$a2,'reason'=>'Demo Grund'])['replayed'],
+    'decline retry replay');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=3')->fetchColumn() === 0, 'decline releases place');
 $detail = hogcare_case_detail($db,1,1,$roles(1),1);
 assertTrue($detail['assignment'] === null && $detail['history'][1]['endReason'] === 'ablehnung'

@@ -66,9 +66,13 @@ in die Deploy-Allowlists auf und registriert
   - `unassign {caseId, expectedCurrentAssignmentId}` — Station,
     Fall wird unzugeordnet, Platz frei, Historie `entzug`.
     Wiederholung bei bereits unzugeordnetem Fall ist Replay.
-  - `decline {caseId, reason}` — nur aktuell zugewiesene Person,
-    Grund Pflicht. Fall bleibt als unzugeordnet bei der Station,
-    Platz frei, Historie `ablehnung` mit Grund. Benachrichtigung
+  - `decline {caseId, expectedCurrentAssignmentId, reason}` — nur
+    aktuell zugewiesene Person, Grund Pflicht, an die konkrete
+    Zuweisung gebunden: veraltete Ablehnung gegen eine neuere
+    Zuweisung derselben Person → 409 `assignment_changed`,
+    identische Wiederholung ist Replay. Fall bleibt als
+    unzugeordnet bei der Station, Platz frei, Historie
+    `ablehnung` mit Grund. Benachrichtigung
     gibt es noch nicht (kein Mail-/Push-Pfad), Station sieht den
     Fall in Liste/Historie.
   - `close {caseId, closureType, note?}` — nur `cases.close`,
