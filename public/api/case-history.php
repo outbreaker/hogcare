@@ -2,8 +2,8 @@
 declare(strict_types=1);
 require_once __DIR__ . '/auth-lib.php';
 require_once __DIR__ . '/case-history-lib.php';
-// Strang A liefert das Zugriffspraedikat. Vor dessen Merge fehlt die
-// Datei im Branch: dann bleibt der Endpunkt fail-closed (404).
+// Strang A (#97) liefert das Zugriffspraedikat. Fehlt die Datei
+// wider Erwarten im Paket, bleibt der Endpunkt fail-closed (404).
 if (is_file(__DIR__ . '/case-assignments-lib.php')) {
     require_once __DIR__ . '/case-assignments-lib.php';
 }
@@ -11,9 +11,9 @@ if (is_file(__DIR__ . '/case-assignments-lib.php')) {
 /**
  * Verlauf eines Falls (Issue #25): GET Liste, POST neuer Eintrag /
  * Korrektur / Ungueltig-Markierung. Kein PATCH/DELETE (append-only).
- * Fallzugriff nur ueber das A-Praedikat hogcare_case_access_context;
- * solange Strang A es nicht liefert, antwortet der Endpunkt
- * fail-closed mit 404. Vertrag: docs/verlauf-vertrag.md.
+ * Fallzugriff nur ueber das A-Praedikat hogcare_case_access (#97)
+ * und den Adapter in case-history-lib.php; ohne Praedikat antwortet
+ * der Endpunkt fail-closed mit 404. Vertrag: docs/verlauf-vertrag.md.
  */
 $method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
 if (!in_array($method, ['GET', 'POST'], true)) {
@@ -68,27 +68,41 @@ try {
         }
         $cursorAt = filter_input(INPUT_GET, 'cursorOccurredAt', FILTER_UNSAFE_RAW);
         $cursorId = filter_input(INPUT_GET, 'cursorId', FILTER_VALIDATE_INT);
-        $cursorAtValid = is_string($cursorAt)
-            && preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/', $cursorAt) === 1
-            && strtotime(str_replace('T', ' ', $cursorAt)) !== false;
+        $cursorAtValid = false;
+        if (is_string($cursorAt)
+            && preg_match('/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/', $cursorAt, $cm) === 1) {
+            // strtotime wuerde 2026-02-31 still auf Maerz rollen;
+            // Kalenderdatum und Uhrzeit deshalb strikt pruefen.
+            $cursorAtValid = checkdate((int)$cm[2], (int)$cm[3], (int)$cm[1])
+                && (int)$cm[4] <= 23 && (int)$cm[5] <= 59
+                && (int)($cm[6] ?? 0) <= 59;
+        }
         if (($cursorAt === null) !== ($cursorId === null || $cursorId === false)
             || ($cursorAt !== null && (!$cursorAtValid || !is_int($cursorId) || $cursorId < 1))) {
             hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.',
                 'fields' => ['cursor' => 'Cursor ist ungültig oder unvollständig.']], 400);
         }
+        $requestedLimit = max(1, min(100,
+            filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT) ?: 50));
+        // Eine Zeile mehr laden, damit nextCursor auf der letzten
+        // Seite ehrlich null ist statt eine leere Folgeseite zu zeigen.
         $entries = hogcare_history_list($db, $tenantId, $membership, $caseId, [
             'type' => is_string($type) && $type !== '' ? $type : null,
             'effectiveOnly' => filter_input(INPUT_GET, 'effectiveOnly', FILTER_VALIDATE_BOOLEAN),
             'sort' => filter_input(INPUT_GET, 'sort', FILTER_UNSAFE_RAW) === 'asc' ? 'asc' : 'desc',
-            'limit' => filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT) ?: 50,
+            'limit' => $requestedLimit + 1,
             'cursorOccurredAt' => is_string($cursorAt)
                 ? str_replace('T', ' ', $cursorAt) : null,
             'cursorId' => is_int($cursorId) && $cursorId > 0 ? $cursorId : null,
         ]);
+        $hasMore = count($entries) > $requestedLimit;
+        if ($hasMore) {
+            $entries = array_slice($entries, 0, $requestedLimit);
+        }
         $last = $entries === [] ? null : $entries[count($entries) - 1];
         hogcare_respond([
             'entries' => $entries,
-            'nextCursor' => $last === null ? null : [
+            'nextCursor' => !$hasMore || $last === null ? null : [
                 'cursorOccurredAt' => $last['occurredAt'],
                 'cursorId' => $last['id'],
             ],

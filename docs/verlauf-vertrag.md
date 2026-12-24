@@ -2,8 +2,9 @@
 
 Stand: Strang B, Migration `015_case_history.sql` (Welle 0 reserviert),
 Backend `public/api/case-history-lib.php` + `case-history.php`,
-Tests `tests/history.php`. UI folgt in `src/features/history/`
-(reserviert), sobald Strang A das Zugriffs-Prädikat liefert.
+Tests `tests/history.php` und `tests/history-access.php`
+(Integration mit dem echten A-Prädikat aus #97). UI folgt in
+`src/features/history/` (reserviert).
 Kein Eingriff in `App.tsx`, `styles.css`, `package.json` oder Allowlists;
 der automatische Test-Runner (Welle 0) findet `tests/history.php` selbst.
 
@@ -20,24 +21,34 @@ der automatische Test-Runner (Welle 0) findet `tests/history.php` selbst.
 ## Zugriff: nur über das A-Prädikat
 
 ```php
-hogcare_case_access_context(PDO $db, int $tenantId, array $membership,
-    int $caseId, string $action): ?array
-// $membership: {id, userId, roles[]}
-// $action: 'history.read' | 'history.write' | 'history.correct'
-// Rückgabe: {phase: ?string, canRead, canWrite, canCorrectOwn, canCorrectAny}
+hogcare_case_access(PDO $db, int $tenantId, int $membershipId,
+    array $roles, int $caseId): ?array
+// Strang A (#97): {case, assignment, canViewAll, isAssigned,
+//                  canFinder, canAssign, canClose}
 // null = Fall nicht gefunden / kein Zugriff -> 404 ohne Existenzinfo
+// Adapter hogcare_history_case_predicate() bildet darauf ab:
+// {phase, canRead, canWrite, canCorrectOwn, canCorrectAny}
 ```
 
 - Fehlt das Prädikat, ist der Verlauf fail-closed (404). Strang B baut
   keine eigene Zuweisungslogik.
+- Schreiben prüft den Zugriff erst nach der Sperre der Fallzeile
+  (gleiche Sperrreihenfolge wie Zuweisung/Abschluss in #97), damit
+  eine parallele Übergabe/ein Abschluss keine veraltete Berechtigung
+  oder Phase durchlässt.
+- Adapter-Regeln: Schreiben nur bei aktivem Fall und Zuweisung oder
+  Stations-/Tierarzt-Rolle; eigene Korrektur wie Schreiben,
+  Fremdkorrektur nur Station (Admin/Stationsleitung/-personal) und
+  nur bei aktivem Fall; Phase ist der Zuweisungs-Snapshot, bei
+  Station ohne Zuweisung `station`, sonst `null`.
 - Labor allein bekommt nie Verlauf, selbst bei fehlerhaftem Prädikat.
   Labor plus Zusatzrolle wirkt über die Zusatzrolle.
 - Tierarzt allein dokumentiert nur Beobachtungen; mit Zusatzrolle gilt
   die Union.
-- Normaler Eintrag braucht `canWrite` (abgeschlossener Fall: A setzt
+- Normaler Eintrag braucht `canWrite` (abgeschlossener Fall:
   `canWrite=false`). Korrektur/Void braucht `canCorrectAny` (Station)
-  oder `canCorrectOwn` plus Autor-Gleichheit; ob nach Abschluss noch
-  korrigiert werden darf, entscheidet A über diese beiden Flags.
+  oder `canCorrectOwn` plus Autor-Gleichheit; nach Abschluss sind
+  beide Flags `false`, Lesen bleibt möglich.
 
 ## Schema (Migration 015)
 
@@ -72,7 +83,8 @@ hogcare_case_access_context(PDO $db, int $tenantId, array $membership,
 
 - `GET /api/case-history.php?tenantId=&caseId=` mit `type`,
   `effectiveOnly=1`, `sort=asc|desc` (Default desc), `limit` ≤ 100 und
-  Tupel-Cursor `cursorOccurredAt`+`cursorId` (Antwort: `nextCursor`).
+  Tupel-Cursor `cursorOccurredAt`+`cursorId` (Antwort: `nextCursor`,
+  auf der letzten Seite `null`; Cursor-Datum strikt kalendergeprüft).
   Gleiche `occurred_at` verlieren keine Zeilen.
 - `POST /api/case-history.php` JSON mit `tenantId`, `caseId`,
   `entryType`, `entryKind`, `occurredAt`, Payload, ggf.

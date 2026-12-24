@@ -7,14 +7,13 @@ declare(strict_types=1);
  * Korrektur/Ungueltig ist ein neuer Eintrag auf dem Kettenkopf, das
  * Original wird nie geaendert. Vertrag: docs/verlauf-vertrag.md.
  *
- * Fallzugriff kommt AUSSCHLIESSLICH ueber das kuenftige A-Praedikat
- * hogcare_case_access_context(PDO, tenantId, membership, caseId, action)
- *   -> ?array{phase:?string, canRead:bool, canWrite:bool,
- *             canCorrectOwn:bool, canCorrectAny:bool}
- * null = Fall nicht gefunden / kein Zugriff (404, keine Existenzinfo).
- * Fehlt das Praedikat (Strang A noch nicht gemergt), ist alles
- * fail-closed 404. Labor allein bekommt nie Verlauf, auch wenn ein
- * Praedikat fehlerhaft Zugriff gaebe (Verteidigung in der Tiefe).
+ * Fallzugriff kommt AUSSCHLIESSLICH ueber das A-Praedikat
+ * hogcare_case_access() aus case-assignments-lib.php (#97); der
+ * Adapter unten bildet es auf phase/canRead/canWrite/canCorrectOwn/
+ * canCorrectAny ab. null = Fall nicht gefunden / kein Zugriff (404,
+ * keine Existenzinfo). Fehlt das Praedikat, ist alles fail-closed
+ * 404. Labor allein bekommt nie Verlauf, auch wenn ein Praedikat
+ * fehlerhaft Zugriff gaebe (Verteidigung in der Tiefe).
  * Keine Finder-Daten: diese Datei liest case_finder_details nie.
  */
 
@@ -229,10 +228,10 @@ function hogcare_history_validate(array $data, ?DateTimeImmutable $nowBerlin = n
 }
 
 /**
- * Adapter auf das A-Praedikat hogcare_case_access (Strang A, #97).
- * Vor dem A-Merge fehlt die Funktion: fail-closed. Nach dem Merge
- * liefert sie Phase/Zuweisung; Schreiben nur bei aktivem Fall und
- * Zuweisung oder Stations-/Tierarzt-Rolle, Fremdkorrektur nur Station.
+ * Adapter auf das A-Praedikat hogcare_case_access (#97). Fehlt die
+ * Funktion, bleibt der Verlauf fail-closed. Schreiben nur bei
+ * aktivem Fall und Zuweisung oder Stations-/Tierarzt-Rolle,
+ * Fremdkorrektur nur Station.
  */
 function hogcare_history_case_predicate(
     PDO $db, int $tenantId, array $membership, int $caseId, string $action
@@ -369,13 +368,9 @@ function hogcare_history_create(
     ?callable $predicate = null, ?callable $audit = null
 ): array {
     $action = $values['entryKind'] === 'normal' ? 'history.write' : 'history.correct';
-    $context = hogcare_history_access($db, $tenantId, $membership, $caseId, $action, $predicate);
-    if ($context === null) {
-        throw new DomainException('case_not_found');
-    }
+    $roles = array_values(array_filter((array)($membership['roles'] ?? []), 'is_string'));
     // Tierarzt allein dokumentiert Beobachtungen (vet.document);
     // mit Zusatzrolle Station/Päppler gilt die Union des Praedikats.
-    $roles = array_values(array_filter((array)($membership['roles'] ?? []), 'is_string'));
     // Labor ist fuer Verlauf irrelevant und darf die Tierarzt-Sperre
     // nicht durch eine Zusatzrolle aushebeln.
     if (array_values(array_intersect($roles, HOGCARE_HISTORY_ROLES)) === ['tierarzt']
@@ -385,6 +380,21 @@ function hogcare_history_create(
     $membershipId = (int)$membership['id'];
     $db->beginTransaction();
     try {
+        // Fallzeile zuerst sperren (gleiche Sperrreihenfolge wie
+        // Zuweisung/Abschluss in #97) und Zugriff erst danach
+        // pruefen: So kann eine parallele Uebergabe oder ein
+        // Abschluss zwischen Praedikat und Insert keinen Eintrag
+        // mehr mit veralteter Berechtigung/Phase durchlassen.
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $db->prepare('SELECT id FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
+        $stmt->execute([$tenantId, $caseId]);
+        if (!$stmt->fetch()) {
+            throw new DomainException('case_not_found');
+        }
+        $context = hogcare_history_access($db, $tenantId, $membership, $caseId, $action, $predicate);
+        if ($context === null) {
+            throw new DomainException('case_not_found');
+        }
         // Idempotenz vor Kopf-/Rechtepruefung der Korrektur: Ein Replay
         // der eigenen Korrektur zeigt selbst auf das Ziel, der Kopf ist
         // dann der Replay-Eintrag. Fremde/abweichende Payload = 409.
@@ -487,7 +497,8 @@ function hogcare_history_create(
 
 /**
  * Verlauf lesen. Optionen: type, effectiveOnly, sort (desc|asc),
- * limit (1..100), cursorOccurredAt + cursorId (Tupel-Cursor).
+ * limit (1..100, intern 101 fuer die nextCursor-Probe des Endpunkts),
+ * cursorOccurredAt + cursorId (Tupel-Cursor).
  * @throws DomainException 'case_not_found'
  */
 function hogcare_history_list(
@@ -498,7 +509,7 @@ function hogcare_history_list(
     if ($context === null) {
         throw new DomainException('case_not_found');
     }
-    $limit = max(1, min(100, (int)($options['limit'] ?? 50)));
+    $limit = max(1, min(101, (int)($options['limit'] ?? 50)));
     $sort = ($options['sort'] ?? 'desc') === 'asc' ? 'ASC' : 'DESC';
     $where = ['e.tenant_id = ?', 'e.case_id = ?'];
     $params = [$tenantId, $caseId];
