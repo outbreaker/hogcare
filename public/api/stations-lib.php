@@ -92,6 +92,13 @@ function hogcare_station_find(PDO $db, int $tenantId, int $stationId, bool $forU
     return $row;
 }
 
+/**
+ * Freundliche Vorabpruefung fuer die 409-Meldung. Die atomare
+ * Garantie liefert der Unique-Key auf der generierten Spalte
+ * code_upper (Migration 013): Parallele Anlagen mit Schreibweisen-
+ * Varianten (DEMO/demo) scheitern dort mit 23000 und werden in
+ * Create/Update ebenfalls auf 409 abgebildet.
+ */
 function hogcare_station_code_taken(PDO $db, int $tenantId, string $code, ?int $exceptStationId): bool {
     $sql = 'SELECT COUNT(*) FROM stations WHERE tenant_id = ? AND UPPER(code) = ?';
     $params = [$tenantId, strtoupper($code)];

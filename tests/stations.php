@@ -30,7 +30,9 @@ $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)')
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
-$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1, updated_at TEXT, UNIQUE(tenant_id, slug), UNIQUE(tenant_id, code))');
+// code_upper + Unique-Key spiegeln Migration 013 (DB-Garantie,
+// unabhaengig von Kollation und API-Pruefung).
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, code_upper TEXT GENERATED ALWAYS AS (UPPER(code)) STORED, is_active INTEGER NOT NULL DEFAULT 1, updated_at TEXT, UNIQUE(tenant_id, slug), UNIQUE(tenant_id, code), UNIQUE(tenant_id, code_upper))');
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer-ev','Anderer e.V.')");
 $db->exec("INSERT INTO users VALUES (1,'admin@example.invalid','Admin',1),(2,'leitung@example.invalid','Leitung',1),(3,'personal@example.invalid','Personal',1),(4,'fremd@example.invalid','Fremd Admin',1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1),(2,1,2,'member',1),(3,1,3,'member',1),(4,2,4,'member',1)");
@@ -57,6 +59,14 @@ $second = hogcare_station_create($db, 1, 'Demo-Station', 'demo2');
 assertTrue($second['code'] === 'DEMO2' && $second['isActive'] === true, 'second station created active');
 assertTrue($second['slug'] === 'demo-station-2', 'slug collision suffix');
 expectStationError(static fn() => hogcare_station_create($db, 1, 'Andere Station', 'demo'), 409, 'code_taken', 'duplicate code case-insensitive');
+// DB-Ebene (Migration 013): Auch ein direkter Schreibzugriff ohne
+// API-Pruefung kann keine Schreibweisen-Variante speichern.
+try {
+    $db->exec("INSERT INTO stations (tenant_id, slug, name, code, is_active) VALUES (1,'demo-klein','Demo Klein','demo',1)");
+    assertTrue(false, 'db rejects case-variant code');
+} catch (PDOException $e) {
+    assertTrue((string)$e->getCode() === '23000', 'db rejects case-variant code');
+}
 expectStationError(static fn() => hogcare_station_create($db, 1, 'Andere Station', 'DE-MO'), 422, 'code_invalid', 'create invalid code');
 // Gleiches Kuerzel in anderem Verein ist erlaubt (eindeutig je Verein).
 $foreignSameCode = hogcare_station_create($db, 2, 'Demo-Station', 'DEMO');

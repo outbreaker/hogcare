@@ -42,4 +42,7 @@ assertTrue(str_contains($m007, 'CREATE TABLE IF NOT EXISTS audit_events') && str
 assertTrue(str_contains($m007, 'KEY idx_invitation_attempt_created (created_at)'), '007 cleanup-index created_at');
 $m012 = file_get_contents(__DIR__ . '/../database/migrations/012_station_active.sql');
 assertTrue(str_contains($m012, 'information_schema.COLUMNS') && str_contains($m012, 'is_active TINYINT(1) NOT NULL DEFAULT 1'), '012 guarded active default');
+$m013 = file_get_contents(__DIR__ . '/../database/migrations/013_station_code_case_unique.sql');
+assertTrue(str_contains($m013, 'GENERATED ALWAYS AS (UPPER(code)) STORED') && str_contains($m013, 'UNIQUE KEY uq_station_tenant_code_upper (tenant_id, code_upper)'), '013 case-insensitive code unique');
+assertTrue(str_contains($m013, 'information_schema.COLUMNS') && str_contains($m013, 'information_schema.STATISTICS'), '013 guarded rerunnable');
 echo "migration tests ok\n";
