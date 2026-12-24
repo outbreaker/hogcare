@@ -115,6 +115,12 @@ assertLabError(fn() => hogcare_lab_create($db, 1, $personal, [
     'caseId' => 101, 'targetKind' => 'labor', 'sampleType' => 'kot',
     'collectedAt' => '2026-12-25T08:30', 'idempotencyKey' => 'lab-test-key-6',
 ], $now), 422, 'collected_invalid', 'entnahme zukunft 422');
+assertLabError(fn() => hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 101, 'targetKind' => 'tierarzt', 'sampleType' => 'kot', 'idempotencyKey' => 'lab-test-key-9',
+], $now), 422, 'target_invalid', 'ungueltiges ziel 422');
+assertLabError(fn() => hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 101, 'targetKind' => 'labor', 'sampleType' => 'speichel', 'idempotencyKey' => 'lab-test-key-10',
+], $now), 422, 'sample_type_invalid', 'ungueltige probenart 422');
 
 // Labor-Sicht: nur Ziel Labor, DTO ohne Finder/Personen (strukturell).
 $laborList = hogcare_lab_list($db, 1, $labor, $now);
@@ -185,6 +191,17 @@ $cancelled = hogcare_lab_cancel($db, 1, $personal, $probe3['id'], $now);
 assertTrue($cancelled['status'] === 'storniert', 'storno personal');
 assertTrue(!in_array($probe3['id'], array_column(hogcare_lab_list($db, 1, $labor, $now), 'id'), true),
     'storniert fuer labor unsichtbar');
+
+// Paeppler-Positivfall: selbst eingereichte Probe ist lesbar (Create
+// ueber API erst mit Zuweisung, daher Direkt-Insert wie Strang A spaeter),
+// fremde Proben bleiben unsichtbar.
+$db->exec("INSERT INTO case_samples (tenant_id, case_id, target_kind, sample_type, status,
+  label_code, submitted_by_membership_id) VALUES (1, 101, 'station', 'kot', 'erstellt',
+  '2026-DEMO-0001-KOT-99', 13)");
+$innenList = hogcare_lab_list($db, 1, $innen, $now);
+assertTrue(count($innenList) === 1 && $innenList[0]['labelCode'] === '2026-DEMO-0001-KOT-99'
+    && !$innenList[0]['canReceive'] && !$innenList[0]['canCancel'],
+    'paeppler sieht nur eigene probe lesend');
 
 // Audit ohne Freitext/PII.
 $audit = $db->query('SELECT action, metadata FROM audit_events ORDER BY id')->fetchAll();

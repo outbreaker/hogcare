@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /**
  * Labor/Proben (Issues #19, #30), Strang C.
@@ -71,6 +71,11 @@ export function LabView({ tenantId, csrfToken, canManage }: {
   const [rejectFor, setRejectFor] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [cancelFor, setCancelFor] = useState<number | null>(null);
+  // Idempotency-Key bleibt ueber einen fehlgeschlagenen Versuch hinweg
+  // stabil (Retry = Replay statt Doppel-Probe); erst Erfolg oder eine
+  // Aenderung der Anlage-Felder erzeugt einen neuen Key.
+  const createKey = useRef(crypto.randomUUID());
+  const renewCreateKey = () => { createKey.current = crypto.randomUUID(); };
 
   async function load() {
     setLoading(true);
@@ -87,9 +92,14 @@ export function LabView({ tenantId, csrfToken, canManage }: {
     }
   }
 
-  useEffect(() => { void load(); }, [tenantId]);
+  useEffect(() => {
+    setData(null);
+    setFindingFor(null); setRejectFor(null); setCancelFor(null);
+    setFinding(''); setRecommendation(''); setRejectReason('');
+    void load();
+  }, [tenantId]);
 
-  async function post(payload: Record<string, unknown>, success: string) {
+  async function post(payload: Record<string, unknown>, success: string): Promise<boolean> {
     setSaving(true);
     setError('');
     setNotice('');
@@ -109,9 +119,14 @@ export function LabView({ tenantId, csrfToken, canManage }: {
       setFindingFor(null);
       setRejectFor(null);
       setCancelFor(null);
+      setFinding('');
+      setRecommendation('');
+      setRejectReason('');
       await load();
+      return true;
     } catch (postError) {
       setError(postError instanceof Error ? postError.message : 'Die Änderung konnte nicht gespeichert werden.');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -119,19 +134,22 @@ export function LabView({ tenantId, csrfToken, canManage }: {
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
-    await post({
+    const ok = await post({
       action: 'create',
       caseId: Number(caseId),
       targetKind,
       sampleType,
       collectedAt: collectedAt || null,
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: createKey.current,
     }, 'Probe angelegt. Bitte mit der angezeigten Beschriftung versehen.');
-    setCaseId('');
-    setCollectedAt('');
+    if (ok) {
+      renewCreateKey();
+      setCaseId('');
+      setCollectedAt('');
+    }
   }
 
-  if (loading) return <section className="card"><p>Proben werden geladen …</p></section>;
+  if (loading && !data) return <section className="card"><p>Proben werden geladen …</p></section>;
 
   return (
     <section>
@@ -149,11 +167,11 @@ export function LabView({ tenantId, csrfToken, canManage }: {
           <label>
             Fall-ID
             <input inputMode="numeric" required value={caseId}
-              onChange={event => setCaseId(event.target.value)} />
+              onChange={event => { setCaseId(event.target.value); renewCreateKey(); }} />
           </label>
           <label>
             Ziel
-            <select value={targetKind} onChange={event => setTargetKind(event.target.value)}>
+            <select value={targetKind} onChange={event => { setTargetKind(event.target.value); renewCreateKey(); }}>
               {(data?.targets ?? []).map(target => (
                 <option key={target.key} value={target.key}>{target.label}</option>
               ))}
@@ -161,7 +179,7 @@ export function LabView({ tenantId, csrfToken, canManage }: {
           </label>
           <label>
             Probenart
-            <select value={sampleType} onChange={event => setSampleType(event.target.value)}>
+            <select value={sampleType} onChange={event => { setSampleType(event.target.value); renewCreateKey(); }}>
               {(data?.sampleTypes ?? []).map(type => (
                 <option key={type.key} value={type.key}>{type.label}</option>
               ))}
@@ -170,7 +188,7 @@ export function LabView({ tenantId, csrfToken, canManage }: {
           <label>
             Entnommen am (optional)
             <input type="datetime-local" value={collectedAt}
-              onChange={event => setCollectedAt(event.target.value)} />
+              onChange={event => { setCollectedAt(event.target.value); renewCreateKey(); }} />
           </label>
           <button type="submit" disabled={saving}>Probe anlegen</button>
         </form>
@@ -195,11 +213,11 @@ export function LabView({ tenantId, csrfToken, canManage }: {
               {sample.ageClass && <> · Alter: {sample.ageClass}</>}
             </p>
             {sample.finding && (
-              <p><strong>Befund</strong> ({formatDateTime(sample.findingAt)}): {sample.finding}</p>
+              <p style={{ whiteSpace: 'pre-wrap' }}><strong>Befund</strong> ({formatDateTime(sample.findingAt)}): {sample.finding}</p>
             )}
-            {sample.recommendation && <p><strong>Empfehlung:</strong> {sample.recommendation}</p>}
+            {sample.recommendation && <p style={{ whiteSpace: 'pre-wrap' }}><strong>Empfehlung:</strong> {sample.recommendation}</p>}
             {sample.rejectionReason && (
-              <p><strong>Abgelehnt</strong> ({formatDateTime(sample.rejectedAt)}): {sample.rejectionReason}</p>
+              <p style={{ whiteSpace: 'pre-wrap' }}><strong>Abgelehnt</strong> ({formatDateTime(sample.rejectedAt)}): {sample.rejectionReason}</p>
             )}
             {sample.labVisibleUntil && (
               <p className="muted">Für das Labor lesbar bis {formatDateTime(sample.labVisibleUntil)}.</p>
@@ -214,13 +232,13 @@ export function LabView({ tenantId, csrfToken, canManage }: {
               )}
               {sample.canFinding && (
                 <button type="button" className="ghost" disabled={saving}
-                  onClick={() => { setFindingFor(sample.id); setRejectFor(null); }}>
+                  onClick={() => { setFindingFor(sample.id); setRejectFor(null); setFinding(''); setRecommendation(''); }}>
                   Befund eintragen
                 </button>
               )}
               {sample.canReject && (
                 <button type="button" className="ghost" disabled={saving}
-                  onClick={() => { setRejectFor(sample.id); setFindingFor(null); }}>
+                  onClick={() => { setRejectFor(sample.id); setFindingFor(null); setRejectReason(''); }}>
                   Probe ablehnen
                 </button>
               )}

@@ -181,13 +181,11 @@ function hogcare_lab_list(PDO $db, int $tenantId, array $actor, ?string $now = n
 }
 
 function hogcare_lab_fetch(PDO $db, int $tenantId, int $sampleId, bool $forUpdate = false): ?array {
-    $lock = $forUpdate && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
-    // FOR UPDATE nur auf der Probe: c.* ist Kontext, s-Zeile wird gesperrt.
-    $sql = str_replace('SELECT s.*', 'SELECT s.*', HOGCARE_LAB_SELECT)
-        . ' WHERE s.tenant_id = ? AND s.id = ? LIMIT 1' . ($lock !== '' ? ' FOR UPDATE OF s' : '');
-    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
-        $sql = HOGCARE_LAB_SELECT . ' WHERE s.tenant_id = ? AND s.id = ? LIMIT 1';
-    }
+    // FOR UPDATE OF s nur auf der Probe (wie places-lib.php): c.* ist
+    // Kontext und wird nicht mitgesperrt. SQLite kennt kein FOR UPDATE.
+    $lock = $forUpdate && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+        ? ' FOR UPDATE OF s' : '';
+    $sql = HOGCARE_LAB_SELECT . ' WHERE s.tenant_id = ? AND s.id = ? LIMIT 1' . $lock;
     $stmt = $db->prepare($sql);
     $stmt->execute([$tenantId, $sampleId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
