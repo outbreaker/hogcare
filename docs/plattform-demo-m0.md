@@ -3,7 +3,8 @@
 Stand: main `874f037` (2026-12-24). Kein Merge durch Agents, outbreaker
 merged. Dieser PR fasst nur `database/seed-demo.sql`,
 `tests/demo-seed.php` und diese Datei an: keine Migration (017 bleibt
-frei), kein `App.tsx`/`styles`/`package.json`, keine Allowlists.
+frei), kein `App.tsx`/`styles`, keine Allowlists; `package.json`
+verdrahtet nur den Demo-Seed-Test in `npm test`.
 
 ## Ist-Stand
 
@@ -25,9 +26,8 @@ ohne Passwort (`password_hash` NULL, kein Login moeglich).
 
 ## Kleinste konfliktfreie PR-Schnitte
 
-1. **Dieser PR (#12):** Seed-Erweiterung + statischer Test + diese Doku.
-   Nach Merge der anderen Straenge `tests/demo-seed.php` in
-   `package.json` verdrahten (Einzeiler, bewusst nicht hier).
+1. **Dieser PR (#12):** Seed-Erweiterung + statischer Test in
+   `npm test` + diese Doku.
 2. **Nach Strang A (#12 Rest):** Demo-Zuweisungen in `seed-demo.sql`
    ergaenzen, sobald die Zuweisungstabelle steht; `occupied_count`
    dann ehrlich mitfuehren. Gleiches fuer Laborproben nach Strang C.
