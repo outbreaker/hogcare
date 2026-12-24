@@ -689,8 +689,8 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
         mkdirSync(join(artifact, 'assets/sub'));
         writeFileSync(join(artifact, 'assets/sub/app.js'), 'nested');
       }, () => rmSync(join(artifact, 'assets/sub'), { recursive: true })],
-      ['branding/README.md', () => writeFileSync(join(artifact, 'branding/README.md'), 'doc'), () => rmSync(join(artifact, 'branding/README.md'))],
-      ['branding/evil.php', () => writeFileSync(join(artifact, 'branding/evil.php'), 'php'), () => rmSync(join(artifact, 'branding/evil.php'))],
+      ['branding/README.md', () => { mkdirSync(join(artifact, 'branding'), { recursive: true }); writeFileSync(join(artifact, 'branding/README.md'), 'doc'); }, () => rmSync(join(artifact, 'branding/README.md'))],
+      ['branding/evil.php', () => { mkdirSync(join(artifact, 'branding'), { recursive: true }); writeFileSync(join(artifact, 'branding/evil.php'), 'php'); }, () => rmSync(join(artifact, 'branding/evil.php'))],
       ['branding/sub/logo.svg', () => {
         mkdirSync(join(artifact, 'branding/sub'));
         writeFileSync(join(artifact, 'branding/sub/logo.svg'), '<svg/>');

@@ -12,7 +12,7 @@ fi
 while IFS= read -r -d '' directory; do
   relative="${directory#"$artifact"/}"
   case "$relative" in
-    api|assets) ;;
+    api|assets|branding) ;;
     *)
       echo "Nicht freigegebenes Verzeichnis im Deploy-Artefakt: $relative" >&2
       exit 1
@@ -29,6 +29,7 @@ while IFS= read -r -d '' file; do
   case "$relative" in
     index.html|hogcare-config.php|api/health.php|api/bootstrap.php|api/auth-lib.php|api/permissions-lib.php|api/login.php|api/logout.php|api/me.php|api/invitations.php|api/invitations-lib.php|api/invitation-accept.php|api/teams.php|api/teams-lib.php|api/stations.php|api/stations-lib.php) ;;
     assets/*.js|assets/*.css) ;;
+    branding/branding.json|branding/*.svg|branding/*.png|branding/*.jpg|branding/*.jpeg|branding/*.webp) ;;
     *)
       echo "Nicht freigegebene Datei im Deploy-Artefakt: $relative" >&2
       exit 1
