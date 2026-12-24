@@ -1,4 +1,4 @@
-:root{--green:#364a36;--dark:#2f3d2f;--lime:#98d01a;--sage:#ced6ce;--cream:#fff5f0;color:var(--dark);background:var(--cream);font-family:system-ui,sans-serif}
+:root{--brand-primary:#364a36;--brand-dark:#2f3d2f;--brand-accent:#98d01a;--brand-border:#ced6ce;--brand-background:#fff5f0;--green:var(--brand-primary);--dark:var(--brand-dark);--lime:var(--brand-accent);--sage:var(--brand-border);--cream:var(--brand-background);color:var(--dark);background:var(--cream);font-family:system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0}
 h1{font-family:Georgia,serif;margin:.1em 0}
 .eyebrow{font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5f855f;margin:0}
@@ -16,6 +16,9 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--lime);outl
 .shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
 .sidebar{background:var(--green);color:#fff;padding:22px 16px;display:flex;flex-direction:column;gap:24px;position:sticky;top:0;height:100vh}
 .brand{display:flex;gap:12px;align-items:center}
+.login-logo{width:88px;height:88px;object-fit:contain;margin-bottom:12px}
+.login-logo-fallback{width:88px;height:88px;font-size:48px;margin-bottom:12px}
+.brand-logo{width:48px;height:48px;object-fit:contain;border-radius:50%;background:#fff;flex:none}
 .brand-mark{background:var(--lime);border-radius:50%;width:48px;height:48px;display:grid;place-items:center;font-size:26px;flex:none}
 .brand strong{display:block;font-family:Georgia,serif;font-size:1.35rem}
 .brand span{opacity:.85;font-size:.9rem}

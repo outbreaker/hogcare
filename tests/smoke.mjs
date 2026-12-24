@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 const app=readFileSync('src/App.tsx','utf8');
-assert.match(app,/Demo e\.V\./);
+assert.match(readFileSync('src/branding.ts','utf8'),/Demo e\.V\./);
 assert.match(app,/Kontomenü für/);
 assert.match(app,/aria-haspopup="menu"/);
 assert.match(app,/aria-expanded=\{userMenuOpen\}/);

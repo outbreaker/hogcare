@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import TeamsView from './TeamsView';
+import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -368,6 +369,8 @@ export default function App() {
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
   const [inviteNeedsLogin, setInviteNeedsLogin] = useState(
     () => !inviteTokenFromUrl() && storedInvite().needsLogin);
+  const [branding, setBranding] = useState<Branding>(DEFAULT_BRANDING);
+  const [logoFailed, setLogoFailed] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -386,6 +389,17 @@ export default function App() {
       document.removeEventListener('keydown', close);
     };
   }, [userMenuOpen]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadBranding().then(loaded => {
+      if (cancelled) return;
+      setBranding(loaded);
+      setLogoFailed(false);
+      applyBranding(loaded);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     fetch('api/health.php').then(r => { if (!r.ok) throw new Error('API nicht erreichbar'); return r.json(); })
@@ -671,7 +685,13 @@ export default function App() {
 
   if (!user) {
     return <main className="login-main">
-      <header><p className="eyebrow">HogCare</p><h1>Demo e.V.</h1><p>Die Igelstations-Verwaltung für Station, Innen- und Außenpäppler, Labor und Tierarzt.</p></header>
+      <header>
+        {logoFailed
+          ? <span className="brand-mark login-logo-fallback" aria-hidden="true">🦔</span>
+          : <img className="login-logo" src={branding.logo} alt={`Logo ${branding.clubName}`}
+              onError={() => setLogoFailed(true)} />}
+        <p className="eyebrow">{branding.productName}</p><h1>{branding.clubName}</h1><p>{branding.tagline}</p>
+      </header>
       <section aria-live="polite">
         <h2>Systemstatus</h2>
         {health ? <p className="ok">Bereit: {health.app} für {health.tenant} ({health.status})</p> : healthError ? <p className="error">{healthError}</p> : <p>Prüfe Verbindung …</p>}
@@ -705,8 +725,12 @@ export default function App() {
 
   return <div className="shell">
     <aside className="sidebar">
-      <div className="brand"><span className="brand-mark" aria-hidden="true">🦔</span>
-        <div><strong>HogCare</strong><span>{tenant.name}</span></div></div>
+      <div className="brand">
+        {logoFailed
+          ? <span className="brand-mark" aria-hidden="true">🦔</span>
+          : <img className="brand-logo" src={branding.logo} alt={`Logo ${branding.clubName}`}
+              onError={() => setLogoFailed(true)} />}
+        <div><strong>{branding.productName}</strong><span>{tenant.name}</span></div></div>
       <nav aria-label="Hauptnavigation">
         {nav.map(item => <button key={item.view} type="button"
           className={activeView === item.view ? 'nav-item active' : 'nav-item'}

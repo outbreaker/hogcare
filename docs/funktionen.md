@@ -130,6 +130,15 @@ beschrieben, dann umgesetzt.
   und Branding ein. Produktname HogCare, Titel durch Admin anpassbar,
   HogCare-Basis bleibt erkennbar. Logo darf verwendet werden; Upload und
   automatische Farberkennung/Farbvorschlag später, anfangs Logo im Ordner.
+- Umgesetzt (Grundlage, Issue #37): Vereinsname, Produktname, Titel,
+  Untertitel, Logo und Farben stehen zentral in
+  `public/branding/branding.json` plus Logo-Datei in `public/branding/`
+  (Anleitung dort in `README.md`), Demo-Werte: Demo e.V. Die App lädt
+  die Werte zur Laufzeit (Login, Sidebar, Browser-Titel, Theme-Farben
+  als CSS-Variablen), die Health-API liest dieselbe Datei; ungültige
+  oder fehlende Werte fallen auf die Demo-Werte zurück. Ein Fork ändert
+  nur diesen Ordner, ohne Codeeingriff oder neuen Build. Admin-UI mit
+  Upload folgt später.
 
 ## Datenschutz, Auth, Export, Statistik
 
