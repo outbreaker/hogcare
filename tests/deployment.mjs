@@ -1052,13 +1052,19 @@ test('deployment documentation states production and shared-preview rollback lim
   assert.match(setup, /keine destruktive Down-Migration erfinden oder ausführen/);
   assert.match(setup, /Weiterhin outbreaker vorbehalten bleiben die echte PROD-Rollback-Probe/);
   assert.match(setup, /temporären Git-Repository ohne Remote/);
+  assert.match(setup, /Läuft ein Deploy noch, zuerst dessen konkrete Phase beurteilen und ihn nicht blind abbrechen/);
+  assert.match(setup, /Auch sie kann destruktiv sein und Daten bereits beim Ausführen unwiederbringlich löschen/);
+  assert.match(setup, /entfernt `database\/migrations\/005_team_members_tenant_fk\.sql` ungültige `team_members`-Zeilen/);
+  assert.match(setup, /vor Merge und PROD-Deploy gesondert auf Lösch- und Datenverlustpfade zu prüfen/);
+  assert.match(setup, /Ein späterer Code-Revert stellt bereits gelöschte Zeilen nicht wieder her/);
+  assert.match(setup, /aktiviert outbreaker es vor dem Merge des Revert-PR wieder; sonst bleibt der Main-Deploy übersprungen/);
 });
 
 test('rollback rehearsal reverts only an isolated fixture repository', () => {
   const directory = mkdtempSync(join(tmpdir(), 'hogcare-rollback-fixture-'));
   const git = (...args) => execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8' }).trim();
   try {
-    git('init', '--quiet');
+    git('init', '--quiet', '--initial-branch=main');
     git('config', 'user.name', 'HogCare Test Fixture');
     git('config', 'user.email', 'fixture@example.invalid');
     git('config', 'commit.gpgsign', 'false');
