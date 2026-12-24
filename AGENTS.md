@@ -57,7 +57,8 @@ ohne Rechtefehler und ohne verlorene Informationen.
   dokumentieren, aber nichts ändern.
 - Offboarding: sofort kein Zugriff, Sessions invalidieren; Name bleibt
   konfigurierbar X Jahre in Akten sichtbar.
-- Finder-Daten: initial alle Rollen, konfigurierbar einschränkbar,
+- Finder-Daten: nur Stationsleitung, Stationspersonal und zugeteilte
+  Päppler, Labor nie (getrenntes DTO, Labor-DTO ohne Finder-Felder);
   Aufbewahrung konfigurierbar, Default 2 Jahre.
 - Export/Löschen/Anonymisieren nur Stationsleitung; Vier-Augen optional,
   Default aus.
