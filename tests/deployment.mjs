@@ -1061,6 +1061,8 @@ test('rollback rehearsal reverts only an isolated fixture repository', () => {
     git('init', '--quiet');
     git('config', 'user.name', 'HogCare Test Fixture');
     git('config', 'user.email', 'fixture@example.invalid');
+    git('config', 'commit.gpgsign', 'false');
+    git('config', 'core.hooksPath', '/dev/null');
     writeFileSync(join(directory, 'app.txt'), 'known-good fixture\n');
     git('add', 'app.txt');
     git('commit', '--quiet', '-m', 'fixture known-good version');
