@@ -47,6 +47,9 @@ type CaseOption = {
 
 type LabResponse = {
   samples: LabSample[];
+  hasMore: boolean;
+  limit: number;
+  offset: number;
   targets: { key: string; label: string }[];
   sampleTypes: { key: string; label: string }[];
 };
@@ -130,22 +133,39 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
   // und der zweite 409 wuerde die Erfolgsmeldung ueberschreiben.
   const savingTokenRef = useRef(0);
   const saveSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
-  async function load(generation = generationRef.current) {
+  async function load(generation = generationRef.current, offset = 0) {
+    // Nur die juengste Ladeanfrage darf den State setzen, sonst
+    // koennte ein spaetes Nachladen einen frischen Reload (z. B.
+    // nach einer Aktion) mit aelteren Seiten ueberschreiben.
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(`api/lab.php?tenantId=${tenantId}`);
+      const params = new URLSearchParams({
+        tenantId: String(tenantId), limit: '100', offset: String(offset),
+      });
+      const response = await fetch(`api/lab.php?${params.toString()}`);
       const body = await response.json().catch(() => ({}));
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
       if (!response.ok) throw new Error(body.error || 'Proben konnten nicht geladen werden.');
-      setData(body as LabResponse);
+      const page = body as LabResponse;
+      setData(previous => {
+        if (offset === 0 || !previous) return page;
+        // Dedupe per ID: Neue Proben koennen Offsets verschieben.
+        const known = new Set(previous.samples.map(sample => sample.id));
+        return {
+          ...page,
+          samples: [...previous.samples, ...page.samples.filter(sample => !known.has(sample.id))],
+        };
+      });
     } catch (loadError) {
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
       setError(loadError instanceof Error ? loadError.message : 'Proben konnten nicht geladen werden.');
     } finally {
-      if (generation === generationRef.current) setLoading(false);
+      if (generation === generationRef.current && seq === loadSeqRef.current) setLoading(false);
     }
   }
 
@@ -436,6 +456,17 @@ if (generation !== generationRef.current) return null;
           </article>
         ))}
       </div>
+      {data?.hasMore && (
+        <p>
+          <button type="button" className="ghost" disabled={loading || saving}
+            onClick={() => void load(generationRef.current, data.offset + data.limit)}>
+            Weitere Proben laden
+          </button>{' '}
+          <span className="muted">
+            Es gibt weitere (ältere) Proben; offene Proben stehen immer oben.
+          </span>
+        </p>
+      )}
     </section>
   );
 }

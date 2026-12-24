@@ -171,7 +171,15 @@ const HOGCARE_LAB_SELECT =
        ON ca.tenant_id = s.tenant_id AND ca.case_id = s.case_id
       AND ca.ended_at IS NULL';
 
-function hogcare_lab_list(PDO $db, int $tenantId, array $actor, ?string $now = null): array {
+/**
+ * Eine Seite der sichtbaren Proben (offene zuerst, dann neueste).
+ * hasMore statt stillem Abschneiden: Aeltere Proben bleiben per
+ * offset erreichbar, auch wenn mehr als eine Seite existiert.
+ * @return array{samples:array,hasMore:bool,limit:int,offset:int}
+ */
+function hogcare_lab_page(PDO $db, int $tenantId, array $actor, ?string $now = null, int $limit = 100, int $offset = 0): array {
+    $limit = max(1, min(200, $limit));
+    $offset = max(0, $offset);
     $now = hogcare_lab_now($now);
     $caps = hogcare_lab_capabilities($actor['roles']);
     if (!hogcare_lab_any_capability($caps)) {
@@ -194,13 +202,27 @@ function hogcare_lab_list(PDO $db, int $tenantId, array $actor, ?string $now = n
         }
         $where[] = '(' . implode(' OR ', $visible) . ')';
     }
+    // limit+1 als hasMore-Probe; offene Proben (Queue) immer zuerst,
+    // damit sie nie hinter abgeschlossenen Eintraegen verschwinden.
     $stmt = $db->prepare(HOGCARE_LAB_SELECT . ' WHERE ' . implode(' AND ', $where)
-        . ' ORDER BY s.created_at DESC, s.id DESC LIMIT 500');
+        . " ORDER BY CASE WHEN s.status IN ('erstellt', 'angenommen') THEN 0 ELSE 1 END,"
+        . ' s.created_at DESC, s.id DESC LIMIT ' . ($limit + 1) . ' OFFSET ' . $offset);
     $stmt->execute($params);
-    return array_map(
-        static fn(array $row): array => hogcare_lab_dto($row, $caps, (int)$actor['membershipId'], $now),
-        $stmt->fetchAll(PDO::FETCH_ASSOC)
-    );
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $hasMore = count($rows) > $limit;
+    return [
+        'samples' => array_map(
+            static fn(array $row): array => hogcare_lab_dto($row, $caps, (int)$actor['membershipId'], $now),
+            array_slice($rows, 0, $limit)
+        ),
+        'hasMore' => $hasMore,
+        'limit' => $limit,
+        'offset' => $offset,
+    ];
+}
+
+function hogcare_lab_list(PDO $db, int $tenantId, array $actor, ?string $now = null, int $limit = 100, int $offset = 0): array {
+    return hogcare_lab_page($db, $tenantId, $actor, $now, $limit, $offset)['samples'];
 }
 
 function hogcare_lab_fetch(PDO $db, int $tenantId, int $sampleId, bool $forUpdate = false): ?array {

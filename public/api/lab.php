@@ -5,7 +5,8 @@ require_once __DIR__ . '/lab-lib.php';
 
 /**
  * Labor/Proben (Issues #19, #30).
- * GET  ?tenantId=            sichtbare Proben (finderfreies DTO)
+ * GET  ?tenantId=&limit=&offset=  sichtbare Proben (finderfreies DTO,
+ *       offene zuerst, hasMore statt stillem Abschneiden)
  * POST {action:create, tenantId, caseId, targetKind, sampleType,
  *       collectedAt?, idempotencyKey}
  * POST {action:receive|finding|reject|cancel, tenantId, sampleId, ...}
@@ -56,8 +57,17 @@ $actor = [
 
 try {
     if ($method === 'GET') {
+        $limit = filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT);
+        $offset = filter_input(INPUT_GET, 'offset', FILTER_VALIDATE_INT);
+        if ($limit === false || $offset === false) {
+            hogcare_respond(['error' => 'Die Anfrage ist ungültig. Bitte laden Sie die Seite neu.', 'code' => 'pagination_invalid'], 422);
+        }
+        $page = hogcare_lab_page($db, $tenantId, $actor, null, $limit ?? 100, $offset ?? 0);
         hogcare_respond([
-            'samples' => hogcare_lab_list($db, $tenantId, $actor),
+            'samples' => $page['samples'],
+            'hasMore' => $page['hasMore'],
+            'limit' => $page['limit'],
+            'offset' => $page['offset'],
             'targets' => array_map(
                 static fn(string $k, string $l): array => ['key' => $k, 'label' => $l],
                 array_keys(HOGCARE_LAB_TARGETS), array_values(HOGCARE_LAB_TARGETS)

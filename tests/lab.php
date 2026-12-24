@@ -274,6 +274,24 @@ foreach (hogcare_lab_list($db, 1, $laborInnen, '2026-12-24 11:30:00') as $row) {
     assertTrue($row['targetKind'] === 'labor', 'labor+paeppler nie stationsprobe');
 }
 
+// Pagination: kein stilles Abschneiden, offene Proben zuerst,
+// Seiten disjunkt und zusammen vollstaendig (Copilot-Fund PR #96).
+$page1 = hogcare_lab_page($db, 1, $personal, $now, 2, 0);
+assertTrue($page1['hasMore'] && count($page1['samples']) === 2, 'seite 1 hasMore');
+assertTrue(array_reduce($page1['samples'],
+    fn($ok, $row) => $ok && in_array($row['status'], ['erstellt', 'angenommen'], true), true),
+    'offene proben zuerst');
+$pagedIds = [];
+for ($offset = 0; ; $offset += 2) {
+    $page = hogcare_lab_page($db, 1, $personal, $now, 2, $offset);
+    $pagedIds = [...$pagedIds, ...array_column($page['samples'], 'id')];
+    if (!$page['hasMore']) { break; }
+}
+$allIds = array_column(hogcare_lab_list($db, 1, $personal, $now, 200, 0), 'id');
+assertTrue($pagedIds === $allIds && count($pagedIds) === count(array_unique($pagedIds)),
+    'seiten disjunkt und vollstaendig');
+assertTrue(hogcare_lab_page($db, 1, $personal, $now, 0, -5)['limit'] === 1, 'limit/offset geklemmt');
+
 // Audit ohne Freitext/PII.
 $audit = $db->query('SELECT action, metadata FROM audit_events ORDER BY id')->fetchAll();
 $actions = array_column($audit, 'action');

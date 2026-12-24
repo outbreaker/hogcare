@@ -84,3 +84,8 @@ assert.match(labView,/savingTokenRef\.current/);
 // wird vor der Probe gesperrt, Sichtbarkeit darunter neu bewertet.
 const labLib=readFileSync('public/api/lab-lib.php','utf8');
 assert.match(labLib,/hogcare_case_find\(\$db, \$tenantId, \(int\)\$caseId, true\)/);
+// Probenliste paginiert statt still abzuschneiden (Copilot PR #96).
+assert.match(labView,/hasMore: boolean/);
+assert.match(labView,/Weitere Proben laden/);
+assert.match(labLib,/function hogcare_lab_page/);
+assert.doesNotMatch(labLib,/LIMIT 500/);
