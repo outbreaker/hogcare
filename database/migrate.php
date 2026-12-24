@@ -50,36 +50,45 @@ foreach ($files as $file) {
         if ($pdo->inTransaction()) { $pdo->commit(); }
         fwrite(STDOUT, "Applied $version\n");
     } catch (Throwable $e) {
-        // Fail-closed recovery (PR #88): a migration may have dropped the
-        // append-only audit triggers before failing (e.g. 010 backfill or
+        // Fail-closed recovery (PR #88/#95): a migration may have dropped
+        // append-only triggers before failing (e.g. 010/015 backfill or
         // CREATE TRIGGER error). Recreate any missing trigger on this
         // connection, while a LOCK TABLES write lock from the migration is
-        // still held, so audit_events is never left mutable when the lock
-        // is released at process exit. Existing triggers are left alone.
-        $auditRecoveryFailed = false;
+        // still held, so neither audit_events nor case_history_entries is
+        // left mutable when the lock is released at process exit. Existing
+        // triggers are left alone.
+        $appendOnlyRecoveryFailed = false;
         if ($driver === 'mysql') {
+            $appendOnlyTables = [
+                'audit_events' => 'trg_audit_events',
+                'case_history_entries' => 'trg_case_history',
+            ];
             // Returns true only when both append-only triggers are
-            // verified present on audit_events afterwards (or the
-            // table does not exist yet). A same-named trigger on a
-            // different table does not count.
-            $restoreAuditTriggers = static function () use ($pdo): bool {
-                $table = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'audit_events'")->fetchColumn();
-                if (!$table) { return true; }
-                foreach (['UPDATE' => 'trg_audit_events_no_update', 'DELETE' => 'trg_audit_events_no_delete'] as $event => $name) {
-                    $exists = $pdo->query("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = '$name' AND EVENT_OBJECT_TABLE = 'audit_events' AND EVENT_MANIPULATION = '$event'")->fetchColumn();
-                    if (!$exists) {
-                        $pdo->exec("CREATE TRIGGER $name BEFORE $event ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only'");
+            // verified present on every existing append-only table
+            // afterwards. A same-named trigger on a different table,
+            // for a different event or with different timing does not
+            // count.
+            $restoreAppendOnlyTriggers = static function () use ($pdo, $appendOnlyTables): bool {
+                foreach ($appendOnlyTables as $table => $prefix) {
+                    $exists = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '$table'")->fetchColumn();
+                    if (!$exists) { continue; }
+                    foreach (['UPDATE' => $prefix . '_no_update', 'DELETE' => $prefix . '_no_delete'] as $event => $name) {
+                        $triggerExists = $pdo->query("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = '$name' AND EVENT_OBJECT_TABLE = '$table' AND EVENT_MANIPULATION = '$event' AND ACTION_TIMING = 'BEFORE'")->fetchColumn();
+                        if (!$triggerExists) {
+                            $pdo->exec("CREATE TRIGGER $name BEFORE $event ON $table FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '$table is append-only'");
+                        }
                     }
+                    $count = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = '$table' AND ACTION_TIMING = 'BEFORE' AND ((TRIGGER_NAME = '{$prefix}_no_update' AND EVENT_MANIPULATION = 'UPDATE') OR (TRIGGER_NAME = '{$prefix}_no_delete' AND EVENT_MANIPULATION = 'DELETE'))")->fetchColumn();
+                    if ($count !== 2) { return false; }
                 }
-                $count = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = 'audit_events' AND TRIGGER_NAME IN ('trg_audit_events_no_update', 'trg_audit_events_no_delete')")->fetchColumn();
-                return $count === 2;
+                return true;
             };
             $recoveryError = null;
             $recovered = false;
             $delayMs = max(0, (int)(getenv('HOGCARE_AUDIT_RECOVERY_DELAY_MS') ?: 2000));
             for ($attempt = 1; $attempt <= 3 && !$recovered; $attempt++) {
                 try {
-                    $recovered = $restoreAuditTriggers();
+                    $recovered = $restoreAppendOnlyTriggers();
                     if (!$recovered) { $recoveryError = 'append-only triggers still missing after restore attempt'; }
                 } catch (Throwable $recoveryThrowable) {
                     $recoveryError = $recoveryThrowable->getMessage();
@@ -95,21 +104,24 @@ foreach ($files as $file) {
                 try { $pdo->exec('UNLOCK TABLES'); } catch (Throwable) {}
             } else {
                 // Never silently unlock/exit as if fail-closed held:
-                // audit_events may be mutable, so surface it loudly
-                // and block the deployment (distinct exit code 2).
-                // The table lock is released by process exit; manual
-                // remediation must restore the triggers immediately.
-                $auditRecoveryFailed = true;
-                fwrite(STDERR, "CRITICAL: append-only audit triggers could not be restored after failed migration $version"
+                // an append-only table may be mutable, so surface it
+                // loudly and block the deployment (distinct exit code
+                // 2). The table lock is released by process exit;
+                // manual remediation must restore the triggers
+                // immediately.
+                $appendOnlyRecoveryFailed = true;
+                fwrite(STDERR, "CRITICAL: append-only triggers could not be restored after failed migration $version"
                     . ($recoveryError ? " ($recoveryError)" : '')
-                    . ". audit_events may be mutable. Deployment blocked. Restore immediately with: "
+                    . ". audit_events and/or case_history_entries may be mutable. Deployment blocked. Restore immediately with: "
                     . "CREATE TRIGGER trg_audit_events_no_update BEFORE UPDATE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only'; "
-                    . "CREATE TRIGGER trg_audit_events_no_delete BEFORE DELETE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';\n");
+                    . "CREATE TRIGGER trg_audit_events_no_delete BEFORE DELETE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only'; "
+                    . "CREATE TRIGGER trg_case_history_no_update BEFORE UPDATE ON case_history_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_history_entries is append-only'; "
+                    . "CREATE TRIGGER trg_case_history_no_delete BEFORE DELETE ON case_history_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_history_entries is append-only';\n");
             }
         }
         try { if ($pdo->inTransaction()) { $pdo->rollBack(); } } catch (Throwable) {}
         fwrite(STDERR, "Migration $version failed: " . $e->getMessage() . "\n");
-        exit($auditRecoveryFailed ? 2 : 1);
+        exit($appendOnlyRecoveryFailed ? 2 : 1);
     }
 }
 fwrite(STDOUT, "Migrations up to date\n");
