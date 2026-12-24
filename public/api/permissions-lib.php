@@ -19,7 +19,10 @@ const HOGCARE_ROLES = [
 ];
 
 const HOGCARE_PERMISSIONS = [
-    'admin' => ['*', 'dashboard.view'],
+    // stations.admin bewusst nur hier: Stationen anlegen/deaktivieren
+    // und Kuerzel aendern ist Admin-Sache (#15); Stationsleitung hat
+    // stations.manage fuer den spaeteren Stationsbetrieb.
+    'admin' => ['*', 'dashboard.view', 'stations.admin'],
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
         'cases.assign', 'cases.close', 'teams.view', 'teams.manage',

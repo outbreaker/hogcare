@@ -170,6 +170,21 @@ beschrieben, dann umgesetzt.
   Sidebar auf PC/Tablet, Bottom-Navigation auf dem Handy, Ansichten
   Übersicht, Tagesliste, Fälle, Teams und Verwaltung (rollenabhängig sichtbar).
 - Stationen haben ein Kürzel für Fallnummern (Demo-Station: `DEMO`).
+- Stationen verwalten (Issue #15): Nur ein Admin des Vereins kann
+  Stationen anlegen, bearbeiten und deaktivieren/aktivieren
+  (`stations.admin`, serverseitig geprüft; fremde Vereine und
+  Stationen antworten mit 404). Listen/Ansehen ist lesend auch für
+  Stationsleitung und Stationspersonal erlaubt (`stations.view`).
+  Es gibt kein hartes Löschen; die letzte aktive Station kann
+  nicht deaktiviert werden.
+- Stationskürzel sind je Verein eindeutig (Groß-/Kleinschreibung egal),
+  2–10 Zeichen, beginnen mit einem Buchstaben und bestehen nur aus
+  Buchstaben und Ziffern, damit Fallnummern (`Jahr-Kürzel-Nummer`)
+  eindeutig bleiben. Ein bestehendes Kürzel wird nur mit ausdrücklicher
+  Bestätigung geändert; unveränderte Alt-Kürzel (z. B. mit Bindestrich
+  aus der Migration) bleiben exakt erhalten.
+- Der Vereinsname wird in der Verwaltung nur angezeigt; Branding und
+  weitere Stammdaten folgen getrennt (Issue #37).
 - Mehrfachrollen je Mitgliedschaft: Admin, Stationsleitung, Stationspersonal,
   Innenpäppler, Außenpäppler, Labor, Tierarzt. Die Berechtigungsmatrix
   wird serverseitig geprüft (`public/api/permissions-lib.php`); die UI

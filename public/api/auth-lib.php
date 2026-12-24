@@ -57,7 +57,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
     foreach ($stmt->fetchAll() as $row) {
         $tenantId = (int)$row['id'];
         $roles = hogcare_membership_roles($db, (int)$row['membership_id']);
-        $stations = $db->prepare('SELECT id, slug, name, code FROM stations WHERE tenant_id = ? ORDER BY name');
+        $stations = $db->prepare('SELECT id, slug, name, code, is_active FROM stations WHERE tenant_id = ? ORDER BY is_active DESC, name');
         $stations->execute([$tenantId]);
         // Teams nur ueber die eigene Mitgliedschaft desselben Vereins:
         // kein Cross-Tenant-Zugriff ueber team_members moeglich.
@@ -92,6 +92,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
             'stations' => array_map(static fn(array $s): array => [
                 'id' => (int)$s['id'], 'slug' => (string)$s['slug'],
                 'name' => (string)$s['name'], 'code' => (string)$s['code'],
+                'isActive' => (int)($s['is_active'] ?? 1) === 1,
             ], $stations->fetchAll()),
             'teams' => array_map(static fn(array $t): array => [
                 'id' => (int)$t['id'], 'name' => (string)$t['name'],

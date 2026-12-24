@@ -79,3 +79,20 @@ label.check input{width:20px;height:20px;flex:none}
 .team-member-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:640px){.rows li{flex-wrap:wrap}.team-form>*{flex:1 1 100%}}
+.station-rows li{align-items:center;flex-wrap:wrap}
+.station-main{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.station-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.station-actions button{padding:8px 14px}
+.badge.active{background:var(--lime);border-color:var(--lime);color:var(--dark)}
+.station-form{max-width:none;margin-top:24px;border-top:1px solid var(--sage);padding-top:16px}
+.station-form h3{margin:0}
+.station-form .hint{font-weight:400;font-size:.9rem;opacity:.85}
+.station-form button{justify-self:start}
+.checkbox-label{display:flex;align-items:flex-start;gap:10px}
+.checkbox-label input{margin-top:3px;width:20px;height:20px;flex:none}
+@media(max-width:640px){
+  .station-rows li{align-items:stretch}
+  .station-actions{width:100%}
+  .station-actions button{flex:1 1 auto}
+  .station-form button{justify-self:stretch}
+}

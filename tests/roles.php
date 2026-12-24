@@ -6,6 +6,13 @@ function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL:
 // Matrix: jede Rolle, kritische Aktionen.
 assertTrue(hogcare_role_can('admin', 'export.run'), 'admin all');
 assertTrue(hogcare_role_can('stationsleitung', 'roles.assign'), 'leitung roles');
+// Stationen verwalten (#15) ist Admin-only, auch nicht Stationsleitung.
+assertTrue(hogcare_role_can('admin', 'stations.admin'), 'admin stations.admin');
+assertTrue(!hogcare_role_can('stationsleitung', 'stations.admin'), 'leitung no stations.admin');
+assertTrue(!hogcare_role_can('stationspersonal', 'stations.admin'), 'personal no stations.admin');
+assertTrue(hogcare_role_can('admin', 'stations.view'), 'admin stations.view');
+assertTrue(hogcare_role_can('stationsleitung', 'stations.view'), 'leitung stations.view read-only');
+assertTrue(hogcare_role_can('stationspersonal', 'stations.view'), 'personal stations.view read-only');
 assertTrue(!hogcare_role_can('stationsleitung', 'medication.order'), 'leitung no medication order');
 assertTrue(hogcare_role_can('stationspersonal', 'medication.order'), 'personal medication');
 assertTrue(hogcare_role_can('innenpaeppler', 'cases.view_assigned'), 'innen assigned');

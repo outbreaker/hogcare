@@ -16,7 +16,7 @@ $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)')
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, display_name TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE auth_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, token_hash TEXT, csrf_hash TEXT, expires_at TEXT, revoked_at TEXT, last_seen_at TEXT)');
-$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT)');
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
 $db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE team_members (team_id INTEGER, membership_id INTEGER, team_role TEXT)');
@@ -24,7 +24,7 @@ $db->exec('CREATE TABLE login_attempts (id INTEGER PRIMARY KEY, email_hash TEXT,
 $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
 $db->exec("INSERT INTO users VALUES (1, 'demo@example.invalid', NULL, 'Demo Admin', 1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1)");
-$db->exec("INSERT INTO stations VALUES (1, 1, 'demo-station', 'Demo-Station', 'DEMO')");
+$db->exec("INSERT INTO stations VALUES (1, 1, 'demo-station', 'Demo-Station', 'DEMO', 1)");
 $db->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
 $db->exec("INSERT INTO teams VALUES (1, 1, 'Demo-Team', 1)");
 $db->exec("INSERT INTO team_members VALUES (1, 1, 'leader')");
@@ -36,6 +36,7 @@ $_COOKIE[HOGCARE_SESSION_COOKIE] = $token;
 $session = hogcare_current_session($db);
 assertTrue($session !== null && $session['user']['tenants'][0]['role'] === 'admin', 'session user');
 assertTrue($session['user']['tenants'][0]['stations'][0]['code'] === 'DEMO', 'station code in payload');
+assertTrue($session['user']['tenants'][0]['stations'][0]['isActive'] === true, 'station active in payload');
 assertTrue($session['user']['tenants'][0]['teams'][0]['teamRole'] === 'leader', 'team in payload');
 assertTrue(in_array('*', $session['user']['tenants'][0]['permissions'], true), 'admin permissions in payload');
 $_SERVER['HTTP_X_CSRF_TOKEN'] = $csrf;
@@ -152,7 +153,7 @@ assertTrue((int)$b->query('SELECT COUNT(*) FROM stations')->fetchColumn() === 1,
 // Abgelaufene und idle Sessions werden abgelehnt, eine deaktivierte
 // Mitgliedschaft entfernt den Verein sofort aus der Session.
 $db->exec("INSERT INTO tenants VALUES (2, 'anderer-ev', 'Anderer e.V.')");
-$db->exec("INSERT INTO stations VALUES (2, 2, 'andere-station', 'Andere-Station', 'ANDERE')");
+$db->exec("INSERT INTO stations VALUES (2, 2, 'andere-station', 'Andere-Station', 'ANDERE', 1)");
 $db->exec("INSERT INTO teams VALUES (2, 2, 'Fremdes-Team', 1)");
 // Fehlerhafte Alt-Verknuepfung ueber Vereinsgrenzen darf nicht in der
 // Payload des eigenen Vereins auftauchen.
