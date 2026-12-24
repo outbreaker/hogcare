@@ -53,7 +53,7 @@ PREPARE hogcare_stmt FROM @hogcare_sql;
 EXECUTE hogcare_stmt;
 DEALLOCATE PREPARE hogcare_stmt;
 SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cases' AND CONSTRAINT_NAME = 'chk_case_closure');
-SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE cases ADD CONSTRAINT chk_case_closure CHECK ((status = ''aktiv'' AND closure_type IS NULL AND closed_at IS NULL) OR (status = ''abgeschlossen'' AND closure_type IN (''auswilderung'', ''euthanasie'', ''rueckgabe_finder'', ''tod'', ''tierarzt'', ''verlegung'') AND closed_at IS NOT NULL))', 'DO 1');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE cases ADD CONSTRAINT chk_case_closure CHECK ((status = ''aktiv'' AND closure_type IS NULL AND closed_at IS NULL AND closed_by_membership_id IS NULL) OR (status = ''abgeschlossen'' AND closure_type IS NOT NULL AND closure_type IN (''auswilderung'', ''euthanasie'', ''rueckgabe_finder'', ''tod'', ''tierarzt'', ''verlegung'') AND closed_at IS NOT NULL AND closed_by_membership_id IS NOT NULL))', 'DO 1');
 PREPARE hogcare_stmt FROM @hogcare_sql;
 EXECUTE hogcare_stmt;
 DEALLOCATE PREPARE hogcare_stmt;
@@ -111,10 +111,12 @@ CREATE TABLE IF NOT EXISTS case_assignments (
   CONSTRAINT chk_assignment_phase CHECK (phase IN ('station', 'innen', 'aussen')),
   CONSTRAINT chk_assignment_end CHECK (
     (ended_at IS NULL AND end_reason IS NULL AND ended_by_membership_id IS NULL)
-    OR (ended_at IS NOT NULL AND end_reason IN ('uebergabe', 'ablehnung', 'abschluss', 'entzug'))
+    OR (ended_at IS NOT NULL AND end_reason IS NOT NULL
+        AND end_reason IN ('uebergabe', 'ablehnung', 'abschluss', 'entzug')
+        AND ended_by_membership_id IS NOT NULL)
   ),
   CONSTRAINT chk_assignment_decline CHECK (
-    (end_reason = 'ablehnung' AND decline_reason IS NOT NULL)
+    (end_reason IS NOT NULL AND end_reason = 'ablehnung' AND decline_reason IS NOT NULL)
     OR ((end_reason IS NULL OR end_reason <> 'ablehnung') AND decline_reason IS NULL)
   )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

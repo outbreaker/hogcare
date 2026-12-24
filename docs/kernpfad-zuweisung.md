@@ -69,8 +69,9 @@ in die Deploy-Allowlists auf und registriert
   - `decline {caseId, expectedCurrentAssignmentId, reason}` — nur
     aktuell zugewiesene Person, Grund Pflicht, an die konkrete
     Zuweisung gebunden: veraltete Ablehnung gegen eine neuere
-    Zuweisung derselben Person → 409 `assignment_changed`,
-    identische Wiederholung ist Replay. Fall bleibt als
+    Zuweisung derselben Person → 409 `assignment_changed` (auch als
+    Retry einer bereits abgelehnten alten Zuweisung), identische
+    Wiederholung ist nur ohne aktive Zuweisung Replay. Fall bleibt als
     unzugeordnet bei der Station, Platz frei, Historie
     `ablehnung` mit Grund. Benachrichtigung
     gibt es noch nicht (kein Mail-/Push-Pfad), Station sieht den

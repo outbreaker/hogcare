@@ -16,7 +16,10 @@ $m014 = (string)file_get_contents(__DIR__ . '/../database/migrations/014_case_as
 foreach (['CREATE TABLE IF NOT EXISTS case_assignments', 'GENERATED ALWAYS AS (IF(ended_at IS NULL, case_id, NULL))',
     'UNIQUE KEY uq_assignment_active_case (tenant_id, active_case_id)',
     'FOREIGN KEY (tenant_id, case_id)', 'FOREIGN KEY (tenant_id, membership_id)',
-    'FOREIGN KEY (tenant_id, place_id)', 'chk_case_closure', 'information_schema.COLUMNS'] as $needle) {
+    'FOREIGN KEY (tenant_id, place_id)', 'chk_case_closure', 'information_schema.COLUMNS',
+    // CHECKs muessen NULL explizit ausschliessen (UNKNOWN besteht in MySQL).
+    'end_reason IS NOT NULL', 'ended_by_membership_id IS NOT NULL',
+    'closure_type IS NOT NULL', 'closed_by_membership_id IS NOT NULL'] as $needle) {
     assertTrue(str_contains($m014, $needle), "014 contains $needle");
 }
 assertTrue(!str_contains($m014, 'DROP TABLE') && !str_contains($m014, 'DROP COLUMN'), '014 additive');
@@ -186,6 +189,17 @@ $detail = hogcare_case_detail($db,1,1,$roles(1),1);
 assertTrue($detail['assignment'] === null && $detail['history'][1]['endReason'] === 'ablehnung'
     && $detail['history'][1]['declineReason'] === 'Demo Grund', 'decline history, case kept');
 assertTrue(hogcare_case_list($db,1,1,$roles(1),['assignment'=>'unassigned'])['cases'] !== [], 'unassigned filter');
+// Dieselbe Person erneut zugewiesen: Retry der alten Ablehnung ist
+// veraltet (409), kein Replay, neue Zuweisung bleibt aktiv.
+$result = hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>4,'placeId'=>3,'expectedCurrentAssignmentId'=>null]);
+expectError(fn() => hogcare_case_decline($db,1,4,$roles(4),4,
+    ['caseId'=>1,'expectedCurrentAssignmentId'=>$a2,'reason'=>'Demo Grund']),
+    409,'assignment_changed','stale decline retry after reassign is no replay');
+assertTrue(hogcare_case_detail($db,1,4,$roles(4),1)['assignment']['id'] === $result['assignmentId'],
+    'reassigned assignment survives stale decline retry');
+hogcare_case_unassign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'expectedCurrentAssignmentId'=>$result['assignmentId']]);
 
 // Labor+Innen zugewiesen: Zugriff ueber Paeppler-Rolle inkl. Finder; Labor allein weiter nichts.
 $result = hogcare_case_assign($db,1,2,$roles(2),2,[

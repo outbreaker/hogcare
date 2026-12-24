@@ -703,8 +703,10 @@ function hogcare_case_decline(
             || (int)$current['id'] !== $expectedId
             || (int)$current['membership_id'] !== $actorMembershipId) {
             // Netzwerk-Retry: Diese Zuweisung wurde von mir bereits
-            // abgelehnt, eine neuere Zuweisung bleibt unberuehrt.
-            if ($case !== null) {
+            // abgelehnt und es gibt keine aktive Zuweisung mehr. Ist
+            // dagegen eine neuere Zuweisung aktiv, ist die alte
+            // Ablehnung veraltet (409 unten), kein Replay.
+            if ($case !== null && $current === null) {
                 $stmt = $db->prepare(
                     'SELECT id FROM case_assignments
                      WHERE tenant_id = ? AND case_id = ? AND id = ?
