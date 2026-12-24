@@ -58,8 +58,11 @@ und Issues. Bei Widerspruch zu älteren Konzepten gilt diese Datei.
   Labor nie; fremde Fälle antworten mit 404, Finder als getrenntes DTO.
 - Pilot: Rollen-Union mit Zuweisungsgrenze für Päppler.
 - Mail-Versand und Storage vor Passwort-Reset bzw. Dokumenten klären.
-- Entkopplung, reservierte Migrationen 014–017 und vorregistrierte
-  API-Dateien je Strom A–D: siehe `docs/architektur-und-betrieb.md`.
+- Entkopplung, Migrationen 014–016 (017 frei, D ohne Migration) und
+  vorregistrierte API-Dateien je Strom A–D (A–C tatsächlich in den
+  parallelen PRs, D nur der geplante Offboarding-Schnitt; keine
+  Vorregistrierung für Passwort-Reset/Dokumente vor dem
+  Mail-/Storage-Gate): siehe `docs/architektur-und-betrieb.md`.
 
 ## Später
 

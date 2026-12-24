@@ -124,24 +124,25 @@ Dateien anzufassen, gilt ab Welle 0 (freigegeben von outbreaker):
   `.php` per PHP). Ausgenommen sind `*-integration.php` mit isolierter
   CI-Datenbank; sie laufen in der CI getrennt. Neue Tests brauchen keine
   Registrierung in `package.json` mehr.
-- Die geplanten API-Dateien der Ströme A–D sind einmalig mit exaktem Namen
-  in beiden Deploy-Allowlists vorregistriert
+- Die tatsächlichen API-Dateien der parallelen PRs A (#97), B (#95) und
+  C (#96) sowie die geplante API des Offboarding-Schnitts in D sind
+  einmalig mit exaktem Namen in beiden Deploy-Allowlists vorregistriert
   (`scripts/check-deploy-artifact.sh`, `scripts/check-remote-files.sh`).
   Beide Guards prüfen nur vorhandene Dateien bzw. Listing-Einträge, darum
   ist die Vorregistrierung ohne die Dateien unschädlich; ein Muster wie
   `api/*.php` gibt es bewusst nicht, nicht registrierte Dateien bleiben
   verboten.
-- Migrationsnummern sind je Strom reserviert (Stand: `013` ist vergeben,
-  `014`–`017` waren frei). Keine leeren Platzhalter-Migrationen anlegen;
-  wer eine weitere Nummer braucht, nimmt die nächste freie nach `017`
-  und trägt sie hier nach.
+- Migrationen: A `014`, B `015` und C `016` sind in den parallelen PRs
+  vergeben; D (#94) enthält keine Migration, `017` bleibt frei. Keine
+  leeren Platzhalter-Migrationen anlegen; wer eine weitere Nummer
+  braucht, nimmt die nächste freie und trägt sie hier nach.
 
 | Strom | Feature-Ordner | Migration | Vorregistrierte API-Dateien |
 | --- | --- | --- | --- |
-| A Fallakte/Zuweisung | `src/features/cases/` | `014` | `case-assignments.php`, `case-assignments-lib.php` |
-| B Verlauf/Tagespflege | `src/features/history/` | `015` | `case-history.php`, `case-history-lib.php` |
-| C Labor/Proben | `src/features/lab/` | `016` | `lab-samples.php`, `lab-samples-lib.php` |
-| D Plattform/Demo/M0 | `src/features/admin/` | `017` | `password-reset.php`, `password-reset-lib.php`, `documents.php`, `documents-lib.php` |
+| A Fallakte/Zuweisung | `src/features/cases/` | `014` | `case-assignments.php`, `case-assignments-lib.php` (PR #97) |
+| B Verlauf/Tagespflege | `src/features/history/` | `015` | `case-history.php`, `case-history-lib.php` (PR #95) |
+| C Labor/Proben | `src/features/lab/` | `016` | `lab.php`, `lab-lib.php` (PR #96) |
+| D Plattform/Demo/M0 | `src/features/admin/` | keine (`017` frei) | keine in PR #94; geplant `members.php`, `members-lib.php` (Offboarding) |
 
 Arbeitsdefaults (Demo e.V. als Beispielverein):
 
@@ -158,8 +159,10 @@ Arbeitsdefaults (Demo e.V. als Beispielverein):
   Zuweisungsgrenze bleibt: Päpplerinnen/Päppler sehen nur zugeteilte
   Fälle, auch wenn sie weitere Rollen haben.
 - Vor Passwort-Reset und Dokumenten sind Mail-Versand bzw. Storage
-  außerhalb des Webroots zu klären; die vorregistrierten Dateinamen sind
-  keine Umsetzung und keine Freigabe dafür.
+  außerhalb des Webroots zu klären (Mail-/Storage-Gate); dafür sind
+  bewusst keine API-Dateien vorregistriert. Auch die Vorregistrierung
+  der geplanten Offboarding-API ist keine Umsetzung und keine Freigabe
+  dieses Schnitts.
 
 API-Vertrag Fallzugriff:
 
