@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import TeamsView from './TeamsView';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string };
@@ -443,7 +444,9 @@ export default function App() {
   }
 
   const tenant = user.tenants.find(t => t.id === tenantId) ?? user.tenants[0];
-  const nav = NAV.filter(item => can(tenant, item.permission));
+  // Eigene Teams sehen auch Rollen ohne teams.view_own (z. B. Labor als Teammitglied).
+  const nav = NAV.filter(item => can(tenant, item.permission)
+    || (item.view === 'teams' && tenant.teams.length > 0));
   const activeView = nav.some(item => item.view === view) ? view : 'uebersicht';
   const station = tenant.stations[0];
 
@@ -515,11 +518,7 @@ export default function App() {
         <p>Noch keine Aufgaben für heute. Die Tagesliste entsteht mit der Fallakte.</p></section>}
       {activeView === 'faelle' && <section className="card empty"><h2>Fälle</h2>
         <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>}
-      {activeView === 'teams' && <section className="card"><h2>Teams</h2>
-        {tenant.teams.length === 0 ? <p>Noch keinem Team zugeordnet. Teams sind unabhängig von Rollen und können stationsübergreifend sein.</p>
-          : <ul className="rows">{tenant.teams.map(team => <li key={team.id}><strong>{team.name}</strong>
-            <span>{team.teamRole === 'leader' ? 'Teamleiter' : team.teamRole === 'deputy' ? 'Stellvertreter' : 'Mitglied'}</span></li>)}</ul>}
-      </section>}
+      {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'verwaltung' && <>
         <section className="card"><h2>Stationen</h2>
           <ul className="rows">{tenant.stations.map(s => <li key={s.id}><strong>{s.name}</strong><span>Kürzel {s.code}</span></li>)}</ul></section>

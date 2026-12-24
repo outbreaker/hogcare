@@ -45,4 +45,9 @@ assert.match(app,/window\.location\.pathname\}#invite=\$\{encodeURIComponent\(da
 assert.doesNotMatch(app,/\?invite=\$\{/);
 assert.match(app,/window\.location\.hash\.replace\(\/\^#\/, ''\)/);
 assert.match(app,/new URLSearchParams\(window\.location\.search\)\.get\('invite'\)/);
+// Teams: spaete Antworten des vorherigen Vereins nie unter neuem rendern.
+const teamsView=readFileSync('src/TeamsView.tsx','utf8');
+assert.match(teamsView,/generationRef = useRef\(0\)/);
+assert.match(teamsView,/if \(generation !== generationRef\.current\) return;/);
+assert.match(teamsView,/if \(generation !== generationRef\.current\) return false;/);
 console.log('smoke ok');

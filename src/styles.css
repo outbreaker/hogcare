@@ -73,3 +73,9 @@ label.check input{width:20px;height:20px;flex:none}
 .badge-accepted{background:#e3f2d8}
 .badge-revoked,.badge-expired{background:#f3e2e2}
 .confirm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+.team-form{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
+.team-form label{display:grid;gap:6px}
+.team-member-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:640px){.rows li{flex-wrap:wrap}.team-form>*{flex:1 1 100%}}

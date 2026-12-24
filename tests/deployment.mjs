@@ -324,7 +324,7 @@ for ((i=1; i<=$#; i++)); do
 done
 url="\${!#}"
 printf '%s\\n' "$url" >> "$CURL_CAPTURE"
-if [[ "$url" == */api/me.php ]]; then
+if [[ "$url" == */api/me.php || "$url" == */api/teams.php* ]]; then
   printf '{"error":"Bitte melden Sie sich an."}' > "$output"
   if [[ "$write_status" == true ]]; then printf '%s' "$MOCK_AUTH_STATUS"; fi
 elif [[ "$url" == */api/health.php ]]; then cp "$MOCK_HEALTH" "$output"
@@ -669,7 +669,7 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
     writeFileSync(join(artifact, 'assets/app.css'), 'css');
     writeFileSync(join(artifact, 'api/health.php'), 'health');
     writeFileSync(join(artifact, 'api/bootstrap.php'), 'bootstrap');
-    for (const file of ['auth-lib.php','permissions-lib.php','login.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php']) writeFileSync(join(artifact, 'api', file), 'auth');
+    for (const file of ['auth-lib.php','permissions-lib.php','login.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php','teams.php','teams-lib.php']) writeFileSync(join(artifact, 'api', file), 'auth');
     const check = () => spawnSync('bash', [join(process.cwd(), artifactGuard), artifact], {
       encoding: 'utf8',
     });
@@ -873,7 +873,7 @@ esac
 test('production remote-file check rejects legacy public files and permits only app paths', () => {
   for (const [entries, expectedStatus] of [
     ['', 0],
-    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\nassets/app.js\nassets/app.css\n', 0],
+    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\nassets/app.js\nassets/app.css\n', 0],
     ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],
     ['api/legacy.php\n', 1],
     ['data.sql\n', 1],
