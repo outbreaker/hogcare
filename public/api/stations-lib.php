@@ -152,11 +152,14 @@ function hogcare_station_update(
     string $code,
     bool $confirmCodeChange,
 ): array {
-    $name = hogcare_station_valid_name($name);
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) { $db->beginTransaction(); }
     try {
+    // Erst die Station im Verein laden (404), dann Felder validieren:
+    // fehlende/fremde Stationen antworten unabhaengig von der
+    // Gueltigkeit der gesendeten Felder mit 404, nicht mit 422.
     $existing = hogcare_station_find($db, $tenantId, $stationId, true);
+    $name = hogcare_station_valid_name($name);
     $currentCode = (string)$existing['code'];
     if (strtoupper(trim($code)) === strtoupper($currentCode)) {
         // Unveraendertes Kuerzel exakt behalten: Alt-Kuerzel aus der

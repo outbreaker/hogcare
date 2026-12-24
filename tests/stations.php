@@ -79,6 +79,9 @@ expectStationError(static fn() => hogcare_station_update($db, 1, 9, 'Alt-Station
 expectStationError(static fn() => hogcare_station_update($db, 1, 2, 'Gehackt', 'FREMD', false), 404, 'station_not_found', 'cross-tenant update 404');
 expectStationError(static fn() => hogcare_station_set_active($db, 1, 2, false), 404, 'station_not_found', 'cross-tenant deactivate 404');
 expectStationError(static fn() => hogcare_station_update($db, 1, 999, 'Nichts', 'NICHTS', false), 404, 'station_not_found', 'missing station 404');
+// 404 vor Feldvalidierung: ungueltiger Name aendert nichts am 404.
+expectStationError(static fn() => hogcare_station_update($db, 1, 999, 'x', 'NICHTS', false), 404, 'station_not_found', 'missing station invalid name still 404');
+expectStationError(static fn() => hogcare_station_update($db, 1, 2, 'x', 'FREMD', false), 404, 'station_not_found', 'foreign station invalid name still 404');
 assertTrue($db->query('SELECT name FROM stations WHERE id = 2')->fetchColumn() === 'Fremd-Station', 'foreign station untouched');
 
 // Deaktivieren/Aktivieren, letzte aktive Station geschuetzt, kein Loeschen.
