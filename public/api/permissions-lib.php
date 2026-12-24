@@ -18,6 +18,9 @@ const HOGCARE_ROLES = [
     'tierarzt' => 'Tierarzt',
 ];
 
+// cases.create/finder.view (#22): nur Stationsleitung/-personal (+ Admin
+// via *). ANNAHME, offen: ob Paeppler/Tierarzt Finder-Daten sehen, ist
+// nicht entschieden; Labor sieht sie nie (ausser Zusatzrolle Station).
 const HOGCARE_PERMISSIONS = [
     // stations.admin bewusst nur hier: Stationen anlegen/deaktivieren
     // und Kuerzel aendern ist Admin-Sache (#15); Stationsleitung hat
@@ -25,12 +28,14 @@ const HOGCARE_PERMISSIONS = [
     'admin' => ['*', 'dashboard.view', 'stations.admin'],
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
-        'cases.assign', 'cases.close', 'teams.view', 'teams.manage',
+        'cases.assign', 'cases.close', 'cases.create', 'finder.view',
+        'teams.view', 'teams.manage',
         'members.invite', 'roles.assign', 'export.run',
     ],
     'stationspersonal' => [
         'dashboard.view', 'stations.view', 'cases.view_all', 'cases.assign',
-        'cases.close', 'teams.view', 'medication.order', 'tasks.assign',
+        'cases.close', 'cases.create', 'finder.view', 'teams.view',
+        'medication.order', 'tasks.assign',
         'samples.manage',
     ],
     'innenpaeppler' => [

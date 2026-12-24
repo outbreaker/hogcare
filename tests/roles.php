@@ -53,10 +53,11 @@ foreach (HOGCARE_PERMISSIONS as $grants) {
 }
 $expectedGrants = [
     'stationsleitung' => ['dashboard.view','stations.view','stations.manage',
-        'cases.view_all','cases.assign','cases.close','teams.view','teams.manage',
-        'members.invite','roles.assign','export.run'],
+        'cases.view_all','cases.assign','cases.close','cases.create','finder.view',
+        'teams.view','teams.manage','members.invite','roles.assign','export.run'],
     'stationspersonal' => ['dashboard.view','stations.view','cases.view_all',
-        'cases.assign','cases.close','teams.view','medication.order','tasks.assign',
+        'cases.assign','cases.close','cases.create','finder.view','teams.view',
+        'medication.order','tasks.assign',
         'samples.manage'],
     'innenpaeppler' => ['dashboard.view','cases.view_assigned','care.document',
         'samples.submit','teams.view_own'],

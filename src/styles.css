@@ -7,8 +7,8 @@ button{font:inherit;font-weight:700;padding:11px 18px;border:0;border-radius:999
 button:disabled{opacity:.6;cursor:wait}
 button.ghost{background:transparent;color:var(--green);border:1px solid var(--sage);padding:7px 14px}
 form{display:grid;gap:14px;max-width:420px}label{display:grid;gap:6px;font-weight:700}
-input,select{font:inherit;padding:11px 12px;border:1px solid #9db29d;border-radius:10px;background:#fff;color:inherit}
-input:focus,select:focus,button:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+input,select,textarea{font:inherit;padding:11px 12px;border:1px solid #9db29d;border-radius:10px;background:#fff;color:inherit}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
 .login-main{max-width:960px;margin:auto;padding:24px}
 .login-main header{border-bottom:4px solid var(--lime);padding:24px 0}
 .login-main h1{font-size:clamp(2.4rem,8vw,4.5rem)}
@@ -51,7 +51,11 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--lime);outl
 .empty{text-align:center;padding:48px 20px}
 .bottom-nav{display:none}
 @media(max-width:900px){.shell{grid-template-columns:76px 1fr}.brand div,.sidebar-user strong,.sidebar-user span{display:none}.nav-item{justify-content:center;font-size:0}.nav-item span{font-size:1.3rem}}
+.intake-form{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
+.intake-form .wide{grid-column:1/-1}.intake-form button{justify-self:start;min-height:48px}
 @media(max-width:640px){
+  .intake-form{grid-template-columns:1fr}
+  .intake-form button{width:100%}
   .shell{display:block}
   .sidebar{display:none}
   .content{padding:18px 16px 96px}
@@ -61,6 +65,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--lime);outl
   .bottom-nav button span{font-size:1.25rem}
   .bottom-nav button.active{background:var(--lime);color:var(--dark)}
 }
+.field-error{color:#8b1e1e;font-size:.9rem}.case-number{font-size:2.2rem;overflow-wrap:anywhere}
 .role-checks{border:1px solid var(--sage);border-radius:10px;display:grid;gap:8px;padding:12px;margin:0}
 .role-checks legend{font-weight:700;padding:0 6px}
 label.check{display:flex;align-items:center;gap:10px;font-weight:400}
