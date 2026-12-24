@@ -15,6 +15,9 @@ Laufzeit. Upload und automatische Farberkennung folgen später.
   zeigt die App das Igel-Symbol als Ersatz.
 
 Ungültige oder fehlende Werte fallen auf die Demo-Werte (Demo e.V.)
-zurück, die App bleibt damit immer nutzbar. Keine echten Vereins-,
+zurück, die App bleibt damit immer nutzbar. Die Farben werden nur als
+Palette übernommen, wenn alle Text-Farbpaare ausreichend Kontrast haben
+(WCAG, 4,5:1; z. B. Weiß auf `primary`, `dark` auf `accent`); sonst gilt
+die Demo-Palette. Keine echten Vereins-,
 Personen- oder Zugangsdaten in diese Dateien schreiben, solange sie
 im öffentlichen Repository liegen.
