@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import TeamsView from './TeamsView';
+import { LabView } from './features/lab/LabView';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 
 type Health = { status: string; app: string; tenant: string };
@@ -43,11 +44,12 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'plaetze' | 'teams' | 'verwaltung';
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'labor' | 'plaetze' | 'teams' | 'verwaltung';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'care.document' },
   { view: 'faelle', label: 'Fälle', icon: '🦔', permission: 'cases.view_assigned' },
+  { view: 'labor', label: 'Labor', icon: '🧪', permission: 'samples.view_pending' },
   { view: 'plaetze', label: 'Plätze', icon: '▦', permission: 'places.view_own' },
   { view: 'teams', label: 'Teams', icon: '👥', permission: 'teams.view_own' },
   { view: 'verwaltung', label: 'Verwaltung', icon: '⚙', permission: 'stations.view' },
@@ -97,7 +99,9 @@ function can(tenant: Tenant, permission?: string) {
     || (permission === 'cases.view_assigned' && tenant.permissions.includes('cases.view_all'))
     || (permission === 'teams.view_own' && tenant.permissions.includes('teams.view'))
     || (permission === 'care.document' && tenant.permissions.includes('cases.view_all'))
-    || (permission === 'places.view_own' && tenant.permissions.includes('places.view_all'));
+    || (permission === 'places.view_own' && tenant.permissions.includes('places.view_all'))
+    || (permission === 'samples.view_pending'
+      && (tenant.permissions.includes('samples.manage') || tenant.permissions.includes('samples.submit')));
 }
 
 type Place = {
@@ -1203,6 +1207,8 @@ export default function App() {
           : <section className="card empty"><h2>Fälle</h2>
             <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>}
       </>}
+      {activeView === 'labor' && <LabView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
+        canManage={can(tenant, 'samples.manage')} canSubmit={can(tenant, 'samples.submit')} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'verwaltung' && <>

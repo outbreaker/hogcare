@@ -22,7 +22,7 @@ assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
 // Bottom-Nav: lange Labels („Verwaltung“) dürfen nicht über die aktive
 // Hervorhebung ragen – Button darf schrumpfen, Schrift skaliert mit Viewport.
 assert.match(styles,/\.bottom-nav button\{flex:1 1 0;min-width:0;/);
-assert.match(styles,/font-size:clamp\(\.5rem,2\.6vw,\.72rem\);letter-spacing:-\.02em;white-space:nowrap;overflow:hidden/);
+assert.match(styles,/font-size:clamp\(\.45rem,2\.3vw,\.72rem\);letter-spacing:-\.02em;white-space:nowrap;overflow:hidden/);
 // Einladung: Token überlebt Reload per sessionStorage, nicht in der URL.
 assert.match(app,/sessionStorage\.getItem\(INVITE_STORAGE_KEY\)/);
 assert.match(app,/storeInvite\(inviteToken, inviteNeedsLogin\)/);
@@ -61,3 +61,44 @@ assert.match(styles,/\.purposes\{[^}]*min-width:0;max-width:100%\}/);
 assert.match(styles,/\.purpose-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 console.log('smoke ok');
 
+// Labor ist verdrahtet; Fallauswahl statt numerischer Fall-ID.
+assert.match(app,/import \{ LabView \} from '.\/features\/lab\/LabView'/);
+assert.match(app,/view: 'labor', label: 'Labor'/);
+assert.match(app,/canManage=\{can\(tenant, 'samples\.manage'\)\} canSubmit=\{can\(tenant, 'samples\.submit'\)\}/);
+const labView=readFileSync('src/features/lab/LabView.tsx','utf8');
+assert.match(labView,/api\/case-assignments\.php\?\$\{params\.toString\(\)\}/);
+assert.match(labView,/params\.set\('assignment', 'mine'\)/);
+assert.match(labView,/Nur die 200 neuesten Treffer/);
+assert.doesNotMatch(labView,/Fall-ID/);
+assert.match(labView,/Bitte Fall auswählen/);
+assert.match(labView,/function newIdempotencyKey\(\)/);
+assert.doesNotMatch(labView,/useRef\(crypto\.randomUUID\(\)\)/);
+// Naive API-Zeiten sind Europe/Berlin-Wandzeit und duerfen nicht als
+// Browser-lokale Zeit geparst werden (Copilot-Fund PR #96).
+assert.match(labView,/naive Europe\/Berlin-Wandzeiten/);
+assert.match(labView,/timeZone: naive \? 'UTC' : 'Europe\/Berlin'/);
+assert.match(labView,/generationRef = useRef\(0\)/);
+assert.match(labView,/if \(generation !== generationRef\.current\) return;/);
+assert.match(labView,/savingTokenRef\.current/);
+// Proben-Transition serialisiert mit Zuweisung/Abschluss: Fallzeile
+// wird vor der Probe gesperrt, Sichtbarkeit darunter neu bewertet.
+const labLib=readFileSync('public/api/lab-lib.php','utf8');
+assert.match(labLib,/hogcare_case_find\(\$db, \$tenantId, \(int\)\$caseId, true\)/);
+// Idempotency-Replay wird erst unter der Fallsperre gelesen, damit
+// eine parallele Uebergabe die Sichtbarkeit nicht veralten laesst.
+assert.match(labLib,/FROM cases WHERE tenant_id = \? AND id = \? LIMIT 1' \. \$lock\);[\s\S]*?\$existing = \$findReplay\(\);/);
+// Probenliste paginiert statt still abzuschneiden (Copilot PR #96).
+assert.match(labView,/hasMore: boolean/);
+assert.match(labView,/nextCursor: string \| null/);
+assert.match(labView,/params\.set\('cursor', cursor\)/);
+assert.doesNotMatch(labView,/offset/);
+assert.match(labView,/Weitere Proben laden/);
+// Nachladen ersetzt die Liste durch frische Seiten statt anzuhängen,
+// damit unsichtbar gewordene Proben (14-Tage-Fenster, Übergabe)
+// nicht mit Befund/Empfehlung stehen bleiben (Copilot PR #96).
+assert.match(labView,/async function loadMore\(\)/);
+assert.match(labView,/const fresh = new Map<number, LabSample>\(\)/);
+assert.doesNotMatch(labView,/previous\.samples\.map/);
+assert.match(labLib,/function hogcare_lab_page/);
+assert.match(labLib,/hogcare_lab_cursor_decode/);
+assert.doesNotMatch(labLib,/LIMIT 500| OFFSET /);

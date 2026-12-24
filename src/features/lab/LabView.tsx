@@ -1,0 +1,515 @@
+import { useEffect, useRef, useState } from 'react';
+
+/**
+ * Labor/Proben (Issues #19, #30), Strang C.
+ * In App.tsx als Labor-Ansicht verdrahtet. Das DTO ist finderfrei;
+ * diese Ansicht zeigt keine Finder-/Personendaten und keine
+ * Medikamenten-/Dosierungsangaben. Die Fallauswahl kommt aus der
+ * aktiven Fallliste (#97): Station sieht alle aktiven Faelle,
+ * Paeppler nur aktuell zugewiesene.
+ */
+export type LabSample = {
+  id: number;
+  labelCode: string;
+  caseId: number;
+  caseNumber: string;
+  stationId: number;
+  sex: string | null;
+  ageClass: string | null;
+  targetKind: 'station' | 'labor';
+  targetLabel: string;
+  sampleType: string;
+  sampleTypeLabel: string;
+  status: 'erstellt' | 'angenommen' | 'befundet' | 'abgelehnt' | 'storniert';
+  statusLabel: string;
+  collectedAt: string | null;
+  createdAt: string | null;
+  receivedAt: string | null;
+  findingAt: string | null;
+  finding: string | null;
+  recommendation: string | null;
+  rejectedAt: string | null;
+  rejectionReason: string | null;
+  labVisibleUntil: string | null;
+  canReceive: boolean;
+  canFinding: boolean;
+  canReject: boolean;
+  canCancel: boolean;
+};
+
+type CaseOption = {
+  id: number;
+  caseNumber: string;
+  phaseLabel: string | null;
+  stationName: string;
+  memberName: string | null;
+};
+
+type LabResponse = {
+  samples: LabSample[];
+  hasMore: boolean;
+  limit: number;
+  nextCursor: string | null;
+  targets: { key: string; label: string }[];
+  sampleTypes: { key: string; label: string }[];
+};
+
+function newIdempotencyKey(): string {
+  // Wie App.tsx: crypto.randomUUID fehlt in unsicheren Kontexten
+  // (z. B. LAN-Test per HTTP); Fallback statt App-Absturz.
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  if (typeof crypto !== 'undefined' && 'getRandomValues' in crypto) {
+    const bytes = (crypto as Crypto).getRandomValues(new Uint8Array(16));
+    return `key-${Array.from(bytes, (byte: number) => byte.toString(16).padStart(2, '0')).join('')}`;
+  }
+  return `key-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function formatDateTime(value: string | null): string {
+  if (!value) return '–';
+  // Die API liefert naive Europe/Berlin-Wandzeiten ohne Offset. Diese
+  // Komponenten duerfen nicht als Browser-lokale Zeit geparst werden,
+  // sonst verschiebt ein Geraet ausserhalb Deutschlands die Anzeige.
+  // Date.UTC + UTC-Formatierung erhaelt die Wandzeit exakt. Werte mit
+  // Offset/Z werden dagegen als Zeitpunkt in Berlin dargestellt.
+  const naive = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
+  const date = naive
+    ? new Date(Date.UTC(
+      Number(naive[1]), Number(naive[2]) - 1, Number(naive[3]),
+      Number(naive[4]), Number(naive[5]), Number(naive[6] ?? 0),
+    ))
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  // Ungueltige Komponenten wie 2026-02-31 wuerde Date.UTC normalisieren;
+  // dann lieber den Rohwert zeigen als ein erfundenes Datum.
+  if (naive && (
+    date.getUTCFullYear() !== Number(naive[1])
+    || date.getUTCMonth() !== Number(naive[2]) - 1
+    || date.getUTCDate() !== Number(naive[3])
+    || date.getUTCHours() !== Number(naive[4])
+    || date.getUTCMinutes() !== Number(naive[5])
+    || date.getUTCSeconds() !== Number(naive[6] ?? 0)
+  )) return value;
+  return date.toLocaleString('de-DE', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: naive ? 'UTC' : 'Europe/Berlin',
+  });
+}
+
+export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
+  tenantId: number;
+  csrfToken: string;
+  canManage: boolean;
+  canSubmit: boolean;
+}) {
+  const canCreate = canManage || canSubmit;
+  const [data, setData] = useState<LabResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [caseId, setCaseId] = useState('');
+  const [cases, setCases] = useState<CaseOption[]>([]);
+  const [casesLoading, setCasesLoading] = useState(false);
+  const [casesError, setCasesError] = useState('');
+  const [caseSearch, setCaseSearch] = useState('');
+  const [targetKind, setTargetKind] = useState('labor');
+  const [sampleType, setSampleType] = useState('kot');
+  const [collectedAt, setCollectedAt] = useState('');
+  const [findingFor, setFindingFor] = useState<number | null>(null);
+  const [finding, setFinding] = useState('');
+  const [recommendation, setRecommendation] = useState('');
+  const [rejectFor, setRejectFor] = useState<number | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [cancelFor, setCancelFor] = useState<number | null>(null);
+  // Idempotency-Key bleibt ueber einen fehlgeschlagenen Versuch hinweg
+  // stabil (Retry = Replay statt Doppel-Probe); erst Erfolg oder eine
+  // Aenderung der Anlage-Felder erzeugt einen neuen Key.
+  const createKey = useRef(newIdempotencyKey());
+  const generationRef = useRef(0);
+  // Synchroner Doppel-Submit-Guard: Der saving-State greift erst
+  // nach dem Re-Render, ein Doppelklick kaeme sonst doppelt durch
+  // und der zweite 409 wuerde die Erfolgsmeldung ueberschreiben.
+  const savingTokenRef = useRef(0);
+  const saveSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
+  const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
+
+  async function fetchPage(cursor: string | null): Promise<LabResponse> {
+    const params = new URLSearchParams({ tenantId: String(tenantId), limit: '100' });
+    // Stabiler Keyset-Cursor statt Offset: Statuswechsel zwischen
+    // zwei Requests koennen keine Probe ueberspringen lassen.
+    if (cursor) params.set('cursor', cursor);
+    const response = await fetch(`api/lab.php?${params.toString()}`);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || 'Proben konnten nicht geladen werden.');
+    return body as LabResponse;
+  }
+
+  async function load(generation = generationRef.current) {
+    // Nur die juengste Ladeanfrage darf den State setzen, sonst
+    // koennte ein spaetes Nachladen einen frischen Reload (z. B.
+    // nach einer Aktion) mit aelteren Seiten ueberschreiben.
+    const seq = ++loadSeqRef.current;
+    setLoading(true);
+    setError('');
+    try {
+      const page = await fetchPage(null);
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
+      setData(page);
+    } catch (loadError) {
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
+      // Fail-closed: keine veralteten Befunde stehen lassen, wenn
+      // die aktuelle Sichtbarkeit nicht bestaetigt werden kann.
+      setData(null);
+      setError(loadError instanceof Error ? loadError.message : 'Proben konnten nicht geladen werden.');
+    } finally {
+      if (generation === generationRef.current && seq === loadSeqRef.current) setLoading(false);
+    }
+  }
+
+  async function loadMore() {
+    if (!data?.hasMore || loading || saving) return;
+    const generation = generationRef.current;
+    const seq = ++loadSeqRef.current;
+    // Nicht an die alte Liste anhaengen: Eine Probe kann seit dem
+    // ersten Laden unsichtbar geworden sein (14-Tage-Fenster abgelaufen,
+    // Uebergabe/Entfernung). Deshalb ab der ersten Seite frisch laden
+    // und die Liste vollstaendig ersetzen, bis mindestens eine Seite
+    // mehr als bisher vorliegt oder keine weitere Seite existiert.
+    const target = data.samples.length + data.limit;
+    setLoading(true);
+    setError('');
+    try {
+      const fresh = new Map<number, LabSample>();
+      const seenCursors = new Set<string>();
+      let cursor: string | null = null;
+      let page: LabResponse;
+      do {
+        page = await fetchPage(cursor);
+        if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
+        for (const sample of page.samples) fresh.set(sample.id, sample);
+        cursor = page.nextCursor;
+        if (cursor) {
+          if (seenCursors.has(cursor)) throw new Error('Proben konnten nicht geladen werden.');
+          seenCursors.add(cursor);
+        }
+      } while (cursor && fresh.size < target);
+      const samples = [...fresh.values()];
+      setData({ ...page, samples, hasMore: cursor !== null, nextCursor: cursor });
+      // Offene Formulare zu inzwischen unsichtbaren Proben schliessen.
+      if (findingFor !== null && !fresh.has(findingFor)) { setFindingFor(null); setFinding(''); setRecommendation(''); }
+      if (rejectFor !== null && !fresh.has(rejectFor)) { setRejectFor(null); setRejectReason(''); }
+      if (cancelFor !== null && !fresh.has(cancelFor)) setCancelFor(null);
+    } catch (loadError) {
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
+      setData(null);
+      setFindingFor(null); setRejectFor(null); setCancelFor(null);
+      setError(loadError instanceof Error ? loadError.message : 'Proben konnten nicht geladen werden.');
+    } finally {
+      if (generation === generationRef.current && seq === loadSeqRef.current) setLoading(false);
+    }
+  }
+
+  async function loadCases(generation: number, search = '') {
+    if (!canCreate) return;
+    setCasesLoading(true);
+    setCasesError('');
+    try {
+      const params = new URLSearchParams({
+        tenantId: String(tenantId), status: 'aktiv', limit: '200',
+      });
+      // Submit-only darf nur eigene Fälle sehen, auch wenn eine
+      // Zusatzrolle (z. B. Tierarzt) cases.view_all verleiht.
+      if (!canManage) params.set('assignment', 'mine');
+      if (search.trim()) params.set('search', search.trim());
+      const response = await fetch(`api/case-assignments.php?${params.toString()}`);
+      const body = await response.json().catch(() => ({}));
+      if (generation !== generationRef.current) return;
+      if (!response.ok) throw new Error(body.error || 'Fälle konnten nicht geladen werden.');
+      setCases(Array.isArray(body.cases) ? body.cases as CaseOption[] : []);
+    } catch (loadError) {
+      if (generation !== generationRef.current) return;
+      setCases([]);
+      setCasesError(loadError instanceof Error ? loadError.message : 'Fälle konnten nicht geladen werden.');
+    } finally {
+      if (generation === generationRef.current) setCasesLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const generation = ++generationRef.current;
+    setData(null);
+    setCases([]); setCaseId(''); setCaseSearch('');
+    setTargetKind(canManage ? 'labor' : 'station');
+    setFindingFor(null); setRejectFor(null); setCancelFor(null);
+    setFinding(''); setRecommendation(''); setRejectReason('');
+    setError(''); setNotice(''); setSaving(false);
+    savingTokenRef.current = 0;
+    renewCreateKey();
+    void load(generation);
+    void loadCases(generation);
+    return () => { generationRef.current += 1; };
+  }, [tenantId, canManage, canSubmit]);
+
+  async function post(payload: Record<string, unknown>, success: string): Promise<Record<string, any> | null> {
+    if (savingTokenRef.current !== 0) return null;
+    const saveToken = ++saveSeqRef.current;
+    savingTokenRef.current = saveToken;
+    const generation = generationRef.current;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('api/lab.php', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-HogCare-Request': '1',
+          'X-CSRF-Token': csrfToken,
+        },
+        body: JSON.stringify({ tenantId, ...payload }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (generation !== generationRef.current) return null;
+      if (!response.ok) throw new Error(body.error || 'Die Änderung konnte nicht gespeichert werden.');
+      setNotice(success);
+      setFindingFor(null);
+      setRejectFor(null);
+      setCancelFor(null);
+      setFinding('');
+      setRecommendation('');
+      setRejectReason('');
+      await load(generation);
+      return generation === generationRef.current ? body : null;
+    } catch (postError) {
+if (generation !== generationRef.current) return null;
+      setError(postError instanceof Error ? postError.message : 'Die Änderung konnte nicht gespeichert werden.');
+      return null;
+    } finally {
+      // Nur den eigenen Token loesen: Nach Tenantwechsel darf ein
+      // spaetes finally keinen neuen Speichervorgang freigeben.
+      if (savingTokenRef.current === saveToken) savingTokenRef.current = 0;
+      if (generation === generationRef.current) setSaving(false);
+    }
+  }
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    const result = await post({
+      action: 'create',
+      caseId: Number(caseId),
+      targetKind,
+      sampleType,
+      collectedAt: collectedAt || null,
+      idempotencyKey: createKey.current,
+    }, 'Probe angelegt.');
+    if (result) {
+      const labelCode = result.sample?.labelCode;
+      if (typeof labelCode === 'string' && labelCode) {
+        setNotice(`Probe ${labelCode} angelegt. Bitte mit dieser Beschriftung versehen.`);
+      }
+      renewCreateKey();
+      setCaseId('');
+      setCollectedAt('');
+    }
+  }
+
+  if (loading && !data) return <section className="card"><p>Proben werden geladen …</p></section>;
+
+  return (
+    <section>
+      <h2>Labor und Proben</h2>
+      <p className="muted">
+        Ausstehende Proben mit Ziel Station oder Labor. Nach einem Befund bleibt die Probe
+        für das Labor noch 14 Tage lesbar.
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p className="ok" role="status">{notice}</p>}
+
+      {canCreate && (
+        <form className="card form-grid" onSubmit={create}>
+          <h3>Probe anlegen</h3>
+          <label>
+            Fall suchen (Fallnummer, Person oder Platz)
+            <input value={caseSearch} placeholder="Suche eingeben und „Fälle suchen“ wählen"
+              onChange={event => setCaseSearch(event.target.value)} />
+          </label>
+          <button type="button" className="ghost" disabled={casesLoading}
+            onClick={() => { setCaseId(''); renewCreateKey(); void loadCases(generationRef.current, caseSearch); }}>
+            Fälle suchen
+          </button>
+          <label>
+            Fall
+            <select required value={caseId} disabled={casesLoading || cases.length === 0}
+              onChange={event => { setCaseId(event.target.value); renewCreateKey(); }}>
+              <option value="">
+                {casesLoading ? 'Fälle werden geladen …'
+                  : cases.length === 0 ? 'Kein aktiver Fall verfügbar' : 'Bitte Fall auswählen'}
+              </option>
+              {cases.map(caseOption => (
+                <option key={caseOption.id} value={caseOption.id}>
+                  {caseOption.caseNumber}
+                  {caseOption.phaseLabel ? ` · ${caseOption.phaseLabel}` : ''}
+                  {caseOption.memberName ? ` · ${caseOption.memberName}` : ''}
+                  {` · ${caseOption.stationName}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {casesError && <p className="error" role="alert">{casesError}</p>}
+          {cases.length === 200 && (
+            <p className="muted">Nur die 200 neuesten Treffer werden angezeigt. Bitte die Suche eingrenzen.</p>
+          )}
+          {!casesLoading && !casesError && cases.length === 0 && (
+            <p className="muted">
+              {canManage
+                ? 'Es gibt derzeit keinen aktiven Fall für eine Probe.'
+                : 'Ihnen ist derzeit kein aktiver Fall zugewiesen.'}
+            </p>
+          )}
+          <label>
+            Ziel
+            <select value={targetKind} disabled={!canManage}
+              onChange={event => { setTargetKind(event.target.value); renewCreateKey(); }}>
+              {(data?.targets ?? []).filter(target => canManage || target.key === 'station').map(target => (
+                <option key={target.key} value={target.key}>{target.label}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Probenart
+            <select value={sampleType} onChange={event => { setSampleType(event.target.value); renewCreateKey(); }}>
+              {(data?.sampleTypes ?? []).map(type => (
+                <option key={type.key} value={type.key}>{type.label}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Entnommen am (optional)
+            <input type="datetime-local" value={collectedAt}
+              onChange={event => { setCollectedAt(event.target.value); renewCreateKey(); }} />
+          </label>
+          <button type="submit" disabled={saving || casesLoading || !caseId}>Probe anlegen</button>
+        </form>
+      )}
+
+      {(data?.samples.length ?? 0) === 0 && (
+        <div className="card empty"><p>Keine Proben sichtbar.</p></div>
+      )}
+      <div className="cards">
+        {(data?.samples ?? []).map(sample => (
+          <article className="card" key={sample.id}>
+            <p className="eyebrow">{sample.caseNumber}</p>
+            <h3>{sample.labelCode}</h3>
+            <p>
+              <span className="badge">{sample.sampleTypeLabel}</span>{' '}
+              <span className="badge">Ziel: {sample.targetLabel}</span>{' '}
+              <span className="badge">{sample.statusLabel}</span>
+            </p>
+            <p className="muted">
+              Entnommen: {formatDateTime(sample.collectedAt)} · Angenommen: {formatDateTime(sample.receivedAt)}
+              {sample.sex && <> · Geschlecht: {sample.sex}</>}
+              {sample.ageClass && <> · Alter: {sample.ageClass}</>}
+            </p>
+            {sample.finding && (
+              <p style={{ whiteSpace: 'pre-wrap' }}><strong>Befund</strong> ({formatDateTime(sample.findingAt)}): {sample.finding}</p>
+            )}
+            {sample.recommendation && <p style={{ whiteSpace: 'pre-wrap' }}><strong>Empfehlung:</strong> {sample.recommendation}</p>}
+            {sample.rejectionReason && (
+              <p style={{ whiteSpace: 'pre-wrap' }}><strong>Abgelehnt</strong> ({formatDateTime(sample.rejectedAt)}): {sample.rejectionReason}</p>
+            )}
+            {sample.labVisibleUntil && (
+              <p className="muted">Für das Labor lesbar bis {formatDateTime(sample.labVisibleUntil)}.</p>
+            )}
+
+            <div className="place-actions">
+              {sample.canReceive && (
+                <button type="button" disabled={saving}
+                  onClick={() => void post({ action: 'receive', sampleId: sample.id }, 'Probe angenommen.')}>
+                  Annahme bestätigen
+                </button>
+              )}
+              {sample.canFinding && (
+                <button type="button" className="ghost" disabled={saving}
+                  onClick={() => { setFindingFor(sample.id); setRejectFor(null); setFinding(''); setRecommendation(''); }}>
+                  Befund eintragen
+                </button>
+              )}
+              {sample.canReject && (
+                <button type="button" className="ghost" disabled={saving}
+                  onClick={() => { setRejectFor(sample.id); setFindingFor(null); setRejectReason(''); }}>
+                  Probe ablehnen
+                </button>
+              )}
+              {sample.canCancel && cancelFor !== sample.id && (
+                <button type="button" className="ghost" disabled={saving}
+                  onClick={() => setCancelFor(sample.id)}>
+                  Stornieren
+                </button>
+              )}
+            </div>
+
+            {cancelFor === sample.id && (
+              <div className="confirm-actions">
+                <p>Probe {sample.labelCode} wirklich stornieren?</p>
+                <button type="button" disabled={saving}
+                  onClick={() => void post({ action: 'cancel', sampleId: sample.id }, 'Probe storniert.')}>
+                  Ja, stornieren
+                </button>
+                <button type="button" className="ghost" onClick={() => setCancelFor(null)}>Abbrechen</button>
+              </div>
+            )}
+
+            {findingFor === sample.id && (
+              <form className="form-grid" onSubmit={event => {
+                event.preventDefault();
+                void post({ action: 'finding', sampleId: sample.id, finding, recommendation },
+                  'Befund gespeichert.');
+              }}>
+                <label>
+                  Befund
+                  <textarea required maxLength={4000} value={finding}
+                    onChange={event => setFinding(event.target.value)} />
+                </label>
+                <label>
+                  Empfehlung (optional, ohne Medikamenten- oder Dosierungsangaben)
+                  <textarea maxLength={2000} value={recommendation}
+                    onChange={event => setRecommendation(event.target.value)} />
+                </label>
+                <button type="submit" disabled={saving}>Befund speichern</button>
+              </form>
+            )}
+
+            {rejectFor === sample.id && (
+              <form className="form-grid" onSubmit={event => {
+                event.preventDefault();
+                void post({ action: 'reject', sampleId: sample.id, reason: rejectReason },
+                  'Probe abgelehnt. Die Station sieht den Grund.');
+              }}>
+                <label>
+                  Ablehnungsgrund (z. B. Probe ungenügend oder ausgelaufen)
+                  <textarea required maxLength={1000} value={rejectReason}
+                    onChange={event => setRejectReason(event.target.value)} />
+                </label>
+                <button type="submit" disabled={saving}>Ablehnung speichern</button>
+              </form>
+            )}
+          </article>
+        ))}
+      </div>
+      {data?.hasMore && (
+        <p>
+          <button type="button" className="ghost" disabled={loading || saving}
+            onClick={() => void loadMore()}>
+            Weitere Proben laden
+          </button>{' '}
+          <span className="muted">
+            Es gibt weitere (ältere) Proben; offene Proben stehen immer oben.
+          </span>
+        </p>
+      )}
+    </section>
+  );
+}
