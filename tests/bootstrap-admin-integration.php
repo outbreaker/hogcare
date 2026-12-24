@@ -14,8 +14,9 @@ $db = new PDO(
     getenv('DB_PASSWORD'),
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
 );
-// CI hat Migrationen und Demo-Seed zweimal ausgeführt: genau die sechs
-// fiktiven Demo-Personen ohne Passwort und ohne Admin-Rolle, keine
+// CI hat Migrationen und Demo-Seed zweimal ausgeführt: genau die acht
+// fiktiven Demo-Personen (sechs Fachrollen, Mehrfachrolle, inaktiv)
+// ohne Passwort und ohne Admin-Rolle, keine
 // Duplikate, keine fremden Nutzer (Issue #12).
 $demoCounts = [
     'users' => "SELECT COUNT(*) FROM users WHERE email LIKE 'demo-%@example.invalid'",
@@ -27,11 +28,16 @@ $demoCounts = [
     'admin_roles' => "SELECT COUNT(*) FROM membership_roles mr JOIN tenant_memberships m ON m.id = mr.membership_id JOIN users u ON u.id = m.user_id WHERE u.email LIKE 'demo-%@example.invalid' AND mr.role_key = 'admin'",
     'teams' => "SELECT COUNT(*) FROM teams te JOIN tenants t ON t.id = te.tenant_id WHERE t.slug = 'demo-ev' AND te.name LIKE 'Demo-Team %'",
     'team_members' => "SELECT COUNT(*) FROM team_members tm JOIN tenants t ON t.id = tm.tenant_id WHERE t.slug = 'demo-ev'",
+    'places' => "SELECT COUNT(*) FROM places p JOIN tenants t ON t.id = p.tenant_id WHERE t.slug = 'demo-ev' AND p.name LIKE 'Demo-Platz %'",
+    'place_purposes' => "SELECT COUNT(*) FROM place_purposes pp JOIN tenants t ON t.id = pp.tenant_id WHERE t.slug = 'demo-ev'",
+    'cases' => "SELECT COUNT(*) FROM cases c JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key LIKE 'demo-case-%'",
+    'finder_details' => "SELECT COUNT(*) FROM case_finder_details f JOIN cases c ON c.id = f.case_id JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key LIKE 'demo-case-%'",
 ];
 $expectedDemoCounts = [
-    'users' => 6, 'users_with_password' => 0, 'all_users' => 6,
-    'stations' => 2, 'memberships' => 6, 'roles' => 6,
+    'users' => 8, 'users_with_password' => 0, 'all_users' => 8,
+    'stations' => 2, 'memberships' => 7, 'roles' => 9,
     'admin_roles' => 0, 'teams' => 2, 'team_members' => 5,
+    'places' => 3, 'place_purposes' => 5, 'cases' => 3, 'finder_details' => 3,
 ];
 foreach ($demoCounts as $key => $sql) {
     if ((int)$db->query($sql)->fetchColumn() !== $expectedDemoCounts[$key]) {
@@ -65,17 +71,20 @@ foreach ($db->query(
      JOIN tenants t ON t.id = m.tenant_id
      JOIN users u ON u.id = m.user_id
      WHERE t.slug = 'demo-ev' AND u.email LIKE 'demo-%@example.invalid'
-     ORDER BY u.email"
+     ORDER BY u.email, mr.role_key"
 ) as $row) {
-    $demoRoles[$row['email']] = [$row['membership_role'], $row['role_key']];
+    $demoRoles[$row['email']][0] = $row['membership_role'];
+    $demoRoles[$row['email']][1][] = $row['role_key'];
 }
 if ($demoRoles !== [
-    'demo-aussen@example.invalid' => ['aussenpaeppler', 'aussenpaeppler'],
-    'demo-innen@example.invalid' => ['innenpaeppler', 'innenpaeppler'],
-    'demo-labor@example.invalid' => ['labor', 'labor'],
-    'demo-leitung@example.invalid' => ['stationsleitung', 'stationsleitung'],
-    'demo-station@example.invalid' => ['stationspersonal', 'stationspersonal'],
-    'demo-tierarzt@example.invalid' => ['tierarzt', 'tierarzt'],
+    'demo-aussen@example.invalid' => ['aussenpaeppler', ['aussenpaeppler']],
+    'demo-inaktiv@example.invalid' => ['stationspersonal', ['stationspersonal']],
+    'demo-innen@example.invalid' => ['innenpaeppler', ['innenpaeppler']],
+    'demo-labor@example.invalid' => ['labor', ['labor']],
+    'demo-leitung@example.invalid' => ['stationsleitung', ['stationsleitung']],
+    'demo-multi@example.invalid' => ['innenpaeppler', ['innenpaeppler', 'labor']],
+    'demo-station@example.invalid' => ['stationspersonal', ['stationspersonal']],
+    'demo-tierarzt@example.invalid' => ['tierarzt', ['tierarzt']],
 ]) {
     fwrite(STDERR, "Demo-Seed: Rollen falsch zugeordnet.\n");
     exit(1);
@@ -101,6 +110,104 @@ if ($demoTeamMembers !== [
 ] || isset($demoTeamMembers['demo-tierarzt@example.invalid'])) {
     fwrite(STDERR, "Demo-Seed: Team-Mitgliedschaften falsch zugeordnet.\n");
     exit(1);
+}
+
+// Offboarding- und Finder-Reset wirksam prüfen (Copilot-Fund PR #94):
+// Zwischen zwei Seed-Läufen die inaktive Demo-Person reaktivieren,
+// eine aktive Sitzung anlegen und Finder-Daten manuell verändern.
+// Der erneute Seed muss Konto/Mitgliedschaft wieder deaktivieren,
+// die Sitzung widerrufen und alle Finder-Felder zurücksetzen.
+$inactiveId = (int)$db->query(
+    "SELECT id FROM users WHERE email = 'demo-inaktiv@example.invalid'"
+)->fetchColumn();
+if ($inactiveId <= 0) {
+    fwrite(STDERR, "Demo-Seed: inaktive Demo-Person fehlt.\n");
+    exit(1);
+}
+$db->prepare('UPDATE users SET is_active = 1 WHERE id = ?')->execute([$inactiveId]);
+$db->prepare(
+    "UPDATE tenant_memberships m JOIN tenants t ON t.id = m.tenant_id
+     SET m.is_active = 1 WHERE t.slug = 'demo-ev' AND m.user_id = ?"
+)->execute([$inactiveId]);
+$sessionTokenHash = hash('sha256', 'demo-inaktiv-ci-session');
+$db->prepare(
+    'INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at)
+     VALUES (?, ?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 1 DAY), CURRENT_TIMESTAMP)'
+)->execute([$inactiveId, $sessionTokenHash, hash('sha256', 'demo-inaktiv-ci-csrf')]);
+$finderMutation = $db->prepare(
+    "UPDATE case_finder_details f
+     JOIN cases c ON c.id = f.case_id
+     JOIN tenants t ON t.id = c.tenant_id
+     SET f.finder_name = 'Manuell Geaendert', f.find_location = 'Manueller Ort',
+         f.finder_contact = 'manuell@example.invalid', f.delivered_by = 'Manuell'
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901'"
+);
+$finderMutation->execute();
+if ($finderMutation->rowCount() !== 1) {
+    fwrite(STDERR, "Demo-Seed: Finder-Mutation für Reset-Test fehlgeschlagen.\n");
+    exit(1);
+}
+$seedFile = fopen(__DIR__ . '/../database/seed-demo.sql', 'r');
+if ($seedFile === false) {
+    fwrite(STDERR, "Demo-Seed: Seed-Datei nicht lesbar.\n");
+    exit(1);
+}
+$seedProcess = proc_open(
+    ['mysql', '-h127.0.0.1', '-u' . getenv('DB_USER'), 'hogcare_demo'],
+    [$seedFile, ['pipe', 'w'], ['pipe', 'w']],
+    $seedPipes,
+    __DIR__ . '/..',
+    array_merge(getenv(), ['MYSQL_PWD' => getenv('DB_PASSWORD')])
+);
+if (!is_resource($seedProcess)) {
+    fwrite(STDERR, "Demo-Seed: erneuter Seed-Lauf konnte nicht starten.\n");
+    exit(1);
+}
+$seedStdout = stream_get_contents($seedPipes[1]);
+$seedStderr = stream_get_contents($seedPipes[2]);
+fclose($seedPipes[1]);
+fclose($seedPipes[2]);
+$seedExitCode = proc_close($seedProcess);
+fclose($seedFile);
+if ($seedExitCode !== 0 || $seedStdout !== '' || $seedStderr !== '') {
+    fwrite(STDERR, "Demo-Seed: erneuter Seed-Lauf fehlgeschlagen.\n");
+    exit(1);
+}
+$offboarding = $db->prepare(
+    "SELECT u.is_active, m.is_active AS membership_active, sess.revoked_at
+     FROM users u
+     JOIN tenant_memberships m ON m.user_id = u.id
+     JOIN tenants t ON t.id = m.tenant_id
+     JOIN auth_sessions sess ON sess.user_id = u.id AND sess.token_hash = ?
+     WHERE t.slug = 'demo-ev' AND u.id = ?"
+);
+$offboarding->execute([$sessionTokenHash, $inactiveId]);
+$offboardingRow = $offboarding->fetch();
+if ($offboardingRow === false || (int)$offboardingRow['is_active'] !== 0
+    || (int)$offboardingRow['membership_active'] !== 0
+    || $offboardingRow['revoked_at'] === null) {
+    fwrite(STDERR, "Demo-Seed: Offboarding/Sitzungs-Widerruf nicht wirksam.\n");
+    exit(1);
+}
+$finderRow = $db->query(
+    "SELECT f.finder_name, f.find_location, f.finder_contact, f.delivered_by
+     FROM case_finder_details f
+     JOIN cases c ON c.id = f.case_id
+     JOIN tenants t ON t.id = c.tenant_id
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901'"
+)->fetch();
+if ($finderRow !== [
+    'finder_name' => 'Demo Finder', 'find_location' => 'Demo-Fundort',
+    'finder_contact' => null, 'delivered_by' => null,
+]) {
+    fwrite(STDERR, "Demo-Seed: Finder-Daten nicht vollständig zurückgesetzt.\n");
+    exit(1);
+}
+foreach ($demoCounts as $key => $sql) {
+    if ((int)$db->query($sql)->fetchColumn() !== $expectedDemoCounts[$key]) {
+        fwrite(STDERR, "Demo-Seed ist nach Reset-Test nicht idempotent: $key\n");
+        exit(1);
+    }
 }
 
 $email = 'bootstrap-ci@example.invalid';
@@ -161,7 +268,7 @@ if (runBootstrap($env) !== 'Admin already exists, nothing changed') {
     throw new RuntimeException('Bootstrap-Integrationstest: vorhandener Admin nicht übersprungen.');
 }
 $query->execute([$email]);
-if ($query->fetchAll() !== $rows || (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn() !== 7) {
+if ($query->fetchAll() !== $rows || (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn() !== 9) {
     throw new RuntimeException('Bootstrap-Integrationstest: vorhandener Admin wurde verändert.');
 }
 echo "bootstrap admin integration ok\n";
