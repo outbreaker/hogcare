@@ -153,7 +153,7 @@ assertTrue((int)$b->query('SELECT COUNT(*) FROM stations')->fetchColumn() === 1,
 // Abgelaufene und idle Sessions werden abgelehnt, eine deaktivierte
 // Mitgliedschaft entfernt den Verein sofort aus der Session.
 $db->exec("INSERT INTO tenants VALUES (2, 'anderer-ev', 'Anderer e.V.')");
-$db->exec("INSERT INTO stations VALUES (2, 2, 'andere-station', 'Andere-Station', 'ANDERE')");
+$db->exec("INSERT INTO stations VALUES (2, 2, 'andere-station', 'Andere-Station', 'ANDERE', 1)");
 $db->exec("INSERT INTO teams VALUES (2, 2, 'Fremdes-Team', 1)");
 // Fehlerhafte Alt-Verknuepfung ueber Vereinsgrenzen darf nicht in der
 // Payload des eigenen Vereins auftauchen.

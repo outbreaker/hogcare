@@ -37,7 +37,15 @@ $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1),(2,1,2,'memb
 $db->exec("INSERT INTO membership_roles VALUES (1,'admin'),(2,'stationsleitung'),(3,'stationspersonal'),(4,'admin')");
 $db->exec("INSERT INTO stations (id, tenant_id, slug, name, code, is_active) VALUES (1,1,'demo-station','Demo-Station','DEMO',1),(2,2,'fremd-station','Fremd-Station','FREMD',1)");
 
-// Rechte: nur Admin des eigenen Vereins darf verwalten.
+// Rechte: Lesen (GET) mit stations.view fuer Admin, Stationsleitung
+// und Stationspersonal; Verwalten nur Admin des eigenen Vereins.
+$stationsEndpoint = file_get_contents(__DIR__ . '/../public/api/stations.php');
+assertTrue(str_contains($stationsEndpoint, "\$requiredPermission = \$method === 'GET' ? 'stations.view' : 'stations.admin';"), 'GET gated by stations.view, mutations by stations.admin');
+assertTrue(hogcare_can($db, 1, 1, 'stations.view'), 'admin can view stations');
+assertTrue(hogcare_can($db, 2, 1, 'stations.view'), 'leitung can view stations read-only');
+assertTrue(hogcare_can($db, 3, 1, 'stations.view'), 'personal can view stations read-only');
+assertTrue(!hogcare_can($db, 1, 2, 'stations.view'), 'admin cross-tenant cannot view');
+assertTrue(!hogcare_can($db, 4, 1, 'stations.view'), 'foreign admin cannot view');
 assertTrue(hogcare_can($db, 1, 1, 'stations.admin'), 'admin can manage stations');
 assertTrue(!hogcare_can($db, 2, 1, 'stations.admin'), 'leitung cannot manage stations');
 assertTrue(!hogcare_can($db, 3, 1, 'stations.admin'), 'personal cannot manage stations');

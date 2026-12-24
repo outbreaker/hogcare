@@ -5,8 +5,9 @@ require_once __DIR__ . '/stations-lib.php';
 
 /**
  * Stationen eines Vereins verwalten (Issue #15).
- * Nur Admin-Rolle des jeweiligen Vereins (stations.admin);
- * Stationsleitung/-personal sehen Stationen nur lesend in der Shell.
+ * Lesen (GET) mit stations.view (Admin, Stationsleitung,
+ * Stationspersonal); Anlegen/Bearbeiten/Deaktivieren nur mit
+ * stations.admin (Admin-Rolle des jeweiligen Vereins).
  * Fremder Verein und fremde Station: 404, keine Existenzinfo.
  * Vereinsname wird nur lesend mitgegeben; Branding/Stammdaten
  * folgen getrennt (#37), damit hier nichts kollidiert.
@@ -35,7 +36,7 @@ if (!is_int($tenantId) || $tenantId < 1) {
 }
 
 // Mitgliedschaft entscheidet zwischen 404 (kein Mitglied / fremder
-// Verein) und 403 (Mitglied ohne Admin-Rolle).
+// Verein) und 403 (Mitglied ohne die nötige Berechtigung).
 $stmt = $db->prepare(
     'SELECT t.id, t.name FROM tenant_memberships m
      JOIN tenants t ON t.id = m.tenant_id
@@ -47,8 +48,12 @@ $tenant = $stmt->fetch();
 if (!$tenant) {
     hogcare_respond(['error' => 'Verein nicht gefunden.', 'code' => 'tenant_not_found'], 404);
 }
-if (!hogcare_can($db, $userId, $tenantId, 'stations.admin')) {
-    hogcare_respond([
+$requiredPermission = $method === 'GET' ? 'stations.view' : 'stations.admin';
+if (!hogcare_can($db, $userId, $tenantId, $requiredPermission)) {
+    hogcare_respond($method === 'GET' ? [
+        'error' => 'Stationen ansehen dürfen nur Admin, Stationsleitung und Stationspersonal dieses Vereins.',
+        'code' => 'stations_view_required',
+    ] : [
         'error' => 'Stationen verwalten darf nur ein Admin dieses Vereins.',
         'code' => 'stations_admin_required',
     ], 403);
