@@ -28,8 +28,12 @@ $logout = file_get_contents(__DIR__ . '/../public/api/logout.php');
 assertTrue(str_contains($login, 'hogcare_complete_login'), 'login uses audited transaction helper');
 assertTrue(str_contains($logout, 'hogcare_logout_session'), 'logout uses audited helper');
 assertTrue(str_contains($m010, 'LOCK TABLES audit_events WRITE') && str_contains($m010, 'UNLOCK TABLES'), '010 locks writes during trigger gap');
+assertTrue(str_contains($m, 'LOCK TABLES audit_events WRITE') && str_contains($m, 'UNLOCK TABLES'), '008 locks writes during trigger gap');
+assertTrue(strpos($m, 'LOCK TABLES audit_events WRITE') < strpos($m, 'DROP TRIGGER IF EXISTS trg_audit_events_no_update'), '008 locks before dropping triggers');
 $runner = file_get_contents(__DIR__ . '/../database/migrate.php');
 assertTrue(str_contains($runner, 'information_schema.TRIGGERS') && str_contains($runner, 'trg_audit_events_no_update'), 'runner restores missing audit triggers fail-closed');
+assertTrue(str_contains($runner, 'EVENT_OBJECT_TABLE') && str_contains($runner, 'CRITICAL: append-only audit triggers could not be restored'), 'runner verifies triggers on audit_events and surfaces unrecoverable restore');
+assertTrue(str_contains($runner, 'exit($auditRecoveryFailed ? 2 : 1)'), 'runner blocks deployment with exit 2 when restore fails');
 
 // Bereinigung: Secrets/PII/Freitext fallen raus, Codes/Zahlen bleiben.
 $clean = hogcare_audit_sanitize_metadata([
@@ -144,9 +148,11 @@ if (getenv('GITHUB_ACTIONS') === 'true') {
         mkdir($migDir . '/migrations', 0777, true);
         file_put_contents($migDir . '/migrations/001_audit.sql', "CREATE TABLE IF NOT EXISTS audit_events (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, action VARCHAR(80) NULL) ENGINE=InnoDB;\nDROP TRIGGER IF EXISTS trg_audit_events_no_update;\nCREATE TRIGGER trg_audit_events_no_update BEFORE UPDATE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';\nDROP TRIGGER IF EXISTS trg_audit_events_no_delete;\nCREATE TRIGGER trg_audit_events_no_delete BEFORE DELETE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';\n");
         $runMigrate = static function () use ($migDir): int {
-            $cmd = 'DB_HOST=127.0.0.1 DB_DATABASE=hogcare_audit_test DB_USER=root DB_PASSWORD=root HOGCARE_MIGRATIONS_DIR=' . escapeshellarg($migDir . '/migrations')
+            $cmd = 'DB_HOST=127.0.0.1 DB_DATABASE=hogcare_audit_test DB_USER=root DB_PASSWORD=root HOGCARE_AUDIT_RECOVERY_DELAY_MS=10 HOGCARE_MIGRATIONS_DIR=' . escapeshellarg($migDir . '/migrations')
                 . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../database/migrate.php') . ' 2>&1';
+            $out = [];
             exec($cmd, $out, $code);
+            $GLOBALS['hogcare_migrate_out'] = implode("\n", $out);
             return $code;
         };
         assertTrue($runMigrate() === 0, 'audit recovery setup migration applies');
@@ -157,8 +163,21 @@ if (getenv('GITHUB_ACTIONS') === 'true') {
         $rejected = false;
         try { $my->exec("UPDATE audit_events SET action = 'x' WHERE id = $aid"); } catch (PDOException) { $rejected = true; }
         assertTrue($rejected, 'audit_events still append-only after failed migration');
-        unlink($migDir . '/migrations/001_audit.sql');
+        // Unheilbarer Fall: audit_events ist nur eine View, CREATE
+        // TRIGGER scheitert dauerhaft (die echten Trigger haengen an
+        // der umbenannten Tabelle und duerfen nicht zaehlen). Der
+        // Runner darf das nicht still schlucken, sondern muss mit
+        // CRITICAL + Exit 2 das Deployment blockieren.
         unlink($migDir . '/migrations/002_failing.sql');
+        file_put_contents($migDir . '/migrations/003_failing.sql', "SELECT * FROM hogcare_missing_table_xyz;\n");
+        $my->exec('RENAME TABLE audit_events TO audit_events_bak');
+        $my->exec('CREATE VIEW audit_events AS SELECT * FROM audit_events_bak');
+        assertTrue($runMigrate() === 2, 'unrecoverable trigger restore exits 2');
+        assertTrue(str_contains((string)($GLOBALS['hogcare_migrate_out'] ?? ''), 'CRITICAL: append-only audit triggers could not be restored'), 'unrecoverable restore is surfaced loudly: ' . (string)($GLOBALS['hogcare_migrate_out'] ?? ''));
+        $my->exec('DROP VIEW audit_events');
+        $my->exec('RENAME TABLE audit_events_bak TO audit_events');
+        unlink($migDir . '/migrations/003_failing.sql');
+        unlink($migDir . '/migrations/001_audit.sql');
         rmdir($migDir . '/migrations');
         rmdir($migDir);
     } finally {

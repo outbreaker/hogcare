@@ -27,13 +27,21 @@ CREATE TABLE IF NOT EXISTS audit_events (
   CONSTRAINT fk_audit_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id),
   CONSTRAINT fk_audit_actor FOREIGN KEY (actor_user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- Schreibsperre fuer den Trigger-Tausch (wie 010): Laeuft 008 gegen
+-- eine bereits bestehende audit_events-Tabelle (z. B. aus 007), kann
+-- kein App-Traffic in der Luecke zwischen DROP und CREATE TRIGGER
+-- Zeilen aendern oder loeschen. Scheitert die Migration in der
+-- Luecke, stellt der Runner (database/migrate.php) fehlende
+-- Append-only-Trigger unter der noch gehaltenen Sperre wieder her.
+LOCK TABLES audit_events WRITE;
 DROP TRIGGER IF EXISTS trg_audit_events_no_update;
+DROP TRIGGER IF EXISTS trg_audit_events_no_delete;
 CREATE TRIGGER trg_audit_events_no_update
   BEFORE UPDATE ON audit_events
   FOR EACH ROW
   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';
-DROP TRIGGER IF EXISTS trg_audit_events_no_delete;
 CREATE TRIGGER trg_audit_events_no_delete
   BEFORE DELETE ON audit_events
   FOR EACH ROW
   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';
+UNLOCK TABLES;
