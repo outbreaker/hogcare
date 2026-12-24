@@ -229,6 +229,36 @@ function hogcare_history_validate(array $data, ?DateTimeImmutable $nowBerlin = n
 }
 
 /**
+ * Adapter auf das A-Praedikat hogcare_case_access (Strang A, #97).
+ * Vor dem A-Merge fehlt die Funktion: fail-closed. Nach dem Merge
+ * liefert sie Phase/Zuweisung; Schreiben nur bei aktivem Fall und
+ * Zuweisung oder Stations-/Tierarzt-Rolle, Fremdkorrektur nur Station.
+ */
+function hogcare_history_case_predicate(
+    PDO $db, int $tenantId, array $membership, int $caseId, string $action
+): ?array {
+    if (!function_exists('hogcare_case_access')) {
+        return null;
+    }
+    $roles = array_values(array_filter((array)($membership['roles'] ?? []), 'is_string'));
+    $access = hogcare_case_access($db, $tenantId, (int)($membership['id'] ?? 0), $roles, $caseId);
+    if (!is_array($access)) {
+        return null;
+    }
+    $station = array_intersect($roles, ['admin', 'stationsleitung', 'stationspersonal']) !== [];
+    $active = (($access['case']['status'] ?? 'aktiv') === 'aktiv');
+    $canWrite = $active && (!empty($access['isAssigned']) || $station
+        || in_array('tierarzt', $roles, true));
+    return [
+        'phase' => $access['assignment']['phase'] ?? ($station ? 'station' : null),
+        'canRead' => true,
+        'canWrite' => $canWrite,
+        'canCorrectOwn' => $canWrite,
+        'canCorrectAny' => $active && $station,
+    ];
+}
+
+/**
  * Zugriffskontext ueber das A-Praedikat, normalisiert und fail-closed.
  * $membership: array{id:int, userId:int, roles:list<string>}
  */
@@ -241,7 +271,8 @@ function hogcare_history_access(
         return null; // Labor allein / keine bekannte Rolle: nie Verlauf.
     }
     $predicate ??= function_exists('hogcare_case_access_context')
-        ? 'hogcare_case_access_context' : null;
+        ? 'hogcare_case_access_context'
+        : (function_exists('hogcare_case_access') ? 'hogcare_history_case_predicate' : null);
     if ($predicate === null) {
         return null; // Strang A noch nicht da: fail-closed statt Eigenlogik.
     }
@@ -344,8 +375,11 @@ function hogcare_history_create(
     }
     // Tierarzt allein dokumentiert Beobachtungen (vet.document);
     // mit Zusatzrolle Station/Päppler gilt die Union des Praedikats.
-    $roles = (array)($membership['roles'] ?? []);
-    if ($roles === ['tierarzt'] && $values['entryType'] !== 'observation') {
+    $roles = array_values(array_filter((array)($membership['roles'] ?? []), 'is_string'));
+    // Labor ist fuer Verlauf irrelevant und darf die Tierarzt-Sperre
+    // nicht durch eine Zusatzrolle aushebeln.
+    if (array_values(array_intersect($roles, HOGCARE_HISTORY_ROLES)) === ['tierarzt']
+        && $values['entryType'] !== 'observation') {
         throw new RuntimeException('history_forbidden');
     }
     $membershipId = (int)$membership['id'];

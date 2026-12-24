@@ -2,6 +2,11 @@
 declare(strict_types=1);
 require_once __DIR__ . '/auth-lib.php';
 require_once __DIR__ . '/case-history-lib.php';
+// Strang A liefert das Zugriffspraedikat. Vor dessen Merge fehlt die
+// Datei im Branch: dann bleibt der Endpunkt fail-closed (404).
+if (is_file(__DIR__ . '/case-assignments-lib.php')) {
+    require_once __DIR__ . '/case-assignments-lib.php';
+}
 
 /**
  * Verlauf eines Falls (Issue #25): GET Liste, POST neuer Eintrag /
@@ -63,9 +68,13 @@ try {
         }
         $cursorAt = filter_input(INPUT_GET, 'cursorOccurredAt', FILTER_UNSAFE_RAW);
         $cursorId = filter_input(INPUT_GET, 'cursorId', FILTER_VALIDATE_INT);
-        if (($cursorAt === null) !== ($cursorId === null || $cursorId === false)) {
+        $cursorAtValid = is_string($cursorAt)
+            && preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/', $cursorAt) === 1
+            && strtotime(str_replace('T', ' ', $cursorAt)) !== false;
+        if (($cursorAt === null) !== ($cursorId === null || $cursorId === false)
+            || ($cursorAt !== null && (!$cursorAtValid || !is_int($cursorId) || $cursorId < 1))) {
             hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.',
-                'fields' => ['cursor' => 'Cursor ist unvollständig.']], 400);
+                'fields' => ['cursor' => 'Cursor ist ungültig oder unvollständig.']], 400);
         }
         $entries = hogcare_history_list($db, $tenantId, $membership, $caseId, [
             'type' => is_string($type) && $type !== '' ? $type : null,

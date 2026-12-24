@@ -200,6 +200,13 @@ try {
         'weightGrams' => 460, 'idempotencyKey' => 'hist-key-1008']), $predicate, $audit);
     assertTrue(false, 'vet-only weight must deny');
 } catch (RuntimeException $e) { assertTrue($e->getMessage() === 'history_forbidden', 'vet observation only'); }
+// Tierarzt+Labor: Labor darf die Beobachtungs-Sperre nicht aushebeln.
+try {
+    hogcare_history_create($db, 1, ['id' => 1, 'userId' => 1, 'roles' => ['tierarzt', 'labor']], 1, $mk([
+        'entryType' => 'weight', 'occurredAt' => '2026-12-24T10:00',
+        'weightGrams' => 460, 'idempotencyKey' => 'hist-key-1009']), $predicate, $audit);
+    assertTrue(false, 'vet+lab weight must deny');
+} catch (RuntimeException $e) { assertTrue($e->getMessage() === 'history_forbidden', 'vet+lab observation only'); }
 // Audit ohne Freitext.
 assertTrue($auditCalls !== [] && !str_contains(json_encode($auditCalls), 'Demo-Beobachtung'), 'audit no free text');
 echo "history tests ok\n";

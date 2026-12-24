@@ -5,8 +5,7 @@ Backend `public/api/case-history-lib.php` + `case-history.php`,
 Tests `tests/history.php`. UI folgt in `src/features/history/`
 (reserviert), sobald Strang A das Zugriffs-Prädikat liefert.
 Kein Eingriff in `App.tsx`, `styles.css`, `package.json` oder Allowlists;
-der Testlauf wird beim Zusammenführen der Stränge in `package.json`
-ergänzt (bis dahin: `php tests/history.php` einzeln).
+der automatische Test-Runner (Welle 0) findet `tests/history.php` selbst.
 
 ## Defaults (Welle 0)
 
