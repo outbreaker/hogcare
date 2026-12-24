@@ -45,9 +45,12 @@ ALTER TABLE audit_events MODIFY entity_id VARCHAR(64) NULL;
 ALTER TABLE audit_events MODIFY created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6);
 -- Schreibsperre fuer die kurze Trigger-Luecke: kein App-Traffic kann
 -- waehrend Backfill/Trigger-Neuanlage Zeilen aendern. Scheitert die
--- Migration, bleibt sie als nicht angewendet vermerkt, der Deploy
--- stoppt vor dem Upload und ein erneuter Lauf stellt die Trigger
--- wieder her (alle Schritte idempotent), bevor die App exponiert wird.
+-- Migration in dieser Luecke (Backfill oder CREATE TRIGGER), stellt
+-- der Runner (database/migrate.php) fehlende Append-only-Trigger auf
+-- derselben Verbindung und unter der noch gehaltenen Sperre wieder
+-- her, bevor der Prozess endet und die Sperre faellt (fail-closed).
+-- Die Migration bleibt als nicht angewendet vermerkt und ist
+-- idempotent erneut ausfuehrbar.
 LOCK TABLES audit_events WRITE;
 DROP TRIGGER IF EXISTS trg_audit_events_no_update;
 DROP TRIGGER IF EXISTS trg_audit_events_no_delete;

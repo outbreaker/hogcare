@@ -28,6 +28,8 @@ $logout = file_get_contents(__DIR__ . '/../public/api/logout.php');
 assertTrue(str_contains($login, 'hogcare_complete_login'), 'login uses audited transaction helper');
 assertTrue(str_contains($logout, 'hogcare_logout_session'), 'logout uses audited helper');
 assertTrue(str_contains($m010, 'LOCK TABLES audit_events WRITE') && str_contains($m010, 'UNLOCK TABLES'), '010 locks writes during trigger gap');
+$runner = file_get_contents(__DIR__ . '/../database/migrate.php');
+assertTrue(str_contains($runner, 'information_schema.TRIGGERS') && str_contains($runner, 'trg_audit_events_no_update'), 'runner restores missing audit triggers fail-closed');
 
 // Bereinigung: Secrets/PII/Freitext fallen raus, Codes/Zahlen bleiben.
 $clean = hogcare_audit_sanitize_metadata([
@@ -135,6 +137,30 @@ if (getenv('GITHUB_ACTIONS') === 'true') {
             assertTrue($rejected, "append-only trigger rejects: $mut");
         }
         assertTrue((int)$my->query('SELECT COUNT(*) FROM audit_events')->fetchColumn() === 2, 'audit rows intact after rejected mutations');
+        // Fail-closed: scheitert eine Migration nach dem Trigger-Drop
+        // (wie 010 im Backfill/CREATE TRIGGER), muss der Runner die
+        // Trigger wiederherstellen, statt audit_events mutierbar zu lassen.
+        $migDir = sys_get_temp_dir() . '/hogcare_audit_mig_' . getmypid();
+        mkdir($migDir . '/migrations', 0777, true);
+        file_put_contents($migDir . '/migrations/001_audit.sql', "CREATE TABLE IF NOT EXISTS audit_events (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, action VARCHAR(80) NULL) ENGINE=InnoDB;\nDROP TRIGGER IF EXISTS trg_audit_events_no_update;\nCREATE TRIGGER trg_audit_events_no_update BEFORE UPDATE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';\nDROP TRIGGER IF EXISTS trg_audit_events_no_delete;\nCREATE TRIGGER trg_audit_events_no_delete BEFORE DELETE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';\n");
+        $runMigrate = static function () use ($migDir): int {
+            $cmd = 'DB_HOST=127.0.0.1 DB_DATABASE=hogcare_audit_test DB_USER=root DB_PASSWORD=root HOGCARE_MIGRATIONS_DIR=' . escapeshellarg($migDir . '/migrations')
+                . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../database/migrate.php') . ' 2>&1';
+            exec($cmd, $out, $code);
+            return $code;
+        };
+        assertTrue($runMigrate() === 0, 'audit recovery setup migration applies');
+        file_put_contents($migDir . '/migrations/002_failing.sql', "LOCK TABLES audit_events WRITE;\nDROP TRIGGER IF EXISTS trg_audit_events_no_update;\nDROP TRIGGER IF EXISTS trg_audit_events_no_delete;\nSELECT * FROM hogcare_missing_table_xyz;\n");
+        assertTrue($runMigrate() !== 0, 'failing migration exits non-zero');
+        $triggers = $my->query("SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() ORDER BY TRIGGER_NAME")->fetchAll(PDO::FETCH_COLUMN);
+        assertTrue($triggers === ['trg_audit_events_no_delete', 'trg_audit_events_no_update'], 'runner restored both append-only triggers after failure: ' . json_encode($triggers));
+        $rejected = false;
+        try { $my->exec("UPDATE audit_events SET action = 'x' WHERE id = $aid"); } catch (PDOException) { $rejected = true; }
+        assertTrue($rejected, 'audit_events still append-only after failed migration');
+        unlink($migDir . '/migrations/001_audit.sql');
+        unlink($migDir . '/migrations/002_failing.sql');
+        rmdir($migDir . '/migrations');
+        rmdir($migDir);
     } finally {
         $root->exec('DROP DATABASE IF EXISTS hogcare_audit_test');
     }

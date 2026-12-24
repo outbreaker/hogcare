@@ -50,6 +50,32 @@ foreach ($files as $file) {
         if ($pdo->inTransaction()) { $pdo->commit(); }
         fwrite(STDOUT, "Applied $version\n");
     } catch (Throwable $e) {
+        // Fail-closed recovery (PR #88): a migration may have dropped the
+        // append-only audit triggers before failing (e.g. 010 backfill or
+        // CREATE TRIGGER error). Recreate any missing trigger on this
+        // connection, while a LOCK TABLES write lock from the migration is
+        // still held, so audit_events is never left mutable when the lock
+        // is released at process exit. Existing triggers are left alone.
+        if ($driver === 'mysql') {
+            $restoreAuditTriggers = static function () use ($pdo): void {
+                $table = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'audit_events'")->fetchColumn();
+                if (!$table) { return; }
+                foreach (['UPDATE' => 'trg_audit_events_no_update', 'DELETE' => 'trg_audit_events_no_delete'] as $event => $name) {
+                    $exists = $pdo->query("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = '$name'")->fetchColumn();
+                    if (!$exists) {
+                        $pdo->exec("CREATE TRIGGER $name BEFORE $event ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only'");
+                    }
+                }
+            };
+            try {
+                $restoreAuditTriggers();
+            } catch (Throwable) {
+                // Retry once after releasing a possibly held table lock.
+                try { $pdo->exec('UNLOCK TABLES'); } catch (Throwable) {}
+                try { $restoreAuditTriggers(); } catch (Throwable) {}
+            }
+            try { $pdo->exec('UNLOCK TABLES'); } catch (Throwable) {}
+        }
         try { if ($pdo->inTransaction()) { $pdo->rollBack(); } } catch (Throwable) {}
         fwrite(STDERR, "Migration $version failed: " . $e->getMessage() . "\n");
         exit(1);
