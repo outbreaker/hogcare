@@ -54,6 +54,8 @@ assertTrue(str_contains($m015, 'CREATE TABLE IF NOT EXISTS case_history_entries'
 assertTrue(str_contains($m015, 'UNIQUE KEY uq_history_tenant_corrects (tenant_id, corrects_entry_id)'), '015 no branching');
 assertTrue(str_contains($m015, 'FOREIGN KEY (tenant_id, case_id, entry_type, corrects_entry_id)'), '015 same tenant/case/type target');
 assertTrue(str_contains($m015, 'trg_case_history_no_update') && str_contains($m015, 'trg_case_history_no_delete'), '015 append-only triggers');
+$runner = (string)file_get_contents(__DIR__ . '/../database/migrate.php');
+assertTrue(str_contains($runner, "'case_history_entries' => 'trg_case_history'") && str_contains($runner, 'CRITICAL: append-only triggers could not be restored'), 'runner restores case-history triggers fail-closed after failed migration');
 assertTrue(!str_contains($m015, 'REFERENCES case_finder_details'), '015 no finder path');
 assertTrue(!str_contains((string)file_get_contents(__DIR__ . '/../public/api/case-history-lib.php'), 'FROM case_finder_details'), 'lib never reads finder details');
 $endpoint = (string)file_get_contents(__DIR__ . '/../public/api/case-history.php');
