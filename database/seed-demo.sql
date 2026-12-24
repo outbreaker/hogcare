@@ -9,10 +9,13 @@
 -- Laborproben und Fall-Zuweisungen folgen erst mit ihren Fachtabellen
 -- (Strang A/C) und werden hier nicht vorweggenommen; occupied_count
 -- bleibt deshalb ehrlich 0, statt eine Zuweisung vorzutäuschen.
--- Reset: Seed ist idempotent, loescht aber nichts. Zum Zuruecksetzen
--- nur die Demo-Zeilen (Slug demo-ev, demo-*@example.invalid,
--- idempotency_key demo-case-*, Platzname "Demo-Platz ...") in der
--- Test-DB entfernen und Seed erneut ausfuehren; niemals in PROD.
+-- Erneuter Lauf: Seed ist idempotent und loescht nichts (Ausnahme:
+-- Admin-Rolle einer Demo-Person). Er ergaenzt fehlende Zeilen und
+-- stellt nur die per ON DUPLICATE KEY UPDATE genannten Felder sowie
+-- Finder-Daten vollstaendig wieder her; vorhandene Plaetze und
+-- Faelle werden nicht ueberschrieben. Vollstaendiges Zuruecksetzen
+-- nur ueber isolierte DB/Snapshot oder separat autorisiertes
+-- Entfernen der Demo-Zeilen in FK-Reihenfolge + Seed; nie PROD.
 INSERT INTO tenants (slug, name) VALUES ('demo-ev','Demo e.V.')
 ON DUPLICATE KEY UPDATE name=VALUES(name);
 -- stations hat zwei Unique-Keys: (tenant_id, slug) und (tenant_id, code).
@@ -238,7 +241,7 @@ JOIN (
 WHERE c.case_number_year = 2026
   AND c.intake_reason = 'Demo-Aufnahme'
   AND c.notes = 'Nur Demo-Daten'
-ON DUPLICATE KEY UPDATE finder_name=VALUES(finder_name), find_location=VALUES(find_location);
+ON DUPLICATE KEY UPDATE finder_name=VALUES(finder_name), find_location=VALUES(find_location), finder_contact=VALUES(finder_contact), delivered_by=VALUES(delivered_by);
 -- Counter nie zuruecksetzen (GREATEST), sonst vergibt die Aufnahme
 -- eine Demo-Seq erneut. Folge: naechste echte Test-Aufnahme in der
 -- Demo-Station 2026 startet bei 9904; das ist im Demo-Mandanten ok.

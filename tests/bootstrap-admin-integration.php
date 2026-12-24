@@ -112,6 +112,104 @@ if ($demoTeamMembers !== [
     exit(1);
 }
 
+// Offboarding- und Finder-Reset wirksam prüfen (Copilot-Fund PR #94):
+// Zwischen zwei Seed-Läufen die inaktive Demo-Person reaktivieren,
+// eine aktive Sitzung anlegen und Finder-Daten manuell verändern.
+// Der erneute Seed muss Konto/Mitgliedschaft wieder deaktivieren,
+// die Sitzung widerrufen und alle Finder-Felder zurücksetzen.
+$inactiveId = (int)$db->query(
+    "SELECT id FROM users WHERE email = 'demo-inaktiv@example.invalid'"
+)->fetchColumn();
+if ($inactiveId <= 0) {
+    fwrite(STDERR, "Demo-Seed: inaktive Demo-Person fehlt.\n");
+    exit(1);
+}
+$db->prepare('UPDATE users SET is_active = 1 WHERE id = ?')->execute([$inactiveId]);
+$db->prepare(
+    "UPDATE tenant_memberships m JOIN tenants t ON t.id = m.tenant_id
+     SET m.is_active = 1 WHERE t.slug = 'demo-ev' AND m.user_id = ?"
+)->execute([$inactiveId]);
+$sessionTokenHash = hash('sha256', 'demo-inaktiv-ci-session');
+$db->prepare(
+    'INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at)
+     VALUES (?, ?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 1 DAY), CURRENT_TIMESTAMP)'
+)->execute([$inactiveId, $sessionTokenHash, hash('sha256', 'demo-inaktiv-ci-csrf')]);
+$finderMutation = $db->prepare(
+    "UPDATE case_finder_details f
+     JOIN cases c ON c.id = f.case_id
+     JOIN tenants t ON t.id = c.tenant_id
+     SET f.finder_name = 'Manuell Geaendert', f.find_location = 'Manueller Ort',
+         f.finder_contact = 'manuell@example.invalid', f.delivered_by = 'Manuell'
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901'"
+);
+$finderMutation->execute();
+if ($finderMutation->rowCount() !== 1) {
+    fwrite(STDERR, "Demo-Seed: Finder-Mutation für Reset-Test fehlgeschlagen.\n");
+    exit(1);
+}
+$seedFile = fopen(__DIR__ . '/../database/seed-demo.sql', 'r');
+if ($seedFile === false) {
+    fwrite(STDERR, "Demo-Seed: Seed-Datei nicht lesbar.\n");
+    exit(1);
+}
+$seedProcess = proc_open(
+    ['mysql', '-h127.0.0.1', '-u' . getenv('DB_USER'), 'hogcare_demo'],
+    [$seedFile, ['pipe', 'w'], ['pipe', 'w']],
+    $seedPipes,
+    __DIR__ . '/..',
+    array_merge(getenv(), ['MYSQL_PWD' => getenv('DB_PASSWORD')])
+);
+if (!is_resource($seedProcess)) {
+    fwrite(STDERR, "Demo-Seed: erneuter Seed-Lauf konnte nicht starten.\n");
+    exit(1);
+}
+$seedStdout = stream_get_contents($seedPipes[1]);
+$seedStderr = stream_get_contents($seedPipes[2]);
+fclose($seedPipes[1]);
+fclose($seedPipes[2]);
+$seedExitCode = proc_close($seedProcess);
+fclose($seedFile);
+if ($seedExitCode !== 0 || $seedStdout !== '' || $seedStderr !== '') {
+    fwrite(STDERR, "Demo-Seed: erneuter Seed-Lauf fehlgeschlagen.\n");
+    exit(1);
+}
+$offboarding = $db->prepare(
+    "SELECT u.is_active, m.is_active AS membership_active, sess.revoked_at
+     FROM users u
+     JOIN tenant_memberships m ON m.user_id = u.id
+     JOIN tenants t ON t.id = m.tenant_id
+     JOIN auth_sessions sess ON sess.user_id = u.id AND sess.token_hash = ?
+     WHERE t.slug = 'demo-ev' AND u.id = ?"
+);
+$offboarding->execute([$sessionTokenHash, $inactiveId]);
+$offboardingRow = $offboarding->fetch();
+if ($offboardingRow === false || (int)$offboardingRow['is_active'] !== 0
+    || (int)$offboardingRow['membership_active'] !== 0
+    || $offboardingRow['revoked_at'] === null) {
+    fwrite(STDERR, "Demo-Seed: Offboarding/Sitzungs-Widerruf nicht wirksam.\n");
+    exit(1);
+}
+$finderRow = $db->query(
+    "SELECT f.finder_name, f.find_location, f.finder_contact, f.delivered_by
+     FROM case_finder_details f
+     JOIN cases c ON c.id = f.case_id
+     JOIN tenants t ON t.id = c.tenant_id
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901'"
+)->fetch();
+if ($finderRow !== [
+    'finder_name' => 'Demo Finder', 'find_location' => 'Demo-Fundort',
+    'finder_contact' => null, 'delivered_by' => null,
+]) {
+    fwrite(STDERR, "Demo-Seed: Finder-Daten nicht vollständig zurückgesetzt.\n");
+    exit(1);
+}
+foreach ($demoCounts as $key => $sql) {
+    if ((int)$db->query($sql)->fetchColumn() !== $expectedDemoCounts[$key]) {
+        fwrite(STDERR, "Demo-Seed ist nach Reset-Test nicht idempotent: $key\n");
+        exit(1);
+    }
+}
+
 $email = 'bootstrap-ci@example.invalid';
 $password = 'bootstrap-ci-test-password';
 $name = 'Bootstrap CI';

@@ -40,6 +40,7 @@ foreach (['demo-case-9901','demo-case-9902','demo-case-9903'] as $key) {
     assertTrue(substr_count($seed, "'$key'") >= 2, "case key $key in case and finder join");
 }
 assertTrue(str_contains($seed, 'Demo Finder') && str_contains($seed, 'Demo-Fundort'), 'fictional finder');
+assertTrue(str_contains($seed, 'finder_contact=VALUES(finder_contact), delivered_by=VALUES(delivered_by)'), 'finder contact/delivered_by reset to null on rerun');
 assertTrue(str_contains($seed, 'v.creator_email = u.email') && str_contains($seed, 'v.case_number = c.case_number'), 'finder only on full demo case identity');
 assertTrue(!preg_match('/finder_contact[^)]*\'[^\']+@/', $seed), 'no finder contact mail');
 // Counter nur vorwaerts, nie zurueck.
