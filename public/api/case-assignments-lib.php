@@ -1,0 +1,821 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/cases-lib.php';
+require_once __DIR__ . '/places-lib.php';
+
+/**
+ * Kernpfad Fallzuweisung (Issues #18/#33, Grundlage fuer #23/#24).
+ *
+ * Entschiedene Defaults:
+ * - Genau eine aktive verantwortliche Person (Mitgliedschaft) plus
+ *   optional ein Platz, Zuweisung sofort wirksam, Ablehnung mit Grund.
+ * - Fallstatus aktiv/abgeschlossen plus Abschlussart; die Phase
+ *   (station/innen/aussen) ist ein Snapshot der Zuweisung.
+ * - Rollen-Union plus Zuweisungsgrenze: Stationsleitung/-personal,
+ *   Admin und Tierarzt sehen alle Faelle (cases.view_all), Paeppler
+ *   nur aktuell ihnen zugewiesene. Nach einer Uebergabe verliert die
+ *   vorherige Person den Fallzugriff; ihre Eintraege bleiben in der
+ *   Historie attribuiert. Labor allein bekommt hier nie Fall- oder
+ *   Finder-Daten (Proben-Sicht ist ein eigener Pfad, Strang C); wer
+ *   Labor+Paeppler ist und als Paeppler zugewiesen wurde, sieht den
+ *   Fall ueber die Paeppler-Rolle.
+ * - Finder-Daten nur Stationsleitung/-personal/Admin (finder.view)
+ *   oder aktuell zugewiesene Paeppler. Tierarzt: Akte ohne Finder.
+ * - Fremder Verein und nicht sichtbarer Fall sind beide 404.
+ *
+ * Platzbelegung laeuft ueber die Primitive aus places-lib.php in
+ * derselben Transaktion (reserve/release), Sperrreihenfolge immer
+ * Fall -> Zuweisung -> Plaetze aufsteigend nach ID.
+ */
+
+const HOGCARE_CASE_PHASES = [
+    'station' => 'Station',
+    'innen' => 'Innenpflege',
+    'aussen' => 'Außenpflege',
+];
+const HOGCARE_CASE_CLOSURE_TYPES = [
+    'auswilderung' => 'Auswilderung',
+    'euthanasie' => 'Euthanasie',
+    'rueckgabe_finder' => 'Rückgabe an Finder',
+    'tod' => 'Tod',
+    'tierarzt' => 'Übergabe an Tierarzt',
+    'verlegung' => 'Verlegung',
+];
+const HOGCARE_CASE_ASSIGNABLE_ROLES = [
+    'stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler',
+];
+
+final class HogcareCaseAssignmentException extends RuntimeException {
+    public function __construct(
+        string $message,
+        public readonly int $status,
+        public readonly string $errorCode = '',
+    ) {
+        parent::__construct($message);
+    }
+}
+
+function hogcare_case_assignment_audit(
+    PDO $db, int $tenantId, int $actorUserId, string $action, int $caseId, array $metadata = []
+): void {
+    // Kanonisches Audit-Schema (007/008), nur IDs und Codes, keine
+    // Freitexte (Uebergabe-/Ablehnungsgruende stehen in der Historie).
+    $db->prepare(
+        'INSERT INTO audit_events (tenant_id, actor_user_id, action, event_type, entity_type, entity_id, metadata)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )->execute([
+        $tenantId, $actorUserId, $action, $action, 'case', (string)$caseId,
+        $metadata === [] ? null : json_encode($metadata, JSON_UNESCAPED_SLASHES),
+    ]);
+}
+
+function hogcare_case_assignment_lock(PDO $db): string {
+    return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+}
+
+/** Fall vereinsgebunden laden; fremd/nicht vorhanden = null (404). */
+function hogcare_case_find(PDO $db, int $tenantId, int $caseId, bool $forUpdate = false): ?array {
+    $lock = $forUpdate ? hogcare_case_assignment_lock($db) : '';
+    $stmt = $db->prepare('SELECT * FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
+    $stmt->execute([$tenantId, $caseId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+function hogcare_case_active_assignment(PDO $db, int $tenantId, int $caseId, bool $forUpdate = false): ?array {
+    $lock = $forUpdate ? hogcare_case_assignment_lock($db) : '';
+    $stmt = $db->prepare(
+        'SELECT * FROM case_assignments
+         WHERE tenant_id = ? AND case_id = ? AND ended_at IS NULL LIMIT 1' . $lock
+    );
+    $stmt->execute([$tenantId, $caseId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+/**
+ * Serverseitiges Zugriffspraedikat, einzige Quelle fuer Liste/Detail
+ * und alle Aktionen. null = nicht sichtbar (Endpunkt antwortet 404,
+ * Existenz wird nicht verraten).
+ * @return ?array{case:array,assignment:?array,canViewAll:bool,isAssigned:bool,
+ *                canFinder:bool,canAssign:bool,canClose:bool}
+ */
+function hogcare_case_access(
+    PDO $db, int $tenantId, int $membershipId, array $roles, int $caseId
+): ?array {
+    $case = hogcare_case_find($db, $tenantId, $caseId);
+    if ($case === null) {
+        return null;
+    }
+    $assignment = hogcare_case_active_assignment($db, $tenantId, $caseId);
+    $canViewAll = hogcare_cases_roles_can($roles, 'cases.view_all');
+    $isAssigned = $assignment !== null && (int)$assignment['membership_id'] === $membershipId;
+    if (!$canViewAll && !$isAssigned) {
+        return null;
+    }
+    $isCarer = in_array('innenpaeppler', $roles, true) || in_array('aussenpaeppler', $roles, true);
+    return [
+        'case' => $case,
+        'assignment' => $assignment,
+        'canViewAll' => $canViewAll,
+        'isAssigned' => $isAssigned,
+        // Finder: Station/Admin ueber finder.view, sonst nur die
+        // aktuell zugewiesene Paeppler-Person. Labor/Tierarzt nie.
+        'canFinder' => hogcare_cases_roles_can($roles, 'finder.view') || ($isAssigned && $isCarer),
+        'canAssign' => hogcare_cases_roles_can($roles, 'cases.assign'),
+        'canClose' => hogcare_cases_roles_can($roles, 'cases.close'),
+    ];
+}
+
+function hogcare_case_assignment_dto(array $row): array {
+    return [
+        'id' => (int)$row['id'],
+        'membershipId' => (int)$row['membership_id'],
+        'memberName' => isset($row['member_name']) && $row['member_name'] !== null
+            ? (string)$row['member_name'] : null,
+        'placeId' => $row['place_id'] === null ? null : (int)$row['place_id'],
+        'placeName' => isset($row['place_name']) && $row['place_name'] !== null
+            ? (string)$row['place_name'] : null,
+        'phase' => (string)$row['phase'],
+        'phaseLabel' => HOGCARE_CASE_PHASES[(string)$row['phase']] ?? (string)$row['phase'],
+        'assignedByMembershipId' => (int)$row['assigned_by_membership_id'],
+        'assignedByName' => isset($row['assigned_by_name']) && $row['assigned_by_name'] !== null
+            ? (string)$row['assigned_by_name'] : null,
+        'assignedAt' => str_replace(' ', 'T', (string)$row['assigned_at']),
+        'handoverNote' => $row['handover_note'] === null ? null : (string)$row['handover_note'],
+        'endedAt' => $row['ended_at'] === null ? null : str_replace(' ', 'T', (string)$row['ended_at']),
+        'endReason' => $row['end_reason'] === null ? null : (string)$row['end_reason'],
+        'declineReason' => $row['decline_reason'] === null ? null : (string)$row['decline_reason'],
+        'isActive' => $row['ended_at'] === null,
+    ];
+}
+
+const HOGCARE_CASE_ASSIGNMENT_SELECT =
+    'SELECT a.*, u.display_name AS member_name, p.name AS place_name,
+            au.display_name AS assigned_by_name
+     FROM case_assignments a
+     JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = a.tenant_id
+     JOIN users u ON u.id = m.user_id
+     LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = a.tenant_id
+     JOIN tenant_memberships am ON am.id = a.assigned_by_membership_id AND am.tenant_id = a.tenant_id
+     JOIN users au ON au.id = am.user_id';
+
+/** Detail inkl. Historie; Finder nur wenn das Praedikat es erlaubt. */
+function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $roles, int $caseId): ?array {
+    $access = hogcare_case_access($db, $tenantId, $membershipId, $roles, $caseId);
+    if ($access === null) {
+        return null;
+    }
+    $case = $access['case'];
+    $stmt = $db->prepare(
+        HOGCARE_CASE_ASSIGNMENT_SELECT
+        . ' WHERE a.tenant_id = ? AND a.case_id = ? ORDER BY a.assigned_at, a.id'
+    );
+    $stmt->execute([$tenantId, $caseId]);
+    $history = array_map('hogcare_case_assignment_dto', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    $current = null;
+    foreach ($history as $entry) {
+        if ($entry['isActive']) {
+            $current = $entry;
+        }
+    }
+    $station = $db->prepare('SELECT id, name, code FROM stations WHERE tenant_id = ? AND id = ? LIMIT 1');
+    $station->execute([$tenantId, (int)$case['station_id']]);
+    $stationRow = $station->fetch(PDO::FETCH_ASSOC) ?: [];
+    $detail = [
+        'id' => (int)$case['id'],
+        'caseNumber' => (string)$case['case_number'],
+        'status' => (string)($case['status'] ?? 'aktiv'),
+        'closureType' => ($case['closure_type'] ?? null) === null ? null : (string)$case['closure_type'],
+        'closureLabel' => isset($case['closure_type']) && $case['closure_type'] !== null
+            ? (HOGCARE_CASE_CLOSURE_TYPES[(string)$case['closure_type']] ?? (string)$case['closure_type']) : null,
+        'closedAt' => ($case['closed_at'] ?? null) === null ? null
+            : str_replace(' ', 'T', (string)$case['closed_at']),
+        'closureNote' => ($case['closure_note'] ?? null) === null ? null : (string)$case['closure_note'],
+        'releaseRequestedAt' => ($case['release_requested_at'] ?? null) === null ? null
+            : str_replace(' ', 'T', (string)$case['release_requested_at']),
+        'intakeAt' => str_replace(' ', 'T', (string)$case['intake_at']),
+        'intakeReason' => $case['intake_reason'] === null ? null : (string)$case['intake_reason'],
+        'weightGrams' => $case['weight_grams'] === null ? null : (int)$case['weight_grams'],
+        'sex' => $case['sex'] === null ? null : (string)$case['sex'],
+        'ageClass' => $case['age_class'] === null ? null : (string)$case['age_class'],
+        'condition' => $case['condition_notes'] === null ? null : (string)$case['condition_notes'],
+        'notes' => $case['notes'] === null ? null : (string)$case['notes'],
+        'stationId' => (int)$case['station_id'],
+        'stationName' => isset($stationRow['name']) ? (string)$stationRow['name'] : null,
+        'stationCode' => isset($stationRow['code']) ? (string)$stationRow['code'] : null,
+        'phase' => $current['phase'] ?? null,
+        'phaseLabel' => $current['phaseLabel'] ?? null,
+        'assignment' => $current,
+        'history' => $history,
+        'canAssign' => $access['canAssign'],
+        'canClose' => $access['canClose'],
+        'isAssignedToMe' => $access['isAssigned'],
+    ];
+    if ($access['canFinder']) {
+        // Strukturell getrennt geladen, nie per Join in Liste/Detail.
+        $finderStmt = $db->prepare(
+            'SELECT finder_name, find_location, finder_contact, delivered_by
+             FROM case_finder_details WHERE tenant_id = ? AND case_id = ? LIMIT 1'
+        );
+        $finderStmt->execute([$tenantId, $caseId]);
+        $finder = $finderStmt->fetch(PDO::FETCH_ASSOC);
+        if ($finder) {
+            $detail['finder'] = [
+                'name' => (string)$finder['finder_name'],
+                'findLocation' => (string)$finder['find_location'],
+                'contact' => $finder['finder_contact'] === null ? null : (string)$finder['finder_contact'],
+                'deliveredBy' => $finder['delivered_by'] === null ? null : (string)$finder['delivered_by'],
+            ];
+        }
+    }
+    return $detail;
+}
+
+/**
+ * Gefilterte Fallliste (#23-Grundlage). Kein Finder-Join, keine
+ * Finder-Felder. Paeppler sehen nur eigene aktive Zuweisungen,
+ * Labor/Tierarzt ohne view_all bzw. Zuweisung bekommen 403 ohne Daten
+ * (Tierarzt hat view_all und sieht die Liste ohne Finder).
+ * Filter: status, stationId, assignment (mine|unassigned|assigned),
+ * search (Fallnummer/Aufnahmegrund/Person/Platz), limit/offset.
+ */
+function hogcare_case_list(
+    PDO $db, int $tenantId, int $membershipId, array $roles, array $filters = []
+): array {
+    $canViewAll = hogcare_cases_roles_can($roles, 'cases.view_all');
+    $isCarer = in_array('innenpaeppler', $roles, true) || in_array('aussenpaeppler', $roles, true);
+    if (!$canViewAll && !$isCarer) {
+        throw new HogcareCaseAssignmentException(
+            'Fälle sind für Ihre Rolle nicht verfügbar.', 403, 'cases_forbidden'
+        );
+    }
+    $where = ['c.tenant_id = ?'];
+    $params = [$tenantId];
+    if (!$canViewAll) {
+        $where[] = 'a.membership_id = ?';
+        $params[] = $membershipId;
+    }
+    $status = $filters['status'] ?? null;
+    if ($status !== null && $status !== '') {
+        if (!in_array($status, ['aktiv', 'abgeschlossen'], true)) {
+            throw new HogcareCaseAssignmentException('Ungültiger Statusfilter.', 422, 'status_invalid');
+        }
+        $where[] = 'c.status = ?';
+        $params[] = $status;
+    }
+    if (!empty($filters['stationId'])) {
+        $where[] = 'c.station_id = ?';
+        $params[] = (int)$filters['stationId'];
+    }
+    $assignmentFilter = $filters['assignment'] ?? null;
+    if ($assignmentFilter === 'mine') {
+        $where[] = 'a.membership_id = ?';
+        $params[] = $membershipId;
+    } elseif ($assignmentFilter === 'unassigned') {
+        $where[] = 'a.id IS NULL';
+    } elseif ($assignmentFilter === 'assigned') {
+        $where[] = 'a.id IS NOT NULL';
+    } elseif ($assignmentFilter !== null && $assignmentFilter !== '') {
+        throw new HogcareCaseAssignmentException('Ungültiger Zuweisungsfilter.', 422, 'assignment_invalid');
+    }
+    $search = isset($filters['search']) && is_string($filters['search'])
+        ? trim($filters['search']) : '';
+    if ($search !== '') {
+        // '!' als Escape-Zeichen: Backslash waere in MySQL-String-
+        // Literalen mehrdeutig, SQLite-Tests wuerden das nicht sehen.
+        $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search) . '%';
+        $where[] = "(c.case_number LIKE ? ESCAPE '!' OR c.intake_reason LIKE ? ESCAPE '!'"
+            . " OR u.display_name LIKE ? ESCAPE '!' OR p.name LIKE ? ESCAPE '!')";
+        array_push($params, $like, $like, $like, $like);
+    }
+    $limit = max(1, min(200, (int)($filters['limit'] ?? 100)));
+    $offset = max(0, (int)($filters['offset'] ?? 0));
+    $sql = 'SELECT c.id, c.case_number, c.status, c.closure_type, c.intake_at, c.station_id,
+                   s.name AS station_name, s.code AS station_code,
+                   a.id AS assignment_id, a.membership_id, a.place_id, a.phase,
+                   u.display_name AS member_name, p.name AS place_name,
+                   p.capacity AS place_capacity, p.occupied_count AS place_occupied
+            FROM cases c
+            JOIN stations s ON s.id = c.station_id AND s.tenant_id = c.tenant_id
+            LEFT JOIN case_assignments a
+              ON a.case_id = c.id AND a.tenant_id = c.tenant_id AND a.ended_at IS NULL
+            LEFT JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = c.tenant_id
+            LEFT JOIN users u ON u.id = m.user_id
+            LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id
+            WHERE ' . implode(' AND ', $where)
+            . ' ORDER BY c.intake_at DESC, c.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
+    $stmt = $db->prepare($sql);
+    $stmt->execute($params);
+    $cases = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $cases[] = [
+            'id' => (int)$row['id'],
+            'caseNumber' => (string)$row['case_number'],
+            'status' => (string)$row['status'],
+            'closureType' => $row['closure_type'] === null ? null : (string)$row['closure_type'],
+            'intakeAt' => str_replace(' ', 'T', (string)$row['intake_at']),
+            'stationId' => (int)$row['station_id'],
+            'stationName' => (string)$row['station_name'],
+            'stationCode' => (string)$row['station_code'],
+            'phase' => $row['phase'] === null ? null : (string)$row['phase'],
+            'phaseLabel' => $row['phase'] === null ? null
+                : (HOGCARE_CASE_PHASES[(string)$row['phase']] ?? (string)$row['phase']),
+            'assignmentId' => $row['assignment_id'] === null ? null : (int)$row['assignment_id'],
+            'membershipId' => $row['membership_id'] === null ? null : (int)$row['membership_id'],
+            'memberName' => $row['member_name'] === null ? null : (string)$row['member_name'],
+            'placeId' => $row['place_id'] === null ? null : (int)$row['place_id'],
+            'placeName' => $row['place_name'] === null ? null : (string)$row['place_name'],
+        ];
+    }
+    // Kennzahlen nur fuer view_all (Stationsleitung/-personal/Admin/
+    // Tierarzt); Paeppler bekommen keine Bestandszahlen des Vereins.
+    $summary = null;
+    if ($canViewAll) {
+        $sum = $db->prepare(
+            'SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN c.status = \'aktiv\' THEN 1 ELSE 0 END) AS active,
+                    SUM(CASE WHEN c.status = \'aktiv\' AND a.id IS NULL THEN 1 ELSE 0 END) AS unassigned
+             FROM cases c
+             LEFT JOIN case_assignments a
+               ON a.case_id = c.id AND a.tenant_id = c.tenant_id AND a.ended_at IS NULL
+             WHERE c.tenant_id = ?'
+        );
+        $sum->execute([$tenantId]);
+        $row = $sum->fetch(PDO::FETCH_ASSOC) ?: [];
+        $summary = [
+            'total' => (int)($row['total'] ?? 0),
+            'active' => (int)($row['active'] ?? 0),
+            'unassignedActive' => (int)($row['unassigned'] ?? 0),
+        ];
+    }
+    return ['cases' => $cases, 'summary' => $summary, 'canViewAll' => $canViewAll];
+}
+
+/**
+ * Zuweisungs-Kandidaten nur fuer cases.assign: aktive Personen mit
+ * zuweisbarer Rolle und aktive Plaetze (minimale Felder, keine
+ * Platz-Notizen). Stationspersonal braucht fremde eigene Plaetze
+ * hier, obwohl places.view_own sie sonst nicht zeigt.
+ */
+function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles): ?array {
+    if (!hogcare_cases_roles_can($roles, 'cases.assign')) {
+        return null;
+    }
+    $stmt = $db->prepare(
+        'SELECT m.id, u.display_name, GROUP_CONCAT(r.role_key) AS role_keys
+         FROM tenant_memberships m
+         JOIN users u ON u.id = m.user_id
+         JOIN membership_roles r ON r.membership_id = m.id
+         WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
+         GROUP BY m.id, u.display_name ORDER BY u.display_name'
+    );
+    $stmt->execute([$tenantId]);
+    $members = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $memberRoles = array_values(array_filter(
+            explode(',', (string)$row['role_keys']),
+            static fn(string $r): bool => in_array($r, HOGCARE_CASE_ASSIGNABLE_ROLES, true)
+        ));
+        if ($memberRoles === []) {
+            continue;
+        }
+        $members[] = [
+            'membershipId' => (int)$row['id'],
+            'displayName' => (string)$row['display_name'],
+            'roles' => $memberRoles,
+        ];
+    }
+    $placeStmt = $db->prepare(
+        'SELECT p.id, p.name, p.station_id, p.owner_membership_id, p.location_kind,
+                p.capacity, p.occupied_count
+         FROM places p WHERE p.tenant_id = ? AND p.is_active = 1 ORDER BY p.name'
+    );
+    $placeStmt->execute([$tenantId]);
+    $places = array_map(static fn(array $row): array => [
+        'id' => (int)$row['id'],
+        'name' => (string)$row['name'],
+        'stationId' => (int)$row['station_id'],
+        'ownerMembershipId' => $row['owner_membership_id'] === null
+            ? null : (int)$row['owner_membership_id'],
+        'locationKind' => (string)$row['location_kind'],
+        'capacity' => (int)$row['capacity'],
+        'occupied' => (int)$row['occupied_count'],
+        'free' => max(0, (int)$row['capacity'] - (int)$row['occupied_count']),
+    ], $placeStmt->fetchAll(PDO::FETCH_ASSOC));
+    return ['members' => $members, 'places' => $places];
+}
+
+function hogcare_case_assignment_text(mixed $value, int $max, string $label, bool $required): ?string {
+    if ($value === null || (is_string($value) && trim($value) === '')) {
+        if ($required) {
+            throw new HogcareCaseAssignmentException($label . ' ist ein Pflichtfeld.', 422, 'field_required');
+        }
+        return null;
+    }
+    if (!is_string($value) || mb_strlen(trim($value)) > $max) {
+        throw new HogcareCaseAssignmentException(
+            $label . ' darf höchstens ' . $max . ' Zeichen lang sein.', 422, 'field_invalid'
+        );
+    }
+    return trim($value);
+}
+
+/** Phase aus Platz bzw. Zielrollen; mehrdeutig ohne Platz = 422. */
+function hogcare_case_assignment_phase(array $targetRoles, ?array $place, mixed $requested): string {
+    if ($place !== null) {
+        $derived = $place['owner_membership_id'] === null
+            ? 'station' : (string)$place['location_kind'];
+    } else {
+        $groups = [];
+        if (in_array('stationsleitung', $targetRoles, true)
+            || in_array('stationspersonal', $targetRoles, true)) {
+            $groups[] = 'station';
+        }
+        if (in_array('innenpaeppler', $targetRoles, true)) {
+            $groups[] = 'innen';
+        }
+        if (in_array('aussenpaeppler', $targetRoles, true)) {
+            $groups[] = 'aussen';
+        }
+        if ($requested === null || $requested === '') {
+            if (count($groups) !== 1) {
+                throw new HogcareCaseAssignmentException(
+                    'Bitte die Phase auswählen (die Person hat mehrere Rollen).', 422, 'phase_required'
+                );
+            }
+            return $groups[0];
+        }
+        if (!is_string($requested) || !in_array($requested, $groups, true)) {
+            throw new HogcareCaseAssignmentException(
+                'Die Phase passt nicht zu den Rollen der Person.', 422, 'phase_invalid'
+            );
+        }
+        return $requested;
+    }
+    if ($requested !== null && $requested !== '' && $requested !== $derived) {
+        throw new HogcareCaseAssignmentException(
+            'Die Phase passt nicht zum ausgewählten Platz.', 422, 'phase_invalid'
+        );
+    }
+    return $derived;
+}
+
+function hogcare_case_assignment_end(
+    PDO $db, int $tenantId, array $current, int $actorMembershipId, string $reason, ?string $declineReason = null
+): void {
+    $db->prepare(
+        'UPDATE case_assignments
+         SET ended_at = CURRENT_TIMESTAMP, ended_by_membership_id = ?,
+             end_reason = ?, decline_reason = ?
+         WHERE id = ? AND tenant_id = ? AND ended_at IS NULL'
+    )->execute([$actorMembershipId, $reason, $declineReason, (int)$current['id'], $tenantId]);
+}
+
+/**
+ * Zuweisen/Uebergeben in einer Transaktion. expectedCurrentAssignmentId
+ * ist Pflicht (null = bisher unzugeordnet): Zwei parallele Zuweisungen
+ * ueberschreiben sich nicht still, die zweite bekommt 409 und laedt neu.
+ * Identische Wiederholung (gleiche Person/Platz/Phase) ist ein Replay
+ * ohne neue Historien-Zeile.
+ */
+function hogcare_case_assign(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    if (!hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
+        throw new HogcareCaseAssignmentException(
+            'Sie dürfen keine Fälle zuweisen.', 403, 'assign_forbidden'
+        );
+    }
+    $caseId = $data['caseId'] ?? null;
+    $targetId = $data['membershipId'] ?? null;
+    $placeId = $data['placeId'] ?? null;
+    if (!is_int($caseId) || $caseId < 1 || !is_int($targetId) || $targetId < 1
+        || ($placeId !== null && (!is_int($placeId) || $placeId < 1))
+        || !array_key_exists('expectedCurrentAssignmentId', $data)
+        || ($data['expectedCurrentAssignmentId'] !== null
+            && !is_int($data['expectedCurrentAssignmentId']))) {
+        throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'assign_invalid');
+    }
+    $handoverNote = hogcare_case_assignment_text($data['handoverNote'] ?? null, 2000, 'Übergabe-Info', false);
+    $db->beginTransaction();
+    try {
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        if ($case === null) {
+            throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        if (($case['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareCaseAssignmentException(
+                'Abgeschlossene Fälle können nicht zugewiesen werden.', 409, 'case_closed'
+            );
+        }
+        $current = hogcare_case_active_assignment($db, $tenantId, $caseId, true);
+        $currentId = $current === null ? null : (int)$current['id'];
+        if ($currentId !== $data['expectedCurrentAssignmentId']) {
+            throw new HogcareCaseAssignmentException(
+                'Die Zuweisung wurde inzwischen geändert. Bitte neu laden.', 409, 'assignment_changed'
+            );
+        }
+        // Zielperson: aktiv, gleicher Verein, zuweisbare Rolle.
+        // Admin allein ist bewusst nicht zuweisbar (Systemrolle).
+        $stmt = $db->prepare(
+            'SELECT m.id FROM tenant_memberships m JOIN users u ON u.id = m.user_id
+             WHERE m.tenant_id = ? AND m.id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+            . hogcare_case_assignment_lock($db)
+        );
+        $stmt->execute([$tenantId, $targetId]);
+        if (!$stmt->fetch()) {
+            throw new HogcareCaseAssignmentException('Person nicht gefunden.', 404, 'member_not_found');
+        }
+        $targetRoles = hogcare_membership_roles($db, $targetId, true);
+        if (array_intersect($targetRoles, HOGCARE_CASE_ASSIGNABLE_ROLES) === []) {
+            throw new HogcareCaseAssignmentException(
+                'Diese Person kann keine Fälle übernehmen (keine passende Rolle).', 422, 'member_not_assignable'
+            );
+        }
+        $place = null;
+        if ($placeId !== null) {
+            try {
+                $place = hogcare_place_find($db, $tenantId, $placeId, true);
+            } catch (HogcarePlaceException $e) {
+                throw new HogcareCaseAssignmentException($e->getMessage(), $e->status, $e->errorCode);
+            }
+            if ((int)$place['station_id'] !== (int)$case['station_id']) {
+                throw new HogcareCaseAssignmentException(
+                    'Der Platz gehört zu einer anderen Station.', 422, 'place_station_mismatch'
+                );
+            }
+            if ($place['owner_membership_id'] !== null
+                && (int)$place['owner_membership_id'] !== $targetId) {
+                throw new HogcareCaseAssignmentException(
+                    'Der Platz gehört einer anderen Person.', 422, 'place_owner_mismatch'
+                );
+            }
+        }
+        $phase = hogcare_case_assignment_phase($targetRoles, $place, $data['phase'] ?? null);
+        $currentPlaceId = $current === null || $current['place_id'] === null
+            ? null : (int)$current['place_id'];
+        if ($current !== null && (int)$current['membership_id'] === $targetId
+            && $currentPlaceId === $placeId && (string)$current['phase'] === $phase) {
+            $db->commit();
+            return ['assignmentId' => $currentId, 'replayed' => true];
+        }
+        // Plaetze in ID-Reihenfolge sperren (Deadlock-Vermeidung),
+        // dann Belegung fortschreiben. Gleicher Platz bleibt belegt.
+        $placeIds = array_values(array_unique(array_filter(
+            [$currentPlaceId, $placeId], static fn($id): bool => $id !== null
+        )));
+        sort($placeIds);
+        foreach ($placeIds as $id) {
+            hogcare_place_find($db, $tenantId, $id, true);
+        }
+        try {
+            if ($placeId !== null && $placeId !== $currentPlaceId) {
+                hogcare_place_reserve($db, $tenantId, $placeId);
+            }
+            if ($currentPlaceId !== null && $currentPlaceId !== $placeId) {
+                hogcare_place_release($db, $tenantId, $currentPlaceId);
+            }
+        } catch (HogcarePlaceException $e) {
+            throw new HogcareCaseAssignmentException($e->getMessage(), $e->status, $e->errorCode);
+        }
+        if ($current !== null) {
+            hogcare_case_assignment_end($db, $tenantId, $current, $actorMembershipId, 'uebergabe');
+        }
+        $db->prepare(
+            'INSERT INTO case_assignments
+                (tenant_id, case_id, membership_id, place_id, phase,
+                 assigned_by_membership_id, handover_note)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$tenantId, $caseId, $targetId, $placeId, $phase, $actorMembershipId, $handoverNote]);
+        $assignmentId = (int)$db->lastInsertId();
+        hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'case.assigned', $caseId, [
+            'membership_id' => $targetId,
+            'previous_membership_id' => $current === null ? null : (int)$current['membership_id'],
+            'place_id' => $placeId,
+            'type' => $phase,
+        ]);
+        $db->commit();
+        return ['assignmentId' => $assignmentId, 'replayed' => false];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/** Zuweisung entziehen (Station), Fall wird unzugeordnet. */
+function hogcare_case_unassign(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    if (!hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
+        throw new HogcareCaseAssignmentException(
+            'Sie dürfen keine Zuweisungen ändern.', 403, 'assign_forbidden'
+        );
+    }
+    $caseId = $data['caseId'] ?? null;
+    if (!is_int($caseId) || $caseId < 1 || !array_key_exists('expectedCurrentAssignmentId', $data)) {
+        throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'assign_invalid');
+    }
+    $db->beginTransaction();
+    try {
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        if ($case === null) {
+            throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        $current = hogcare_case_active_assignment($db, $tenantId, $caseId, true);
+        if (($current === null ? null : (int)$current['id']) !== $data['expectedCurrentAssignmentId']) {
+            throw new HogcareCaseAssignmentException(
+                'Die Zuweisung wurde inzwischen geändert. Bitte neu laden.', 409, 'assignment_changed'
+            );
+        }
+        if ($current === null) {
+            $db->commit();
+            return ['assignmentId' => null, 'replayed' => true];
+        }
+        if ($current['place_id'] !== null) {
+            hogcare_place_release($db, $tenantId, (int)$current['place_id']);
+        }
+        hogcare_case_assignment_end($db, $tenantId, $current, $actorMembershipId, 'entzug');
+        hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'case.unassigned', $caseId, [
+            'previous_membership_id' => (int)$current['membership_id'],
+        ]);
+        $db->commit();
+        return ['assignmentId' => null, 'replayed' => false];
+    } catch (HogcarePlaceException $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw new HogcareCaseAssignmentException($e->getMessage(), $e->status, $e->errorCode);
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
+ * Ablehnung durch die aktuell zugewiesene Person, Grund Pflicht.
+ * Der Fall geht nicht verloren: Er wird unzugeordnet und erscheint
+ * bei der Station als offen, Platz wird frei, Historie bleibt.
+ * Eine Benachrichtigung gibt es noch nicht (kein Mail-/Push-Pfad);
+ * die Station sieht ihn in Liste/Historie.
+ */
+function hogcare_case_decline(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    $caseId = $data['caseId'] ?? null;
+    if (!is_int($caseId) || $caseId < 1) {
+        throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'decline_invalid');
+    }
+    $reason = hogcare_case_assignment_text($data['reason'] ?? null, 1000, 'Ablehnungsgrund', true);
+    $db->beginTransaction();
+    try {
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        $current = $case === null ? null
+            : hogcare_case_active_assignment($db, $tenantId, $caseId, true);
+        if ($case === null || $current === null
+            || (int)$current['membership_id'] !== $actorMembershipId) {
+            // Sichtbar, aber nicht meine Zuweisung: 403. Sonst 404.
+            $visible = $case !== null
+                && hogcare_cases_roles_can($actorRoles, 'cases.view_all');
+            throw new HogcareCaseAssignmentException(
+                $visible ? 'Nur die zugewiesene Person kann ablehnen.' : 'Fall nicht gefunden.',
+                $visible ? 403 : 404,
+                $visible ? 'decline_forbidden' : 'case_not_found'
+            );
+        }
+        if ($current['place_id'] !== null) {
+            hogcare_place_release($db, $tenantId, (int)$current['place_id']);
+        }
+        hogcare_case_assignment_end($db, $tenantId, $current, $actorMembershipId, 'ablehnung', $reason);
+        hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'case.assignment_declined', $caseId, [
+            'previous_membership_id' => $actorMembershipId,
+        ]);
+        $db->commit();
+        return ['assignmentId' => null];
+    } catch (HogcarePlaceException $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw new HogcareCaseAssignmentException($e->getMessage(), $e->status, $e->errorCode);
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/** Abschluss durch die Station (#24), beendet Zuweisung und Platz. */
+function hogcare_case_close(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    if (!hogcare_cases_roles_can($actorRoles, 'cases.close')) {
+        throw new HogcareCaseAssignmentException(
+            'Sie dürfen keine Fälle abschließen.', 403, 'close_forbidden'
+        );
+    }
+    $caseId = $data['caseId'] ?? null;
+    $closureType = $data['closureType'] ?? null;
+    if (!is_int($caseId) || $caseId < 1 || !is_string($closureType)
+        || !isset(HOGCARE_CASE_CLOSURE_TYPES[$closureType])) {
+        throw new HogcareCaseAssignmentException(
+            'Bitte eine Abschlussart auswählen.', 422, 'closure_invalid'
+        );
+    }
+    $note = hogcare_case_assignment_text($data['note'] ?? null, 2000, 'Abschlussnotiz', false);
+    $db->beginTransaction();
+    try {
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        if ($case === null) {
+            throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        if (($case['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareCaseAssignmentException(
+                'Der Fall ist bereits abgeschlossen.', 409, 'case_closed'
+            );
+        }
+        $current = hogcare_case_active_assignment($db, $tenantId, $caseId, true);
+        if ($current !== null) {
+            if ($current['place_id'] !== null) {
+                hogcare_place_release($db, $tenantId, (int)$current['place_id']);
+            }
+            hogcare_case_assignment_end($db, $tenantId, $current, $actorMembershipId, 'abschluss');
+        }
+        $db->prepare(
+            'UPDATE cases SET status = \'abgeschlossen\', closure_type = ?,
+                    closed_at = CURRENT_TIMESTAMP, closed_by_membership_id = ?,
+                    closure_note = ?
+             WHERE tenant_id = ? AND id = ? AND status = \'aktiv\''
+        )->execute([$closureType, $actorMembershipId, $note, $tenantId, $caseId]);
+        hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'case.closed', $caseId, [
+            'type' => $closureType,
+            'previous_membership_id' => $current === null ? null : (int)$current['membership_id'],
+        ]);
+        $db->commit();
+        return ['caseId' => $caseId, 'status' => 'abgeschlossen'];
+    } catch (HogcarePlaceException $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw new HogcareCaseAssignmentException($e->getMessage(), $e->status, $e->errorCode);
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/** Auswilderung markieren: nur aktuell zugewiesene Aussenpaeppler. */
+function hogcare_case_mark_release(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    $caseId = $data['caseId'] ?? null;
+    if (!is_int($caseId) || $caseId < 1) {
+        throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'release_invalid');
+    }
+    $db->beginTransaction();
+    try {
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        $current = $case === null ? null
+            : hogcare_case_active_assignment($db, $tenantId, $caseId, true);
+        $allowed = $case !== null && $current !== null
+            && (int)$current['membership_id'] === $actorMembershipId
+            && in_array('aussenpaeppler', $actorRoles, true)
+            && ($case['status'] ?? 'aktiv') === 'aktiv';
+        if (!$allowed) {
+            $visible = $case !== null
+                && (hogcare_cases_roles_can($actorRoles, 'cases.view_all')
+                    || ($current !== null && (int)$current['membership_id'] === $actorMembershipId));
+            throw new HogcareCaseAssignmentException(
+                $visible
+                    ? 'Nur die zugewiesene Außenpäppler-Person kann die Auswilderung markieren.'
+                    : 'Fall nicht gefunden.',
+                $visible ? 403 : 404,
+                $visible ? 'release_forbidden' : 'case_not_found'
+            );
+        }
+        if (($case['release_requested_at'] ?? null) === null) {
+            $db->prepare(
+                'UPDATE cases SET release_requested_at = CURRENT_TIMESTAMP,
+                        release_requested_by_membership_id = ?
+                 WHERE tenant_id = ? AND id = ?'
+            )->execute([$actorMembershipId, $tenantId, $caseId]);
+            hogcare_case_assignment_audit(
+                $db, $tenantId, $actorUserId, 'case.release_requested', $caseId,
+                ['membership_id' => $actorMembershipId]
+            );
+        }
+        $db->commit();
+        return ['caseId' => $caseId, 'releaseRequested' => true];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}

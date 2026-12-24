@@ -1,0 +1,193 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/../public/api/case-assignments-lib.php';
+function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
+function expectError(callable $fn, int $status, string $code, string $m): void {
+    try { $fn(); assertTrue(false, "$m (kein Fehler)"); }
+    catch (HogcareCaseAssignmentException|HogcarePlaceException $e) {
+        assertTrue($e->status === $status && $e->errorCode === $code,
+            "$m (got {$e->status}/{$e->errorCode}: {$e->getMessage()})");
+    }
+}
+
+// Migration 014: reservierte Nummer, aktive Zuweisung eindeutig,
+// Abschluss-Konsistenz, Tenant-FKs, additiv.
+$m014 = (string)file_get_contents(__DIR__ . '/../database/migrations/014_case_assignments.sql');
+foreach (['CREATE TABLE IF NOT EXISTS case_assignments', 'GENERATED ALWAYS AS (IF(ended_at IS NULL, case_id, NULL))',
+    'UNIQUE KEY uq_assignment_active_case (tenant_id, active_case_id)',
+    'FOREIGN KEY (tenant_id, case_id)', 'FOREIGN KEY (tenant_id, membership_id)',
+    'FOREIGN KEY (tenant_id, place_id)', 'chk_case_closure', 'information_schema.COLUMNS'] as $needle) {
+    assertTrue(str_contains($m014, $needle), "014 contains $needle");
+}
+assertTrue(!str_contains($m014, 'DROP TABLE') && !str_contains($m014, 'DROP COLUMN'), '014 additive');
+
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "case assignment tests ok (sqlite skipped)\n"; exit(0); }
+$db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+$db->exec('PRAGMA foreign_keys = ON');
+$db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1, UNIQUE(tenant_id, id))');
+$db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE(tenant_id, id))');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
+$db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
+  intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL,
+  intake_reason TEXT, weight_grams INTEGER, sex TEXT, age_class TEXT, condition_notes TEXT, notes TEXT,
+  created_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
+  status TEXT NOT NULL DEFAULT 'aktiv', closure_type TEXT, closed_at TEXT, closed_by_membership_id INTEGER,
+  closure_note TEXT, release_requested_at TEXT, release_requested_by_membership_id INTEGER,
+  UNIQUE(tenant_id, id), UNIQUE(tenant_id, case_number))");
+$db->exec('CREATE TABLE case_finder_details (tenant_id INTEGER NOT NULL, case_id INTEGER PRIMARY KEY, finder_name TEXT NOT NULL, find_location TEXT NOT NULL, finder_contact TEXT, delivered_by TEXT)');
+$db->exec("CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
+  owner_membership_id INTEGER, created_by_membership_id INTEGER, name TEXT NOT NULL, location_kind TEXT NOT NULL,
+  notes TEXT, capacity INTEGER NOT NULL DEFAULT 1, occupied_count INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(tenant_id, id), CHECK (occupied_count <= capacity))");
+$db->exec('CREATE TABLE place_purposes (tenant_id INTEGER, place_id INTEGER, purpose TEXT, PRIMARY KEY (place_id, purpose))');
+$db->exec("CREATE TABLE case_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
+  case_id INTEGER NOT NULL, membership_id INTEGER NOT NULL, place_id INTEGER, phase TEXT NOT NULL,
+  assigned_by_membership_id INTEGER NOT NULL, assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  handover_note TEXT, ended_at TEXT, ended_by_membership_id INTEGER, end_reason TEXT, decline_reason TEXT,
+  FOREIGN KEY (tenant_id, case_id) REFERENCES cases(tenant_id, id),
+  FOREIGN KEY (tenant_id, membership_id) REFERENCES tenant_memberships(tenant_id, id),
+  FOREIGN KEY (tenant_id, place_id) REFERENCES places(tenant_id, id))");
+$db->exec('CREATE UNIQUE INDEX uq_assignment_active_case ON case_assignments (tenant_id, case_id) WHERE ended_at IS NULL');
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+
+$db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
+$db->exec("INSERT INTO stations VALUES (1,1,'demo','Demo-Station','DEMO',1),(2,2,'fremd','Fremde Station','FREMD',1),(3,1,'zwei','Zweite','ZWEI',1)");
+// 1 Leitung, 2 Personal, 3 Innen, 4 Aussen, 5 Labor, 6 Labor+Innen, 7 Tierarzt, 8 Admin, 9 fremd, 10 inaktiv Innen
+$people = [
+    [1,'leitung','stationsleitung'],[2,'personal','stationspersonal'],[3,'innen','innenpaeppler'],
+    [4,'aussen','aussenpaeppler'],[5,'labor','labor'],[7,'tierarzt','tierarzt'],[8,'admin','admin'],
+];
+foreach ($people as [$id,$name,$role]) {
+    $db->exec("INSERT INTO users VALUES ($id,'$name@example.invalid','Demo $name',1)");
+    $db->exec("INSERT INTO tenant_memberships VALUES ($id,1,$id,'member',1)");
+    $db->exec("INSERT INTO membership_roles VALUES ($id,'$role')");
+}
+$db->exec("INSERT INTO users VALUES (6,'multi@example.invalid','Demo multi',1),(9,'fremd@example.invalid','Demo fremd',1),(10,'inaktiv@example.invalid','Demo inaktiv',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (6,1,6,'member',1),(9,2,9,'member',1),(10,1,10,'member',0)");
+$db->exec("INSERT INTO membership_roles VALUES (6,'labor'),(6,'innenpaeppler'),(9,'innenpaeppler'),(10,'innenpaeppler')");
+$roles = static fn(int $id): array => hogcare_membership_roles($db, $id);
+
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,intake_reason,created_by_membership_id)
+  VALUES (1,1,1,'2026-12-24 10:00:00',2026,1,'2026-DEMO-0001','Demo Grund',2),
+         (2,1,1,'2026-12-24 11:00:00',2026,2,'2026-DEMO-0002',NULL,2),
+         (3,2,2,'2026-12-24 12:00:00',2026,1,'2026-FREMD-0001',NULL,9)");
+$db->exec("INSERT INTO case_finder_details VALUES (1,1,'Demo Finder','Demo-Ort','demo@example.invalid',NULL)");
+// 1 Stationsbox Kap 1, 2 Innen-Platz von 3, 3 Aussen-Platz von 4, 4 Platz von 3 andere Station, 5 inaktiv
+$db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active) VALUES
+  (1,1,1,NULL,'Box 1','innen',1,0,1),(2,1,1,3,'Innen zuhause','innen',2,0,1),
+  (3,1,1,4,'Gehege','aussen',1,0,1),(4,1,3,3,'Falsche Station','innen',1,0,1),
+  (5,1,1,NULL,'Inaktiv','innen',1,0,0)");
+
+// Sichtbarkeit vor Zuweisung: Station/Tierarzt/Admin ja, Paeppler/Labor nein, fremd nein.
+assertTrue(hogcare_case_detail($db,1,2,$roles(2),1)['finder']['name'] === 'Demo Finder', 'personal finder');
+assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),1)['finder']), 'tierarzt no finder');
+assertTrue(isset(hogcare_case_detail($db,1,8,$roles(8),1)['finder']), 'admin finder via *');
+assertTrue(hogcare_case_detail($db,1,3,$roles(3),1) === null, 'unassigned carer hidden');
+assertTrue(hogcare_case_detail($db,1,5,$roles(5),1) === null, 'labor hidden');
+assertTrue(hogcare_case_detail($db,1,2,$roles(2),3) === null, 'foreign case hidden');
+expectError(fn() => hogcare_case_list($db,1,5,$roles(5)), 403, 'cases_forbidden', 'labor list 403');
+assertTrue(count(hogcare_case_list($db,1,3,$roles(3))['cases']) === 0, 'carer list empty before assignment');
+assertTrue(hogcare_case_list($db,1,1,$roles(1))['summary']['unassignedActive'] === 2, 'summary unassigned');
+assertTrue(hogcare_case_assignment_candidates($db,1,$roles(3)) === null, 'candidates station only');
+$candidates = hogcare_case_assignment_candidates($db,1,$roles(2));
+assertTrue(!in_array(5, array_column($candidates['members'],'membershipId'), true)
+    && !in_array(8, array_column($candidates['members'],'membershipId'), true), 'labor/admin not candidates');
+
+// Zuweisung an Innen mit eigenem Platz: Phase innen, Platz belegt, Finder fuer Zugewiesene.
+$result = hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>null,'handoverNote'=>'Demo Uebergabe']);
+$a1 = $result['assignmentId'];
+$detail = hogcare_case_detail($db,1,3,$roles(3),1);
+assertTrue($detail['phase'] === 'innen' && $detail['finder']['name'] === 'Demo Finder', 'assigned carer phase+finder');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 1, 'place reserved');
+assertTrue(count(hogcare_case_list($db,1,3,$roles(3))['cases']) === 1, 'carer list own case');
+assertTrue(hogcare_case_detail($db,1,4,$roles(4),1) === null, 'other carer hidden');
+// Replay identisch, Stale-Expected 409, Paeppler darf nicht zuweisen.
+assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1])['replayed'], 'assign replay');
+expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>4,'placeId'=>3,'expectedCurrentAssignmentId'=>null]),
+    409,'assignment_changed','stale expected');
+expectError(fn() => hogcare_case_assign($db,1,3,$roles(3),3,[
+    'caseId'=>1,'membershipId'=>3,'expectedCurrentAssignmentId'=>$a1]), 403,'assign_forbidden','carer cannot assign');
+// Ungueltige Ziele: Labor, Admin allein, fremd, inaktiv, fremder Platz, falsche Station, inaktiver Platz.
+foreach ([[5,null,'member_not_assignable'],[8,null,'member_not_assignable'],[9,null,'member_not_found'],
+          [10,null,'member_not_found'],[4,2,'place_owner_mismatch'],[3,4,'place_station_mismatch'],
+          [2,5,'place_inactive']] as [$target,$place,$code]) {
+    expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+        'caseId'=>2,'membershipId'=>$target,'placeId'=>$place,'expectedCurrentAssignmentId'=>null]),
+        $code === 'member_not_found' ? 404 : ($code === 'place_inactive' ? 409 : 422), $code, "invalid target $target/$place");
+}
+// Volle Stationsbox: Fall2 an Personal+Box, Fall1-Uebergabe an Aussen+Box scheitert ohne Teilzustand.
+$boxAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>2,'membershipId'=>2,'placeId'=>1,'expectedCurrentAssignmentId'=>null]);
+assertTrue(hogcare_case_detail($db,1,1,$roles(1),2)['phase'] === 'station', 'station place phase');
+expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>4,'placeId'=>1,'expectedCurrentAssignmentId'=>$a1]),
+    409,'place_full','full place no overbooking');
+assertTrue(hogcare_case_detail($db,1,3,$roles(3),1) !== null, 'failed handover keeps assignment');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 1, 'failed handover keeps place');
+// Belegter Platz: Ownerwechsel durch Leitung blockiert.
+expectError(fn() => hogcare_place_update($db,1,2,1,true,[
+    'name'=>'Innen zuhause','locationKind'=>'innen','purposes'=>['box'],'capacity'=>2,
+    'stationId'=>1,'ownerMembershipId'=>4,'isActive'=>true]),
+    409,'place_occupied','occupied place owner change blocked');
+
+// Uebergabe an Aussen mit Gehege: alter Platz frei, Vorherige verliert Zugriff, Historie bleibt.
+$result = hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>4,'placeId'=>3,'expectedCurrentAssignmentId'=>$a1,'handoverNote'=>'Demo weiter']);
+$a2 = $result['assignmentId'];
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 0, 'old place released');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=3')->fetchColumn() === 1, 'new place reserved');
+assertTrue(hogcare_case_detail($db,1,3,$roles(3),1) === null, 'previous carer loses access');
+$detail = hogcare_case_detail($db,1,4,$roles(4),1);
+assertTrue($detail['phase'] === 'aussen' && count($detail['history']) === 2
+    && $detail['history'][0]['endReason'] === 'uebergabe', 'handover history');
+// Auswilderung markieren nur zugewiesene Aussenperson, Abschluss nur Station.
+hogcare_case_mark_release($db,1,4,$roles(4),4,['caseId'=>1]);
+assertTrue(hogcare_case_detail($db,1,1,$roles(1),1)['releaseRequestedAt'] !== null, 'release marked');
+expectError(fn() => hogcare_case_close($db,1,4,$roles(4),4,['caseId'=>1,'closureType'=>'auswilderung']),
+    403,'close_forbidden','carer cannot close');
+
+// Ablehnung: Grund Pflicht, Fall unzugeordnet, Platz frei, Historie mit Grund.
+expectError(fn() => hogcare_case_decline($db,1,4,$roles(4),4,['caseId'=>1,'reason'=>'']),
+    422,'field_required','decline reason required');
+hogcare_case_decline($db,1,4,$roles(4),4,['caseId'=>1,'reason'=>'Demo Grund']);
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=3')->fetchColumn() === 0, 'decline releases place');
+$detail = hogcare_case_detail($db,1,1,$roles(1),1);
+assertTrue($detail['assignment'] === null && $detail['history'][1]['endReason'] === 'ablehnung'
+    && $detail['history'][1]['declineReason'] === 'Demo Grund', 'decline history, case kept');
+assertTrue(hogcare_case_list($db,1,1,$roles(1),['assignment'=>'unassigned'])['cases'] !== [], 'unassigned filter');
+
+// Labor+Innen zugewiesen: Zugriff ueber Paeppler-Rolle inkl. Finder; Labor allein weiter nichts.
+$result = hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>6,'expectedCurrentAssignmentId'=>null]);
+assertTrue(hogcare_case_detail($db,1,6,$roles(6),1)['finder']['name'] === 'Demo Finder', 'labor+carer assigned finder');
+hogcare_case_unassign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'expectedCurrentAssignmentId'=>$result['assignmentId']]);
+assertTrue(hogcare_case_detail($db,1,6,$roles(6),1) === null, 'unassign removes access');
+
+// Abschluss Fall2: Zuweisung endet, Box frei, kein Zuweisen/erneutes Schliessen.
+hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>2,'closureType'=>'verlegung','note'=>'Demo Abschluss']);
+$detail = hogcare_case_detail($db,1,1,$roles(1),2);
+assertTrue($detail['status'] === 'abgeschlossen' && $detail['closureType'] === 'verlegung'
+    && $detail['assignment'] === null && $detail['history'][0]['endReason'] === 'abschluss', 'close ends assignment');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=1')->fetchColumn() === 0, 'close releases place');
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>2,'membershipId'=>3,'expectedCurrentAssignmentId'=>null]), 409,'case_closed','closed not assignable');
+expectError(fn() => hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>2,'closureType'=>'tod']),
+    409,'case_closed','double close');
+// Liste: Suche/Status, keine Finder-Felder irgendwo.
+$list = hogcare_case_list($db,1,1,$roles(1),['search'=>'DEMO-0002','status'=>'abgeschlossen']);
+assertTrue(count($list['cases']) === 1 && !str_contains(json_encode($list), 'Demo Finder'), 'list search no finder');
+// Audit: Zuweisung/Ablehnung/Abschluss ohne Freitext-Gruende.
+$audit = $db->query('SELECT action, metadata FROM audit_events')->fetchAll(PDO::FETCH_ASSOC);
+$actions = array_column($audit, 'action');
+foreach (['case.assigned','case.assignment_declined','case.closed','case.release_requested'] as $action) {
+    assertTrue(in_array($action, $actions, true), "audit $action");
+}
+assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text');
+echo "case assignment tests ok\n";

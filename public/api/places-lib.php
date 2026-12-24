@@ -441,6 +441,21 @@ function hogcare_place_update(
                 'capacity_below_occupied'
             );
         }
+        // Belegter Platz (Fallzuweisung #18/#33): Eigentuemer, Station
+        // und Innen/Aussen duerfen sich nicht unter einem aktiven Fall
+        // aendern, sonst passen Zuweisung, Phase und Platz nicht mehr
+        // zusammen. Erst Zuweisung beenden, dann Platz aendern.
+        if ((int)$existing['occupied_count'] > 0
+            && ($ownerMembershipId !== ($existing['owner_membership_id'] === null
+                    ? null : (int)$existing['owner_membership_id'])
+                || $values['stationId'] !== (int)$existing['station_id']
+                || $values['locationKind'] !== (string)$existing['location_kind'])) {
+            throw new HogcarePlaceException(
+                'Dieser Platz ist noch belegt. Person, Station und Innen/Außen können erst nach Ende der Zuweisung geändert werden.',
+                409,
+                'place_occupied'
+            );
+        }
         if (!$values['isActive'] && (int)$existing['occupied_count'] > 0) {
             throw new HogcarePlaceException(
                 'Dieser Platz ist noch belegt und kann nicht deaktiviert werden.',
