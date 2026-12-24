@@ -64,10 +64,34 @@ function newIdempotencyKey(): string {
 
 function formatDateTime(value: string | null): string {
   if (!value) return '–';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  // Die API liefert naive Europe/Berlin-Wandzeiten ohne Offset. Diese
+  // Komponenten duerfen nicht als Browser-lokale Zeit geparst werden,
+  // sonst verschiebt ein Geraet ausserhalb Deutschlands die Anzeige.
+  // Date.UTC + UTC-Formatierung erhaelt die Wandzeit exakt. Werte mit
+  // Offset/Z werden dagegen als Zeitpunkt in Berlin dargestellt.
+  const naive = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
+  const date = naive
+    ? new Date(Date.UTC(
+      Number(naive[1]), Number(naive[2]) - 1, Number(naive[3]),
+      Number(naive[4]), Number(naive[5]), Number(naive[6] ?? 0),
+    ))
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  // Ungueltige Komponenten wie 2026-02-31 wuerde Date.UTC normalisieren;
+  // dann lieber den Rohwert zeigen als ein erfundenes Datum.
+  if (naive && (
+    date.getUTCFullYear() !== Number(naive[1])
+    || date.getUTCMonth() !== Number(naive[2]) - 1
+    || date.getUTCDate() !== Number(naive[3])
+    || date.getUTCHours() !== Number(naive[4])
+    || date.getUTCMinutes() !== Number(naive[5])
+    || date.getUTCSeconds() !== Number(naive[6] ?? 0)
+  )) return value;
+  return date.toLocaleString('de-DE', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: naive ? 'UTC' : 'Europe/Berlin',
+  });
 }
 
 export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
