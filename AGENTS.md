@@ -109,6 +109,14 @@ ohne Rechtefehler und ohne verlorene Informationen.
   zweiter Agent challengt anderen Blickwinkel (Rechte, Zustände, Fehler,
   Leerzustände, Race Conditions, Barrierefreiheit). Funde verifizieren,
   gültige fixen, dann PR öffnen. Copilot bleibt letzte Kontrolle.
+- Vor jedem Copilot-Review durch outbreaker ist ein Review mit einem guten,
+  größeren Gemini-Modell Pflicht (aktuell `gemini-3.1-pro-preview` oder ein
+  gleichwertiges/nachfolgendes Pro-Modell; Flash/Flash-Lite allein reicht
+  nicht). Es erhält den kompletten Diff sowie Volltext geänderter und
+  gekoppelter Dateien. Modell, geprüften Head und Ergebnis im PR
+  dokumentieren; gültige Funde vorher fixen. Ist kein Pro-Modell verfügbar,
+  das ausdrücklich melden statt still auf ein kleineres Modell auszuweichen.
+  Erst danach outbreaker um den Copilot-Start bitten.
 
 ## 7. Wiki und Projects
 
