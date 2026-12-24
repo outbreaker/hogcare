@@ -25,7 +25,7 @@ assertTrue(str_contains($m010, 'BEFORE UPDATE ON audit_events') && str_contains(
 // Anbindung an bestehende kritische Aktionen, ohne PII-Felder.
 $login = file_get_contents(__DIR__ . '/../public/api/login.php');
 $logout = file_get_contents(__DIR__ . '/../public/api/logout.php');
-assertTrue(str_contains($login, "'auth.login_success'") && str_contains($login, 'beginTransaction'), 'login audited atomically');
+assertTrue(str_contains($login, 'hogcare_complete_login'), 'login uses audited transaction helper');
 assertTrue(str_contains($logout, 'hogcare_logout_session'), 'logout uses audited helper');
 assertTrue(str_contains($m010, 'LOCK TABLES audit_events WRITE') && str_contains($m010, 'UNLOCK TABLES'), '010 locks writes during trigger gap');
 
@@ -75,6 +75,31 @@ assertTrue((int)$db->query('SELECT COUNT(*) FROM auth_sessions WHERE revoked_at 
 $threw = false;
 try { hogcare_logout_session($db, ['userId' => 0, 'sessionId' => 3]); } catch (Throwable) { $threw = true; }
 assertTrue($threw && $db->query('SELECT revoked_at FROM auth_sessions WHERE id = 3')->fetchColumn() === null, 'audit failure rolls back revocation');
+// Login-Integration: Sitzung, last_login_at, Versuch und Audit atomar.
+$loginDb = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+$loginDb->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER, last_login_at TEXT)');
+$loginDb->exec('CREATE TABLE auth_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, token_hash TEXT, csrf_hash TEXT, expires_at TEXT, revoked_at TEXT, last_seen_at TEXT)');
+$loginDb->exec('CREATE TABLE login_attempts (id INTEGER PRIMARY KEY, email_hash TEXT, ip_hash TEXT, success INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+$loginDb->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+$loginDb->exec('INSERT INTO users (id, is_active) VALUES (7, 1), (8, 1)');
+$attemptId = hogcare_reserve_login_attempt($loginDb, hash('sha256', 'demo@example.invalid'), hash('sha256', '127.0.0.1'));
+assertTrue($attemptId !== null, 'login attempt reserved');
+assertTrue(hogcare_complete_login($loginDb, 7, $attemptId, hogcare_token(), time() + 86400, 1), 'login completes');
+assertTrue((int)$loginDb->query('SELECT COUNT(*) FROM auth_sessions WHERE user_id = 7')->fetchColumn() === 1, 'login session committed');
+assertTrue($loginDb->query('SELECT last_login_at FROM users WHERE id = 7')->fetchColumn() !== null, 'login last_login_at committed');
+assertTrue((int)$loginDb->query("SELECT success FROM login_attempts WHERE id = $attemptId")->fetchColumn() === 1, 'login attempt marked success');
+$auditRow = $loginDb->query("SELECT actor_user_id, entity_id, metadata FROM audit_events WHERE action = 'auth.login_success'")->fetch();
+assertTrue($auditRow !== false && (int)$auditRow['actor_user_id'] === 7 && $auditRow['entity_id'] === '7'
+    && json_decode((string)$auditRow['metadata'], true) === ['tenant_count' => 1], 'login audit row committed: ' . json_encode($auditRow));
+// Audit-Fehler erzwingen: keine Sitzung, kein last_login_at, Versuch offen.
+$attemptId2 = hogcare_reserve_login_attempt($loginDb, hash('sha256', 'zwei@example.invalid'), hash('sha256', '127.0.0.1'));
+$loginDb->exec('DROP TABLE audit_events');
+$threw = false;
+try { hogcare_complete_login($loginDb, 8, $attemptId2, hogcare_token(), time() + 86400, 1); } catch (Throwable) { $threw = true; }
+assertTrue($threw, 'login audit failure throws');
+assertTrue((int)$loginDb->query('SELECT COUNT(*) FROM auth_sessions WHERE user_id = 8')->fetchColumn() === 0, 'audit failure leaves no session');
+assertTrue($loginDb->query('SELECT last_login_at FROM users WHERE id = 8')->fetchColumn() === null, 'audit failure rolls back last_login_at');
+assertTrue((int)$loginDb->query("SELECT success FROM login_attempts WHERE id = $attemptId2")->fetchColumn() === 0, 'audit failure rolls back attempt success');
 }
 // Echte Trigger-/Compat-Pruefung gegen MySQL (nur CI-Service): Alt-Schema
 // aus #84 (nur event_type, tenant NOT NULL) anlegen, 008 + 010 einspielen,

@@ -45,18 +45,10 @@ $expires = time() + HOGCARE_SESSION_DAYS * 86400;
 // hogcare_create_session sperrt die Nutzerzeile (Deaktivierungs-Race, #21)
 // und nutzt die umgebende Transaktion mit.
 try {
-    $db->beginTransaction();
-    if (!hogcare_create_session($db, (int)$user['id'], $token, $expires)) {
-        $db->rollBack();
+    if (!hogcare_complete_login($db, (int)$user['id'], $attemptId, $token, $expires, count($payload['tenants']))) {
         hogcare_respond(['error' => 'E-Mail oder Passwort ist nicht korrekt.'], 401);
     }
-    $db->prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([(int)$user['id']]);
-    hogcare_finish_login_attempt($db, $attemptId, true);
-    hogcare_audit_log($db, null, (int)$user['id'], 'auth.login_success', 'user', (int)$user['id'],
-        ['tenant_count' => count($payload['tenants'])]);
-    $db->commit();
 } catch (Throwable) {
-    if ($db->inTransaction()) { $db->rollBack(); }
     hogcare_respond(['error' => 'Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es erneut.'], 500);
 }
 hogcare_set_session_cookie($token, $expires);

@@ -298,6 +298,31 @@ function hogcare_finish_login_attempt(PDO $db, int $id, bool $success): void {
 }
 
 /**
+ * Erfolgreiche Anmeldung atomar abschliessen: Sitzung, last_login_at,
+ * Login-Versuch und Audit-Eintrag werden gemeinsam committed oder
+ * gemeinsam zurueckgerollt (keine Anmeldung ohne Audit-Spur).
+ * Rueckgabe false, wenn der Nutzer inzwischen deaktiviert ist.
+ */
+function hogcare_complete_login(PDO $db, int $userId, int $attemptId, string $token, int $expires, int $tenantCount): bool {
+    $db->beginTransaction();
+    try {
+        if (!hogcare_create_session($db, $userId, $token, $expires)) {
+            $db->rollBack();
+            return false;
+        }
+        $db->prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$userId]);
+        hogcare_finish_login_attempt($db, $attemptId, true);
+        hogcare_audit_log($db, null, $userId, 'auth.login_success', 'user', $userId,
+            ['tenant_count' => $tenantCount]);
+        $db->commit();
+        return true;
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+
+/**
  * Sitzung rotieren (Rechtezuwachs, z. B. Einladungsannahme eines
  * bestehenden Nutzers): alte Sitzung aus dem Cookie widerrufen und
  * eine neue mit neuem CSRF-Token ausstellen.
