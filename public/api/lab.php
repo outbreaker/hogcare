@@ -5,8 +5,8 @@ require_once __DIR__ . '/lab-lib.php';
 
 /**
  * Labor/Proben (Issues #19, #30).
- * GET  ?tenantId=&limit=&offset=  sichtbare Proben (finderfreies DTO,
- *       offene zuerst, hasMore statt stillem Abschneiden)
+ * GET  ?tenantId=&limit=&cursor=  sichtbare Proben (finderfreies DTO,
+ *       offene zuerst, stabiler Keyset-Cursor statt stillem Abschneiden)
  * POST {action:create, tenantId, caseId, targetKind, sampleType,
  *       collectedAt?, idempotencyKey}
  * POST {action:receive|finding|reject|cancel, tenantId, sampleId, ...}
@@ -58,16 +58,17 @@ $actor = [
 try {
     if ($method === 'GET') {
         $limit = filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT);
-        $offset = filter_input(INPUT_GET, 'offset', FILTER_VALIDATE_INT);
-        if ($limit === false || $offset === false) {
+        $cursor = filter_input(INPUT_GET, 'cursor');
+        if ($limit === false || ($cursor !== null && !is_string($cursor))) {
             hogcare_respond(['error' => 'Die Anfrage ist ungültig. Bitte laden Sie die Seite neu.', 'code' => 'pagination_invalid'], 422);
         }
-        $page = hogcare_lab_page($db, $tenantId, $actor, null, $limit ?? 100, $offset ?? 0);
+        // Ungueltige Cursor wirft die Lib als 422 pagination_invalid.
+        $page = hogcare_lab_page($db, $tenantId, $actor, null, $limit ?? 100, $cursor);
         hogcare_respond([
             'samples' => $page['samples'],
             'hasMore' => $page['hasMore'],
             'limit' => $page['limit'],
-            'offset' => $page['offset'],
+            'nextCursor' => $page['nextCursor'],
             'targets' => array_map(
                 static fn(string $k, string $l): array => ['key' => $k, 'label' => $l],
                 array_keys(HOGCARE_LAB_TARGETS), array_values(HOGCARE_LAB_TARGETS)

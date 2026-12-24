@@ -171,15 +171,52 @@ const HOGCARE_LAB_SELECT =
        ON ca.tenant_id = s.tenant_id AND ca.case_id = s.case_id
       AND ca.ended_at IS NULL';
 
+// Sortierblock: offene Proben (Queue) immer vor abgeschlossenen.
+const HOGCARE_LAB_BLOCK =
+    "CASE WHEN s.status IN ('erstellt', 'angenommen') THEN 0 ELSE 1 END";
+
+/**
+ * Stabiler Keyset-Cursor ueber die Sortierschluessel (Block,
+ * created_at, id) statt OFFSET: Wechselt eine bereits geladene Probe
+ * waehrend des Nachladens in den abgeschlossenen Block, verschiebt
+ * sich kein Offset und keine noch nicht geladene Probe wird
+ * uebersprungen (sie kann hoechstens erneut auftauchen und wird im
+ * Frontend per ID ersetzt). Opak fuer Clients, hier validiert.
+ * @return array{b:int,c:string,i:int}
+ */
+function hogcare_lab_cursor_decode(?string $cursor): ?array {
+    if ($cursor === null) {
+        return null;
+    }
+    $json = base64_decode(strtr($cursor, '-_', '+/'), true);
+    $data = $json === false ? null : json_decode($json, true);
+    if (!is_array($data)
+        || !in_array($data['b'] ?? null, [0, 1], true)
+        || !is_string($data['c'] ?? null)
+        || !preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $data['c'])
+        || !is_int($data['i'] ?? null) || $data['i'] < 1) {
+        throw new HogcareLabException(
+            'Die Anfrage ist ungültig. Bitte laden Sie die Seite neu.', 422, 'pagination_invalid');
+    }
+    return ['b' => $data['b'], 'c' => $data['c'], 'i' => $data['i']];
+}
+
+function hogcare_lab_cursor_encode(array $row): string {
+    $block = in_array($row['status'], ['erstellt', 'angenommen'], true) ? 0 : 1;
+    $json = json_encode(['b' => $block, 'c' => (string)$row['created_at'], 'i' => (int)$row['id']]);
+    return rtrim(strtr(base64_encode((string)$json), '+/', '-_'), '=');
+}
+
 /**
  * Eine Seite der sichtbaren Proben (offene zuerst, dann neueste).
- * hasMore statt stillem Abschneiden: Aeltere Proben bleiben per
- * offset erreichbar, auch wenn mehr als eine Seite existiert.
- * @return array{samples:array,hasMore:bool,limit:int,offset:int}
+ * hasMore/nextCursor statt stillem Abschneiden: Aeltere Proben
+ * bleiben per Cursor erreichbar, auch bei Statuswechseln zwischen
+ * zwei Requests.
+ * @return array{samples:array,hasMore:bool,limit:int,nextCursor:?string}
  */
-function hogcare_lab_page(PDO $db, int $tenantId, array $actor, ?string $now = null, int $limit = 100, int $offset = 0): array {
+function hogcare_lab_page(PDO $db, int $tenantId, array $actor, ?string $now = null, int $limit = 100, ?string $cursor = null): array {
     $limit = max(1, min(200, $limit));
-    $offset = max(0, $offset);
+    $after = hogcare_lab_cursor_decode($cursor);
     $now = hogcare_lab_now($now);
     $caps = hogcare_lab_capabilities($actor['roles']);
     if (!hogcare_lab_any_capability($caps)) {
@@ -202,27 +239,43 @@ function hogcare_lab_page(PDO $db, int $tenantId, array $actor, ?string $now = n
         }
         $where[] = '(' . implode(' OR ', $visible) . ')';
     }
+    if ($after !== null) {
+        // Strikt hinter dem Cursor in der Sortierung (Block ASC,
+        // created_at DESC, id DESC); Blockwechsel einer geladenen
+        // Probe kann dadurch keine ungeladene Probe verdecken.
+        $where[] = '(' . HOGCARE_LAB_BLOCK . ' > ? OR (' . HOGCARE_LAB_BLOCK . ' = ?'
+            . ' AND (s.created_at < ? OR (s.created_at = ? AND s.id < ?))))';
+        array_push($params, $after['b'], $after['b'], $after['c'], $after['c'], $after['i']);
+    }
     // limit+1 als hasMore-Probe; offene Proben (Queue) immer zuerst,
     // damit sie nie hinter abgeschlossenen Eintraegen verschwinden.
     $stmt = $db->prepare(HOGCARE_LAB_SELECT . ' WHERE ' . implode(' AND ', $where)
-        . " ORDER BY CASE WHEN s.status IN ('erstellt', 'angenommen') THEN 0 ELSE 1 END,"
-        . ' s.created_at DESC, s.id DESC LIMIT ' . ($limit + 1) . ' OFFSET ' . $offset);
-    $stmt->execute($params);
+        . ' ORDER BY ' . HOGCARE_LAB_BLOCK . ', s.created_at DESC, s.id DESC'
+        . ' LIMIT ' . ($limit + 1));
+    // Typisiert binden: Der Cursor-Blockvergleich (CASE > ?) hat keine
+    // Spalten-Affinitaet, ein String-Parameter wuerde in SQLite nie
+    // als Zahl vergleichen und die Folgeseite leer liefern.
+    foreach ($params as $index => $value) {
+        $stmt->bindValue($index + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+    }
+    $stmt->execute();
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $hasMore = count($rows) > $limit;
+    $pageRows = array_slice($rows, 0, $limit);
     return [
         'samples' => array_map(
             static fn(array $row): array => hogcare_lab_dto($row, $caps, (int)$actor['membershipId'], $now),
-            array_slice($rows, 0, $limit)
+            $pageRows
         ),
         'hasMore' => $hasMore,
         'limit' => $limit,
-        'offset' => $offset,
+        'nextCursor' => $hasMore && $pageRows !== []
+            ? hogcare_lab_cursor_encode($pageRows[array_key_last($pageRows)]) : null,
     ];
 }
 
-function hogcare_lab_list(PDO $db, int $tenantId, array $actor, ?string $now = null, int $limit = 100, int $offset = 0): array {
-    return hogcare_lab_page($db, $tenantId, $actor, $now, $limit, $offset)['samples'];
+function hogcare_lab_list(PDO $db, int $tenantId, array $actor, ?string $now = null, int $limit = 100, ?string $cursor = null): array {
+    return hogcare_lab_page($db, $tenantId, $actor, $now, $limit, $cursor)['samples'];
 }
 
 function hogcare_lab_fetch(PDO $db, int $tenantId, int $sampleId, bool $forUpdate = false): ?array {

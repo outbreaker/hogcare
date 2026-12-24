@@ -86,6 +86,10 @@ const labLib=readFileSync('public/api/lab-lib.php','utf8');
 assert.match(labLib,/hogcare_case_find\(\$db, \$tenantId, \(int\)\$caseId, true\)/);
 // Probenliste paginiert statt still abzuschneiden (Copilot PR #96).
 assert.match(labView,/hasMore: boolean/);
+assert.match(labView,/nextCursor: string \| null/);
+assert.match(labView,/params\.set\('cursor', cursor\)/);
+assert.doesNotMatch(labView,/offset/);
 assert.match(labView,/Weitere Proben laden/);
 assert.match(labLib,/function hogcare_lab_page/);
-assert.doesNotMatch(labLib,/LIMIT 500/);
+assert.match(labLib,/hogcare_lab_cursor_decode/);
+assert.doesNotMatch(labLib,/LIMIT 500| OFFSET /);

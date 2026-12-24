@@ -49,7 +49,7 @@ type LabResponse = {
   samples: LabSample[];
   hasMore: boolean;
   limit: number;
-  offset: number;
+  nextCursor: string | null;
   targets: { key: string; label: string }[];
   sampleTypes: { key: string; label: string }[];
 };
@@ -136,7 +136,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
   const loadSeqRef = useRef(0);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
-  async function load(generation = generationRef.current, offset = 0) {
+  async function load(generation = generationRef.current, cursor: string | null = null) {
     // Nur die juengste Ladeanfrage darf den State setzen, sonst
     // koennte ein spaetes Nachladen einen frischen Reload (z. B.
     // nach einer Aktion) mit aelteren Seiten ueberschreiben.
@@ -144,21 +144,26 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams({
-        tenantId: String(tenantId), limit: '100', offset: String(offset),
-      });
+      const params = new URLSearchParams({ tenantId: String(tenantId), limit: '100' });
+      // Stabiler Keyset-Cursor statt Offset: Statuswechsel zwischen
+      // zwei Requests koennen keine Probe ueberspringen lassen.
+      if (cursor) params.set('cursor', cursor);
       const response = await fetch(`api/lab.php?${params.toString()}`);
       const body = await response.json().catch(() => ({}));
       if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
       if (!response.ok) throw new Error(body.error || 'Proben konnten nicht geladen werden.');
       const page = body as LabResponse;
       setData(previous => {
-        if (offset === 0 || !previous) return page;
-        // Dedupe per ID: Neue Proben koennen Offsets verschieben.
+        if (!cursor || !previous) return page;
+        // Eine zwischenzeitlich befundete Probe kann hinter dem
+        // Cursor erneut auftauchen: per ID mit dem frischen Stand
+        // ersetzen statt doppelt zeigen; neue Proben anhaengen.
+        const fresh = new Map(page.samples.map(sample => [sample.id, sample]));
+        const merged = previous.samples.map(sample => fresh.get(sample.id) ?? sample);
         const known = new Set(previous.samples.map(sample => sample.id));
         return {
           ...page,
-          samples: [...previous.samples, ...page.samples.filter(sample => !known.has(sample.id))],
+          samples: [...merged, ...page.samples.filter(sample => !known.has(sample.id))],
         };
       });
     } catch (loadError) {
@@ -459,7 +464,7 @@ if (generation !== generationRef.current) return null;
       {data?.hasMore && (
         <p>
           <button type="button" className="ghost" disabled={loading || saving}
-            onClick={() => void load(generationRef.current, data.offset + data.limit)}>
+            onClick={() => void load(generationRef.current, data.nextCursor)}>
             Weitere Proben laden
           </button>{' '}
           <span className="muted">

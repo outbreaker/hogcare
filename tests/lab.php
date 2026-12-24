@@ -275,22 +275,47 @@ foreach (hogcare_lab_list($db, 1, $laborInnen, '2026-12-24 11:30:00') as $row) {
 }
 
 // Pagination: kein stilles Abschneiden, offene Proben zuerst,
-// Seiten disjunkt und zusammen vollstaendig (Copilot-Fund PR #96).
-$page1 = hogcare_lab_page($db, 1, $personal, $now, 2, 0);
-assertTrue($page1['hasMore'] && count($page1['samples']) === 2, 'seite 1 hasMore');
+// Seiten per stabilem Cursor disjunkt und vollstaendig (Copilot PR #96).
+$page1 = hogcare_lab_page($db, 1, $personal, $now, 2);
+assertTrue($page1['hasMore'] && $page1['nextCursor'] !== null
+    && count($page1['samples']) === 2, 'seite 1 hasMore+cursor');
 assertTrue(array_reduce($page1['samples'],
     fn($ok, $row) => $ok && in_array($row['status'], ['erstellt', 'angenommen'], true), true),
     'offene proben zuerst');
 $pagedIds = [];
-for ($offset = 0; ; $offset += 2) {
-    $page = hogcare_lab_page($db, 1, $personal, $now, 2, $offset);
+$cursor = null;
+do {
+    $page = hogcare_lab_page($db, 1, $personal, $now, 2, $cursor);
     $pagedIds = [...$pagedIds, ...array_column($page['samples'], 'id')];
-    if (!$page['hasMore']) { break; }
-}
-$allIds = array_column(hogcare_lab_list($db, 1, $personal, $now, 200, 0), 'id');
+    $cursor = $page['nextCursor'];
+} while ($page['hasMore']);
+assertTrue($cursor === null, 'letzte seite ohne cursor');
+$allIds = array_column(hogcare_lab_list($db, 1, $personal, $now, 200), 'id');
 assertTrue($pagedIds === $allIds && count($pagedIds) === count(array_unique($pagedIds)),
     'seiten disjunkt und vollstaendig');
-assertTrue(hogcare_lab_page($db, 1, $personal, $now, 0, -5)['limit'] === 1, 'limit/offset geklemmt');
+assertTrue(hogcare_lab_page($db, 1, $personal, $now, 0)['limit'] === 1, 'limit geklemmt');
+assertLabError(fn() => hogcare_lab_page($db, 1, $personal, $now, 2, 'kein-cursor'),
+    422, 'pagination_invalid', 'ungueltiger cursor 422');
+// Stabilitaet bei Statuswechsel zwischen zwei Requests: Eine Probe
+// der ersten Seite wird befundet (wandert in den abgeschlossenen
+// Block). Mit Offset wuerde die naechste Seite eine ungeladene Probe
+// ueberspringen; der Cursor darf keine auslassen (Duplikat der
+// gewechselten Probe ist ok, Frontend ersetzt per ID).
+$stableFirst = hogcare_lab_page($db, 1, $personal, $now, 2);
+$movedId = $stableFirst['samples'][0]['id'];
+$db->exec("UPDATE case_samples SET status = 'befundet' WHERE id = $movedId");
+$stableIds = array_column($stableFirst['samples'], 'id');
+$cursor = $stableFirst['nextCursor'];
+do {
+    $page = hogcare_lab_page($db, 1, $personal, $now, 2, $cursor);
+    $stableIds = [...$stableIds, ...array_column($page['samples'], 'id')];
+    $cursor = $page['nextCursor'];
+} while ($page['hasMore']);
+$allAfterIds = array_column(hogcare_lab_list($db, 1, $personal, $now, 200), 'id');
+sort($allAfterIds);
+$stableUnique = array_values(array_unique($stableIds));
+sort($stableUnique);
+assertTrue($stableUnique === $allAfterIds, 'cursor ueberspringt bei statuswechsel nichts');
 
 // Audit ohne Freitext/PII.
 $audit = $db->query('SELECT action, metadata FROM audit_events ORDER BY id')->fetchAll();
