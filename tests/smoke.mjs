@@ -80,3 +80,7 @@ assert.match(labView,/timeZone: naive \? 'UTC' : 'Europe\/Berlin'/);
 assert.match(labView,/generationRef = useRef\(0\)/);
 assert.match(labView,/if \(generation !== generationRef\.current\) return;/);
 assert.match(labView,/savingTokenRef\.current/);
+// Proben-Transition serialisiert mit Zuweisung/Abschluss: Fallzeile
+// wird vor der Probe gesperrt, Sichtbarkeit darunter neu bewertet.
+const labLib=readFileSync('public/api/lab-lib.php','utf8');
+assert.match(labLib,/hogcare_case_find\(\$db, \$tenantId, \(int\)\$caseId, true\)/);

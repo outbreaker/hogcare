@@ -391,6 +391,21 @@ function hogcare_lab_transition(PDO $db, int $tenantId, array $actor, int $sampl
     }
     $db->beginTransaction();
     try {
+        // Serialisierung mit Zuweisung/Abschluss: Erst die Fallzeile
+        // sperren (gleiche Reihenfolge wie case-assignments-lib.php),
+        // dann die Probe; Sichtbarkeit (aktive Zuweisung/Fallstatus)
+        // wird unter der Fallsperre neu bewertet, damit eine
+        // parallele Uebergabe/Ablehnung/ein Abschluss nicht nach der
+        // Sichtpruefung committet und die ehemalige Paeppler-Person
+        // noch Annahme/Befund ausloest.
+        $caseStmt = $db->prepare(
+            'SELECT case_id FROM case_samples WHERE tenant_id = ? AND id = ? LIMIT 1'
+        );
+        $caseStmt->execute([$tenantId, $sampleId]);
+        $caseId = $caseStmt->fetchColumn();
+        if ($caseId !== false) {
+            hogcare_case_find($db, $tenantId, (int)$caseId, true);
+        }
         $row = hogcare_lab_visible_or_404($db, $tenantId, $sampleId, $actor, $now, true);
         [$set, $params, $action] = $apply($row, $caps, $now);
         $stmt = $db->prepare("UPDATE case_samples SET $set WHERE tenant_id = ? AND id = ?");
