@@ -165,6 +165,14 @@ assertPlaceError(fn() => hogcare_place_update($db, 1, $stationPlace['id'], 12, f
     404, 'place_not_found', 'foreign place update 404');
 assertPlaceError(fn() => hogcare_place_deactivate($db, 2, $own['id'], 21, true),
     404, 'place_not_found', 'cross-tenant deactivate 404');
+// PATCH: Ziel/Autorisierung vor Payload-Validierung, sonst waeren
+// fremde Plaetze ueber 422 statt 404 unterscheidbar.
+assertPlaceError(fn() => hogcare_place_update($db, 2, $own['id'], 21, true, ['name' => 'x']),
+    404, 'place_not_found', 'cross-tenant invalid patch 404');
+assertPlaceError(fn() => hogcare_place_update($db, 1, 999999, 12, false, ['name' => 'x']),
+    404, 'place_not_found', 'nonexistent invalid patch 404');
+assertPlaceError(fn() => hogcare_place_update($db, 1, $own['id'], 12, false, ['name' => 'x']),
+    422, 'name_invalid', 'own invalid patch 422');
 
 // Eigenen Platz bearbeiten, Zwecke ersetzen; Besitzerwechsel nur Leitung.
 $updated = hogcare_place_update($db, 1, $own['id'], 12, false, [

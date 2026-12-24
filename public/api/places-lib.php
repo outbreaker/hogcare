@@ -409,14 +409,16 @@ function hogcare_place_update(
     bool $canManageAll,
     array $data,
 ): array {
-    $values = hogcare_place_validate($data);
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) { $db->beginTransaction(); }
     try {
+        // Ziel zuerst laden und autorisieren: Fremde/nicht vorhandene
+        // Plaetze bleiben auch bei ungueltiger Payload 404 statt 422.
         // Zeilensperre: Kapazitaets-/Belegungspruefung und Update sind
         // atomar gegen parallele Reservierungen der spaeteren Zuweisung.
         $existing = hogcare_place_find($db, $tenantId, $placeId, true);
         hogcare_place_assert_access($existing, $viewerMembershipId, $canManageAll);
+        $values = hogcare_place_validate($data);
 
         $ownerMembershipId = $existing['owner_membership_id'] === null
             ? null : (int)$existing['owner_membership_id'];
