@@ -115,6 +115,14 @@ beschrieben, dann umgesetzt.
   erfüllen. Personen pflegen selbst, Stationsleitung darf anpassen,
   Bemerkungen möglich, freie Zahl sinkt automatisch, keine Überbuchung.
   Urlaubszeit/Einschränkungen später.
+- Umgesetzt als Grundlage (#32, ohne Fall-Zuweisung): Plätze mit
+  Innen-/Außen-Kennzeichnung, mehreren Zwecken, Notizen und Kapazität;
+  eigene Plätze pflegt die Person selbst, die Stationsleitung sieht und
+  passt alle Plätze des Vereins an (inklusive Stationsplätzen ohne
+  Person), Labor erhält keine Platzdaten. Die freie Zahl ist immer
+  Kapazität minus Belegung; Belegung wird transaktionssicher gezählt
+  (keine Überbuchung, auch nicht parallel), Deaktivieren statt Löschen.
+  Die eigentliche Zuweisung von Fällen zu Plätzen folgt mit #33.
 
 ## Schichtkalender und Vertretung
 

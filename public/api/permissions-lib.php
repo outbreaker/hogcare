@@ -26,25 +26,31 @@ const HOGCARE_PERMISSIONS = [
     // und Kuerzel aendern ist Admin-Sache (#15); Stationsleitung hat
     // stations.manage fuer den spaeteren Stationsbetrieb.
     'admin' => ['*', 'dashboard.view', 'stations.admin'],
+    // Plaetze (#32): eigene Plaetze selbst pflegen, Stationsleitung alle;
+    // Labor/Tierarzt bewusst keine Platz-Rechte (nur Zusatzrolle).
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
         'cases.assign', 'cases.close', 'cases.create', 'finder.view',
         'teams.view', 'teams.manage',
         'members.invite', 'roles.assign', 'export.run',
+        'places.view_own', 'places.manage_own',
+        'places.view_all', 'places.manage_all',
     ],
     'stationspersonal' => [
         'dashboard.view', 'stations.view', 'cases.view_all', 'cases.assign',
         'cases.close', 'cases.create', 'finder.view', 'teams.view',
         'medication.order', 'tasks.assign',
-        'samples.manage',
+        'samples.manage', 'places.view_own', 'places.manage_own',
     ],
     'innenpaeppler' => [
         'dashboard.view', 'cases.view_assigned', 'care.document',
         'samples.submit', 'teams.view_own',
+        'places.view_own', 'places.manage_own',
     ],
     'aussenpaeppler' => [
         'dashboard.view', 'cases.view_assigned', 'care.document',
         'samples.submit', 'teams.view_own',
+        'places.view_own', 'places.manage_own',
     ],
     'labor' => ['dashboard.view', 'samples.view_pending', 'samples.result'],
     'tierarzt' => [

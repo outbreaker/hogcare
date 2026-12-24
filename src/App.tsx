@@ -43,12 +43,12 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'teams' | 'verwaltung';
-
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'plaetze' | 'teams' | 'verwaltung';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'care.document' },
   { view: 'faelle', label: 'Fälle', icon: '🦔', permission: 'cases.view_assigned' },
+  { view: 'plaetze', label: 'Plätze', icon: '▦', permission: 'places.view_own' },
   { view: 'teams', label: 'Teams', icon: '👥', permission: 'teams.view_own' },
   { view: 'verwaltung', label: 'Verwaltung', icon: '⚙', permission: 'stations.view' },
 ];
@@ -96,7 +96,270 @@ function can(tenant: Tenant, permission?: string) {
   return !permission || tenant.permissions.includes('*') || tenant.permissions.includes(permission)
     || (permission === 'cases.view_assigned' && tenant.permissions.includes('cases.view_all'))
     || (permission === 'teams.view_own' && tenant.permissions.includes('teams.view'))
-    || (permission === 'care.document' && tenant.permissions.includes('cases.view_all'));
+    || (permission === 'care.document' && tenant.permissions.includes('cases.view_all'))
+    || (permission === 'places.view_own' && tenant.permissions.includes('places.view_all'));
+}
+
+type Place = {
+  id: number; name: string; locationKind: string; locationLabel: string;
+  purposes: string[]; purposeLabels: string[]; notes: string | null;
+  capacity: number; occupied: number; free: number; isActive: boolean;
+  stationId: number; stationName: string | null;
+  ownerMembershipId: number | null; ownerName: string | null; canEdit: boolean;
+};
+type PlaceOption = { key: string; label: string };
+type PlaceMember = { membershipId: number; displayName: string };
+type PlacesResponse = {
+  viewerMembershipId: number; canManageAll: boolean; places: Place[];
+  stations: Station[]; members: PlaceMember[];
+  purposes: PlaceOption[]; locations: PlaceOption[];
+};
+
+function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }) {
+  const [data, setData] = useState<PlacesResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [name, setName] = useState('');
+  const [stationId, setStationId] = useState<number | ''>('');
+  const [locationKind, setLocationKind] = useState('innen');
+  const [purposes, setPurposes] = useState<string[]>(['box']);
+  const [capacity, setCapacity] = useState('1');
+  const [notes, setNotes] = useState('');
+  const [ownerMembershipId, setOwnerMembershipId] = useState<string>('');
+  const [isActive, setIsActive] = useState(true);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  async function load() {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch(`api/places.php?tenantId=${tenant.id}`);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'Plätze konnten nicht geladen werden.');
+      const places = body as PlacesResponse;
+      setData(places);
+      setStationId(current => current === '' ? (places.stations[0]?.id ?? '') : current);
+      setOwnerMembershipId(current => current === '' ? String(places.viewerMembershipId) : current);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Plätze konnten nicht geladen werden.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void load(); }, [tenant.id]);
+
+  function resetForm() {
+    setEditingId(null);
+    setName('');
+    setLocationKind('innen');
+    setPurposes(['box']);
+    setCapacity('1');
+    setNotes('');
+    setIsActive(true);
+    if (data) {
+      setStationId(data.stations[0]?.id ?? '');
+      setOwnerMembershipId(String(data.viewerMembershipId));
+    }
+  }
+
+  function edit(place: Place) {
+    setEditingId(place.id);
+    setName(place.name);
+    setStationId(place.stationId);
+    setLocationKind(place.locationKind);
+    setPurposes(place.purposes);
+    setCapacity(String(place.capacity));
+    setNotes(place.notes ?? '');
+    setOwnerMembershipId(place.ownerMembershipId === null ? '' : String(place.ownerMembershipId));
+    setIsActive(place.isActive);
+    setError('');
+    setNotice('');
+    nameRef.current?.focus();
+    nameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  async function request(method: string, payload: Record<string, unknown>) {
+    const response = await fetch('api/places.php', {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-HogCare-Request': '1',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify(payload),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || 'Die Änderung konnte nicht gespeichert werden.');
+    return body;
+  }
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (saving || !data) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    const payload: Record<string, unknown> = {
+      tenantId: tenant.id,
+      name,
+      stationId: stationId === '' ? null : stationId,
+      locationKind,
+      purposes,
+      capacity: Number(capacity),
+      notes: notes.trim() === '' ? null : notes,
+      isActive,
+    };
+    if (data.canManageAll) {
+      payload.ownerMembershipId = ownerMembershipId === '' ? null : Number(ownerMembershipId);
+    }
+    try {
+      if (editingId === null) {
+        await request('POST', payload);
+        setNotice('Platz angelegt.');
+      } else {
+        await request('PATCH', { ...payload, id: editingId });
+        setNotice('Platz gespeichert.');
+      }
+      resetForm();
+      await load();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Die Änderung konnte nicht gespeichert werden.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleActive(place: Place) {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      if (place.isActive) {
+        await request('DELETE', { tenantId: tenant.id, id: place.id });
+        setNotice(`„${place.name}“ wurde deaktiviert.`);
+      } else {
+        await request('PATCH', {
+          tenantId: tenant.id, id: place.id, name: place.name,
+          stationId: place.stationId, locationKind: place.locationKind,
+          purposes: place.purposes, capacity: place.capacity,
+          notes: place.notes, isActive: true,
+          ...(data?.canManageAll ? { ownerMembershipId: place.ownerMembershipId } : {}),
+        });
+        setNotice(`„${place.name}“ wurde aktiviert.`);
+      }
+      if (editingId === place.id) resetForm();
+      await load();
+    } catch (toggleError) {
+      setError(toggleError instanceof Error ? toggleError.message : 'Die Änderung konnte nicht gespeichert werden.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading && !data) {
+    return <section className="card" aria-live="polite"><h2>Plätze</h2><p>Plätze werden geladen …</p></section>;
+  }
+  if (!data) {
+    return <section className="card" aria-live="polite"><h2>Plätze</h2>
+      <p className="error" role="alert">{error || 'Plätze konnten nicht geladen werden.'}</p>
+      <button type="button" onClick={() => void load()}>Erneut versuchen</button></section>;
+  }
+
+  return <>
+    <section className="card">
+      <h2>{data.canManageAll ? 'Alle Plätze im Verein' : 'Meine Plätze'}</h2>
+      <p className="muted">Innen- und Außenplätze mit mehreren Zwecken, Notizen und Kapazität.
+        Die freie Zahl wird automatisch berechnet (Kapazität minus Belegung).
+        {data.canManageAll
+          ? ' Als Stationsleitung können Sie alle Plätze anpassen und Stationsplätze anlegen.'
+          : ' Sie pflegen Ihre eigenen Plätze selbst.'}
+        {' '}Die Zuweisung von Fällen zu Plätzen folgt in einem späteren Schritt.</p>
+      {notice && <p className="ok" role="status">{notice}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {data.places.length === 0
+        ? <p>Noch keine Plätze angelegt. Legen Sie unten den ersten Platz an.</p>
+        : <div className="place-grid">
+          {data.places.map(place => <article key={place.id} className={place.isActive ? 'place-card' : 'place-card inactive'}>
+            <div className="place-head">
+              <strong>{place.name}</strong>
+              <span className="badge">{place.locationLabel}</span>
+              {!place.isActive && <span className="badge muted-badge">Deaktiviert</span>}
+            </div>
+            <p className="badges">{place.purposeLabels.map(label =>
+              <span key={label} className="badge purpose">{label}</span>)}</p>
+            <p className="place-free"><strong>{place.free}</strong> frei
+              <span> von {place.capacity} · {place.occupied} belegt</span></p>
+            <p className="muted">{place.stationName ?? 'Station'}
+              {' · '}{place.ownerName ?? 'Stationsplatz'}</p>
+            {place.notes && <p>{place.notes}</p>}
+            {place.canEdit && <div className="place-actions">
+              <button type="button" className="ghost" disabled={saving} onClick={() => edit(place)}>Bearbeiten</button>
+              <button type="button" className="ghost" disabled={saving} onClick={() => void toggleActive(place)}>
+                {place.isActive ? 'Deaktivieren' : 'Aktivieren'}</button>
+            </div>}
+          </article>)}
+        </div>}
+    </section>
+    <section className="card">
+      <h2>{editingId === null ? 'Platz anlegen' : 'Platz bearbeiten'}</h2>
+      {data.stations.length === 0
+        ? <p className="error" role="alert">Für diesen Verein ist noch keine Station angelegt.</p>
+        : <form className="place-form" onSubmit={save}>
+          <div className="form-grid">
+            <label>Name<input ref={nameRef} required minLength={2} maxLength={160}
+              placeholder="z. B. Box 1 oder Außengehege Garten"
+              value={name} onChange={e => setName(e.target.value)} /></label>
+            <label>Station<select required value={stationId}
+              onChange={e => setStationId(Number(e.target.value))}>
+              {data.stations.map(station =>
+                <option key={station.id} value={station.id}>{station.name} ({station.code})</option>)}
+            </select></label>
+            <label>Art<select value={locationKind} onChange={e => setLocationKind(e.target.value)}>
+              {data.locations.map(location =>
+                <option key={location.key} value={location.key}>{location.label}</option>)}
+            </select></label>
+            <label>Kapazität<input type="number" required min={1} max={1000} step={1}
+              value={capacity} onChange={e => setCapacity(e.target.value)} /></label>
+            {data.canManageAll && <label>Gehört zu<select value={ownerMembershipId}
+              onChange={e => setOwnerMembershipId(e.target.value)}>
+              <option value="">Stationsplatz (keine Person)</option>
+              {data.members.map(member =>
+                <option key={member.membershipId} value={member.membershipId}>
+                  {member.displayName}{member.membershipId === data.viewerMembershipId ? ' (ich)' : ''}
+                </option>)}
+            </select></label>}
+          </div>
+          <fieldset className="purposes">
+            <legend>Zwecke (mehrere möglich)</legend>
+            <div className="purpose-grid">
+              {data.purposes.map(purpose => <label key={purpose.key} className="check">
+                <input type="checkbox" checked={purposes.includes(purpose.key)}
+                  onChange={e => setPurposes(current => e.target.checked
+                    ? [...current, purpose.key]
+                    : current.filter(key => key !== purpose.key))} />
+                {purpose.label}</label>)}
+            </div>
+          </fieldset>
+          <label>Notizen<textarea rows={3} maxLength={2000}
+            placeholder="z. B. ruhiger Raum, Zaun geprüft, nur für Jungtiere"
+            value={notes} onChange={e => setNotes(e.target.value)} /></label>
+          <label className="check"><input type="checkbox" checked={isActive}
+            onChange={e => setIsActive(e.target.checked)} /> Aktiv (belegbar)</label>
+          <div className="place-actions">
+            <button type="submit" disabled={saving || purposes.length === 0}>
+              {saving ? 'Speichern läuft …' : editingId === null ? 'Platz anlegen' : 'Änderungen speichern'}</button>
+            {editingId !== null && <button type="button" className="ghost" disabled={saving}
+              onClick={resetForm}>Abbrechen</button>}
+          </div>
+          {purposes.length === 0 && <p className="error">Bitte mindestens einen Zweck auswählen.</p>}
+        </form>}
+    </section>
+  </>;
 }
 
 type IntakeFields = {
@@ -930,14 +1193,11 @@ export default function App() {
       </>}
       {activeView === 'tagesliste' && <section className="card empty"><h2>Tagesliste</h2>
         <p>Noch keine Aufgaben für heute. Die Tagesliste entsteht mit der Fallakte.</p></section>}
-      {activeView === 'faelle' && <>
-        {can(tenant, 'cases.create')
-          ? <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-          : <section className="card empty"><h2>Fälle</h2>
-            <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>}
-      </>}
-      {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
-      {activeView === 'verwaltung' && <>
+// Tenantlose Sitzung (gueltig, aber kein aktiver Verein): me.php
+// antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
+// mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
+type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'teams' | 'verwaltung';      {activeView === 'verwaltung' && <>
         {can(tenant, 'members.invite') &&
           <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
         {tenant.roles.includes('admin')

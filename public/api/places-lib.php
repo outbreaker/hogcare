@@ -1,0 +1,589 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Plaetze-Grundlage (Issue #32): Innen-/Aussenplaetze mit mehreren
+ * Zwecken, Notizen und Kapazitaet. Noch keine Fall-Zuweisung (#33):
+ * occupied_count ist die Belegungs-Primitive, die die spaetere
+ * Zuweisung in derselben Transaktion ueber hogcare_place_reserve()
+ * bzw. hogcare_place_release() fortschreiben muss. So kann auch bei
+ * parallelen Zuweisungen nie ueberbucht werden, auch nicht im Notfall.
+ *
+ * Rechte prueft der Endpunkt (places.view_own/manage_own fuer eigene
+ * Plaetze, places.view_all/manage_all nur Stationsleitung, Labor hat
+ * bewusst keine Platz-Rechte). Diese Lib erzwingt zusaetzlich:
+ * - Vereinsgrenze: Ein Platz eines anderen Vereins ist "nicht
+ *   gefunden" (404), nie ein Hinweis auf seine Existenz.
+ * - Eigengrenze: Ohne manage_all ist auch ein fremder Platz im
+ *   eigenen Verein 404; eigene Plaetze pflegt die Person selbst,
+ *   die Stationsleitung darf alle Plaetze des Vereins anpassen.
+ * - Kein hartes Loeschen: Deaktivieren erhaelt spaetere Historie.
+ */
+
+const HOGCARE_PLACE_PURPOSES = [
+    'box' => 'Box',
+    'gehege' => 'Gehege',
+    'raum' => 'Raum',
+    'intensiv' => 'Intensivplatz',
+    'aussengehege' => 'Außengehege',
+    'winterschlaf' => 'Winterschlafplatz',
+    'auswilderung' => 'Auswilderungsplatz',
+];
+
+const HOGCARE_PLACE_LOCATIONS = [
+    'innen' => 'Innenplatz',
+    'aussen' => 'Außenplatz',
+];
+
+const HOGCARE_PLACE_MAX_CAPACITY = 1000;
+
+final class HogcarePlaceException extends RuntimeException {
+    public function __construct(
+        string $message,
+        public readonly int $status,
+        public readonly string $errorCode = '',
+    ) {
+        parent::__construct($message);
+    }
+}
+
+/**
+ * Eingaben normalisieren und validieren; Rueckgabe sind Speicherwerte.
+ * ownerMembershipId wird hier nur der Form nach geprueft (null =
+ * Stationsplatz), die Berechtigung entscheidet create/update.
+ */
+function hogcare_place_validate(array $data): array {
+    $name = $data['name'] ?? null;
+    if (!is_string($name)) {
+        throw new HogcarePlaceException('Bitte einen Platznamen angeben.', 422, 'name_invalid');
+    }
+    $name = trim((string)preg_replace('/\s+/u', ' ', $name));
+    $nameLength = mb_strlen($name);
+    if ($nameLength < 2 || $nameLength > 160) {
+        throw new HogcarePlaceException('Der Platzname muss 2 bis 160 Zeichen lang sein.', 422, 'name_invalid');
+    }
+
+    $locationKind = $data['locationKind'] ?? null;
+    if (!is_string($locationKind) || !isset(HOGCARE_PLACE_LOCATIONS[$locationKind])) {
+        throw new HogcarePlaceException('Bitte Innenplatz oder Außenplatz auswählen.', 422, 'location_invalid');
+    }
+
+    $purposes = $data['purposes'] ?? null;
+    if (!is_array($purposes) || $purposes === []) {
+        throw new HogcarePlaceException('Bitte mindestens einen Zweck auswählen.', 422, 'purposes_invalid');
+    }
+    $selected = [];
+    foreach ($purposes as $purpose) {
+        if (!is_string($purpose) || !isset(HOGCARE_PLACE_PURPOSES[$purpose])) {
+            throw new HogcarePlaceException('Ein ausgewählter Zweck ist unbekannt.', 422, 'purposes_invalid');
+        }
+        $selected[$purpose] = true;
+    }
+    // Kanonische Reihenfolge, Duplikate fallen weg.
+    $purposes = array_values(array_filter(
+        array_keys(HOGCARE_PLACE_PURPOSES),
+        static fn(string $purpose): bool => isset($selected[$purpose])
+    ));
+
+    $capacity = $data['capacity'] ?? null;
+    if (!is_int($capacity) || $capacity < 1 || $capacity > HOGCARE_PLACE_MAX_CAPACITY) {
+        throw new HogcarePlaceException(
+            'Die Kapazität muss eine ganze Zahl zwischen 1 und ' . HOGCARE_PLACE_MAX_CAPACITY . ' sein.',
+            422,
+            'capacity_invalid'
+        );
+    }
+
+    $notes = $data['notes'] ?? null;
+    if ($notes !== null) {
+        if (!is_string($notes)) {
+            throw new HogcarePlaceException('Die Notizen sind ungültig.', 422, 'notes_invalid');
+        }
+        $notes = trim($notes);
+        if (mb_strlen($notes) > 2000) {
+            throw new HogcarePlaceException('Die Notizen dürfen höchstens 2000 Zeichen lang sein.', 422, 'notes_invalid');
+        }
+        if ($notes === '') {
+            $notes = null;
+        }
+    }
+
+    $stationId = $data['stationId'] ?? null;
+    if (!is_int($stationId) || $stationId < 1) {
+        throw new HogcarePlaceException('Bitte eine Station auswählen.', 422, 'station_invalid');
+    }
+
+    $hasOwner = array_key_exists('ownerMembershipId', $data);
+    $ownerMembershipId = $hasOwner ? $data['ownerMembershipId'] : null;
+    if ($hasOwner && $ownerMembershipId !== null
+        && (!is_int($ownerMembershipId) || $ownerMembershipId < 1)) {
+        throw new HogcarePlaceException('Die ausgewählte Person ist ungültig.', 422, 'owner_invalid');
+    }
+
+    $isActive = $data['isActive'] ?? true;
+    if (!is_bool($isActive)) {
+        throw new HogcarePlaceException('Ungültige Anfrage.', 422, 'place_invalid');
+    }
+
+    return [
+        'name' => $name,
+        'locationKind' => $locationKind,
+        'purposes' => $purposes,
+        'capacity' => $capacity,
+        'notes' => $notes,
+        'stationId' => $stationId,
+        'hasOwner' => $hasOwner,
+        'ownerMembershipId' => $ownerMembershipId,
+        'isActive' => $isActive,
+    ];
+}
+
+function hogcare_place_payload(array $row, array $purposes, bool $canEdit): array {
+    $capacity = (int)$row['capacity'];
+    $occupied = (int)$row['occupied_count'];
+    return [
+        'id' => (int)$row['id'],
+        'name' => (string)$row['name'],
+        'locationKind' => (string)$row['location_kind'],
+        'locationLabel' => HOGCARE_PLACE_LOCATIONS[(string)$row['location_kind']] ?? (string)$row['location_kind'],
+        'purposes' => $purposes,
+        'purposeLabels' => array_map(
+            static fn(string $purpose): string => HOGCARE_PLACE_PURPOSES[$purpose] ?? $purpose,
+            $purposes
+        ),
+        'notes' => $row['notes'] === null ? null : (string)$row['notes'],
+        'capacity' => $capacity,
+        'occupied' => $occupied,
+        // Freie Zahl immer automatisch aus Kapazitaet minus Belegung.
+        'free' => max(0, $capacity - $occupied),
+        'isActive' => (int)$row['is_active'] === 1,
+        'stationId' => (int)$row['station_id'],
+        'stationName' => isset($row['station_name']) ? (string)$row['station_name'] : null,
+        'ownerMembershipId' => $row['owner_membership_id'] === null ? null : (int)$row['owner_membership_id'],
+        'ownerName' => isset($row['owner_name']) && $row['owner_name'] !== null
+            ? (string)$row['owner_name'] : null,
+        'canEdit' => $canEdit,
+    ];
+}
+
+function hogcare_place_purposes_for(PDO $db, int $tenantId, array $placeIds): array {
+    if ($placeIds === []) {
+        return [];
+    }
+    $placeholders = implode(',', array_fill(0, count($placeIds), '?'));
+    $stmt = $db->prepare(
+        "SELECT place_id, purpose FROM place_purposes
+         WHERE tenant_id = ? AND place_id IN ($placeholders)"
+    );
+    $stmt->execute(array_merge([$tenantId], $placeIds));
+    $byPlace = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $byPlace[(int)$row['place_id']][(string)$row['purpose']] = true;
+    }
+    foreach ($byPlace as $placeId => $selected) {
+        $byPlace[$placeId] = array_values(array_filter(
+            array_keys(HOGCARE_PLACE_PURPOSES),
+            static fn(string $purpose): bool => isset($selected[$purpose])
+        ));
+    }
+    return $byPlace;
+}
+
+const HOGCARE_PLACE_SELECT =
+    'SELECT p.*, s.name AS station_name, u.display_name AS owner_name
+     FROM places p
+     JOIN stations s ON s.id = p.station_id AND s.tenant_id = p.tenant_id
+     LEFT JOIN tenant_memberships om
+       ON om.id = p.owner_membership_id AND om.tenant_id = p.tenant_id
+     LEFT JOIN users u ON u.id = om.user_id';
+
+/** Platz vereinsgebunden laden; fremder Verein = 404. */
+function hogcare_place_find(PDO $db, int $tenantId, int $placeId, bool $forUpdate = false): array {
+    // FOR UPDATE nur auf der places-Zeile: Joins wuerden sonst auch
+    // Station/Mitgliedschaft sperren. MySQL erlaubt FOR UPDATE OF p.
+    $lock = $forUpdate && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+        ? ' FOR UPDATE OF p' : '';
+    $stmt = $db->prepare(HOGCARE_PLACE_SELECT . ' WHERE p.id = ? AND p.tenant_id = ?' . $lock);
+    $stmt->execute([$placeId, $tenantId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        throw new HogcarePlaceException('Platz nicht gefunden.', 404, 'place_not_found');
+    }
+    return $row;
+}
+
+/**
+ * Eigengrenze: Ohne manage_all sieht und aendert eine Person nur
+ * eigene Plaetze. Fremde Plaetze (auch Stationsplaetze) sind 404,
+ * damit keine Existenzinfo abfliesst.
+ */
+function hogcare_place_assert_access(array $row, int $viewerMembershipId, bool $canManageAll): void {
+    if ($canManageAll) {
+        return;
+    }
+    if ($row['owner_membership_id'] === null
+        || (int)$row['owner_membership_id'] !== $viewerMembershipId) {
+        throw new HogcarePlaceException('Platz nicht gefunden.', 404, 'place_not_found');
+    }
+}
+
+function hogcare_place_can_edit(array $row, int $viewerMembershipId, bool $canManageAll, bool $canManageOwn): bool {
+    if ($canManageAll) {
+        return true;
+    }
+    return $canManageOwn
+        && $row['owner_membership_id'] !== null
+        && (int)$row['owner_membership_id'] === $viewerMembershipId;
+}
+
+function hogcare_place_get(
+    PDO $db,
+    int $tenantId,
+    int $placeId,
+    int $viewerMembershipId,
+    bool $canManageAll,
+    bool $canManageOwn = true,
+): array {
+    $row = hogcare_place_find($db, $tenantId, $placeId);
+    hogcare_place_assert_access($row, $viewerMembershipId, $canManageAll);
+    $purposes = hogcare_place_purposes_for($db, $tenantId, [$placeId]);
+    return hogcare_place_payload(
+        $row,
+        $purposes[$placeId] ?? [],
+        hogcare_place_can_edit($row, $viewerMembershipId, $canManageAll, $canManageOwn)
+    );
+}
+
+/**
+ * Liste: Stationsleitung (canManageAll) sieht alle Plaetze des
+ * Vereins, alle anderen nur ihre eigenen.
+ */
+function hogcare_places_list(
+    PDO $db,
+    int $tenantId,
+    int $viewerMembershipId,
+    bool $canViewAll,
+    bool $canManageOwn = true,
+    bool $canManageAll = false,
+): array {
+    $sql = HOGCARE_PLACE_SELECT . ' WHERE p.tenant_id = ?';
+    $params = [$tenantId];
+    if (!$canViewAll) {
+        $sql .= ' AND p.owner_membership_id = ?';
+        $params[] = $viewerMembershipId;
+    }
+    $sql .= ' ORDER BY p.is_active DESC, p.location_kind, p.name, p.id';
+    $stmt = $db->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $purposes = hogcare_place_purposes_for(
+        $db,
+        $tenantId,
+        array_map(static fn(array $row): int => (int)$row['id'], $rows)
+    );
+    return array_map(
+        static fn(array $row): array => hogcare_place_payload(
+            $row,
+            $purposes[(int)$row['id']] ?? [],
+            hogcare_place_can_edit($row, $viewerMembershipId, $canManageAll, $canManageOwn)
+        ),
+        $rows
+    );
+}
+
+function hogcare_place_assert_station(PDO $db, int $tenantId, int $stationId): void {
+    $stmt = $db->prepare('SELECT COUNT(*) FROM stations WHERE id = ? AND tenant_id = ?');
+    $stmt->execute([$stationId, $tenantId]);
+    if ((int)$stmt->fetchColumn() === 0) {
+        throw new HogcarePlaceException(
+            'Bitte eine Station dieses Vereins auswählen.',
+            422,
+            'station_invalid'
+        );
+    }
+}
+
+function hogcare_place_assert_owner(PDO $db, int $tenantId, ?int $ownerMembershipId): void {
+    if ($ownerMembershipId === null) {
+        return;
+    }
+    $stmt = $db->prepare(
+        'SELECT COUNT(*) FROM tenant_memberships m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1'
+    );
+    $stmt->execute([$ownerMembershipId, $tenantId]);
+    if ((int)$stmt->fetchColumn() === 0) {
+        throw new HogcarePlaceException(
+            'Die ausgewählte Person gehört nicht zu diesem Verein.',
+            422,
+            'owner_invalid'
+        );
+    }
+}
+
+function hogcare_place_write_purposes(PDO $db, int $tenantId, int $placeId, array $purposes): void {
+    $db->prepare('DELETE FROM place_purposes WHERE tenant_id = ? AND place_id = ?')
+        ->execute([$tenantId, $placeId]);
+    $insert = $db->prepare(
+        'INSERT INTO place_purposes (tenant_id, place_id, purpose) VALUES (?, ?, ?)'
+    );
+    foreach ($purposes as $purpose) {
+        $insert->execute([$tenantId, $placeId, $purpose]);
+    }
+}
+
+function hogcare_place_create(
+    PDO $db,
+    int $tenantId,
+    int $viewerMembershipId,
+    bool $canManageAll,
+    array $data,
+): array {
+    $values = hogcare_place_validate($data);
+    if (!$values['hasOwner']) {
+        // Ohne Angabe: eigener Platz der anlegenden Person.
+        $ownerMembershipId = $viewerMembershipId;
+    } elseif (!$canManageAll && $values['ownerMembershipId'] !== $viewerMembershipId) {
+        throw new HogcarePlaceException(
+            'Sie können nur eigene Plätze anlegen. Stationsplätze und Plätze anderer Personen pflegt die Stationsleitung.',
+            403,
+            'place_owner_forbidden'
+        );
+    } else {
+        $ownerMembershipId = $values['ownerMembershipId'];
+    }
+
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        hogcare_place_assert_station($db, $tenantId, $values['stationId']);
+        hogcare_place_assert_owner($db, $tenantId, $ownerMembershipId);
+        $db->prepare(
+            'INSERT INTO places
+               (tenant_id, station_id, owner_membership_id, created_by_membership_id,
+                name, location_kind, notes, capacity, occupied_count, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)'
+        )->execute([
+            $tenantId,
+            $values['stationId'],
+            $ownerMembershipId,
+            $viewerMembershipId,
+            $values['name'],
+            $values['locationKind'],
+            $values['notes'],
+            $values['capacity'],
+            $values['isActive'] ? 1 : 0,
+        ]);
+        $placeId = (int)$db->lastInsertId();
+        hogcare_place_write_purposes($db, $tenantId, $placeId, $values['purposes']);
+        $place = hogcare_place_get($db, $tenantId, $placeId, $viewerMembershipId, $canManageAll);
+        if ($ownTransaction) { $db->commit(); }
+        return $place;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+
+function hogcare_place_update(
+    PDO $db,
+    int $tenantId,
+    int $placeId,
+    int $viewerMembershipId,
+    bool $canManageAll,
+    array $data,
+): array {
+    $values = hogcare_place_validate($data);
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        // Zeilensperre: Kapazitaets-/Belegungspruefung und Update sind
+        // atomar gegen parallele Reservierungen der spaeteren Zuweisung.
+        $existing = hogcare_place_find($db, $tenantId, $placeId, true);
+        hogcare_place_assert_access($existing, $viewerMembershipId, $canManageAll);
+
+        $ownerMembershipId = $existing['owner_membership_id'] === null
+            ? null : (int)$existing['owner_membership_id'];
+        if ($values['hasOwner'] && $values['ownerMembershipId'] !== $ownerMembershipId) {
+            if (!$canManageAll) {
+                throw new HogcarePlaceException(
+                    'Nur die Stationsleitung kann einen Platz einer anderen Person zuordnen.',
+                    403,
+                    'place_owner_forbidden'
+                );
+            }
+            $ownerMembershipId = $values['ownerMembershipId'];
+        }
+
+        if ($values['capacity'] < (int)$existing['occupied_count']) {
+            throw new HogcarePlaceException(
+                'Die Kapazität kann nicht kleiner sein als die aktuelle Belegung ('
+                    . (int)$existing['occupied_count'] . ').',
+                409,
+                'capacity_below_occupied'
+            );
+        }
+        if (!$values['isActive'] && (int)$existing['occupied_count'] > 0) {
+            throw new HogcarePlaceException(
+                'Dieser Platz ist noch belegt und kann nicht deaktiviert werden.',
+                409,
+                'place_occupied'
+            );
+        }
+
+        hogcare_place_assert_station($db, $tenantId, $values['stationId']);
+        hogcare_place_assert_owner($db, $tenantId, $ownerMembershipId);
+        $db->prepare(
+            'UPDATE places
+             SET station_id = ?, owner_membership_id = ?, name = ?,
+                 location_kind = ?, notes = ?, capacity = ?, is_active = ?,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND tenant_id = ?'
+        )->execute([
+            $values['stationId'],
+            $ownerMembershipId,
+            $values['name'],
+            $values['locationKind'],
+            $values['notes'],
+            $values['capacity'],
+            $values['isActive'] ? 1 : 0,
+            $placeId,
+            $tenantId,
+        ]);
+        hogcare_place_write_purposes($db, $tenantId, $placeId, $values['purposes']);
+        $place = hogcare_place_get($db, $tenantId, $placeId, $viewerMembershipId, $canManageAll);
+        if ($ownTransaction) { $db->commit(); }
+        return $place;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+
+/** Deaktivieren statt Loeschen; belegte Plaetze bleiben aktiv. */
+function hogcare_place_deactivate(
+    PDO $db,
+    int $tenantId,
+    int $placeId,
+    int $viewerMembershipId,
+    bool $canManageAll,
+): array {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $existing = hogcare_place_find($db, $tenantId, $placeId, true);
+        hogcare_place_assert_access($existing, $viewerMembershipId, $canManageAll);
+        if ((int)$existing['occupied_count'] > 0) {
+            throw new HogcarePlaceException(
+                'Dieser Platz ist noch belegt und kann nicht deaktiviert werden.',
+                409,
+                'place_occupied'
+            );
+        }
+        $db->prepare(
+            'UPDATE places SET is_active = 0, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND tenant_id = ?'
+        )->execute([$placeId, $tenantId]);
+        $place = hogcare_place_get($db, $tenantId, $placeId, $viewerMembershipId, $canManageAll);
+        if ($ownTransaction) { $db->commit(); }
+        return $place;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+
+/**
+ * Belegung transaktionssicher erhoehen (Primitive fuer #33).
+ * Laeuft der Aufrufer bereits in einer Transaktion (Zuweisung),
+ * gehoert Commit/Rollback ihm und die Zeilensperre bleibt bis dahin
+ * bestehen; sonst oeffnet diese Funktion eine eigene Transaktion.
+ * Ueberbuchung ist ausgeschlossen: Bei voller Kapazitaet 409,
+ * kein Teilzustand.
+ */
+function hogcare_place_reserve(PDO $db, int $tenantId, int $placeId, int $count = 1): array {
+    if ($count < 1) {
+        throw new HogcarePlaceException('Ungültige Anzahl.', 422, 'place_count_invalid');
+    }
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $existing = hogcare_place_find($db, $tenantId, $placeId, true);
+        if ((int)$existing['is_active'] !== 1) {
+            throw new HogcarePlaceException(
+                'Dieser Platz ist deaktiviert und kann nicht belegt werden.',
+                409,
+                'place_inactive'
+            );
+        }
+        if ((int)$existing['occupied_count'] + $count > (int)$existing['capacity']) {
+            throw new HogcarePlaceException(
+                'Dieser Platz ist bereits voll belegt. Eine Überbuchung ist nicht möglich.',
+                409,
+                'place_full'
+            );
+        }
+        // Bedingtes Update als atomares Netz zusaetzlich zur
+        // Zeilensperre: Selbst ohne wirksamen Lock (z. B. SQLite in
+        // Tests) kann die Belegung die Kapazitaet nie ueberschreiten.
+        $update = $db->prepare(
+            'UPDATE places SET occupied_count = occupied_count + ?,
+                    updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND tenant_id = ? AND is_active = 1
+               AND occupied_count + ? <= capacity'
+        );
+        $update->execute([$count, $placeId, $tenantId, $count]);
+        if ($update->rowCount() !== 1) {
+            throw new HogcarePlaceException(
+                'Dieser Platz ist bereits voll belegt. Eine Überbuchung ist nicht möglich.',
+                409,
+                'place_full'
+            );
+        }
+        $place = hogcare_place_get($db, $tenantId, $placeId, 0, true);
+        if ($ownTransaction) { $db->commit(); }
+        return $place;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+
+/** Belegung transaktionssicher freigeben (Gegenstueck zu reserve). */
+function hogcare_place_release(PDO $db, int $tenantId, int $placeId, int $count = 1): array {
+    if ($count < 1) {
+        throw new HogcarePlaceException('Ungültige Anzahl.', 422, 'place_count_invalid');
+    }
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $existing = hogcare_place_find($db, $tenantId, $placeId, true);
+        if ((int)$existing['occupied_count'] - $count < 0) {
+            throw new HogcarePlaceException(
+                'Auf diesem Platz sind nicht so viele Plätze belegt.',
+                409,
+                'place_release_invalid'
+            );
+        }
+        $update = $db->prepare(
+            'UPDATE places SET occupied_count = occupied_count - ?,
+                    updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND tenant_id = ? AND occupied_count >= ?'
+        );
+        $update->execute([$count, $placeId, $tenantId, $count]);
+        if ($update->rowCount() !== 1) {
+            throw new HogcarePlaceException(
+                'Auf diesem Platz sind nicht so viele Plätze belegt.',
+                409,
+                'place_release_invalid'
+            );
+        }
+        $place = hogcare_place_get($db, $tenantId, $placeId, 0, true);
+        if ($ownTransaction) { $db->commit(); }
+        return $place;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}

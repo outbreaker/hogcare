@@ -51,4 +51,14 @@ assertTrue(str_contains($m012, 'information_schema.COLUMNS') && str_contains($m0
 $m013 = file_get_contents(__DIR__ . '/../database/migrations/013_station_code_case_unique.sql');
 assertTrue(str_contains($m013, 'GENERATED ALWAYS AS (UPPER(code)) STORED') && str_contains($m013, 'UNIQUE KEY uq_station_tenant_code_upper (tenant_id, code_upper)'), '013 case-insensitive code unique');
 assertTrue(str_contains($m013, 'information_schema.COLUMNS') && str_contains($m013, 'information_schema.STATISTICS'), '013 guarded rerunnable');
-echo "migration tests ok\n";
+// 011: Plaetze additiv/idempotent, zusammengesetzte Tenant-FKs,
+// Ueberbuchungs-CHECK, Nummer 011 gegen Kollision mit offenen PRs.
+$m011 = file_get_contents(__DIR__ . '/../database/migrations/011_places.sql');
+assertTrue(str_contains($m011, 'CREATE TABLE IF NOT EXISTS places'), '011 places idempotent');
+assertTrue(str_contains($m011, 'CREATE TABLE IF NOT EXISTS place_purposes'), '011 purposes idempotent');
+assertTrue(str_contains($m011, 'FOREIGN KEY (tenant_id, station_id)'), '011 station tenant FK');
+assertTrue(str_contains($m011, 'FOREIGN KEY (tenant_id, owner_membership_id)'), '011 owner tenant FK');
+assertTrue(str_contains($m011, 'FOREIGN KEY (tenant_id, place_id)'), '011 purpose tenant FK');
+assertTrue(str_contains($m011, 'CHECK (occupied_count <= capacity)'), '011 no overbooking check');
+assertTrue(str_contains($m011, 'information_schema.STATISTICS'), '011 guarded station unique key');
+assertTrue(!str_contains($m011, 'DROP TABLE') && !str_contains($m011, 'DROP COLUMN'), '011 additive only');echo "migration tests ok\n";
