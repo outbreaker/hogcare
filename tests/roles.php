@@ -21,6 +21,11 @@ assertTrue(!hogcare_role_can('aussenpaeppler', 'cases.assign'), 'aussen no assig
 assertTrue(hogcare_role_can('labor', 'samples.result'), 'labor result');
 assertTrue(!hogcare_role_can('labor', 'cases.view_all'), 'labor no all cases');
 assertTrue(!hogcare_role_can('labor', 'tasks.assign'), 'labor no tasks');
+assertTrue(!hogcare_role_can('labor', 'places.view_own'), 'labor no place data');
+assertTrue(!hogcare_role_can('labor', 'places.view_all'), 'labor no all places');
+assertTrue(hogcare_role_can('innenpaeppler', 'places.manage_own'), 'innen own places');
+assertTrue(!hogcare_role_can('innenpaeppler', 'places.manage_all'), 'innen no all places');
+assertTrue(hogcare_role_can('stationsleitung', 'places.manage_all'), 'leitung all places');
 assertTrue(hogcare_role_can('tierarzt', 'vet.document'), 'vet document');
 assertTrue(!hogcare_role_can('unbekannt', 'dashboard.view'), 'unknown role nothing');
 // Fail-closed: leere/unbekannte Rollen geben nichts, auch kein dashboard.view.
@@ -54,15 +59,16 @@ foreach (HOGCARE_PERMISSIONS as $grants) {
 $expectedGrants = [
     'stationsleitung' => ['dashboard.view','stations.view','stations.manage',
         'cases.view_all','cases.assign','cases.close','cases.create','finder.view',
-        'teams.view','teams.manage','members.invite','roles.assign','export.run'],
+        'teams.view','teams.manage','members.invite','roles.assign','export.run',
+        'places.view_own','places.manage_own','places.view_all','places.manage_all'],
     'stationspersonal' => ['dashboard.view','stations.view','cases.view_all',
         'cases.assign','cases.close','cases.create','finder.view','teams.view',
         'medication.order','tasks.assign',
-        'samples.manage'],
+        'samples.manage','places.view_own','places.manage_own'],
     'innenpaeppler' => ['dashboard.view','cases.view_assigned','care.document',
-        'samples.submit','teams.view_own'],
+        'samples.submit','teams.view_own','places.view_own','places.manage_own'],
     'aussenpaeppler' => ['dashboard.view','cases.view_assigned','care.document',
-        'samples.submit','teams.view_own'],
+        'samples.submit','teams.view_own','places.view_own','places.manage_own'],
     'labor' => ['dashboard.view','samples.view_pending','samples.result'],
     'tierarzt' => ['dashboard.view','cases.view_all','medication.order','vet.document'],
 ];

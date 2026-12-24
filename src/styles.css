@@ -61,8 +61,8 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
   .content{padding:18px 16px 96px}
   .login-main{padding:16px}
   .bottom-nav{display:flex;gap:2px;position:fixed;left:0;right:0;bottom:0;background:var(--green);padding:8px 6px calc(8px + env(safe-area-inset-bottom));z-index:10}
-  .bottom-nav button{flex:1 1 0;min-width:0;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;gap:2px;padding:8px 2px;font-size:clamp(.6rem,3.1vw,.72rem);white-space:nowrap;overflow:hidden}
-  .bottom-nav button span{font-size:1.25rem}
+  .bottom-nav button{flex:1 1 0;min-width:0;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;gap:2px;padding:8px 2px;font-size:clamp(.5rem,2.6vw,.72rem);letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
+  .bottom-nav button span{font-size:1.15rem}
   .bottom-nav button.active{background:var(--lime);color:var(--dark)}
 }
 .field-error{color:#8b1e1e;font-size:.9rem}.case-number{font-size:2.2rem;overflow-wrap:anywhere}
@@ -104,3 +104,35 @@ label.check input{width:20px;height:20px;flex:none}
   .station-actions button{flex:1 1 auto}
   .station-form button{justify-self:stretch}
 }
+.muted{color:#5a6b5a}
+textarea{font:inherit;padding:11px 12px;border:1px solid #9db29d;border-radius:10px;background:#fff;color:inherit;resize:vertical}
+textarea:focus{outline:3px solid var(--lime);outline-offset:2px}
+.place-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:14px}
+.place-card{border:1px solid var(--sage);border-radius:14px;padding:16px;background:var(--cream);display:grid;gap:8px;align-content:start}
+.place-card.inactive{opacity:.65}
+.place-card p{margin:0}
+.place-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.place-head strong{font-family:Georgia,serif;font-size:1.15rem;margin-right:auto}
+.badges{display:flex;flex-wrap:wrap;gap:6px}
+.place-card .badge{background:var(--sage);color:var(--dark);border-radius:999px;padding:3px 10px;font-size:.8rem;font-weight:700}
+.place-card .badge.purpose{background:#e4efcf}
+.place-card .badge.muted-badge{background:#ddd;color:#555}
+.place-free{font-size:1.05rem}
+.place-free strong{font-family:Georgia,serif;font-size:1.7rem;color:var(--green)}
+.place-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.place-form{max-width:none;min-width:0}.place-form>*{min-width:0}.place-form textarea{width:100%;min-width:0;max-width:100%}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:16px 18px;min-width:0}
+.form-grid label{min-width:0}
+.form-grid input,.form-grid select{width:100%;min-width:0}
+.purposes{border:1px solid var(--sage);border-radius:12px;padding:12px 14px;margin:0;min-width:0;max-width:100%}
+.purposes legend{font-weight:700;padding:0 6px}
+.purpose-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;min-width:0}
+.purposes label.check{display:flex;align-items:center;gap:9px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.purposes label.check input{width:20px;height:20px;accent-color:var(--green);flex:none}
+@media(max-width:640px){
+  .place-grid{grid-template-columns:1fr}
+  .form-grid{grid-template-columns:1fr}
+  .purpose-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .purposes{padding:10px}
+  .purposes label.check{gap:7px;font-size:.92rem}
+  .place-actions button{flex:1 1 auto;min-width:0}}

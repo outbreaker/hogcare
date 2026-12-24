@@ -669,7 +669,7 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
     writeFileSync(join(artifact, 'assets/app.css'), 'css');
     writeFileSync(join(artifact, 'api/health.php'), 'health');
     writeFileSync(join(artifact, 'api/bootstrap.php'), 'bootstrap');
-    for (const file of ['auth-lib.php','permissions-lib.php','login.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php','teams.php','teams-lib.php','stations.php','stations-lib.php']) writeFileSync(join(artifact, 'api', file), 'auth');
+    for (const file of ['auth-lib.php','permissions-lib.php','login.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php','teams.php','teams-lib.php','stations.php','stations-lib.php','cases.php','cases-lib.php','places.php','places-lib.php']) writeFileSync(join(artifact, 'api', file), 'auth');
     const check = () => spawnSync('bash', [join(process.cwd(), artifactGuard), artifact], {
       encoding: 'utf8',
     });
@@ -879,7 +879,7 @@ esac
 test('production remote-file check rejects legacy public files and permits only app paths', () => {
   for (const [entries, expectedStatus] of [
     ['', 0],
-    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\napi/stations.php\napi/stations-lib.php\nassets/app.js\nassets/app.css\n', 0],
+    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\napi/stations.php\napi/stations-lib.php\napi/cases.php\napi/cases-lib.php\napi/places.php\napi/places-lib.php\nassets/app.js\nassets/app.css\n', 0],
     ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],
     ['api/legacy.php\n', 1],
     ['data.sql\n', 1],
