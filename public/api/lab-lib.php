@@ -25,8 +25,11 @@ require_once __DIR__ . '/case-assignments-lib.php';
  *   erstellt/angenommen schreibend (Annahme/Befund/Ablehnung),
  *   befundet/abgelehnt bis lab_visible_until nur lesend.
  * - samples.submit (Innen-/Aussenpaeppler): nur selbst eingereichte
- *   Proben lesend und nur fuer einen aktuell zugewiesenen aktiven
- *   Fall eine Probe mit Ziel Station anlegen. Die Zuweisungsgrenze
+ *   Proben eines aktuell zugewiesenen aktiven Falls lesend (nach
+ *   Uebergabe/Ablehnung/Entzug/Abschluss kein Lesezugriff mehr,
+ *   auch nicht per Idempotency-Replay) und nur fuer einen aktuell
+ *   zugewiesenen aktiven Fall eine Probe mit Ziel Station anlegen.
+ *   Die Zuweisungsgrenze
  *   prueft das A-Praedikat hogcare_case_access() (#97) unter der
  *   Fallzeilen-Sperre; fremd/nicht zugewiesen ist 404.
  * Fremder Verein/Fall/Probe und fuer die Rolle unsichtbare Probe:
@@ -94,8 +97,19 @@ function hogcare_lab_row_visible_to_lab(array $row, string $now): bool {
 
 function hogcare_lab_row_visible(array $row, array $caps, int $membershipId, string $now): bool {
     if ($caps['manage']) { return true; }
+    // Rollen-Union: Die Labor-Rolle selbst berechtigt zur Labor-Queue
+    // (Ziel Labor, ausstehend/14-Tage-Fenster); eine zusaetzliche
+    // Paeppler-Rolle entzieht diese Berechtigung nicht. Die
+    // Zuweisungsgrenze gilt fuer den Fallzugriff und fuer die
+    // submit-Sicht unten, nicht fuer die Labor-Queue.
     if ($caps['labor'] && hogcare_lab_row_visible_to_lab($row, $now)) { return true; }
-    if ($caps['submit'] && (int)($row['submitted_by_membership_id'] ?? 0) === $membershipId) {
+    // Submit-Sicht nur solange aktuell zugewiesen und Fall aktiv:
+    // Einreicherschaft allein gibt nach Uebergabe/Ablehnung/Entzug
+    // oder Abschluss keinen Lesezugriff auf Befund/Empfehlung mehr.
+    if ($caps['submit']
+        && (int)($row['submitted_by_membership_id'] ?? 0) === $membershipId
+        && ($row['case_status'] ?? null) === 'aktiv'
+        && (int)($row['active_assignment_membership_id'] ?? 0) === $membershipId) {
         return true;
     }
     return false;
@@ -145,10 +159,17 @@ function hogcare_lab_dto(array $row, array $caps, int $membershipId, string $now
     ];
 }
 
+// Aktive Zuweisung (hoechstens eine je Fall, Unique-Key in 014) und
+// Fallstatus fuer die submit-Sichtbarkeit; keine Finder-/Personendaten.
 const HOGCARE_LAB_SELECT =
-    'SELECT s.*, c.case_number, c.station_id, c.sex, c.age_class
+    'SELECT s.*, c.case_number, c.station_id, c.sex, c.age_class,
+            c.status AS case_status,
+            ca.membership_id AS active_assignment_membership_id
      FROM case_samples s
-     JOIN cases c ON c.tenant_id = s.tenant_id AND c.id = s.case_id';
+     JOIN cases c ON c.tenant_id = s.tenant_id AND c.id = s.case_id
+     LEFT JOIN case_assignments ca
+       ON ca.tenant_id = s.tenant_id AND ca.case_id = s.case_id
+      AND ca.ended_at IS NULL';
 
 function hogcare_lab_list(PDO $db, int $tenantId, array $actor, ?string $now = null): array {
     $now = hogcare_lab_now($now);
@@ -166,7 +187,9 @@ function hogcare_lab_list(PDO $db, int $tenantId, array $actor, ?string $now = n
             $params[] = $now;
         }
         if ($caps['submit']) {
-            $visible[] = 's.submitted_by_membership_id = ?';
+            $visible[] = "(s.submitted_by_membership_id = ? AND c.status = 'aktiv'"
+                . ' AND ca.membership_id = ?)';
+            $params[] = (int)$actor['membershipId'];
             $params[] = (int)$actor['membershipId'];
         }
         $where[] = '(' . implode(' OR ', $visible) . ')';
@@ -284,8 +307,12 @@ function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?
         return $row ?: null;
     };
     $replayOrConflict = static function (array $existing) use ($caps, $actor, $values, $now): array {
+        // Replay gibt das DTO nur heraus, wenn die Probe fuer den
+        // Akteur noch sichtbar ist (submit: aktuell zugewiesen +
+        // aktiver Fall); sonst generischer 409 ohne Daten.
         if ((int)$existing['submitted_by_membership_id'] !== (int)$actor['membershipId']
-            || !hogcare_lab_replay_matches($existing, $values)) {
+            || !hogcare_lab_replay_matches($existing, $values)
+            || !hogcare_lab_row_visible($existing, $caps, (int)$actor['membershipId'], $now)) {
             throw new HogcareLabException('Diese Probe wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.', 409, 'idempotency_conflict');
         }
         return ['sample' => hogcare_lab_dto($existing, $caps, (int)$actor['membershipId'], $now), 'replayed' => true];

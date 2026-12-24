@@ -125,6 +125,11 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
   // Aenderung der Anlage-Felder erzeugt einen neuen Key.
   const createKey = useRef(newIdempotencyKey());
   const generationRef = useRef(0);
+  // Synchroner Doppel-Submit-Guard: Der saving-State greift erst
+  // nach dem Re-Render, ein Doppelklick kaeme sonst doppelt durch
+  // und der zweite 409 wuerde die Erfolgsmeldung ueberschreiben.
+  const savingTokenRef = useRef(0);
+  const saveSeqRef = useRef(0);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
   async function load(generation = generationRef.current) {
@@ -177,6 +182,8 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
     setTargetKind(canManage ? 'labor' : 'station');
     setFindingFor(null); setRejectFor(null); setCancelFor(null);
     setFinding(''); setRecommendation(''); setRejectReason('');
+    setError(''); setNotice(''); setSaving(false);
+    savingTokenRef.current = 0;
     renewCreateKey();
     void load(generation);
     void loadCases(generation);
@@ -184,6 +191,9 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
   }, [tenantId, canManage, canSubmit]);
 
   async function post(payload: Record<string, unknown>, success: string): Promise<Record<string, any> | null> {
+    if (savingTokenRef.current !== 0) return null;
+    const saveToken = ++saveSeqRef.current;
+    savingTokenRef.current = saveToken;
     const generation = generationRef.current;
     setSaving(true);
     setError('');
@@ -215,6 +225,9 @@ if (generation !== generationRef.current) return null;
       setError(postError instanceof Error ? postError.message : 'Die Änderung konnte nicht gespeichert werden.');
       return null;
     } finally {
+      // Nur den eigenen Token loesen: Nach Tenantwechsel darf ein
+      // spaetes finally keinen neuen Speichervorgang freigeben.
+      if (savingTokenRef.current === saveToken) savingTokenRef.current = 0;
       if (generation === generationRef.current) setSaving(false);
     }
   }

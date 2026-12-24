@@ -79,3 +79,4 @@ assert.match(labView,/naive Europe\/Berlin-Wandzeiten/);
 assert.match(labView,/timeZone: naive \? 'UTC' : 'Europe\/Berlin'/);
 assert.match(labView,/generationRef = useRef\(0\)/);
 assert.match(labView,/if \(generation !== generationRef\.current\) return;/);
+assert.match(labView,/savingTokenRef\.current/);

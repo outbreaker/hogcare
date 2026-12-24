@@ -71,9 +71,11 @@ $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer-ev',
 $db->exec("INSERT INTO users VALUES (1,'p@example.invalid','Demo Personal',1),(2,'l@example.invalid','Demo Labor',1),
   (3,'i@example.invalid','Demo Innen',1),(4,'t@example.invalid','Demo Tierarzt',1),
   (5,'lp@example.invalid','Demo Labor Personal',1),(6,'f@example.invalid','Fremd Personal',1),
-  (7,'leitung@example.invalid','Demo Leitung',1),(8,'i2@example.invalid','Demo Innen Zwei',1)");
+  (7,'leitung@example.invalid','Demo Leitung',1),(8,'i2@example.invalid','Demo Innen Zwei',1),
+  (9,'li@example.invalid','Demo Labor Innen',1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (11,1,1,'member',1),(12,1,2,'member',1),(13,1,3,'member',1),
-  (14,1,4,'member',1),(15,1,5,'member',1),(16,1,7,'member',1),(17,1,8,'member',1),(21,2,6,'member',1)");
+  (14,1,4,'member',1),(15,1,5,'member',1),(16,1,7,'member',1),(17,1,8,'member',1),
+  (18,1,9,'member',1),(21,2,6,'member',1)");
 $db->exec("INSERT INTO stations VALUES (1,1,'demo','Demo-Station','DEMO',1),(2,2,'fremd','Fremd-Station','FREMD',1)");
 $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number,sex,age_class,status) VALUES
   (101,1,1,'2026-12-20 09:00:00','2026-DEMO-0001','weiblich','adult','aktiv'),
@@ -91,6 +93,8 @@ $laborPersonal = ['userId' => 5, 'membershipId' => 15, 'roles' => ['labor', 'sta
 $fremd = ['userId' => 6, 'membershipId' => 21, 'roles' => ['stationspersonal']];
 $leitung = ['userId' => 7, 'membershipId' => 16, 'roles' => ['stationsleitung']];
 $innen2 = ['userId' => 8, 'membershipId' => 17, 'roles' => ['innenpaeppler']];
+// Labor+Paeppler ohne Zuweisung zu Fall 101 (Rollen-Union).
+$laborInnen = ['userId' => 9, 'membershipId' => 18, 'roles' => ['labor', 'innenpaeppler']];
 $now = '2026-12-24 10:00:00';
 
 // Anlegen Ziel Labor + Ziel Station, Label je Fall fortlaufend.
@@ -166,6 +170,11 @@ foreach (['Geheim', 'finder', 'findLocation', 'Demo Personal', 'submittedBy'] as
 assertTrue(count(hogcare_lab_list($db, 1, $personal, $now)) === 3, 'personal alle proben');
 assertTrue(count(hogcare_lab_list($db, 1, $laborPersonal, $now)) === 3, 'union labor+personal alle');
 assertTrue(count(hogcare_lab_list($db, 1, $innen, $now)) === 1, 'innen nur eigene probe');
+// Rollen-Union: Labor+Paeppler ohne Zuweisung sieht die Labor-Queue
+// (nur Ziel Labor, bearbeitbar), aber keine Stationsprobe.
+$dualList = hogcare_lab_list($db, 1, $laborInnen, $now);
+assertTrue(count($dualList) === 1 && $dualList[0]['targetKind'] === 'labor' && $dualList[0]['canReceive'],
+    'labor+paeppler unzugewiesen labor-queue');
 assertLabError(fn() => hogcare_lab_list($db, 1, $tierarzt, $now), 403, 'samples_forbidden', 'tierarzt keine proben');
 assertTrue(hogcare_lab_list($db, 2, $fremd, $now) === [], 'fremder verein leer');
 
@@ -236,6 +245,34 @@ $innenList = hogcare_lab_list($db, 1, $innen, $now);
 assertTrue(count($innenList) === 2 && in_array('2026-DEMO-0001-KOT-99', array_column($innenList, 'labelCode'), true)
     && array_reduce($innenList, fn($ok, $row) => $ok && !$row['canReceive'] && !$row['canCancel'], true),
     'paeppler sieht nur eigene proben lesend');
+
+// Submit-Sicht endet mit Zuweisung/Fallstatus: eigene Probe eines
+// abgeschlossenen Falls ist trotz (Alt-)Zuweisung unsichtbar.
+$db->exec("INSERT INTO case_samples (tenant_id, case_id, target_kind, sample_type, status,
+  label_code, submitted_by_membership_id) VALUES (1, 103, 'station', 'kot', 'befundet',
+  '2026-DEMO-0003-KOT-98', 13)");
+assertTrue(count(hogcare_lab_list($db, 1, $innen, $now)) === 2,
+    'abgeschlossener fall eigene probe unsichtbar');
+// Uebergabe: Zuweisung an Innen Zwei, ehemalige Paepplerin sieht
+// ihre eigenen Proben (inkl. Befund) nicht mehr, auch nicht per
+// Idempotency-Replay oder Aktion (404 statt Existenz-Leak).
+$db->exec("UPDATE case_assignments SET ended_at = '2026-12-24 11:00:00', end_reason = 'uebergabe'
+  WHERE tenant_id = 1 AND case_id = 101 AND membership_id = 13 AND ended_at IS NULL");
+$db->exec("INSERT INTO case_assignments (tenant_id,case_id,membership_id,phase,assigned_by_membership_id)
+  VALUES (1,101,17,'innen',11)");
+assertTrue(hogcare_lab_list($db, 1, $innen, $now) === [], 'ehemalige paepplerin keine proben');
+assertTrue(hogcare_lab_list($db, 1, $innen2, $now) === [], 'neue paepplerin nicht fremde eigene proben');
+assertLabError(fn() => hogcare_lab_receive($db, 1, $innen, $innenProbe['id'], $now),
+    404, 'sample_not_found', 'ehemalige paepplerin aktion 404');
+assertLabError(fn() => hogcare_lab_create($db, 1, $innen, [
+    'caseId' => 101, 'targetKind' => 'station', 'sampleType' => 'parasiten',
+    'idempotencyKey' => 'lab-test-key-4',
+], $now), 409, 'idempotency_conflict', 'ehemalige paepplerin replay ohne dto');
+// Labor-Queue bleibt fuer Labor+Paeppler trotz fehlender Zuweisung
+// nutzbar (Union), Stationsproben weiterhin unsichtbar.
+foreach (hogcare_lab_list($db, 1, $laborInnen, '2026-12-24 11:30:00') as $row) {
+    assertTrue($row['targetKind'] === 'labor', 'labor+paeppler nie stationsprobe');
+}
 
 // Audit ohne Freitext/PII.
 $audit = $db->query('SELECT action, metadata FROM audit_events ORDER BY id')->fetchAll();
