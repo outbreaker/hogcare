@@ -1047,4 +1047,44 @@ test('deployment documentation states production and shared-preview rollback lim
   assert.match(setup, /Cleanup entfernt nur dessen.*gemeinsame Test-DB und das gemeinsame Test-Storage werden nicht automatisch zurückgedreht/);
   assert.match(setup, /Issue #11 bleibt offen/);
   assert.match(setup, /Verifikation läuft über Issue #67/);
+  assert.match(setup, /geprüften Revert-PR gegen den aktuellen `main`/);
+  assert.match(setup, /Kein Force-Push oder Reset von `main`/);
+  assert.match(setup, /keine destruktive Down-Migration erfinden oder ausführen/);
+  assert.match(setup, /Weiterhin outbreaker vorbehalten bleiben die echte PROD-Rollback-Probe/);
+  assert.match(setup, /temporären Git-Repository ohne Remote/);
+  assert.match(setup, /Läuft ein Deploy noch, zuerst dessen konkrete Phase beurteilen und ihn nicht blind abbrechen/);
+  assert.match(setup, /Auch sie kann destruktiv sein und Daten bereits beim Ausführen unwiederbringlich löschen/);
+  assert.match(setup, /entfernt `database\/migrations\/005_team_members_tenant_fk\.sql` ungültige `team_members`-Zeilen/);
+  assert.match(setup, /vor Merge und PROD-Deploy gesondert auf Lösch- und Datenverlustpfade zu prüfen/);
+  assert.match(setup, /Ein späterer Code-Revert stellt bereits gelöschte Zeilen nicht wieder her/);
+  assert.match(setup, /aktiviert outbreaker es vor dem Merge des Revert-PR wieder; sonst bleibt der Main-Deploy übersprungen/);
+});
+
+test('rollback rehearsal reverts only an isolated fixture repository', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hogcare-rollback-fixture-'));
+  const git = (...args) => execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8' }).trim();
+  try {
+    git('init', '--quiet', '--initial-branch=main');
+    git('config', 'user.name', 'HogCare Test Fixture');
+    git('config', 'user.email', 'fixture@example.invalid');
+    git('config', 'commit.gpgsign', 'false');
+    git('config', 'core.hooksPath', '/dev/null');
+    writeFileSync(join(directory, 'app.txt'), 'known-good fixture\n');
+    git('add', 'app.txt');
+    git('commit', '--quiet', '-m', 'fixture known-good version');
+    const knownGood = git('rev-parse', 'HEAD');
+
+    writeFileSync(join(directory, 'app.txt'), 'broken fixture\n');
+    git('commit', '--quiet', '-am', 'fixture simulated bad deploy');
+    const badCommit = git('rev-parse', 'HEAD');
+
+    git('revert', '--quiet', '--no-edit', badCommit);
+
+    assert.equal(readFileSync(join(directory, 'app.txt'), 'utf8'), 'known-good fixture\n');
+    assert.equal(git('rev-parse', 'HEAD^'), badCommit);
+    assert.equal(git('rev-parse', 'HEAD^^'), knownGood);
+    assert.equal(git('remote'), '');
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });
