@@ -25,6 +25,12 @@ while IFS= read -r entry || [[ -n "$entry" ]]; do
         exit 1
       }
       ;;
+    branding/branding.json|branding/*.svg|branding/*.png|branding/*.jpg|branding/*.jpeg|branding/*.webp)
+      [[ "$relative" != branding/*/* ]] || {
+        echo "Prod-Document-Root enthält nicht freigegebene Dateien; Deploy abgebrochen." >&2
+        exit 1
+      }
+      ;;
     *)
       echo "Prod-Document-Root enthält nicht freigegebene Dateien; Deploy abgebrochen." >&2
       exit 1

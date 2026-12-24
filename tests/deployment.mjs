@@ -689,6 +689,12 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
         mkdirSync(join(artifact, 'assets/sub'));
         writeFileSync(join(artifact, 'assets/sub/app.js'), 'nested');
       }, () => rmSync(join(artifact, 'assets/sub'), { recursive: true })],
+      ['branding/README.md', () => writeFileSync(join(artifact, 'branding/README.md'), 'doc'), () => rmSync(join(artifact, 'branding/README.md'))],
+      ['branding/evil.php', () => writeFileSync(join(artifact, 'branding/evil.php'), 'php'), () => rmSync(join(artifact, 'branding/evil.php'))],
+      ['branding/sub/logo.svg', () => {
+        mkdirSync(join(artifact, 'branding/sub'));
+        writeFileSync(join(artifact, 'branding/sub/logo.svg'), '<svg/>');
+      }, () => rmSync(join(artifact, 'branding/sub'), { recursive: true })],
       ['empty uploads directory', () => mkdirSync(join(artifact, 'uploads')), () => rmSync(join(artifact, 'uploads'), { recursive: true })],
       ['empty nested assets directory', () => mkdirSync(join(artifact, 'assets/sub')), () => rmSync(join(artifact, 'assets/sub'), { recursive: true })],
     ];
@@ -880,6 +886,9 @@ test('production remote-file check rejects legacy public files and permits only 
     ['uploads/old.jpg\n', 1],
     ['storage/private.db\n', 1],
     ['assets/sub/extra.js\n', 1],
+    ['branding/branding.json\nbranding/logo.svg\nbranding/logo.png\n', 0],
+    ['branding/evil.php\n', 1],
+    ['branding/sub/logo.svg\n', 1],
   ]) {
     const result = spawnSync('bash', [remoteFilesGuard, '/public'], {
       input: entries, encoding: 'utf8',

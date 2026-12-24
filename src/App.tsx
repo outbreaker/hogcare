@@ -686,8 +686,10 @@ export default function App() {
   if (!user) {
     return <main className="login-main">
       <header>
-        {!logoFailed && <img className="login-logo" src={branding.logo} alt={`Logo ${branding.clubName}`}
-          onError={() => setLogoFailed(true)} />}
+        {logoFailed
+          ? <span className="brand-mark login-logo-fallback" aria-hidden="true">🦔</span>
+          : <img className="login-logo" src={branding.logo} alt={`Logo ${branding.clubName}`}
+              onError={() => setLogoFailed(true)} />}
         <p className="eyebrow">{branding.productName}</p><h1>{branding.clubName}</h1><p>{branding.tagline}</p>
       </header>
       <section aria-live="polite">

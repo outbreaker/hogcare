@@ -37,10 +37,14 @@ export function normalizeBranding(input: unknown): Branding {
       ? (colors[key] as string).toLowerCase() : DEFAULT_BRANDING.colors[key];
   const logo = typeof raw.logo === 'string' && LOGO.test(raw.logo.trim())
     ? raw.logo.trim() : DEFAULT_BRANDING.logo;
+  // Produktname/Titel bleiben erkennbar HogCare (Issue #37): Werte ohne
+  // HogCare fallen auf die Demo-Werte zurueck statt die Marke zu ersetzen.
+  const productName = text(raw.productName, DEFAULT_BRANDING.productName, 40);
+  const title = text(raw.title, DEFAULT_BRANDING.title, 120);
   return {
     clubName: text(raw.clubName, DEFAULT_BRANDING.clubName, 80),
-    productName: text(raw.productName, DEFAULT_BRANDING.productName, 40),
-    title: text(raw.title, DEFAULT_BRANDING.title, 120),
+    productName: /hogcare/i.test(productName) ? productName : DEFAULT_BRANDING.productName,
+    title: /hogcare/i.test(title) ? title : DEFAULT_BRANDING.title,
     tagline: text(raw.tagline, DEFAULT_BRANDING.tagline, 200),
     logo,
     colors: {

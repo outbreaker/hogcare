@@ -13,7 +13,8 @@ if (is_readable($configFile)) {
             $value = $config[$key] ?? null;
             if (is_string($value)) {
                 $clean = trim((string) preg_replace('/[\x00-\x1F\x7F]/u', ' ', $value));
-                if ($clean !== '') {
+                // Produktname bleibt erkennbar HogCare (wie Frontend).
+                if ($clean !== '' && ($key !== 'productName' || stripos($clean, 'hogcare') !== false)) {
                     $target = function_exists('mb_substr') ? mb_substr($clean, 0, 80) : substr($clean, 0, 80);
                 }
             }

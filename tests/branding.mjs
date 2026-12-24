@@ -29,6 +29,10 @@ assert.match(branding, /clubName: 'Demo e\.V\.'/);
 assert.match(branding, /\/\^#\[0-9a-f\]\{6\}\$\/i/);
 assert.match(branding, /branding\\\//);
 assert.match(branding, /document\.title = branding\.title/);
+// Produktname/Titel ohne HogCare fallen auf Demo-Werte zurueck.
+assert.match(branding, /\/hogcare\/i\.test\(productName\)/);
+assert.match(branding, /\/hogcare\/i\.test\(title\)/);
+assert.match(app, /login-logo-fallback/);
 assert.match(branding, /--brand-primary/);
 
 // Theme: CSS-Variablen kommen aus dem Branding, Demo-Farben als Fallback.
@@ -42,4 +46,16 @@ assert.match(styles, /\.login-logo\{/);
 const health = readFileSync('public/api/health.php', 'utf8');
 assert.match(health, /branding\/branding\.json/);
 assert.match(health, /'Demo e\.V\.'/);
+assert.match(health, /stripos\(\$clean, 'hogcare'\)/);
+// Deploy-Artefakt: Branding-Dateien sind freigegeben, die Anleitung
+// bleibt im Repo und wird nicht deployed (Preview-Deploy #90).
+const guard = readFileSync('scripts/check-deploy-artifact.sh', 'utf8');
+assert.match(guard, /api\|assets\|branding/);
+assert.match(guard, /branding\/branding\.json/);
+// Remote-Allowlist muss synchron sein, sonst bricht der naechste
+// Main-Deploy an den bereits deployten Branding-Dateien ab.
+const remoteGuard = readFileSync('scripts/check-remote-files.sh', 'utf8');
+assert.match(remoteGuard, /branding\/branding\.json\|branding\/\*\.svg/);
+const packaging = readFileSync('scripts/package.sh', 'utf8');
+assert.match(packaging, /rm -f dist-package\/branding\/README\.md/);
 console.log('branding ok');
