@@ -168,7 +168,7 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .section-heading .badge{background:color-mix(in srgb,var(--sage) 35%,white);white-space:normal}
 .intake-form{display:grid;grid-template-columns:1fr;gap:24px}
 .intake-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;min-width:0;border:1px solid var(--sage);border-radius:14px;padding:20px;margin:0}
-.intake-group legend{font-family:Georgia,serif;font-size:1.2rem;font-weight:700;padding:0 8px}
+.intake-group legend{grid-column:1/-1;font-family:Georgia,serif;font-size:1.2rem;font-weight:700;padding:0 8px}
 .intake-group label{min-width:0}
 .intake-group input,.intake-group select,.intake-group textarea{width:100%}
 .intake-form .wide{grid-column:1/-1}

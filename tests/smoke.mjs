@@ -30,6 +30,8 @@ assert.match(styles,/\.sidebar button:focus-visible,\.bottom-nav button:focus-vi
 assert.match(app,/can\(tenant, 'cases\.create'\) && nav\.some\(item => item\.view === 'faelle'\)/);
 assert.match(app,/<fieldset className="intake-group"><legend>Aufnahme und Fund<\/legend>/);
 assert.match(app,/<fieldset className="intake-group"><legend>Angaben zum Igel<\/legend>/);
+// Legend spannt beide Grid-Spalten, sonst verschiebt sie die ersten Felder.
+assert.match(styles,/\.intake-group legend\{grid-column:1\/-1;/);
 // Einladung: Token überlebt Reload per sessionStorage, nicht in der URL.
 assert.match(app,/sessionStorage\.getItem\(INVITE_STORAGE_KEY\)/);
 assert.match(app,/storeInvite\(inviteToken, inviteNeedsLogin\)/);
