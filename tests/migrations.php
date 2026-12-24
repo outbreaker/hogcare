@@ -40,6 +40,12 @@ assertTrue(str_contains($m007, 'token_hash CHAR(64) NOT NULL UNIQUE') && !str_co
 assertTrue(str_contains($m007, 'FOREIGN KEY (tenant_id, invited_by_membership_id)') && str_contains($m007, 'FOREIGN KEY (tenant_id, team_id)'), '007 composite tenant FKs');
 assertTrue(str_contains($m007, 'CREATE TABLE IF NOT EXISTS audit_events') && str_contains($m007, 'CREATE TABLE IF NOT EXISTS invitation_attempts'), '007 audit + rate-limit tabellen');
 assertTrue(str_contains($m007, 'KEY idx_invitation_attempt_created (created_at)'), '007 cleanup-index created_at');
+// 009: Aufnahme (008 = Audit-Log, PR #88), Finder getrennt, Zaehler, idempotente Guards.
+$m009 = file_get_contents(__DIR__ . '/../database/migrations/009_cases.sql');
+assertTrue(str_contains($m009, 'uq_station_tenant_id') && str_contains($m009, 'information_schema.STATISTICS'), '009 guarded station unique');
+assertTrue(str_contains($m009, 'CREATE TABLE IF NOT EXISTS cases') && str_contains($m009, 'CREATE TABLE IF NOT EXISTS case_finder_details') && str_contains($m009, 'CREATE TABLE IF NOT EXISTS case_number_counters'), '009 tables if not exists');
+assertTrue(str_contains($m009, 'UNIQUE KEY uq_case_station_year_seq') && str_contains($m009, 'UNIQUE KEY uq_case_tenant_idempotency'), '009 number + idempotency unique');
+assertTrue(str_contains($m009, 'FOREIGN KEY (tenant_id, station_id)') && str_contains($m009, 'FOREIGN KEY (tenant_id, case_id)'), '009 composite tenant FKs');
 $m012 = file_get_contents(__DIR__ . '/../database/migrations/012_station_active.sql');
 assertTrue(str_contains($m012, 'information_schema.COLUMNS') && str_contains($m012, 'is_active TINYINT(1) NOT NULL DEFAULT 1'), '012 guarded active default');
 $m013 = file_get_contents(__DIR__ . '/../database/migrations/013_station_code_case_unique.sql');

@@ -50,7 +50,11 @@ beschrieben, dann umgesetzt.
   Kontakt soweit bekannt, Überbringer falls abweichend, Aufnahmegrund,
   Gewicht, Geschlecht, Alter, Zustand, Foto, Freitext.
 - Fallnummer fortlaufend als Jahr-Stationskürzel-Nummer, bei einer Station
-  optional Jahr-Nummer.
+  optional Jahr-Nummer. Umgesetzt (#22): nur Stationsleitung,
+  Stationspersonal und Admin legen Fälle an; die Nummer wird
+  transaktionssicher je Station/Jahr vergeben, Doppel-Submits sind über
+  einen Idempotency-Key abgesichert. Foto, Statuswerte und Box sind noch
+  offen und folgen in eigenen Schritten.
 - Aufnahmegründe/Diagnosen/Befunde als erweiterbare Auswahllisten mit
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Fotos jederzeit mit Beschreibung und Zeitstempel; Dokumente wie
@@ -142,8 +146,12 @@ beschrieben, dann umgesetzt.
 
 ## Datenschutz, Auth, Export, Statistik
 
-- Finder-Daten initial für alle Rollen sichtbar, später konfigurierbar;
-  Aufbewahrung durch Admin konfigurierbar, Default 2 Jahre.
+- Finder-Daten liegen getrennt vom Fall (`case_finder_details`), Labor
+  sieht sie nie (außer über eine Zusatzrolle Station). Umgesetzt (#22,
+  Annahme, Entscheidung offen): sichtbar nur für Stationsleitung,
+  Stationspersonal und Admin; ob Päppler/Tierarzt sie sehen und ob das
+  konfigurierbar wird, ist noch zu entscheiden. Aufbewahrung durch Admin
+  konfigurierbar, Default 2 Jahre.
 - Finder können optional E-Mail abgeben und später Status-Infos erhalten.
 - Behördliche Vorgaben werden nachgeliefert und müssen eingearbeitet werden.
 - Export/Löschen/Anonymisieren nur Stationsleitung; Vier-Augen optional

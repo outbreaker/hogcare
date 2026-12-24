@@ -99,6 +99,144 @@ function can(tenant: Tenant, permission?: string) {
     || (permission === 'care.document' && tenant.permissions.includes('cases.view_all'));
 }
 
+type IntakeFields = {
+  intakeAt: string; finderName: string; findLocation: string; finderContact: string;
+  deliveredBy: string; intakeReason: string; weightGrams: string; sex: string;
+  ageClass: string; condition: string; notes: string;
+};
+function nowLocal(): string {
+  // Das Backend liest intakeAt als Europe/Berlin-Wandzeit, daher den
+  // Default unabhaengig von der Geraete-Zeitzone in Berlin erzeugen.
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const p = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+function newIdempotencyKey(): string {
+  // ANNAHME: crypto.randomUUID verfuegbar (moderne Browser, HTTPS);
+  // Fallback haelt Doppel-Submit-Schutz auch ohne sie aufrecht.
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `key-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+const emptyIntake = (): IntakeFields => ({
+  intakeAt: nowLocal(), finderName: '', findLocation: '', finderContact: '',
+  deliveredBy: '', intakeReason: '', weightGrams: '', sex: '', ageClass: '',
+  condition: '', notes: '',
+});
+
+function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
+  tenant: Tenant; csrfToken: string; onCsrfToken: (token: string) => void;
+}) {
+  const [fields, setFields] = useState<IntakeFields>(emptyIntake);
+  const activeStations = tenant.stations.filter(s => s.isActive !== false);
+  const [stationId, setStationId] = useState<number | null>(activeStations[0]?.id ?? null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [generalError, setGeneralError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [createdNumber, setCreatedNumber] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
+  const set = (key: keyof IntakeFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setFields(f => ({ ...f, [key]: e.target.value }));
+  const fieldError = (key: string) => errors[key]
+    ? <span className="field-error" role="alert">{errors[key]}</span> : null;
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (submitting || stationId === null) return;
+    setSubmitting(true); setErrors({}); setGeneralError('');
+    const payload = {
+      tenantId: tenant.id, stationId, idempotencyKey,
+      intakeAt: fields.intakeAt, finderName: fields.finderName, findLocation: fields.findLocation,
+      finderContact: fields.finderContact || undefined, deliveredBy: fields.deliveredBy || undefined,
+      intakeReason: fields.intakeReason || undefined,
+      weightGrams: fields.weightGrams === '' ? undefined : Number(fields.weightGrams),
+      sex: fields.sex || undefined, ageClass: fields.ageClass || undefined,
+      condition: fields.condition || undefined, notes: fields.notes || undefined,
+    };
+    const request = (token: string) => fetch('api/cases.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+      body: JSON.stringify(payload),
+    });
+    try {
+      let response = await request(csrfToken);
+      let data = await response.json().catch(() => ({}));
+      if (response.status === 403 && data.code === 'csrf_invalid') {
+        const me = await fetch('api/me.php');
+        const fresh = me.ok ? await me.json().catch(() => null) as AuthResponse | null : null;
+        if (fresh?.csrfToken) {
+          onCsrfToken(fresh.csrfToken);
+          response = await request(fresh.csrfToken);
+          data = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) {
+        if (data.fields) setErrors(Object.fromEntries(
+          Object.entries(data.fields).filter(([, v]) => typeof v === 'string')) as Record<string, string>);
+        throw new Error(data.error || 'Aufnahme fehlgeschlagen. Bitte erneut versuchen.');
+      }
+      setCreatedNumber(data.case?.caseNumber ?? '');
+    } catch (error) {
+      setGeneralError(error instanceof Error ? error.message : 'Aufnahme fehlgeschlagen. Bitte erneut versuchen.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (activeStations.length === 0) {
+    return <section className="card"><h2>Fall aufnehmen</h2>
+      <p>Für diesen Verein ist keine aktive Station verfügbar.</p></section>;
+  }
+  if (createdNumber) {
+    return <section className="card" aria-live="polite"><h2>Fall aufgenommen</h2>
+      <p>Fallnummer</p><p className="big case-number">{createdNumber}</p>
+      <button type="button" onClick={() => {
+        setFields(emptyIntake()); setErrors({}); setGeneralError('');
+        setCreatedNumber(''); setIdempotencyKey(newIdempotencyKey());
+      }}>Weiteren Fall aufnehmen</button></section>;
+  }
+  return <section className="card"><h2>Fall aufnehmen</h2>
+    <form className="intake-form" onSubmit={submit}>
+      <label>Station *
+        <select required value={stationId ?? ''} onChange={e => setStationId(Number(e.target.value))}>
+          {activeStations.map(s => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
+        </select>{fieldError('stationId')}</label>
+      <label>Datum/Uhrzeit der Aufnahme *
+        <input type="datetime-local" required value={fields.intakeAt} onChange={set('intakeAt')} />
+        {fieldError('intakeAt')}</label>
+      <label>Finder *
+        <input required autoComplete="off" value={fields.finderName} onChange={set('finderName')} />
+        {fieldError('finderName')}</label>
+      <label>Fundort *
+        <input required autoComplete="off" value={fields.findLocation} onChange={set('findLocation')} />
+        {fieldError('findLocation')}</label>
+      <label>Kontakt (soweit bekannt)
+        <input autoComplete="off" value={fields.finderContact} onChange={set('finderContact')} />
+        {fieldError('finderContact')}</label>
+      <label>Überbringer (falls abweichend)
+        <input autoComplete="off" value={fields.deliveredBy} onChange={set('deliveredBy')} />
+        {fieldError('deliveredBy')}</label>
+      <label>Aufnahmegrund
+        <input autoComplete="off" value={fields.intakeReason} onChange={set('intakeReason')} />
+        {fieldError('intakeReason')}</label>
+      <label>Gewicht (Gramm)
+        <input type="number" min="1" inputMode="numeric" value={fields.weightGrams} onChange={set('weightGrams')} />
+        {fieldError('weightGrams')}</label>
+      <label>Geschlecht
+        <input autoComplete="off" value={fields.sex} onChange={set('sex')} />{fieldError('sex')}</label>
+      <label>Alter
+        <input autoComplete="off" value={fields.ageClass} onChange={set('ageClass')} />{fieldError('ageClass')}</label>
+      <label className="wide">Zustand
+        <textarea rows={3} value={fields.condition} onChange={set('condition')} />{fieldError('condition')}</label>
+      <label className="wide">Freitext
+        <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
+      {generalError && <p className="error wide" role="alert">{generalError}</p>}
+      <button type="submit" disabled={submitting}>
+        {submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'}</button>
+    </form></section>;
+}
 
 type ManagedStation = { id: number; slug: string; name: string; code: string; isActive: boolean };
 
@@ -341,8 +479,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
         <button type="submit" disabled={busy}>{busy ? 'Anlegen läuft …' : 'Station anlegen'}</button>
       </form>
     </section>
-  </>;
-}
+  </>;}
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -793,8 +930,12 @@ export default function App() {
       </>}
       {activeView === 'tagesliste' && <section className="card empty"><h2>Tagesliste</h2>
         <p>Noch keine Aufgaben für heute. Die Tagesliste entsteht mit der Fallakte.</p></section>}
-      {activeView === 'faelle' && <section className="card empty"><h2>Fälle</h2>
-        <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>}
+      {activeView === 'faelle' && <>
+        {can(tenant, 'cases.create')
+          ? <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+          : <section className="card empty"><h2>Fälle</h2>
+            <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>}
+      </>}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'verwaltung' && <>
         {can(tenant, 'members.invite') &&
