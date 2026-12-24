@@ -22,7 +22,7 @@ assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
 // Bottom-Nav: lange Labels („Verwaltung“) dürfen nicht über die aktive
 // Hervorhebung ragen – Button darf schrumpfen, Schrift skaliert mit Viewport.
 assert.match(styles,/\.bottom-nav button\{flex:1 1 0;min-width:0;/);
-assert.match(styles,/font-size:clamp\(\.6rem,3\.1vw,\.72rem\);white-space:nowrap;overflow:hidden/);
+assert.match(styles,/font-size:clamp\(\.5rem,2\.6vw,\.72rem\);letter-spacing:-\.02em;white-space:nowrap;overflow:hidden/);
 // Einladung: Token überlebt Reload per sessionStorage, nicht in der URL.
 assert.match(app,/sessionStorage\.getItem\(INVITE_STORAGE_KEY\)/);
 assert.match(app,/storeInvite\(inviteToken, inviteNeedsLogin\)/);
@@ -52,7 +52,12 @@ assert.match(teamsView,/if \(generation !== generationRef\.current\) return;/);
 assert.match(teamsView,/if \(generation !== generationRef\.current\) return false;/);
 // Plätze-Formular (Desktop): Name/Station brauchen sichtbaren Abstand und
 // dürfen ihre Grid-Spalte nicht überlaufen.
-assert.match(styles,/\.form-grid\{[^}]*gap:16px 18px\}/);
+assert.match(styles,/\.form-grid\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(200px,100%\),1fr\)\);gap:16px 18px;min-width:0\}/);
 assert.match(styles,/\.form-grid label\{min-width:0\}/);
 assert.match(styles,/\.form-grid input,\.form-grid select\{width:100%;min-width:0\}/);
+assert.match(styles,/\.place-form>\*\{min-width:0\}/);
+assert.match(styles,/\.place-form textarea\{width:100%;min-width:0;max-width:100%\}/);
+assert.match(styles,/\.purposes\{[^}]*min-width:0;max-width:100%\}/);
+assert.match(styles,/\.purpose-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 console.log('smoke ok');
+
