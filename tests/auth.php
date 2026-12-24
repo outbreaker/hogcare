@@ -147,4 +147,33 @@ assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'b
 assertTrue($b->query("SELECT name || '|' || code FROM stations WHERE slug='demo-station'")->fetchColumn() === 'Demo-Station|DEMO', 'bootstrap creates demo station on fresh db');
 assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'again@example.invalid', 'bootstrap-test-password', 'Again') === 'exists', 'bootstrap rerun exists');
 assertTrue((int)$b->query('SELECT COUNT(*) FROM stations')->fetchColumn() === 1, 'bootstrap demo station idempotent');
+
+// Audit #21/#16: Session-Grenzen und Cross-Tenant-Payload.
+// Abgelaufene und idle Sessions werden abgelehnt, eine deaktivierte
+// Mitgliedschaft entfernt den Verein sofort aus der Session.
+$db->exec("INSERT INTO tenants VALUES (2, 'anderer-ev', 'Anderer e.V.')");
+$db->exec("INSERT INTO stations VALUES (2, 2, 'andere-station', 'Andere-Station', 'ANDERE')");
+$db->exec("INSERT INTO teams VALUES (2, 2, 'Fremdes-Team', 1)");
+// Fehlerhafte Alt-Verknuepfung ueber Vereinsgrenzen darf nicht in der
+// Payload des eigenen Vereins auftauchen.
+$db->exec("INSERT INTO team_members VALUES (2, 1, 'member')");
+$payload = hogcare_user_payload($db, ['id' => 1, 'email' => 'demo@example.invalid', 'display_name' => 'Demo Admin']);
+assertTrue(count($payload['tenants']) === 1 && count($payload['tenants'][0]['teams']) === 1
+    && $payload['tenants'][0]['teams'][0]['name'] === 'Demo-Team', 'cross-tenant team not in payload');
+assertTrue(count($payload['tenants'][0]['stations']) === 1, 'cross-tenant station not in payload');
+$mkSession = static function (string $expires, string $lastSeen) use ($db): string {
+    $t = hogcare_token();
+    $db->prepare('INSERT INTO auth_sessions (user_id, token_hash, csrf_hash, expires_at, last_seen_at) VALUES (1, ?, ?, ?, ?)')
+        ->execute([hogcare_token_hash($t), hogcare_token_hash(hogcare_csrf_token($t)), $expires, $lastSeen]);
+    return $t;
+};
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $mkSession(gmdate('Y-m-d H:i:s', time() - 60), gmdate('Y-m-d H:i:s'));
+assertTrue(hogcare_current_session($db) === null, 'expired session rejected');
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $mkSession(gmdate('Y-m-d H:i:s', time() + 86400), gmdate('Y-m-d H:i:s', time() - 49 * 3600));
+assertTrue(hogcare_current_session($db) === null, 'idle session rejected');
+$_COOKIE[HOGCARE_SESSION_COOKIE] = $mkSession(gmdate('Y-m-d H:i:s', time() + 86400), gmdate('Y-m-d H:i:s'));
+assertTrue(hogcare_current_session($db) !== null, 'fresh session accepted');
+$db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 1');
+assertTrue(hogcare_current_session($db) === null, 'offboarded membership session rejected immediately');
+$db->exec('UPDATE tenant_memberships SET is_active = 1 WHERE id = 1');
 echo "auth tests ok\n";
