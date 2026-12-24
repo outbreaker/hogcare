@@ -78,7 +78,7 @@ if ($method !== 'GET' && !$canManageAll && !$canManageOwn) {
 try {
     if ($method === 'GET') {
         $stations = $db->prepare(
-            'SELECT id, name, code FROM stations WHERE tenant_id = ? ORDER BY name'
+            'SELECT id, name, code FROM stations WHERE tenant_id = ? AND is_active = 1 ORDER BY name'
         );
         $stations->execute([$tenantId]);
         $members = [];

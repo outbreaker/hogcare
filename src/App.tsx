@@ -308,7 +308,7 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
     <section className="card">
       <h2>{editingId === null ? 'Platz anlegen' : 'Platz bearbeiten'}</h2>
       {data.stations.length === 0
-        ? <p className="error" role="alert">Für diesen Verein ist noch keine Station angelegt.</p>
+        ? <p className="error" role="alert">Für diesen Verein ist keine aktive Station verfügbar.</p>
         : <form className="place-form" onSubmit={save}>
           <div className="form-grid">
             <label>Name<input ref={nameRef} required minLength={2} maxLength={160}
@@ -316,6 +316,10 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
               value={name} onChange={e => setName(e.target.value)} /></label>
             <label>Station<select required value={stationId}
               onChange={e => setStationId(Number(e.target.value))}>
+              {editingId !== null && !data.stations.some(station => station.id === stationId) &&
+                <option value={stationId} disabled>
+                  {data.places.find(place => place.id === editingId)?.stationName ?? 'Station'} (deaktiviert)
+                </option>}
               {data.stations.map(station =>
                 <option key={station.id} value={station.id}>{station.name} ({station.code})</option>)}
             </select></label>

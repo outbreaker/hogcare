@@ -291,12 +291,27 @@ function hogcare_places_list(
     );
 }
 
-function hogcare_place_assert_station(PDO $db, int $tenantId, int $stationId): void {
-    $stmt = $db->prepare('SELECT COUNT(*) FROM stations WHERE id = ? AND tenant_id = ?');
+function hogcare_place_assert_station(
+    PDO $db,
+    int $tenantId,
+    int $stationId,
+    ?int $existingStationId = null,
+): void {
+    // Neue Plaetze und Stationswechsel nur an aktive Stationen (wie
+    // Fallaufnahme #22). Ein historischer Platz an inzwischen
+    // deaktivierter Station bleibt bearbeitbar, solange die Station
+    // nicht gewechselt wird. FOR UPDATE serialisiert gegen parallele
+    // Deaktivierung der Station.
+    $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $stmt = $db->prepare(
+        'SELECT is_active FROM stations WHERE id = ? AND tenant_id = ?' . $lock
+    );
     $stmt->execute([$stationId, $tenantId]);
-    if ((int)$stmt->fetchColumn() === 0) {
+    $isActive = $stmt->fetchColumn();
+    if ($isActive === false
+        || ((int)$isActive !== 1 && $stationId !== $existingStationId)) {
         throw new HogcarePlaceException(
-            'Bitte eine Station dieses Vereins auswählen.',
+            'Bitte eine aktive Station dieses Vereins auswählen.',
             422,
             'station_invalid'
         );
@@ -432,7 +447,9 @@ function hogcare_place_update(
             );
         }
 
-        hogcare_place_assert_station($db, $tenantId, $values['stationId']);
+        hogcare_place_assert_station(
+            $db, $tenantId, $values['stationId'], (int)$existing['station_id']
+        );
         hogcare_place_assert_owner($db, $tenantId, $ownerMembershipId);
         $db->prepare(
             'UPDATE places

@@ -67,7 +67,7 @@ $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)')
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE (tenant_id, id))');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
-$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, UNIQUE (tenant_id, id))');
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1, UNIQUE (tenant_id, id))');
 // Spiegel der Migration 011 (SQLite-Dialekt, gleiche Constraints).
 $db->exec("CREATE TABLE places (
   id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
@@ -105,7 +105,7 @@ $db->exec("INSERT INTO tenant_memberships VALUES
 $db->exec("INSERT INTO membership_roles VALUES
   (11,'stationsleitung'),(12,'innenpaeppler'),(13,'labor'),(21,'innenpaeppler')");
 $db->exec("INSERT INTO stations VALUES
-  (1,1,'demo-station','Demo-Station','DEMO'),(2,2,'fremd-station','Fremd-Station','FREMD')");
+  (1,1,'demo-station','Demo-Station','DEMO',1),(2,2,'fremd-station','Fremd-Station','FREMD',1),(3,1,'alt-station','Alte Station','ALT',0)");
 
 // Eigener Platz anlegen: freie Zahl automatisch = Kapazitaet.
 $own = hogcare_place_create($db, 1, 12, false, [
@@ -129,6 +129,9 @@ assertPlaceError(fn() => hogcare_place_create($db, 1, 12, false, array_merge($va
     422, 'station_invalid', 'cross-tenant station rejected');
 assertPlaceError(fn() => hogcare_place_create($db, 1, 11, true, array_merge($valid, ['ownerMembershipId' => 21])),
     422, 'owner_invalid', 'cross-tenant owner rejected');
+// Deaktivierte Station ist kein neues Platzziel (wie Fallaufnahme).
+assertPlaceError(fn() => hogcare_place_create($db, 1, 12, false, array_merge($valid, ['stationId' => 3])),
+    422, 'station_invalid', 'inactive station create rejected');
 
 // Leitung: Stationsplatz und Platz fuer andere Person.
 $stationPlace = hogcare_place_create($db, 1, 11, true, [
@@ -211,5 +214,13 @@ assertTrue($inactive['isActive'] === false, 'deactivate free place');
 assertPlaceError(fn() => hogcare_place_reserve($db, 1, $own['id']), 409, 'place_inactive', 'reserve inactive rejected');
 $reactivated = hogcare_place_update($db, 1, $own['id'], 12, false, array_merge($valid, ['capacity' => 2, 'isActive' => true]));
 assertTrue($reactivated['isActive'] === true, 'reactivate place');
+// Stationswechsel auf deaktivierte Station: 422. Historischer Platz an
+// inzwischen deaktivierter Station bleibt mit gleicher Station editierbar.
+assertPlaceError(fn() => hogcare_place_update($db, 1, $own['id'], 12, false, array_merge($valid, ['stationId' => 3])),
+    422, 'station_invalid', 'inactive station update rejected');
+$db->exec('UPDATE stations SET is_active = 0 WHERE id = 1');
+$historical = hogcare_place_update($db, 1, $own['id'], 12, false, array_merge($valid, ['capacity' => 2, 'notes' => 'Historisch']));
+assertTrue($historical['stationId'] === 1 && $historical['notes'] === 'Historisch', 'historical inactive station editable');
+$db->exec('UPDATE stations SET is_active = 1 WHERE id = 1');
 
 echo "place tests ok\n";
