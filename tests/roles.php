@@ -35,8 +35,9 @@ assertTrue(in_array('samples.result', $multi, true) && in_array('tasks.assign', 
 // die hier festgeschriebene Erwartung geprueft. Eine versehentlich
 // freigegebene Permission (z. B. vet.document fuer Labor oder
 // stations.manage/teams.manage/tasks.assign/samples.manage fuer
-// Tierarzt) bricht den Test; eine neue Permission in der Matrix
-// ebenfalls, bis die Erwartung bewusst angepasst wird.
+// Tierarzt) bricht den Test; eine neue Permission oder eine neue
+// Nicht-Admin-Rolle in der Matrix ebenfalls, bis die Erwartung
+// bewusst angepasst wird (Copilot-Review #85).
 $allPermissions = [];
 foreach (HOGCARE_PERMISSIONS as $grants) {
     foreach ($grants as $perm) {
@@ -57,6 +58,19 @@ $expectedGrants = [
     'labor' => ['dashboard.view','samples.view_pending','samples.result'],
     'tierarzt' => ['dashboard.view','cases.view_all','medication.order','vet.document'],
 ];
+// Vollstaendigkeit der Rollenliste selbst: jede Nicht-Admin-Rolle aus
+// HOGCARE_ROLES muss in der Erwartung stehen (und umgekehrt), sonst
+// koennte eine neue Rolle Berechtigungen erhalten, ohne dass diese
+// Matrix sie prueft.
+$expectedRoles = array_keys($expectedGrants);
+sort($expectedRoles);
+$nonAdminRoles = array_values(array_diff(array_keys(HOGCARE_ROLES), ['admin']));
+sort($nonAdminRoles);
+assertTrue(
+    $expectedRoles === $nonAdminRoles,
+    'Matrix-Rollen unvollstaendig: erwartet [' . implode(',', $expectedRoles)
+        . '], HOGCARE_ROLES ohne admin [' . implode(',', $nonAdminRoles) . ']'
+);
 foreach ($expectedGrants as $role => $expected) {
     foreach (array_keys($allPermissions) as $perm) {
         assertTrue(
