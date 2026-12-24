@@ -30,21 +30,43 @@ assertTrue(in_array('samples.result', $multi, true) && in_array('tasks.assign', 
 // Audit #16/#19: Negativ-Matrix vollstaendig statt Stichproben.
 // Labor darf ausser Proben nichts Fachliches, Paeppler keine fremden
 // Faelle/Zuweisung/Medikation, Tierarzt keine Verwaltung/Export.
-foreach (['cases.view_all','cases.view_assigned','cases.assign','cases.close',
-  'tasks.assign','teams.view','teams.view_own','teams.manage','stations.view','stations.manage',
-  'members.invite','roles.assign','export.run','medication.order','care.document',
-  'samples.manage','samples.submit'] as $perm) {
-    assertTrue(!hogcare_role_can('labor', $perm), "labor darf nicht: $perm");
-}
-foreach (['innenpaeppler','aussenpaeppler'] as $role) {
-    foreach (['cases.view_all','cases.assign','cases.close','medication.order',
-      'tasks.assign','export.run','roles.assign','members.invite',
-      'samples.view_pending','samples.result','stations.manage'] as $perm) {
-        assertTrue(!hogcare_role_can($role, $perm), "$role darf nicht: $perm");
+// Exakte Matrix statt Handlisten: jede Permission, die irgendwo in
+// HOGCARE_PERMISSIONS vorkommt, wird fuer jede Nicht-Admin-Rolle gegen
+// die hier festgeschriebene Erwartung geprueft. Eine versehentlich
+// freigegebene Permission (z. B. vet.document fuer Labor oder
+// stations.manage/teams.manage/tasks.assign/samples.manage fuer
+// Tierarzt) bricht den Test; eine neue Permission in der Matrix
+// ebenfalls, bis die Erwartung bewusst angepasst wird.
+$allPermissions = [];
+foreach (HOGCARE_PERMISSIONS as $grants) {
+    foreach ($grants as $perm) {
+        if ($perm !== '*') { $allPermissions[$perm] = true; }
     }
 }
-foreach (['cases.assign','cases.close','export.run','roles.assign','members.invite','samples.result'] as $perm) {
-    assertTrue(!hogcare_role_can('tierarzt', $perm), "tierarzt darf nicht: $perm");
+$expectedGrants = [
+    'stationsleitung' => ['dashboard.view','stations.view','stations.manage',
+        'cases.view_all','cases.assign','cases.close','teams.view','teams.manage',
+        'members.invite','roles.assign','export.run'],
+    'stationspersonal' => ['dashboard.view','stations.view','cases.view_all',
+        'cases.assign','cases.close','teams.view','medication.order','tasks.assign',
+        'samples.manage'],
+    'innenpaeppler' => ['dashboard.view','cases.view_assigned','care.document',
+        'samples.submit','teams.view_own'],
+    'aussenpaeppler' => ['dashboard.view','cases.view_assigned','care.document',
+        'samples.submit','teams.view_own'],
+    'labor' => ['dashboard.view','samples.view_pending','samples.result'],
+    'tierarzt' => ['dashboard.view','cases.view_all','medication.order','vet.document'],
+];
+foreach ($expectedGrants as $role => $expected) {
+    foreach (array_keys($allPermissions) as $perm) {
+        assertTrue(
+            hogcare_role_can($role, $perm) === in_array($perm, $expected, true),
+            "$role Matrix-Abweichung: $perm"
+        );
+    }
+    $actual = hogcare_permissions_for_roles([$role]);
+    sort($expected);
+    assertTrue($actual === $expected, "$role Payload-Matrix-Abweichung");
 }
 assertTrue(!hogcare_role_can('stationspersonal', 'export.run'), 'personal kein Export');
 assertTrue(!hogcare_role_can('stationspersonal', 'roles.assign'), 'personal keine Rollenvergabe (Matrix-Stand)');
