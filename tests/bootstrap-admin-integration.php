@@ -14,8 +14,9 @@ $db = new PDO(
     getenv('DB_PASSWORD'),
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
 );
-// CI hat Migrationen und Demo-Seed zweimal ausgeführt: genau die sechs
-// fiktiven Demo-Personen ohne Passwort und ohne Admin-Rolle, keine
+// CI hat Migrationen und Demo-Seed zweimal ausgeführt: genau die acht
+// fiktiven Demo-Personen (sechs Fachrollen, Mehrfachrolle, inaktiv)
+// ohne Passwort und ohne Admin-Rolle, keine
 // Duplikate, keine fremden Nutzer (Issue #12).
 $demoCounts = [
     'users' => "SELECT COUNT(*) FROM users WHERE email LIKE 'demo-%@example.invalid'",
@@ -27,11 +28,16 @@ $demoCounts = [
     'admin_roles' => "SELECT COUNT(*) FROM membership_roles mr JOIN tenant_memberships m ON m.id = mr.membership_id JOIN users u ON u.id = m.user_id WHERE u.email LIKE 'demo-%@example.invalid' AND mr.role_key = 'admin'",
     'teams' => "SELECT COUNT(*) FROM teams te JOIN tenants t ON t.id = te.tenant_id WHERE t.slug = 'demo-ev' AND te.name LIKE 'Demo-Team %'",
     'team_members' => "SELECT COUNT(*) FROM team_members tm JOIN tenants t ON t.id = tm.tenant_id WHERE t.slug = 'demo-ev'",
+    'places' => "SELECT COUNT(*) FROM places p JOIN tenants t ON t.id = p.tenant_id WHERE t.slug = 'demo-ev' AND p.name LIKE 'Demo-Platz %'",
+    'place_purposes' => "SELECT COUNT(*) FROM place_purposes pp JOIN tenants t ON t.id = pp.tenant_id WHERE t.slug = 'demo-ev'",
+    'cases' => "SELECT COUNT(*) FROM cases c JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key LIKE 'demo-case-%'",
+    'finder_details' => "SELECT COUNT(*) FROM case_finder_details f JOIN cases c ON c.id = f.case_id JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key LIKE 'demo-case-%'",
 ];
 $expectedDemoCounts = [
-    'users' => 6, 'users_with_password' => 0, 'all_users' => 6,
-    'stations' => 2, 'memberships' => 6, 'roles' => 6,
+    'users' => 8, 'users_with_password' => 0, 'all_users' => 8,
+    'stations' => 2, 'memberships' => 7, 'roles' => 9,
     'admin_roles' => 0, 'teams' => 2, 'team_members' => 5,
+    'places' => 3, 'place_purposes' => 5, 'cases' => 3, 'finder_details' => 3,
 ];
 foreach ($demoCounts as $key => $sql) {
     if ((int)$db->query($sql)->fetchColumn() !== $expectedDemoCounts[$key]) {
@@ -65,17 +71,20 @@ foreach ($db->query(
      JOIN tenants t ON t.id = m.tenant_id
      JOIN users u ON u.id = m.user_id
      WHERE t.slug = 'demo-ev' AND u.email LIKE 'demo-%@example.invalid'
-     ORDER BY u.email"
+     ORDER BY u.email, mr.role_key"
 ) as $row) {
-    $demoRoles[$row['email']] = [$row['membership_role'], $row['role_key']];
+    $demoRoles[$row['email']][0] = $row['membership_role'];
+    $demoRoles[$row['email']][1][] = $row['role_key'];
 }
 if ($demoRoles !== [
-    'demo-aussen@example.invalid' => ['aussenpaeppler', 'aussenpaeppler'],
-    'demo-innen@example.invalid' => ['innenpaeppler', 'innenpaeppler'],
-    'demo-labor@example.invalid' => ['labor', 'labor'],
-    'demo-leitung@example.invalid' => ['stationsleitung', 'stationsleitung'],
-    'demo-station@example.invalid' => ['stationspersonal', 'stationspersonal'],
-    'demo-tierarzt@example.invalid' => ['tierarzt', 'tierarzt'],
+    'demo-aussen@example.invalid' => ['aussenpaeppler', ['aussenpaeppler']],
+    'demo-inaktiv@example.invalid' => ['stationspersonal', ['stationspersonal']],
+    'demo-innen@example.invalid' => ['innenpaeppler', ['innenpaeppler']],
+    'demo-labor@example.invalid' => ['labor', ['labor']],
+    'demo-leitung@example.invalid' => ['stationsleitung', ['stationsleitung']],
+    'demo-multi@example.invalid' => ['innenpaeppler', ['innenpaeppler', 'labor']],
+    'demo-station@example.invalid' => ['stationspersonal', ['stationspersonal']],
+    'demo-tierarzt@example.invalid' => ['tierarzt', ['tierarzt']],
 ]) {
     fwrite(STDERR, "Demo-Seed: Rollen falsch zugeordnet.\n");
     exit(1);
@@ -161,7 +170,7 @@ if (runBootstrap($env) !== 'Admin already exists, nothing changed') {
     throw new RuntimeException('Bootstrap-Integrationstest: vorhandener Admin nicht übersprungen.');
 }
 $query->execute([$email]);
-if ($query->fetchAll() !== $rows || (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn() !== 7) {
+if ($query->fetchAll() !== $rows || (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn() !== 9) {
     throw new RuntimeException('Bootstrap-Integrationstest: vorhandener Admin wurde verändert.');
 }
 echo "bootstrap admin integration ok\n";
