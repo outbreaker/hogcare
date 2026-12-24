@@ -5,8 +5,14 @@
 -- Keine Passwoerter: password_hash bleibt NULL, damit ist kein Login
 -- moeglich. Bewusst kein Demo-Admin, damit der Bootstrap-Admin der
 -- einzige Admin bleibt und weiter angelegt werden kann.
--- Faelle, Laborproben und Plaetze folgen erst mit ihren Fachtabellen;
--- sie existieren noch nicht und werden hier nicht vorweggenommen.
+-- Faelle und Plaetze sind seit Migration 009/011 enthalten (Issue #12).
+-- Laborproben und Fall-Zuweisungen folgen erst mit ihren Fachtabellen
+-- (Strang A/C) und werden hier nicht vorweggenommen; occupied_count
+-- bleibt deshalb ehrlich 0, statt eine Zuweisung vorzutäuschen.
+-- Reset: Seed ist idempotent, loescht aber nichts. Zum Zuruecksetzen
+-- nur die Demo-Zeilen (Slug demo-ev, demo-*@example.invalid,
+-- idempotency_key demo-case-*, Platzname "Demo-Platz ...") in der
+-- Test-DB entfernen und Seed erneut ausfuehren; niemals in PROD.
 INSERT INTO tenants (slug, name) VALUES ('demo-ev','Demo e.V.')
 ON DUPLICATE KEY UPDATE name=VALUES(name);
 -- stations hat zwei Unique-Keys: (tenant_id, slug) und (tenant_id, code).
@@ -84,3 +90,130 @@ JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
 JOIN teams te ON te.tenant_id = t.id AND te.name = v.team_name
 WHERE t.slug = 'demo-ev'
 ON DUPLICATE KEY UPDATE team_role=VALUES(team_role);
+
+-- Mehrfachrolle (Innenpaeppler + Labor) als eigene Demo-Person, damit
+-- die Rollenvereinigung testbar ist, ohne die reine Labor-Person zu
+-- verwaessern (Labor ohne Zusatzrolle sieht keine Finder-Daten).
+-- Ebenfalls ohne Passwort, also ohne Login.
+INSERT INTO users (email, password_hash, display_name, is_active) VALUES
+  ('demo-multi@example.invalid', NULL, 'Demo Mehrfachrolle', 1)
+ON DUPLICATE KEY UPDATE display_name=VALUES(display_name), is_active=1;
+INSERT INTO tenant_memberships (tenant_id, user_id, role_key, is_active)
+SELECT t.id, u.id, 'innenpaeppler', 1
+FROM tenants t JOIN users u ON u.email = 'demo-multi@example.invalid'
+WHERE t.slug = 'demo-ev'
+ON DUPLICATE KEY UPDATE role_key=VALUES(role_key), is_active=1;
+INSERT IGNORE INTO membership_roles (membership_id, role_key)
+SELECT m.id, v.role_key
+FROM tenants t
+JOIN users u ON u.email = 'demo-multi@example.invalid'
+JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+JOIN (SELECT 'innenpaeppler' AS role_key UNION ALL SELECT 'labor') v
+WHERE t.slug = 'demo-ev';
+
+-- Offgeboardete Demo-Person (#21): Konto und Mitgliedschaft inaktiv,
+-- kein Passwort. Historische Eintraege bleiben lesbar, Zugriff gibt es
+-- nicht; der Seed reaktiviert sie bewusst nicht (kein is_active=1 hier).
+INSERT INTO users (email, password_hash, display_name, is_active) VALUES
+  ('demo-inaktiv@example.invalid', NULL, 'Demo Inaktiv', 0)
+ON DUPLICATE KEY UPDATE display_name=VALUES(display_name);
+INSERT INTO tenant_memberships (tenant_id, user_id, role_key, is_active)
+SELECT t.id, u.id, 'stationspersonal', 0
+FROM tenants t JOIN users u ON u.email = 'demo-inaktiv@example.invalid'
+WHERE t.slug = 'demo-ev'
+ON DUPLICATE KEY UPDATE role_key=VALUES(role_key), is_active=0;
+INSERT IGNORE INTO membership_roles (membership_id, role_key)
+SELECT m.id, 'stationspersonal'
+FROM tenants t
+JOIN users u ON u.email = 'demo-inaktiv@example.invalid'
+JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+WHERE t.slug = 'demo-ev';
+
+-- Plaetze (#32): Stationsplatz (owner NULL), eigener Innen- und
+-- Aussenplatz. places hat keinen Unique-Key auf (tenant_id, name),
+-- Idempotenz daher ueber NOT EXISTS; der Seed laeuft seriell
+-- (CI/manuell), nicht parallel. Umbenannte Demo-Plaetze werden nicht
+-- zurueckbenannt, sondern beim naechsten Seed neu angelegt.
+INSERT INTO places (tenant_id, station_id, owner_membership_id, created_by_membership_id, name, location_kind, notes, capacity, occupied_count, is_active)
+SELECT t.id, s.id, NULL, m.id, 'Demo-Platz Station', 'innen', 'Fiktiver Demo-Platz', 4, 0, 1
+FROM tenants t
+JOIN stations s ON s.tenant_id = t.id AND s.slug = 'demo-station'
+JOIN users u ON u.email = 'demo-leitung@example.invalid'
+JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+WHERE t.slug = 'demo-ev'
+  AND NOT EXISTS (SELECT 1 FROM places p WHERE p.tenant_id = t.id AND p.name = 'Demo-Platz Station');
+INSERT INTO places (tenant_id, station_id, owner_membership_id, created_by_membership_id, name, location_kind, notes, capacity, occupied_count, is_active)
+SELECT t.id, s.id, m.id, m.id, 'Demo-Platz Innenpflege', 'innen', 'Fiktiver Demo-Platz', 2, 0, 1
+FROM tenants t
+JOIN stations s ON s.tenant_id = t.id AND s.slug = 'demo-station'
+JOIN users u ON u.email = 'demo-innen@example.invalid'
+JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+WHERE t.slug = 'demo-ev'
+  AND NOT EXISTS (SELECT 1 FROM places p WHERE p.tenant_id = t.id AND p.name = 'Demo-Platz Innenpflege');
+INSERT INTO places (tenant_id, station_id, owner_membership_id, created_by_membership_id, name, location_kind, notes, capacity, occupied_count, is_active)
+SELECT t.id, s.id, m.id, m.id, 'Demo-Platz Aussenpflege', 'aussen', 'Fiktiver Demo-Platz', 3, 0, 1
+FROM tenants t
+JOIN stations s ON s.tenant_id = t.id AND s.slug = 'demo-nebenstation'
+JOIN users u ON u.email = 'demo-aussen@example.invalid'
+JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+WHERE t.slug = 'demo-ev'
+  AND NOT EXISTS (SELECT 1 FROM places p WHERE p.tenant_id = t.id AND p.name = 'Demo-Platz Aussenpflege');
+INSERT IGNORE INTO place_purposes (tenant_id, place_id, purpose)
+SELECT p.tenant_id, p.id, v.purpose
+FROM places p
+JOIN tenants t ON t.id = p.tenant_id AND t.slug = 'demo-ev'
+JOIN (
+  SELECT 'Demo-Platz Station' AS place_name, 'intensiv' AS purpose
+  UNION ALL SELECT 'Demo-Platz Station', 'box'
+  UNION ALL SELECT 'Demo-Platz Innenpflege', 'raum'
+  UNION ALL SELECT 'Demo-Platz Aussenpflege', 'aussengehege'
+  UNION ALL SELECT 'Demo-Platz Aussenpflege', 'winterschlaf'
+) v ON v.place_name = p.name;
+
+-- Demo-Faelle (#22) mit fiktiven Finder-Daten. INSERT IGNORE statt
+-- ON DUPLICATE KEY UPDATE: Eine Kollision ueber Fallnummer/Seq mit
+-- einer fremden Zeile darf diese nie ueberschreiben (kein Hijack);
+-- der Demo-Fall fehlt dann sichtbar und die Seq ist manuell zu
+-- bereinigen. Seq 9901-9903 liegt weit ueber realen Test-Aufnahmen.
+INSERT IGNORE INTO cases (tenant_id, station_id, intake_at, case_number_year, case_number_seq, case_number, intake_reason, weight_grams, sex, age_class, condition_notes, notes, created_by_membership_id, idempotency_key)
+SELECT t.id, s.id, '2026-01-05 09:00:00', 2026, 9901, '2026-DEMO-9901', 'Demo-Aufnahme', 620, NULL, 'adult', 'Fiktiver Demo-Fall', 'Nur Demo-Daten', m.id, 'demo-case-9901'
+FROM tenants t
+JOIN stations s ON s.tenant_id = t.id AND s.slug = 'demo-station'
+JOIN users u ON u.email = 'demo-station@example.invalid'
+JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+WHERE t.slug = 'demo-ev';
+INSERT IGNORE INTO cases (tenant_id, station_id, intake_at, case_number_year, case_number_seq, case_number, intake_reason, weight_grams, sex, age_class, condition_notes, notes, created_by_membership_id, idempotency_key)
+SELECT t.id, s.id, '2026-01-06 10:30:00', 2026, 9902, '2026-DEMO-9902', 'Demo-Aufnahme', 380, NULL, 'juvenile', 'Fiktiver Demo-Fall', 'Nur Demo-Daten', m.id, 'demo-case-9902'
+FROM tenants t
+JOIN stations s ON s.tenant_id = t.id AND s.slug = 'demo-station'
+JOIN users u ON u.email = 'demo-leitung@example.invalid'
+JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+WHERE t.slug = 'demo-ev';
+INSERT IGNORE INTO cases (tenant_id, station_id, intake_at, case_number_year, case_number_seq, case_number, intake_reason, weight_grams, sex, age_class, condition_notes, notes, created_by_membership_id, idempotency_key)
+SELECT t.id, s.id, '2026-01-07 14:15:00', 2026, 9903, '2026-DEMO2-9903', 'Demo-Aufnahme', 810, NULL, 'adult', 'Fiktiver Demo-Fall Nebenstation', 'Nur Demo-Daten', m.id, 'demo-case-9903'
+FROM tenants t
+JOIN stations s ON s.tenant_id = t.id AND s.slug = 'demo-nebenstation'
+JOIN users u ON u.email = 'demo-station@example.invalid'
+JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+WHERE t.slug = 'demo-ev';
+-- Finder-Daten nur ueber den Demo-idempotency_key joinen, damit nie
+-- eine fremde Fallzeile Finder-Daten bekommt oder verliert.
+INSERT INTO case_finder_details (tenant_id, case_id, finder_name, find_location, finder_contact, delivered_by)
+SELECT c.tenant_id, c.id, 'Demo Finder', 'Demo-Fundort', NULL, NULL
+FROM cases c
+JOIN tenants t ON t.id = c.tenant_id AND t.slug = 'demo-ev'
+WHERE c.idempotency_key IN ('demo-case-9901', 'demo-case-9902', 'demo-case-9903')
+ON DUPLICATE KEY UPDATE finder_name=VALUES(finder_name), find_location=VALUES(find_location);
+-- Counter nie zuruecksetzen (GREATEST), sonst vergibt die Aufnahme
+-- eine Demo-Seq erneut. Folge: naechste echte Test-Aufnahme in der
+-- Demo-Station 2026 startet bei 9904; das ist im Demo-Mandanten ok.
+INSERT INTO case_number_counters (tenant_id, station_id, year, last_seq)
+SELECT t.id, s.id, 2026, 9902 FROM tenants t
+JOIN stations s ON s.tenant_id = t.id AND s.slug = 'demo-station'
+WHERE t.slug = 'demo-ev'
+ON DUPLICATE KEY UPDATE last_seq=GREATEST(last_seq, VALUES(last_seq));
+INSERT INTO case_number_counters (tenant_id, station_id, year, last_seq)
+SELECT t.id, s.id, 2026, 9903 FROM tenants t
+JOIN stations s ON s.tenant_id = t.id AND s.slug = 'demo-nebenstation'
+WHERE t.slug = 'demo-ev'
+ON DUPLICATE KEY UPDATE last_seq=GREATEST(last_seq, VALUES(last_seq));
