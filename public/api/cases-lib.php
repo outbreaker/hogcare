@@ -110,7 +110,12 @@ function hogcare_cases_roles_can(array $roles, string $permission): bool {
 }
 
 function hogcare_cases_station(PDO $db, int $tenantId, int $stationId): ?array {
-    $stmt = $db->prepare('SELECT id, code FROM stations WHERE tenant_id = ? AND id = ? LIMIT 1');
+    // Nur aktive Stationen sind Aufnahmeziele: Eine deaktivierte Station
+    // darf keine neuen Faelle bekommen (wie fremde Station: nicht gefunden).
+    // Die Zeilensperre (MySQL, Aufruf in der Create-Transaktion) serialisiert
+    // gegen eine parallele Deaktivierung, die alle Stationszeilen sperrt.
+    $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $stmt = $db->prepare('SELECT id, code FROM stations WHERE tenant_id = ? AND id = ? AND is_active = 1 LIMIT 1' . $lock);
     $stmt->execute([$tenantId, $stationId]);
     $row = $stmt->fetch();
     return $row ? ['id' => (int)$row['id'], 'code' => (string)$row['code']] : null;

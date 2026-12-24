@@ -34,9 +34,10 @@ if ($membership === null) {
 if (!hogcare_cases_roles_can($membership['roles'], 'cases.create')) {
     hogcare_respond(['error' => 'Sie dürfen keine Fälle aufnehmen.'], 403);
 }
-if (hogcare_cases_station($db, $tenantId, $stationId) === null) {
-    hogcare_respond(['error' => 'Verein oder Station nicht gefunden.'], 404);
-}
+// Kein Stations-Vorabcheck hier: hogcare_cases_create prueft die aktive
+// Station in der Transaktion (DomainException -> 404 unten) und ein
+// Idempotency-Replay eines bereits angelegten Falls bleibt auch nach
+// Deaktivierung seiner Station die Antwort statt eines 404.
 [$errors, $values] = hogcare_cases_validate($data);
 if ($errors !== []) {
     hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.', 'fields' => $errors], 400);

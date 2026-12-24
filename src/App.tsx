@@ -130,7 +130,8 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
   tenant: Tenant; csrfToken: string; onCsrfToken: (token: string) => void;
 }) {
   const [fields, setFields] = useState<IntakeFields>(emptyIntake);
-  const [stationId, setStationId] = useState<number | null>(tenant.stations[0]?.id ?? null);
+  const activeStations = tenant.stations.filter(s => s.isActive !== false);
+  const [stationId, setStationId] = useState<number | null>(activeStations[0]?.id ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [generalError, setGeneralError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -184,9 +185,9 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
     }
   }
 
-  if (tenant.stations.length === 0) {
+  if (activeStations.length === 0) {
     return <section className="card"><h2>Fall aufnehmen</h2>
-      <p>Für diesen Verein ist noch keine Station angelegt.</p></section>;
+      <p>Für diesen Verein ist keine aktive Station verfügbar.</p></section>;
   }
   if (createdNumber) {
     return <section className="card" aria-live="polite"><h2>Fall aufgenommen</h2>
@@ -200,7 +201,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
     <form className="intake-form" onSubmit={submit}>
       <label>Station *
         <select required value={stationId ?? ''} onChange={e => setStationId(Number(e.target.value))}>
-          {tenant.stations.map(s => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
+          {activeStations.map(s => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
         </select>{fieldError('stationId')}</label>
       <label>Datum/Uhrzeit der Aufnahme *
         <input type="datetime-local" required value={fields.intakeAt} onChange={set('intakeAt')} />
