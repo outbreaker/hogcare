@@ -40,13 +40,17 @@ if (password_needs_rehash($hash, PASSWORD_ARGON2ID)) {
 $token = hogcare_token();
 $csrf = hogcare_csrf_token($token);
 $expires = time() + HOGCARE_SESSION_DAYS * 86400;
-// Atomar gegen eine Deaktivierung waehrend password_verify (#21):
-// keine Session fuer einen inzwischen deaktivierten Nutzer.
-if (!hogcare_create_session($db, (int)$user['id'], $token, $expires)) {
-    hogcare_respond(['error' => 'E-Mail oder Passwort ist nicht korrekt.'], 401);
+// Sitzung und Audit-Eintrag atomar: keine Anmeldung ohne Audit-Spur,
+// kein Audit-Eintrag ohne Sitzung. Keine E-Mail/IP im Audit-Log.
+// hogcare_create_session sperrt die Nutzerzeile (Deaktivierungs-Race, #21)
+// und nutzt die umgebende Transaktion mit.
+try {
+    if (!hogcare_complete_login($db, (int)$user['id'], $attemptId, $token, $expires, count($payload['tenants']))) {
+        hogcare_respond(['error' => 'E-Mail oder Passwort ist nicht korrekt.'], 401);
+    }
+} catch (Throwable) {
+    hogcare_respond(['error' => 'Anmeldung ist gerade nicht möglich. Bitte versuchen Sie es erneut.'], 500);
 }
-$db->prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([(int)$user['id']]);
-hogcare_finish_login_attempt($db, $attemptId, true);
 hogcare_set_session_cookie($token, $expires);
 if ($tenantless) {
     hogcare_respond([
