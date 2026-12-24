@@ -84,6 +84,9 @@ assert.match(labView,/savingTokenRef\.current/);
 // wird vor der Probe gesperrt, Sichtbarkeit darunter neu bewertet.
 const labLib=readFileSync('public/api/lab-lib.php','utf8');
 assert.match(labLib,/hogcare_case_find\(\$db, \$tenantId, \(int\)\$caseId, true\)/);
+// Idempotency-Replay wird erst unter der Fallsperre gelesen, damit
+// eine parallele Uebergabe die Sichtbarkeit nicht veralten laesst.
+assert.match(labLib,/FROM cases WHERE tenant_id = \? AND id = \? LIMIT 1' \. \$lock\);[\s\S]*?\$existing = \$findReplay\(\);/);
 // Probenliste paginiert statt still abzuschneiden (Copilot PR #96).
 assert.match(labView,/hasMore: boolean/);
 assert.match(labView,/nextCursor: string \| null/);

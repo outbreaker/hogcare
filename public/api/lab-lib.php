@@ -392,20 +392,30 @@ function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?
         }
         return ['sample' => hogcare_lab_dto($existing, $caps, (int)$actor['membershipId'], $now), 'replayed' => true];
     };
-    $existing = $findReplay();
-    if ($existing !== null) {
-        return $replayOrConflict($existing);
-    }
     $db->beginTransaction();
     try {
         // Sperrreihenfolge wie Zuweisung/Abschluss (#97): erst die
-        // Fallzeile sperren, dann das A-Praedikat auswerten. So kann
-        // eine parallele Uebergabe oder ein Abschluss keine veraltete
-        // Berechtigung durchlassen.
+        // Fallzeile sperren, dann Replay-Sichtbarkeit und
+        // A-Praedikat auswerten. So kann eine parallele Uebergabe
+        // oder ein Abschluss keine veraltete Berechtigung
+        // durchlassen — auch nicht ueber einen Idempotency-Replay,
+        // dessen Zeile erst unter der Fallsperre gelesen wird.
         $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $stmt = $db->prepare('SELECT id, case_number, status FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
         $stmt->execute([$tenantId, $values['caseId']]);
         $case = $stmt->fetch(PDO::FETCH_ASSOC);
+        $existing = $findReplay();
+        if ($existing !== null) {
+            // Replay-Zeile gehoert zu einem anderen Fall: Payload
+            // weicht ab, generischer 409 ohne DTO (keine
+            // Sichtbarkeitsauswertung noetig). Gleicher Fall:
+            // Sichtbarkeit wurde unter der Fallsperre frisch
+            // gelesen und kann nicht mehr durch eine parallele
+            // Uebergabe veralten.
+            $result = $replayOrConflict($existing);
+            $db->commit();
+            return $result;
+        }
         if (!$case) {
             throw new HogcareLabException('Fall nicht gefunden.', 404, 'case_not_found');
         }
@@ -442,9 +452,24 @@ function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?
         $isUnique = $e instanceof PDOException
             && ((string)$e->getCode() === '23000' || (int)($e->errorInfo[1] ?? 0) === 1062);
         if ($isUnique) {
-            $existing = $findReplay();
-            if ($existing !== null) {
-                return $replayOrConflict($existing);
+            // Auch der Gewinner-Replay wird erst unter der
+            // Fallsperre gelesen und in Sichtbarkeit bewertet.
+            $db->beginTransaction();
+            try {
+                $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+                $stmt = $db->prepare('SELECT id FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
+                $stmt->execute([$tenantId, $values['caseId']]);
+                $stmt->fetch(PDO::FETCH_ASSOC);
+                $existing = $findReplay();
+                if ($existing !== null) {
+                    $result = $replayOrConflict($existing);
+                    $db->commit();
+                    return $result;
+                }
+                $db->rollBack();
+            } catch (Throwable $replayError) {
+                if ($db->inTransaction()) { $db->rollBack(); }
+                throw $replayError;
             }
             throw new HogcareLabException('Die Probe konnte nicht angelegt werden. Bitte erneut versuchen.', 409, 'sample_conflict');
         }
