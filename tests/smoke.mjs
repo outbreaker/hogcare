@@ -23,4 +23,26 @@ assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
 // Hervorhebung ragen – Button darf schrumpfen, Schrift skaliert mit Viewport.
 assert.match(styles,/\.bottom-nav button\{flex:1 1 0;min-width:0;/);
 assert.match(styles,/font-size:clamp\(\.6rem,3\.1vw,\.72rem\);white-space:nowrap;overflow:hidden/);
+// Einladung: Token überlebt Reload per sessionStorage, nicht in der URL.
+assert.match(app,/sessionStorage\.getItem\(INVITE_STORAGE_KEY\)/);
+assert.match(app,/storeInvite\(inviteToken, inviteNeedsLogin\)/);
+assert.match(app,/storeInvite\('', false\)/);
+// Erfolgstext mit Leerzeichen und konsistenter Sie-Anrede.
+assert.match(app,/bitte kopieren Sie ihn jetzt und geben Sie ihn weiter\.<\/strong>\{' '\}/);
+assert.match(app,/data\.code === 'invite_invalid'/);
+assert.match(app,/Einladung abbrechen und zur Anmeldung/);
+// E-Mail-Abgleich normalisiert wie Backend (Bestand mit Grossschreibung).
+assert.match(app,/function normalizeEmail\(email: string\)/);
+assert.match(app,/sameEmail\(sessionEmail, invitePreview\.email\)/);
+assert.match(app,/!sameEmail\(sessionEmail, invitePreview\.email\)/);
+// Tenantlose Sitzung: Identitaet aus me.php/login.php, Abmelde-Weg offen.
+assert.match(app,/tenantless_session/);
+assert.match(app,/setIdentityEmail\(data\.email\)/);
+assert.match(app,/keinem Verein zugeordnet/);
+assert.doesNotMatch(app,/user\.email [!=]== invitePreview\.email/);
+// Token im Fragment statt Query (kein Server-Access-Log), Alt-Query lesbar.
+assert.match(app,/window\.location\.pathname\}#invite=\$\{encodeURIComponent\(data\.invitation\.token\)\}/);
+assert.doesNotMatch(app,/\?invite=\$\{/);
+assert.match(app,/window\.location\.hash\.replace\(\/\^#\/, ''\)/);
+assert.match(app,/new URLSearchParams\(window\.location\.search\)\.get\('invite'\)/);
 console.log('smoke ok');

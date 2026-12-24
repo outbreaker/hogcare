@@ -3,13 +3,44 @@ import { useEffect, useRef, useState } from 'react';
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string };
 type Team = { id: number; name: string; teamRole: string };
+type InviteTeam = { id: number; name: string };
 type Tenant = {
   id: number; slug: string; name: string; role: string;
   roles: string[]; roleLabels: string[]; permissions: string[];
-  stations: Station[]; teams: Team[];
+  stations: Station[]; teams: Team[]; inviteTeams: InviteTeam[];
 };
+type Invitation = {
+  id: number; email: string; roles: string[]; roleLabels: string[];
+  teamId: number | null; teamName: string | null;
+  status: 'open' | 'accepted' | 'revoked' | 'expired';
+  createdAt: string; expiresAt: string;
+  acceptedAt: string | null; revokedAt: string | null;
+};
+type InvitePreview = {
+  tenantName: string; email: string; roles: string[]; roleLabels: string[];
+  teamName: string | null; expiresAt: string;
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  admin: 'Admin', stationsleitung: 'Stationsleitung',
+  stationspersonal: 'Stationspersonal', innenpaeppler: 'Innenpäppler',
+  aussenpaeppler: 'Außenpäppler', labor: 'Labor', tierarzt: 'Tierarzt',
+};
+const STATUS_LABELS: Record<Invitation['status'], string> = {
+  open: 'Offen', accepted: 'Angenommen', revoked: 'Widerrufen', expired: 'Abgelaufen',
+};
+
+function formatDate(value: string) {
+  const date = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
+  return Number.isNaN(date.getTime()) ? '' :
+    date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
 type User = { id: number; email: string; displayName: string; tenants: Tenant[] };
 type AuthResponse = { user: User; csrfToken: string };
+// Tenantlose Sitzung (gueltig, aber kein aktiver Verein): me.php
+// antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
+// mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
+type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
 type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'teams' | 'verwaltung';
 
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
@@ -19,6 +50,45 @@ const NAV: { view: View; label: string; icon: string; permission?: string }[] = 
   { view: 'teams', label: 'Teams', icon: '👥', permission: 'teams.view_own' },
   { view: 'verwaltung', label: 'Verwaltung', icon: '⚙', permission: 'stations.view' },
 ];
+
+// Wie Backend hogcare_normalize_email (strtolower(trim(...)), ASCII):
+// Einladungen sind normalisiert gespeichert, Bestandskonten (z. B.
+// Bootstrap) können Großschreibung enthalten.
+function normalizeEmail(email: string) {
+  return email.trim().replace(/[A-Z]/g, c => c.toLowerCase());
+}
+function sameEmail(a: string, b: string) {
+  return normalizeEmail(a) === normalizeEmail(b);
+}
+// Neue Links tragen den Token im Fragment (#invite=…): Fragmente werden
+// nicht an den Server gesendet und landen so nicht in Access-Logs.
+// Alte ?invite=-Links werden rückwärtskompatibel gelesen und sofort
+// aus der URL entfernt (erster Document-Request kann sie aber schon
+// geloggt haben – Restrisiko nur für bereits verteilte Alt-Links).
+function inviteTokenFromUrl() {
+  const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  return fragment.get('invite')
+    || new URLSearchParams(window.location.search).get('invite');
+}
+
+// Einladungs-Token überlebt einen Reload (z. B. mobil versehentlich),
+// ohne in URL/Historie/Logs zu stehen: nur sessionStorage dieses Tabs,
+// pfad-skopiert (Preview /pr-<nr>/ vs. Prod), gelöscht bei Annahme/Abbruch.
+const INVITE_STORAGE_KEY = `hogcare.invite:${window.location.pathname}`;
+function storedInvite(): { token: string; needsLogin: boolean } {
+  try {
+    const raw = window.sessionStorage.getItem(INVITE_STORAGE_KEY);
+    if (!raw) return { token: '', needsLogin: false };
+    const parsed = JSON.parse(raw) as { token?: string; needsLogin?: boolean };
+    return { token: parsed.token ?? '', needsLogin: parsed.needsLogin === true };
+  } catch { return { token: '', needsLogin: false }; }
+}
+function storeInvite(token: string, needsLogin: boolean) {
+  try {
+    if (token) window.sessionStorage.setItem(INVITE_STORAGE_KEY, JSON.stringify({ token, needsLogin }));
+    else window.sessionStorage.removeItem(INVITE_STORAGE_KEY);
+  } catch { /* Storage nicht verfügbar: Token bleibt im State */ }
+}
 
 function can(tenant: Tenant, permission?: string) {
   return !permission || tenant.permissions.includes('*') || tenant.permissions.includes(permission)
@@ -31,6 +101,7 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState('');
   const [user, setUser] = useState<User | null>(null);
+  const [identityEmail, setIdentityEmail] = useState('');
   const [csrfToken, setCsrfToken] = useState('');
   const [authLoading, setAuthLoading] = useState(true);
   const [email, setEmail] = useState('');
@@ -40,6 +111,17 @@ export default function App() {
   const [view, setView] = useState<View>('uebersicht');
   const [tenantId, setTenantId] = useState<number | null>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [inviteToken, setInviteToken] = useState(
+    () => inviteTokenFromUrl() ?? storedInvite().token);
+  const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
+  const [inviteError, setInviteError] = useState('');
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [invitePassword, setInvitePassword] = useState('');
+  const [invitePassword2, setInvitePassword2] = useState('');
+  const [inviteSubmitting, setInviteSubmitting] = useState(false);
+  const [inviteNeedsLogin, setInviteNeedsLogin] = useState(
+    () => !inviteTokenFromUrl() && storedInvite().needsLogin);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -63,14 +145,117 @@ export default function App() {
     fetch('api/health.php').then(r => { if (!r.ok) throw new Error('API nicht erreichbar'); return r.json(); })
       .then(setHealth).catch(() => setHealthError('Die Demo-API ist gerade nicht erreichbar.'));
     fetch('api/me.php').then(async r => {
-      if (r.status === 401) return null;
-      if (!r.ok) throw new Error('Sitzung konnte nicht geprüft werden.');
-      return r.json() as Promise<AuthResponse>;
+      const data = await r.json().catch(() => null) as
+        (AuthResponse & TenantlessResponse) | null;
+      if (r.status === 401) {
+        if (data?.code === 'tenantless_session' && data.email) {
+          setIdentityEmail(data.email);
+          if (data.csrfToken) setCsrfToken(data.csrfToken);
+        }
+        return null;
+      }
+      if (!r.ok || !data) throw new Error('Sitzung konnte nicht geprüft werden.');
+      return data;
     }).then(data => {
       if (data) { setUser(data.user); setCsrfToken(data.csrfToken); setTenantId(data.user.tenants[0]?.id ?? null); }
     }).catch(() => setAuthError('Die Anmeldung ist gerade nicht erreichbar.'))
       .finally(() => setAuthLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!inviteToken) return;
+    // Token sofort aus der URL entfernen (Fragment bzw. Alt-Query,
+    // Browser-Historie/Referer); er lebt nur noch im
+    // State/sessionStorage dieses Tabs. Vorschau per POST mit Token
+    // im Body, damit er nicht in Server-Access-Logs landet.
+    window.history.replaceState(null, '', window.location.pathname);
+    setInviteLoading(true);
+    fetch('api/invitation-accept.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1' },
+      body: JSON.stringify({ action: 'preview', token: inviteToken }),
+    })
+      .then(async r => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          // Nur definitiv ungültige Einladung aus dem Storage löschen;
+          // Netzwerk/429/5xx behalten, damit Reload erneut versuchen kann.
+          if (data.code === 'invite_invalid') storeInvite('', false);
+          throw new Error(data.error || 'Diese Einladung ist ungültig oder abgelaufen.');
+        }
+        return data.invitation as InvitePreview;
+      })
+      .then(setInvitePreview)
+      .catch(error => setInviteError(
+        error instanceof Error ? error.message : 'Einladung konnte nicht geladen werden.'))
+      .finally(() => setInviteLoading(false));
+  }, [inviteToken]);
+
+  useEffect(() => { if (inviteToken) storeInvite(inviteToken, inviteNeedsLogin); },
+    [inviteToken, inviteNeedsLogin]);
+
+  function clearInvite() {
+    storeInvite('', false);
+    setInviteToken('');
+    setInvitePreview(null);
+    setInviteError('');
+    setInviteNeedsLogin(false);
+    window.history.replaceState(null, '', window.location.pathname);
+  }
+
+  async function acceptInvite(event: React.FormEvent) {
+    event.preventDefault();
+    if (inviteSubmitting) return;
+    const sessionEmail = user?.email ?? identityEmail;
+    const matchingUser = sessionEmail && invitePreview && sameEmail(sessionEmail, invitePreview.email);
+    if (!matchingUser && invitePassword !== invitePassword2) {
+      setInviteError('Die Passwörter stimmen nicht überein.');
+      return;
+    }
+    setInviteSubmitting(true);
+    setInviteError('');
+    try {
+      const response = await fetch('api/invitation-accept.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1' },
+        body: JSON.stringify({
+          token: inviteToken,
+          displayName: matchingUser ? '' : inviteName,
+          password: matchingUser ? '' : invitePassword,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (data.code === 'existing_user_login_required' && invitePreview) {
+          setInviteNeedsLogin(true);
+          setEmail(invitePreview.email);
+          setPassword('');
+        }
+        if (data.code === 'logout_required') {
+          // Sitzung kam erst nach dem Laden dazu (anderer Tab):
+          // Identitaet nachladen, damit der Abmelde-Button erscheint.
+          const me = await fetch('api/me.php').catch(() => null);
+          const meData = await me?.json().catch(() => null) as TenantlessResponse | null;
+          if (meData?.code === 'tenantless_session' && meData.email) {
+            setIdentityEmail(meData.email);
+            if (meData.csrfToken) setCsrfToken(meData.csrfToken);
+          }
+        }
+        throw new Error(data.error || 'Beitritt fehlgeschlagen.');
+      }
+      setUser(data.user);
+      setIdentityEmail('');
+      setCsrfToken(data.csrfToken);
+      setTenantId(data.tenantId ?? data.user.tenants[0]?.id ?? null);
+      setInvitePassword('');
+      setInvitePassword2('');
+      clearInvite();
+    } catch (error) {
+      setInviteError(error instanceof Error ? error.message : 'Beitritt fehlgeschlagen.');
+    } finally {
+      setInviteSubmitting(false);
+    }
+  }
 
   async function login(event: React.FormEvent) {
     event.preventDefault();
@@ -84,6 +269,17 @@ export default function App() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Anmeldung fehlgeschlagen.');
+      if (!data.user) {
+        // Konto ohne aktiven Verein: Identitaet merken; auf der
+        // Einladungsseite kann die Einladung jetzt angenommen werden.
+        setIdentityEmail(data.email ?? email);
+        setCsrfToken(data.csrfToken ?? '');
+        setInviteNeedsLogin(false);
+        setPassword('');
+        setAuthError('Ihr Konto ist derzeit keinem Verein zugeordnet.');
+        return;
+      }
+      setIdentityEmail('');
       setUser(data.user);
       setCsrfToken(data.csrfToken);
       setTenantId(data.user.tenants[0]?.id ?? null);
@@ -102,6 +298,7 @@ export default function App() {
     setAuthError('');
     const finishLogout = () => {
       setUser(null);
+      setIdentityEmail('');
       setCsrfToken('');
       setTenantId(null);
       setPassword('');
@@ -122,7 +319,16 @@ export default function App() {
         // CSRF-Token veraltet (z. B. Login in anderem Tab): Sitzung prüfen,
         // frisches Token holen und genau einmal erneut abmelden.
         const me = await fetch('api/me.php');
-        if (me.status === 401) { finishLogout(); return; }
+        if (me.status === 401) {
+          // Tenantlose Sitzung: frisches CSRF aus der 401-Antwort
+          // holen und damit erneut abmelden statt fertig zu melden.
+          const meData = await me.json().catch(() => null) as TenantlessResponse | null;
+          if (meData?.code === 'tenantless_session' && meData.csrfToken) {
+            setCsrfToken(meData.csrfToken);
+            response = await requestLogout(meData.csrfToken);
+            if (response.ok || response.status === 401) { finishLogout(); return; }
+          } else { finishLogout(); return; }
+        }
         if (me.ok) {
           const fresh = await me.json().catch(() => null) as AuthResponse | null;
           if (fresh?.csrfToken) {
@@ -137,11 +343,76 @@ export default function App() {
       // Antwort kann verloren gehen, obwohl der Server die Sitzung bereits
       // widerrufen hat: dann zeigt me.php 401 und die UI meldet korrekt ab.
       const me = await fetch('api/me.php').catch(() => null);
-      if (me?.status === 401) { finishLogout(); return; }
+      if (me?.status === 401) {
+        const meData = await me.json().catch(() => null) as TenantlessResponse | null;
+        if (meData?.code !== 'tenantless_session') { finishLogout(); return; }
+        if (meData.email) setIdentityEmail(meData.email);
+        if (meData.csrfToken) setCsrfToken(meData.csrfToken);
+      }
       setAuthError(error instanceof Error ? error.message : 'Abmeldung fehlgeschlagen.');
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (inviteToken) {
+    const sessionEmail = user?.email ?? identityEmail;
+    const matchingUser = sessionEmail && invitePreview && sameEmail(sessionEmail, invitePreview.email);
+    const otherUser = sessionEmail && invitePreview && !sameEmail(sessionEmail, invitePreview.email);
+    return <main className="login-main">
+      <header><p className="eyebrow">HogCare</p><h1>Einladung</h1>
+        <p>Beitritt per Einladungslink.</p></header>
+      <section aria-live="polite">
+        {inviteLoading || authLoading ? <p>Prüfe Einladung …</p>
+        : !invitePreview ? <>
+            <p className="error" role="alert">{inviteError || 'Diese Einladung ist ungültig oder abgelaufen.'}</p>
+            <button type="button" onClick={clearInvite}>Zur Anmeldung</button>
+          </>
+        : <>
+            <h2>{invitePreview.tenantName}</h2>
+            <p>Sie wurden als <strong>{invitePreview.roleLabels.join(', ')}</strong> eingeladen{invitePreview.teamName
+              ? <> für das Team <strong>{invitePreview.teamName}</strong></> : null}.{' '}
+              Der Link gilt bis {formatDate(invitePreview.expiresAt)} und kann nur einmal verwendet werden.</p>
+            <p>Einladung für: <strong>{invitePreview.email}</strong></p>
+            {matchingUser ? <form onSubmit={acceptInvite}>
+                <p>Sie sind mit dieser E-Mail-Adresse angemeldet. Ihr Name und Ihr Passwort bleiben unverändert.</p>
+                <button type="submit" disabled={inviteSubmitting}>
+                  {inviteSubmitting ? 'Beitritt läuft …' : 'Einladung annehmen und beitreten'}</button>
+              </form>
+            : inviteNeedsLogin ? <>
+                <p>Für diese E-Mail-Adresse gibt es bereits ein Konto. Bitte melden Sie sich damit an,
+                  danach können Sie die Einladung hier annehmen.</p>
+                <form onSubmit={login}>
+                  <label>E-Mail<input type="email" autoComplete="username" readOnly value={invitePreview.email} /></label>
+                  <label>Passwort<input type="password" autoComplete="current-password" required
+                    value={password} onChange={e => setPassword(e.target.value)} /></label>
+                  <button type="submit" disabled={submitting}>{submitting ? 'Anmeldung läuft …' : 'Anmelden'}</button>
+                </form>
+              </>
+            : otherUser ? <>
+                <p className="error" role="alert">Sie sind als {sessionEmail} angemeldet, die Einladung gilt aber
+                  für {invitePreview.email}. Bitte melden Sie sich ab und öffnen Sie den Link erneut.</p>
+                <button type="button" onClick={logout} disabled={submitting}>Abmelden</button>
+              </>
+            : <form onSubmit={acceptInvite}>
+                <label>Ihr Name<input type="text" autoComplete="name" required minLength={2} maxLength={160}
+                  value={inviteName} onChange={e => setInviteName(e.target.value)} /></label>
+                <label>Passwort (mindestens 12 Zeichen)<input type="password" autoComplete="new-password"
+                  required minLength={12} value={invitePassword}
+                  onChange={e => setInvitePassword(e.target.value)} /></label>
+                <label>Passwort wiederholen<input type="password" autoComplete="new-password"
+                  required minLength={12} value={invitePassword2}
+                  onChange={e => setInvitePassword2(e.target.value)} /></label>
+                <button type="submit" disabled={inviteSubmitting}>
+                  {inviteSubmitting ? 'Beitritt läuft …' : 'Konto erstellen und beitreten'}</button>
+              </form>}
+            {inviteError && <p className="error" role="alert">{inviteError}</p>}
+            {authError && <p className="error" role="alert">{authError}</p>}
+            <button type="button" className="ghost" onClick={clearInvite}>
+              Einladung abbrechen und zur Anmeldung</button>
+          </>}
+      </section>
+    </main>;
   }
 
   if (!user) {
@@ -159,6 +430,14 @@ export default function App() {
           <button type="submit" disabled={submitting}>{submitting ? 'Anmeldung läuft …' : 'Anmelden'}</button>
         </form>}
         {authError && <p className="error" role="alert">{authError}</p>}
+        {identityEmail && <>
+          <p>Sie sind als {identityEmail} angemeldet, Ihr Konto ist aber
+            derzeit keinem Verein zugeordnet. Öffnen Sie einen
+            Einladungslink für diese E-Mail-Adresse oder melden Sie
+            sich ab, um ein anderes Konto zu verwenden.</p>
+          <button type="button" onClick={logout} disabled={submitting}>
+            {submitting ? 'Abmeldung läuft …' : 'Abmelden'}</button>
+        </>}
       </section>
     </main>;
   }
@@ -244,6 +523,8 @@ export default function App() {
       {activeView === 'verwaltung' && <>
         <section className="card"><h2>Stationen</h2>
           <ul className="rows">{tenant.stations.map(s => <li key={s.id}><strong>{s.name}</strong><span>Kürzel {s.code}</span></li>)}</ul></section>
+        {can(tenant, 'members.invite') &&
+          <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
         <section className="card"><h2>Rollen</h2>
           <p>Admin, Stationsleitung, Stationspersonal, Innenpäppler, Außenpäppler, Labor und Tierarzt.
           Die Berechtigungsmatrix wird serverseitig geprüft.</p></section>
@@ -257,4 +538,160 @@ export default function App() {
         <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
     </nav>
   </div>;
+}
+
+
+function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }) {
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [email, setEmail] = useState('');
+  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const [teamId, setTeamId] = useState('');
+  const [createdLink, setCreatedLink] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
+  // Keine Eskalation: Admin vergibt alle Rollen, sonst nur eigene.
+  // Das Backend prueft dieselbe Regel noch einmal serverseitig.
+  const assignableRoles = tenant.permissions.includes('*')
+    ? Object.keys(ROLE_LABELS) : tenant.roles;
+
+  async function load() {
+    const response = await fetch(`api/invitations.php?tenantId=${tenant.id}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Einladungen konnten nicht geladen werden.');
+    setInvitations(data.invitations);
+  }
+
+  useEffect(() => {
+    load().catch(e => setError(e instanceof Error ? e.message : 'Einladungen konnten nicht geladen werden.'))
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenant.id]);
+
+  async function post(body: Record<string, unknown>) {
+    const response = await fetch('api/invitations.php', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', 'X-HogCare-Request': '1',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify({ tenantId: tenant.id, ...body }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Aktion fehlgeschlagen.');
+    return data;
+  }
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    if (submitting) return;
+    if (selectedRoles.length === 0) {
+      setError('Bitte wählen Sie mindestens eine Rolle.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    setCreatedLink('');
+    setCopied(false);
+    try {
+      const data = await post({
+        action: 'create', email, roles: selectedRoles,
+        teamId: teamId === '' ? null : Number(teamId),
+      });
+      setCreatedLink(`${window.location.origin}${window.location.pathname}#invite=${encodeURIComponent(data.invitation.token)}`);
+      setEmail('');
+      setSelectedRoles([]);
+      setTeamId('');
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Einladung konnte nicht erstellt werden.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function revoke(id: number) {
+    if (submitting) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      await post({ action: 'revoke', invitationId: id });
+      setConfirmRevokeId(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Widerruf fehlgeschlagen.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(createdLink);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return <section className="card">
+    <h2>Einladungen</h2>
+    <p>Einladungslink erstellen und persönlich weitergeben. Der Link gilt 7 Tage,
+      kann nur einmal verwendet werden und wird nur hier einmalig angezeigt.
+      Ein neuer Link an dieselbe Adresse widerruft den alten.</p>
+    <form onSubmit={create}>
+      <label>E-Mail der eingeladenen Person
+        <input type="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
+      <fieldset className="role-checks">
+        <legend>Rollen</legend>
+        {assignableRoles.map(role => <label key={role} className="check">
+          <input type="checkbox" checked={selectedRoles.includes(role)}
+            onChange={e => setSelectedRoles(current => e.target.checked
+              ? [...current, role] : current.filter(r => r !== role))} />
+          {ROLE_LABELS[role] ?? role}</label>)}
+      </fieldset>
+      {tenant.inviteTeams.length > 0 && <label>Team (optional)
+        <select value={teamId} onChange={e => setTeamId(e.target.value)}>
+          <option value="">Kein Team</option>
+          {tenant.inviteTeams.map(team =>
+            <option key={team.id} value={team.id}>{team.name}</option>)}
+        </select></label>}
+      <button type="submit" disabled={submitting}>
+        {submitting ? 'Erstelle …' : 'Einladungslink erstellen'}</button>
+    </form>
+    {createdLink && <div className="invite-link" aria-live="polite">
+      <p><strong>Link erstellt – bitte kopieren Sie ihn jetzt und geben Sie ihn weiter.</strong>{' '}
+        Er wird aus Sicherheitsgründen nicht erneut angezeigt.</p>
+      <input type="text" readOnly value={createdLink} aria-label="Einladungslink"
+        onFocus={e => e.target.select()} />
+      <button type="button" className="ghost" onClick={copyLink}>
+        {copied ? 'Kopiert' : 'Link kopieren'}</button>
+    </div>}
+    {error && <p className="error" role="alert">{error}</p>}
+    <h3>Gesendete Einladungen</h3>
+    {loading ? <p>Lade Einladungen …</p>
+    : invitations.length === 0 ? <p>Noch keine Einladungen erstellt.</p>
+    : <ul className="rows invite-rows">{invitations.map(invitation => <li key={invitation.id}>
+        <div>
+          <strong>{invitation.email}</strong>
+          <span>{invitation.roleLabels.join(', ')}
+            {invitation.teamName ? ` · Team ${invitation.teamName}` : ''}</span>
+          <span>Erstellt {formatDate(invitation.createdAt)} ·
+            gültig bis {formatDate(invitation.expiresAt)}</span>
+        </div>
+        <span className={`badge badge-${invitation.status}`}>{STATUS_LABELS[invitation.status]}</span>
+        {invitation.status === 'open' && (confirmRevokeId === invitation.id
+          ? <span className="confirm-actions">
+              <span>Link wirklich widerrufen?</span>
+              <button type="button" className="ghost" disabled={submitting}
+                onClick={() => revoke(invitation.id)}>Ja, widerrufen</button>
+              <button type="button" className="ghost" disabled={submitting}
+                onClick={() => setConfirmRevokeId(null)}>Abbrechen</button>
+            </span>
+          : <button type="button" className="ghost" disabled={submitting}
+              onClick={() => setConfirmRevokeId(invitation.id)}>Widerrufen</button>)}
+      </li>)}</ul>}
+  </section>;
 }

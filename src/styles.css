@@ -58,3 +58,18 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--lime);outl
   .bottom-nav button span{font-size:1.25rem}
   .bottom-nav button.active{background:var(--lime);color:var(--dark)}
 }
+.role-checks{border:1px solid var(--sage);border-radius:10px;display:grid;gap:8px;padding:12px;margin:0}
+.role-checks legend{font-weight:700;padding:0 6px}
+label.check{display:flex;align-items:center;gap:10px;font-weight:400}
+label.check input{width:20px;height:20px;flex:none}
+.invite-link{display:grid;gap:10px;margin-top:16px;max-width:560px}
+.invite-link input{width:100%}
+.invite-link button{justify-self:start}
+.invite-rows li{align-items:center;flex-wrap:wrap}
+.invite-rows li>div{display:grid;gap:2px;min-width:min(260px,100%);overflow-wrap:anywhere}
+.invite-rows li>div span{opacity:.85;font-size:.92rem}
+.badge{font-size:.82rem;font-weight:700;border:1px solid var(--sage);border-radius:999px;padding:4px 10px;white-space:nowrap}
+.badge-open{background:var(--cream)}
+.badge-accepted{background:#e3f2d8}
+.badge-revoked,.badge-expired{background:#f3e2e2}
+.confirm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

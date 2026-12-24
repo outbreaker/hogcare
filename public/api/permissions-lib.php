@@ -71,8 +71,11 @@ function hogcare_role_can(string $roleKey, string $permission): bool {
  * sonst wuerde ein entzogener Admin bei leerer Rollenliste
  * wieder Admin (Audit Epic #55, P1.1).
  */
-function hogcare_membership_roles(PDO $db, int $membershipId): array {
-    $stmt = $db->prepare('SELECT role_key FROM membership_roles WHERE membership_id = ? ORDER BY role_key');
+function hogcare_membership_roles(PDO $db, int $membershipId, bool $forUpdate = false): array {
+    // FOR UPDATE nur in Transaktionen (Einladung erstellen/annehmen),
+    // damit ein paralleler Rollenentzug nicht am Snapshot vorbeilaeuft.
+    $lock = $forUpdate && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $stmt = $db->prepare('SELECT role_key FROM membership_roles WHERE membership_id = ? ORDER BY role_key' . $lock);
     $stmt->execute([$membershipId]);
     return array_values(array_filter(
         array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)),
