@@ -1,10 +1,12 @@
 # Plattform Strang D: Demo-Daten, Offboarding, M0-Rest
 
-Stand: main `874f037` (2026-12-24). Kein Merge durch Agents, outbreaker
-merged. Dieser PR fasst nur `database/seed-demo.sql`,
-`tests/demo-seed.php` und diese Datei an: keine Migration (017 bleibt
-frei), kein `App.tsx`/`styles`, keine Allowlists; `package.json`
-verdrahtet nur den Demo-Seed-Test in `npm test`.
+Stand: main `393cb9c` (2026-12-24, inkl. Welle 0 #98). Kein Merge
+durch Agents, outbreaker merged. Dieser PR fasst nur
+`database/seed-demo.sql`, `tests/demo-seed.php`,
+`tests/bootstrap-admin-integration.php` und diese Datei an: keine
+Migration (017 bleibt frei), kein `App.tsx`/`styles`, keine
+Allowlists; der automatische Test-Runner findet den Demo-Seed-Test
+selbst.
 
 ## Ist-Stand
 

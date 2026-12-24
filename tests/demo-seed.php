@@ -3,8 +3,8 @@ declare(strict_types=1);
 // Statischer Test fuer database/seed-demo.sql (Issue #12, Strang D).
 // Laeuft ohne DB; die echte Idempotenz beweist der Seed-Lauf in CI/DEV
 // (zweimal ausfuehren, Zeilenzahlen muessen gleich bleiben).
-// In package.json verdrahtet, damit CI diese Invarianten immer prueft;
-// nach Welle 0 findet der automatische Test-Runner die Datei selbst.
+// Der automatische Test-Runner (Welle 0) findet diese Datei selbst,
+// damit CI diese Invarianten immer prueft.
 function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
 $seed = file_get_contents(__DIR__ . '/../database/seed-demo.sql');
 assertTrue($seed !== false && $seed !== '', 'seed readable');
@@ -47,6 +47,4 @@ assertTrue(substr_count($seed, 'last_seq=GREATEST(last_seq, VALUES(last_seq))') 
 // Kein Loeschen ausser der dokumentierten Admin-Rollen-Ausnahme.
 assertTrue(substr_count(strtoupper($seed), 'DELETE ') === 1, 'only documented delete');
 assertTrue(!str_contains(strtoupper($seed), 'DROP ') && !str_contains(strtoupper($seed), 'TRUNCATE'), 'no drop/truncate');
-$package = file_get_contents(__DIR__ . '/../package.json');
-assertTrue($package !== false && str_contains($package, 'php tests/demo-seed.php'), 'demo seed test wired into npm test');
 echo "demo seed tests ok\n";
