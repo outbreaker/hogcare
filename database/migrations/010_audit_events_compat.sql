@@ -43,6 +43,12 @@ ALTER TABLE audit_events MODIFY action VARCHAR(80) NULL;
 ALTER TABLE audit_events MODIFY event_type VARCHAR(80) NULL;
 ALTER TABLE audit_events MODIFY entity_id VARCHAR(64) NULL;
 ALTER TABLE audit_events MODIFY created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6);
+-- Schreibsperre fuer die kurze Trigger-Luecke: kein App-Traffic kann
+-- waehrend Backfill/Trigger-Neuanlage Zeilen aendern. Scheitert die
+-- Migration, bleibt sie als nicht angewendet vermerkt, der Deploy
+-- stoppt vor dem Upload und ein erneuter Lauf stellt die Trigger
+-- wieder her (alle Schritte idempotent), bevor die App exponiert wird.
+LOCK TABLES audit_events WRITE;
 DROP TRIGGER IF EXISTS trg_audit_events_no_update;
 DROP TRIGGER IF EXISTS trg_audit_events_no_delete;
 UPDATE audit_events SET action = event_type WHERE action IS NULL AND event_type IS NOT NULL;
@@ -56,3 +62,4 @@ CREATE TRIGGER trg_audit_events_no_delete
   BEFORE DELETE ON audit_events
   FOR EACH ROW
   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';
+UNLOCK TABLES;

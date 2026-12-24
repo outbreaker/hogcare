@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/../public/api/bootstrap.php';
+require_once __DIR__ . '/../public/api/auth-lib.php';
 function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
 
 // Migration 008: 007 ist durch offenen Einladungs-PR belegt, additiv,
@@ -26,7 +26,8 @@ assertTrue(str_contains($m010, 'BEFORE UPDATE ON audit_events') && str_contains(
 $login = file_get_contents(__DIR__ . '/../public/api/login.php');
 $logout = file_get_contents(__DIR__ . '/../public/api/logout.php');
 assertTrue(str_contains($login, "'auth.login_success'") && str_contains($login, 'beginTransaction'), 'login audited atomically');
-assertTrue(str_contains($logout, "'auth.logout'") && str_contains($logout, 'beginTransaction'), 'logout audited atomically');
+assertTrue(str_contains($logout, 'hogcare_logout_session'), 'logout uses audited helper');
+assertTrue(str_contains($m010, 'LOCK TABLES audit_events WRITE') && str_contains($m010, 'UNLOCK TABLES'), '010 locks writes during trigger gap');
 
 // Bereinigung: Secrets/PII/Freitext fallen raus, Codes/Zahlen bleiben.
 $clean = hogcare_audit_sanitize_metadata([
@@ -62,6 +63,18 @@ foreach ([['Bad Action', 'user', 1], ['auth.login_success', 'User!', 1], ['auth.
     assertTrue($threw, "invalid audit input rejected: $a/$e");
 }
 assertTrue((int)$db->query('SELECT COUNT(*) FROM audit_events')->fetchColumn() === 2, 'invalid input wrote nothing');
+// Logout-Integration: normale und tenantlose Sitzung, Audit+Widerruf
+// atomar, Rollback bei Audit-Fehler (Akteur 0 wird abgelehnt).
+$db->exec('CREATE TABLE auth_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, revoked_at TEXT)');
+$db->exec('INSERT INTO auth_sessions (id, user_id) VALUES (1, 7), (2, 8), (3, 9)');
+hogcare_logout_session($db, ['user' => ['id' => 7], 'sessionId' => 1]);
+hogcare_logout_session($db, ['userId' => 8, 'sessionId' => 2]);
+$rows = $db->query("SELECT actor_user_id, entity_id FROM audit_events WHERE action = 'auth.logout' ORDER BY id")->fetchAll();
+assertTrue($rows === [['actor_user_id' => 7, 'entity_id' => '1'], ['actor_user_id' => 8, 'entity_id' => '2']], 'logout audit normal+tenantless: ' . json_encode($rows));
+assertTrue((int)$db->query('SELECT COUNT(*) FROM auth_sessions WHERE revoked_at IS NOT NULL')->fetchColumn() === 2, 'logout revoked both sessions');
+$threw = false;
+try { hogcare_logout_session($db, ['userId' => 0, 'sessionId' => 3]); } catch (Throwable) { $threw = true; }
+assertTrue($threw && $db->query('SELECT revoked_at FROM auth_sessions WHERE id = 3')->fetchColumn() === null, 'audit failure rolls back revocation');
 }
 // Echte Trigger-/Compat-Pruefung gegen MySQL (nur CI-Service): Alt-Schema
 // aus #84 (nur event_type, tenant NOT NULL) anlegen, 008 + 010 einspielen,

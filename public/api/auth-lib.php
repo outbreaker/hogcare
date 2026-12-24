@@ -113,6 +113,24 @@ function hogcare_user_payload(PDO $db, array $user): array {
  * die Deaktivierung auf; bis dahin nutzt es die Session-Pruefung unten.
  * Gibt die Zahl der widerrufenen Sessions zurueck.
  */
+/**
+ * Logout atomar auditieren und Sitzung widerrufen. Normale Sitzungen
+ * tragen user.id, tenantlose (hogcare_session_identity) userId.
+ * Schlaegt das Audit fehl, bleibt die Sitzung bestehen (Rollback).
+ */
+function hogcare_logout_session(PDO $db, array $session): void {
+    $actorId = (int)($session['user']['id'] ?? $session['userId'] ?? 0);
+    $db->beginTransaction();
+    try {
+        hogcare_audit_log($db, null, $actorId, 'auth.logout', 'auth_session', (int)$session['sessionId']);
+        $db->prepare('UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?')
+            ->execute([(int)$session['sessionId']]);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
 function hogcare_revoke_user_sessions(PDO $db, int $userId): int {
     $stmt = $db->prepare(
         'UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP
