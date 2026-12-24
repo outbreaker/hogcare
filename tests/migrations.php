@@ -61,4 +61,5 @@ assertTrue(str_contains($m011, 'FOREIGN KEY (tenant_id, owner_membership_id)'), 
 assertTrue(str_contains($m011, 'FOREIGN KEY (tenant_id, place_id)'), '011 purpose tenant FK');
 assertTrue(str_contains($m011, 'CHECK (occupied_count <= capacity)'), '011 no overbooking check');
 assertTrue(str_contains($m011, 'information_schema.STATISTICS'), '011 guarded station unique key');
-assertTrue(!str_contains($m011, 'DROP TABLE') && !str_contains($m011, 'DROP COLUMN'), '011 additive only');echo "migration tests ok\n";
+assertTrue(!str_contains($m011, 'DROP TABLE') && !str_contains($m011, 'DROP COLUMN'), '011 additive only');
+echo "migration tests ok\n";

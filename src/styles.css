@@ -121,7 +121,9 @@ textarea:focus{outline:3px solid var(--lime);outline-offset:2px}
 .place-free strong{font-family:Georgia,serif;font-size:1.7rem;color:var(--green)}
 .place-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
 .place-form{max-width:none}
-.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px 18px}
+.form-grid label{min-width:0}
+.form-grid input,.form-grid select{width:100%;min-width:0}
 .purposes{border:1px solid var(--sage);border-radius:12px;padding:12px 14px;margin:0}
 .purposes legend{font-weight:700;padding:0 6px}
 .purpose-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}

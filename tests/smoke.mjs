@@ -50,4 +50,9 @@ const teamsView=readFileSync('src/TeamsView.tsx','utf8');
 assert.match(teamsView,/generationRef = useRef\(0\)/);
 assert.match(teamsView,/if \(generation !== generationRef\.current\) return;/);
 assert.match(teamsView,/if \(generation !== generationRef\.current\) return false;/);
+// Plätze-Formular (Desktop): Name/Station brauchen sichtbaren Abstand und
+// dürfen ihre Grid-Spalte nicht überlaufen.
+assert.match(styles,/\.form-grid\{[^}]*gap:16px 18px\}/);
+assert.match(styles,/\.form-grid label\{min-width:0\}/);
+assert.match(styles,/\.form-grid input,\.form-grid select\{width:100%;min-width:0\}/);
 console.log('smoke ok');

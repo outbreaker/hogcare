@@ -1193,11 +1193,15 @@ export default function App() {
       </>}
       {activeView === 'tagesliste' && <section className="card empty"><h2>Tagesliste</h2>
         <p>Noch keine Aufgaben für heute. Die Tagesliste entsteht mit der Fallakte.</p></section>}
-// Tenantlose Sitzung (gueltig, aber kein aktiver Verein): me.php
-// antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
-// mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
-type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'teams' | 'verwaltung';      {activeView === 'verwaltung' && <>
+      {activeView === 'faelle' && <>
+        {can(tenant, 'cases.create')
+          ? <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+          : <section className="card empty"><h2>Fälle</h2>
+            <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>}
+      </>}
+      {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
+      {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
+      {activeView === 'verwaltung' && <>
         {can(tenant, 'members.invite') &&
           <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
         {tenant.roles.includes('admin')
