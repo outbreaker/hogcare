@@ -38,7 +38,9 @@ und Issues. Bei Widerspruch zu älteren Konzepten gilt diese Datei.
   Hinweise/QR; Vereinsbranding; Domains main und PR-Vorschauen mit
   gemeinsamer Test-DB/Storage.
 - F70–F71, F74–F77: Datenschutz-Verantwortung nachliefern; Finder-Daten
-  initial alle Rollen, konfigurierbar, Default 2 Jahre; Export/Löschen nur
+  nur Stationsleitung, Stationspersonal und zugeteilte Päppler, Labor
+  nie (Arbeitsdefault Welle 0, ersetzt „initial alle Rollen“), Default
+  2 Jahre Aufbewahrung; Export/Löschen nur
   Stationsleitung, Vier-Augen optional Default aus; Auth E-Mail + Google
   + 2FA möglich; Statistiken und Exporte Pflicht.
 - F80–F83, F86–F92: Pilot Demo-Station für PRs, dann Demo e.V.
@@ -47,6 +49,20 @@ und Issues. Bei Widerspruch zu älteren Konzepten gilt diese Datei.
   Begriffe Stationsleitung, Stationspersonal, Innenpäppler, Außenpäppler,
   Labor, Box auf Station, Gehege bei Außenpäpplern.
 - Lizenz: PolyForm Noncommercial 1.0.0, kommerziell nur Vertrag mit outbreaker.
+
+## Arbeitsdefaults Welle 0 (von outbreaker freigegeben)
+
+- Fall aktiv/abgeschlossen mit Abschlussart; Phase aus der Zuweisung.
+- Eine verantwortliche Person plus optionaler Platz, sofort wirksam.
+- Finder-Daten nur Stationsleitung/-personal und zugeteilte Päppler,
+  Labor nie; fremde Fälle antworten mit 404, Finder als getrenntes DTO.
+- Pilot: Rollen-Union mit Zuweisungsgrenze für Päppler.
+- Mail-Versand und Storage vor Passwort-Reset bzw. Dokumenten klären.
+- Entkopplung, Migrationen 014–016 (017 frei, D ohne Migration) und
+  vorregistrierte API-Dateien je Strom A–D (A–C tatsächlich in den
+  parallelen PRs, D nur der geplante Offboarding-Schnitt; keine
+  Vorregistrierung für Passwort-Reset/Dokumente vor dem
+  Mail-/Storage-Gate): siehe `docs/architektur-und-betrieb.md`.
 
 ## Später
 

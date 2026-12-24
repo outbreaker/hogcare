@@ -39,8 +39,10 @@ beschrieben, dann umgesetzt.
   keine Aufgabenvergabe, keine Platzdaten.
 - Tierarzt: Doku, Medikation, OP-Bericht; direkte Arbeit in der App ist
   möglich, wird aktuell aber nicht genutzt (später).
-- Mehrfachrollen sind möglich. Ob nur Stationsleitung oder auch
-  Stationspersonal zuweisen darf, ist konfigurierbar.
+- Mehrfachrollen sind möglich. Im Pilot wirken sie als Rollen-Union,
+  aber die Zuweisungsgrenze bleibt: Päpplerinnen/Päppler sehen nur
+  zugeteilte Fälle. Ob nur Stationsleitung oder auch Stationspersonal
+  zuweisen darf, ist konfigurierbar.
 - Offboarding: sofort kein Zugriff; Name bleibt konfigurierbar X Jahre
   in Akten sichtbar.
 
@@ -59,8 +61,11 @@ beschrieben, dann umgesetzt.
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Fotos jederzeit mit Beschreibung und Zeitstempel; Dokumente wie
   Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
-- Abschlussarten: Auswilderung, Euthanasie, zurück an Finder, Tod,
-  Tierarzt, Verlegung. Weiterpflege/Winterschlaf sind Status/Phasen.
+- Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
+  Abschluss Pflicht. Abschlussarten: Auswilderung, Euthanasie, zurück
+  an Finder, Tod, Tierarzt, Verlegung. Die Phase (z. B. auf Station
+  oder bei Päpplerin/Päppler) folgt aus der aktuellen Zuweisung und
+  wird nicht doppelt gepflegt; Weiterpflege/Winterschlaf sind Phasen.
 - Boxen aktuell mit Namen beschriftet; Boxen-/Raum-/Gehegenummern und
   Kapazitäten können kommen und werden vorbereitet.
 
@@ -102,9 +107,10 @@ beschrieben, dann umgesetzt.
 ## Zuweisung, Übergaben, Plätze
 
 - Nur Stationspersonal/Stationsleitung weisen Innen-/Außenpäpplern zu
-  (konfigurierbar). Zuweisung gilt sofort; Ablehnung mit Meldung zurück
-  an die zuweisende Gruppe. Optional Übernahme-Anfrage an Team oder alle
-  Päppler, Eintrag per Klick.
+  (konfigurierbar). Je Fall gibt es eine verantwortliche Person und
+  optional einen Platz. Zuweisung gilt sofort; Ablehnung mit Meldung
+  zurück an die zuweisende Gruppe. Optional Übernahme-Anfrage an Team
+  oder alle Päppler, Eintrag per Klick.
 - Bei Zuweisung können Übergabe-Infos mitgegeben werden; Päppler sehen
   alles in der Akte und melden Gewicht, Futtermenge/-gabe und besondere
   Vorkommnisse zurück.
@@ -154,18 +160,19 @@ beschrieben, dann umgesetzt.
 
 ## Datenschutz, Auth, Export, Statistik
 
-- Finder-Daten liegen getrennt vom Fall (`case_finder_details`), Labor
-  sieht sie nie (außer über eine Zusatzrolle Station). Umgesetzt (#22,
-  Annahme, Entscheidung offen): sichtbar nur für Stationsleitung,
-  Stationspersonal und Admin; ob Päppler/Tierarzt sie sehen und ob das
-  konfigurierbar wird, ist noch zu entscheiden. Aufbewahrung durch Admin
+- Finder-Daten liegen getrennt vom Fall (`case_finder_details`) in einem
+  eigenen DTO: sichtbar nur für Stationsleitung, Stationspersonal und
+  zugeteilte Päpplerinnen/Päppler, Labor nie (eine Zusatzrolle Station
+  wirkt nur über deren Sicht, nie über die Labor-Sicht). Fremde oder
+  nicht zugängliche Fälle antworten mit 404. Aufbewahrung durch Admin
   konfigurierbar, Default 2 Jahre.
 - Finder können optional E-Mail abgeben und später Status-Infos erhalten.
 - Behördliche Vorgaben werden nachgeliefert und müssen eingearbeitet werden.
 - Export/Löschen/Anonymisieren nur Stationsleitung; Vier-Augen optional
   durch Admin aktivierbar, Default aus.
 - Login per E-Mail-Account und Google; 2FA möglich; weitere Anbieter
-  einrichtbar.
+  einrichtbar. Vor Passwort-Reset und Dokumenten-Upload sind
+  Mail-Versand bzw. Storage außerhalb des Webroots zu klären.
 - Statistiken Pflicht: Aufnahmen pro Monat/Jahr, Verweildauer,
   Auswilderungsquote, Todesursachen, Diagnosen Häufigkeit/Zeit, Kosten,
   ehrenamtliche Stunden, Operationen, Medikamente.

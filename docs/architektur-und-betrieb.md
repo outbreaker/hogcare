@@ -109,3 +109,70 @@
 - Monitoring, Fehlerprotokoll, Update- und Sicherheitsprozess als eigene Issues.
 - Demo-Station für PRs, danach Demo e.V. Demo-Station; Testaccounts
   vergibt outbreaker an den Verein.
+
+## Welle 0: Entkopplung und Arbeitsdefaults
+
+Damit die Arbeitsströme A–D parallel arbeiten können, ohne dieselben
+Dateien anzufassen, gilt ab Welle 0 (freigegeben von outbreaker):
+
+- Neue Funktionen liegen in eigenen Ordnern unter `src/features/`
+  (`cases`, `history`, `lab`, `admin`) mit eigener CSS-Datei; Konvention
+  in `src/features/README.md`. Kein großer Refactor des Bestands.
+- Tests werden automatisch erkannt: `npm test` führt
+  `scripts/run-tests.mjs` aus, der alle Dateien unter `tests/` findet
+  (`.mjs` direkt bzw. per `node --test`, wenn sie `node:test` nutzen;
+  `.php` per PHP). Ausgenommen sind `*-integration.php` mit isolierter
+  CI-Datenbank; sie laufen in der CI getrennt. Neue Tests brauchen keine
+  Registrierung in `package.json` mehr.
+- Die tatsächlichen API-Dateien der parallelen PRs A (#97), B (#95) und
+  C (#96) sowie die geplante API des Offboarding-Schnitts in D sind
+  einmalig mit exaktem Namen in beiden Deploy-Allowlists vorregistriert
+  (`scripts/check-deploy-artifact.sh`, `scripts/check-remote-files.sh`).
+  Beide Guards prüfen nur vorhandene Dateien bzw. Listing-Einträge, darum
+  ist die Vorregistrierung ohne die Dateien unschädlich; ein Muster wie
+  `api/*.php` gibt es bewusst nicht, nicht registrierte Dateien bleiben
+  verboten.
+- Migrationen: A `014`, B `015` und C `016` sind in den parallelen PRs
+  vergeben; D (#94) enthält keine Migration, `017` bleibt frei. Keine
+  leeren Platzhalter-Migrationen anlegen; wer eine weitere Nummer
+  braucht, nimmt die nächste freie und trägt sie hier nach.
+
+| Strom | Feature-Ordner | Migration | Vorregistrierte API-Dateien |
+| --- | --- | --- | --- |
+| A Fallakte/Zuweisung | `src/features/cases/` | `014` | `case-assignments.php`, `case-assignments-lib.php` (PR #97) |
+| B Verlauf/Tagespflege | `src/features/history/` | `015` | `case-history.php`, `case-history-lib.php` (PR #95) |
+| C Labor/Proben | `src/features/lab/` | `016` | `lab.php`, `lab-lib.php` (PR #96) |
+| D Plattform/Demo/M0 | `src/features/admin/` | keine (`017` frei) | keine in PR #94; geplant `members.php`, `members-lib.php` (Offboarding) |
+
+Arbeitsdefaults (Demo e.V. als Beispielverein):
+
+- Ein Fall ist `aktiv` oder `abgeschlossen`; beim Abschluss ist die
+  Abschlussart Pflicht, bei aktiven Fällen gibt es keine. Die Phase
+  (z. B. auf Station oder bei einer Päpplerin/einem Päppler) wird aus der
+  aktuellen Zuweisung abgeleitet und nicht doppelt gepflegt.
+- Je Fall gibt es eine verantwortliche Person und optional einen Platz.
+  Die Zuweisung wirkt sofort; Ablehnung geht an die zuweisende Gruppe
+  zurück.
+- Finder-Daten sehen nur Stationsleitung, Stationspersonal und die
+  zugeteilten Päpplerinnen/Päppler. Das Labor sieht sie nie.
+- Pilot: Mehrfachrollen wirken als Rollen-Union, aber die
+  Zuweisungsgrenze bleibt: Päpplerinnen/Päppler sehen nur zugeteilte
+  Fälle, auch wenn sie weitere Rollen haben.
+- Vor Passwort-Reset und Dokumenten sind Mail-Versand bzw. Storage
+  außerhalb des Webroots zu klären (Mail-/Storage-Gate); dafür sind
+  bewusst keine API-Dateien vorregistriert. Auch die Vorregistrierung
+  der geplanten Offboarding-API ist keine Umsetzung und keine Freigabe
+  dieses Schnitts.
+
+API-Vertrag Fallzugriff:
+
+- Fremde, nicht existierende und nicht zugängliche Fälle antworten
+  einheitlich mit `404`, damit keine Existenz fremder Fälle verraten
+  wird.
+- Finder-Daten stehen in einem getrennten DTO und werden nur an die oben
+  genannten Berechtigten ausgeliefert, nie im allgemeinen Fall-DTO und
+  nie in Listen.
+- Das Labor-DTO ist eine eigene Whitelist ohne Finder-Felder; die
+  Labor-API öffnet keinen Join-Pfad zu Finder-Personendaten. Eine Person
+  mit zusätzlicher Stationsrolle erhält Finder-Daten nur über diese
+  Rolle und deren DTO, nie über die Labor-Sicht.

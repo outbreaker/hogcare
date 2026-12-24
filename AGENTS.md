@@ -57,7 +57,8 @@ ohne Rechtefehler und ohne verlorene Informationen.
   dokumentieren, aber nichts ändern.
 - Offboarding: sofort kein Zugriff, Sessions invalidieren; Name bleibt
   konfigurierbar X Jahre in Akten sichtbar.
-- Finder-Daten: initial alle Rollen, konfigurierbar einschränkbar,
+- Finder-Daten: nur Stationsleitung, Stationspersonal und zugeteilte
+  Päppler, Labor nie (getrenntes DTO, Labor-DTO ohne Finder-Felder);
   Aufbewahrung konfigurierbar, Default 2 Jahre.
 - Export/Löschen/Anonymisieren nur Stationsleitung; Vier-Augen optional,
   Default aus.
@@ -108,6 +109,14 @@ ohne Rechtefehler und ohne verlorene Informationen.
   zweiter Agent challengt anderen Blickwinkel (Rechte, Zustände, Fehler,
   Leerzustände, Race Conditions, Barrierefreiheit). Funde verifizieren,
   gültige fixen, dann PR öffnen. Copilot bleibt letzte Kontrolle.
+- Vor jedem Copilot-Review durch outbreaker ist ein Review mit einem guten,
+  größeren Gemini-Modell Pflicht (aktuell `gemini-3.1-pro-preview` oder ein
+  gleichwertiges/nachfolgendes Pro-Modell; Flash/Flash-Lite allein reicht
+  nicht). Es erhält den kompletten Diff sowie Volltext geänderter und
+  gekoppelter Dateien. Modell, geprüften Head und Ergebnis im PR
+  dokumentieren; gültige Funde vorher fixen. Ist kein Pro-Modell verfügbar,
+  das ausdrücklich melden statt still auf ein kleineres Modell auszuweichen.
+  Erst danach outbreaker um den Copilot-Start bitten.
 
 ## 7. Wiki und Projects
 
