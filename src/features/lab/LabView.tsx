@@ -136,7 +136,18 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
   const loadSeqRef = useRef(0);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
-  async function load(generation = generationRef.current, cursor: string | null = null) {
+  async function fetchPage(cursor: string | null): Promise<LabResponse> {
+    const params = new URLSearchParams({ tenantId: String(tenantId), limit: '100' });
+    // Stabiler Keyset-Cursor statt Offset: Statuswechsel zwischen
+    // zwei Requests koennen keine Probe ueberspringen lassen.
+    if (cursor) params.set('cursor', cursor);
+    const response = await fetch(`api/lab.php?${params.toString()}`);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || 'Proben konnten nicht geladen werden.');
+    return body as LabResponse;
+  }
+
+  async function load(generation = generationRef.current) {
     // Nur die juengste Ladeanfrage darf den State setzen, sonst
     // koennte ein spaetes Nachladen einen frischen Reload (z. B.
     // nach einer Aktion) mit aelteren Seiten ueberschreiben.
@@ -144,30 +155,57 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams({ tenantId: String(tenantId), limit: '100' });
-      // Stabiler Keyset-Cursor statt Offset: Statuswechsel zwischen
-      // zwei Requests koennen keine Probe ueberspringen lassen.
-      if (cursor) params.set('cursor', cursor);
-      const response = await fetch(`api/lab.php?${params.toString()}`);
-      const body = await response.json().catch(() => ({}));
+      const page = await fetchPage(null);
       if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
-      if (!response.ok) throw new Error(body.error || 'Proben konnten nicht geladen werden.');
-      const page = body as LabResponse;
-      setData(previous => {
-        if (!cursor || !previous) return page;
-        // Eine zwischenzeitlich befundete Probe kann hinter dem
-        // Cursor erneut auftauchen: per ID mit dem frischen Stand
-        // ersetzen statt doppelt zeigen; neue Proben anhaengen.
-        const fresh = new Map(page.samples.map(sample => [sample.id, sample]));
-        const merged = previous.samples.map(sample => fresh.get(sample.id) ?? sample);
-        const known = new Set(previous.samples.map(sample => sample.id));
-        return {
-          ...page,
-          samples: [...merged, ...page.samples.filter(sample => !known.has(sample.id))],
-        };
-      });
+      setData(page);
     } catch (loadError) {
       if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
+      // Fail-closed: keine veralteten Befunde stehen lassen, wenn
+      // die aktuelle Sichtbarkeit nicht bestaetigt werden kann.
+      setData(null);
+      setError(loadError instanceof Error ? loadError.message : 'Proben konnten nicht geladen werden.');
+    } finally {
+      if (generation === generationRef.current && seq === loadSeqRef.current) setLoading(false);
+    }
+  }
+
+  async function loadMore() {
+    if (!data?.hasMore || loading || saving) return;
+    const generation = generationRef.current;
+    const seq = ++loadSeqRef.current;
+    // Nicht an die alte Liste anhaengen: Eine Probe kann seit dem
+    // ersten Laden unsichtbar geworden sein (14-Tage-Fenster abgelaufen,
+    // Uebergabe/Entfernung). Deshalb ab der ersten Seite frisch laden
+    // und die Liste vollstaendig ersetzen, bis mindestens eine Seite
+    // mehr als bisher vorliegt oder keine weitere Seite existiert.
+    const target = data.samples.length + data.limit;
+    setLoading(true);
+    setError('');
+    try {
+      const fresh = new Map<number, LabSample>();
+      const seenCursors = new Set<string>();
+      let cursor: string | null = null;
+      let page: LabResponse;
+      do {
+        page = await fetchPage(cursor);
+        if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
+        for (const sample of page.samples) fresh.set(sample.id, sample);
+        cursor = page.nextCursor;
+        if (cursor) {
+          if (seenCursors.has(cursor)) throw new Error('Proben konnten nicht geladen werden.');
+          seenCursors.add(cursor);
+        }
+      } while (cursor && fresh.size < target);
+      const samples = [...fresh.values()];
+      setData({ ...page, samples, hasMore: cursor !== null, nextCursor: cursor });
+      // Offene Formulare zu inzwischen unsichtbaren Proben schliessen.
+      if (findingFor !== null && !fresh.has(findingFor)) { setFindingFor(null); setFinding(''); setRecommendation(''); }
+      if (rejectFor !== null && !fresh.has(rejectFor)) { setRejectFor(null); setRejectReason(''); }
+      if (cancelFor !== null && !fresh.has(cancelFor)) setCancelFor(null);
+    } catch (loadError) {
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
+      setData(null);
+      setFindingFor(null); setRejectFor(null); setCancelFor(null);
       setError(loadError instanceof Error ? loadError.message : 'Proben konnten nicht geladen werden.');
     } finally {
       if (generation === generationRef.current && seq === loadSeqRef.current) setLoading(false);
@@ -464,7 +502,7 @@ if (generation !== generationRef.current) return null;
       {data?.hasMore && (
         <p>
           <button type="button" className="ghost" disabled={loading || saving}
-            onClick={() => void load(generationRef.current, data.nextCursor)}>
+            onClick={() => void loadMore()}>
             Weitere Proben laden
           </button>{' '}
           <span className="muted">

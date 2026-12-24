@@ -90,6 +90,12 @@ assert.match(labView,/nextCursor: string \| null/);
 assert.match(labView,/params\.set\('cursor', cursor\)/);
 assert.doesNotMatch(labView,/offset/);
 assert.match(labView,/Weitere Proben laden/);
+// Nachladen ersetzt die Liste durch frische Seiten statt anzuhängen,
+// damit unsichtbar gewordene Proben (14-Tage-Fenster, Übergabe)
+// nicht mit Befund/Empfehlung stehen bleiben (Copilot PR #96).
+assert.match(labView,/async function loadMore\(\)/);
+assert.match(labView,/const fresh = new Map<number, LabSample>\(\)/);
+assert.doesNotMatch(labView,/previous\.samples\.map/);
 assert.match(labLib,/function hogcare_lab_page/);
 assert.match(labLib,/hogcare_lab_cursor_decode/);
 assert.doesNotMatch(labLib,/LIMIT 500| OFFSET /);
