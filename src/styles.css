@@ -1,7 +1,7 @@
 :root{--brand-primary:#364a36;--brand-dark:#2f3d2f;--brand-accent:#98d01a;--brand-border:#ced6ce;--brand-background:#fff5f0;--green:var(--brand-primary);--dark:var(--brand-dark);--lime:var(--brand-accent);--sage:var(--brand-border);--cream:var(--brand-background);color:var(--dark);background:var(--cream);font-family:system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0}
 h1{font-family:Georgia,serif;margin:.1em 0}
-.eyebrow{font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#48694b;margin:0}
+.eyebrow{font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--green);margin:0}
 .ok{font-weight:700}.error{color:#8b1e1e;font-weight:700}
 button{font:inherit;font-weight:700;padding:11px 18px;border:0;border-radius:999px;background:var(--green);color:#fff;cursor:pointer}
 button:disabled{opacity:.6;cursor:wait}
@@ -44,7 +44,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 .user-dropdown button:disabled{opacity:.55;cursor:not-allowed}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:20px}
 .cards .card{margin:0}
-.card h2{margin-top:0;font-size:1rem;text-transform:uppercase;letter-spacing:.08em;color:#48694b}
+.card h2{margin-top:0;font-size:1rem;text-transform:uppercase;letter-spacing:.08em;color:var(--green)}
 .big{font-family:Georgia,serif;font-size:1.6rem;margin:.2em 0}
 .rows{list-style:none;padding:0;margin:0;display:grid;gap:10px}
 .rows li{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid var(--sage);padding-bottom:10px}
@@ -141,7 +141,7 @@ textarea:focus{outline:3px solid var(--lime);outline-offset:2px}
 body{line-height:1.5}
 button{min-height:44px;transition:background-color .15s,box-shadow .15s}
 button:hover:not(:disabled){filter:brightness(.92)}
-button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #6a910f;outline-offset:3px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid color-mix(in srgb,var(--lime) 68%,black);outline-offset:3px}
 .sidebar button:focus-visible,.bottom-nav button:focus-visible,.overview-welcome button:focus-visible{outline-color:#fff}
 input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .shell{grid-template-columns:250px minmax(0,1fr)}
@@ -155,7 +155,7 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .card,.login-main section{border-radius:18px;box-shadow:0 6px 24px rgba(47,61,47,.06);padding:24px}
 .card h2{font-size:.85rem;letter-spacing:.08em}
 .overview-welcome{display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap;margin-top:24px;padding:28px;border-radius:18px;background:var(--green);color:#fff}
-.overview-welcome .eyebrow{color:#e4f2c8}
+.overview-welcome .eyebrow{color:color-mix(in srgb,var(--lime) 25%,white)}
 .overview-welcome h2{font-family:Georgia,serif;font-size:clamp(1.7rem,3vw,2.4rem);line-height:1.2;margin:.25em 0}
 .overview-welcome p:last-child{margin-bottom:0}
 .overview-welcome button{background:var(--lime);color:var(--dark)}
@@ -165,7 +165,7 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .section-heading{display:flex;align-items:start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px}
 .section-heading h2{font-family:Georgia,serif;font-size:1.8rem;letter-spacing:0;text-transform:none;color:var(--dark);margin:.15em 0}
 .section-heading p:last-child{max-width:65ch;margin:.4em 0 0}
-.section-heading .badge{background:#edf4e5;white-space:normal}
+.section-heading .badge{background:color-mix(in srgb,var(--sage) 35%,white);white-space:normal}
 .intake-form{display:grid;grid-template-columns:1fr;gap:24px}
 .intake-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;min-width:0;border:1px solid var(--sage);border-radius:14px;padding:20px;margin:0}
 .intake-group legend{font-family:Georgia,serif;font-size:1.2rem;font-weight:700;padding:0 8px}
@@ -174,7 +174,7 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .intake-form .wide{grid-column:1/-1}
 .login-screen{max-width:1100px;min-height:100vh;display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:0 32px}
 .login-screen header{grid-row:1 / span 2;border:0;border-radius:20px;padding:clamp(28px,5vw,56px);background:var(--green);color:#fff;align-self:stretch}
-.login-screen header .eyebrow{color:#e4f2c8}
+.login-screen header .eyebrow{color:color-mix(in srgb,var(--lime) 25%,white)}
 .login-screen header h1{font-size:clamp(2.4rem,5vw,4rem);line-height:1.1}
 .login-screen header p:last-child{max-width:32ch}
 .login-screen .login-form-card{grid-column:2;grid-row:1;margin:0}
