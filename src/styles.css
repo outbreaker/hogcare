@@ -1,7 +1,7 @@
 :root{--brand-primary:#364a36;--brand-dark:#2f3d2f;--brand-accent:#98d01a;--brand-border:#ced6ce;--brand-background:#fff5f0;--green:var(--brand-primary);--dark:var(--brand-dark);--lime:var(--brand-accent);--sage:var(--brand-border);--cream:var(--brand-background);color:var(--dark);background:var(--cream);font-family:system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0}
 h1{font-family:Georgia,serif;margin:.1em 0}
-.eyebrow{font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5f855f;margin:0}
+.eyebrow{font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#48694b;margin:0}
 .ok{font-weight:700}.error{color:#8b1e1e;font-weight:700}
 button{font:inherit;font-weight:700;padding:11px 18px;border:0;border-radius:999px;background:var(--green);color:#fff;cursor:pointer}
 button:disabled{opacity:.6;cursor:wait}
@@ -44,13 +44,13 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 .user-dropdown button:disabled{opacity:.55;cursor:not-allowed}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-top:20px}
 .cards .card{margin:0}
-.card h2{margin-top:0;font-size:1rem;text-transform:uppercase;letter-spacing:.08em;color:#5f855f}
+.card h2{margin-top:0;font-size:1rem;text-transform:uppercase;letter-spacing:.08em;color:#48694b}
 .big{font-family:Georgia,serif;font-size:1.6rem;margin:.2em 0}
 .rows{list-style:none;padding:0;margin:0;display:grid;gap:10px}
 .rows li{display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid var(--sage);padding-bottom:10px}
 .empty{text-align:center;padding:48px 20px}
 .bottom-nav{display:none}
-@media(max-width:900px){.shell{grid-template-columns:76px 1fr}.brand div,.sidebar-user strong,.sidebar-user span{display:none}.nav-item{justify-content:center;font-size:0}.nav-item span{font-size:1.3rem}}
+@media(max-width:900px){.shell{grid-template-columns:180px minmax(0,1fr)}.sidebar{padding:20px 10px}.nav-item{padding:12px 10px}}
 .intake-form{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
 .intake-form .wide{grid-column:1/-1}.intake-form button{justify-self:start;min-height:48px}
 @media(max-width:640px){
@@ -58,10 +58,10 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
   .intake-form button{width:100%}
   .shell{display:block}
   .sidebar{display:none}
-  .content{padding:18px 16px 96px}
+  .content{padding:18px 16px calc(164px + env(safe-area-inset-bottom))}
   .login-main{padding:16px}
-  .bottom-nav{display:flex;gap:2px;position:fixed;left:0;right:0;bottom:0;background:var(--green);padding:8px 6px calc(8px + env(safe-area-inset-bottom));z-index:10}
-  .bottom-nav button{flex:1 1 0;min-width:0;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;gap:2px;padding:8px 2px;font-size:clamp(.45rem,2.3vw,.72rem);letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
+  .bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;position:fixed;left:0;right:0;bottom:0;background:var(--green);padding:8px 6px calc(8px + env(safe-area-inset-bottom));z-index:10}
+  .bottom-nav button{min-width:0;min-height:56px;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;gap:2px;padding:6px 2px;font-size:.75rem;line-height:1.15;overflow-wrap:anywhere}
   .bottom-nav button span{font-size:1.15rem}
   .bottom-nav button.active{background:var(--lime);color:var(--dark)}
 }
@@ -136,3 +136,60 @@ textarea:focus{outline:3px solid var(--lime);outline-offset:2px}
   .purposes{padding:10px}
   .purposes label.check{gap:7px;font-size:.92rem}
   .place-actions button{flex:1 1 auto;min-width:0}}
+
+/* Gemeinsame Oberflächen: ruhige Flächen, klare Hierarchie und gut erreichbare Aktionen. */
+body{line-height:1.5}
+button{min-height:44px;transition:background-color .15s,box-shadow .15s}
+button:hover:not(:disabled){filter:brightness(.92)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #6a910f;outline-offset:3px}
+.sidebar button:focus-visible,.bottom-nav button:focus-visible,.overview-welcome button:focus-visible{outline-color:#fff}
+input,select,textarea{min-width:0;max-width:100%;min-height:44px}
+.shell{grid-template-columns:250px minmax(0,1fr)}
+.sidebar{background:var(--dark)}
+.brand{padding:4px 4px 16px;border-bottom:1px solid rgba(255,255,255,.2)}
+.brand div,.content{min-width:0;overflow-wrap:anywhere}
+.nav-item.active{box-shadow:inset 4px 0 0 #fff}
+.content{max-width:1320px;padding:32px clamp(20px,4vw,48px)}
+.topbar{align-items:center;border-bottom:1px solid var(--sage);padding-bottom:24px}
+.topbar h1{line-height:1.15}
+.card,.login-main section{border-radius:18px;box-shadow:0 6px 24px rgba(47,61,47,.06);padding:24px}
+.card h2{font-size:.85rem;letter-spacing:.08em}
+.overview-welcome{display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap;margin-top:24px;padding:28px;border-radius:18px;background:var(--green);color:#fff}
+.overview-welcome .eyebrow{color:#e4f2c8}
+.overview-welcome h2{font-family:Georgia,serif;font-size:clamp(1.7rem,3vw,2.4rem);line-height:1.2;margin:.25em 0}
+.overview-welcome p:last-child{margin-bottom:0}
+.overview-welcome button{background:var(--lime);color:var(--dark)}
+.cards{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:16px}
+.cards .card{border-top:4px solid var(--sage)}
+.cards .card p:last-child{margin-bottom:0}
+.section-heading{display:flex;align-items:start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.section-heading h2{font-family:Georgia,serif;font-size:1.8rem;letter-spacing:0;text-transform:none;color:var(--dark);margin:.15em 0}
+.section-heading p:last-child{max-width:65ch;margin:.4em 0 0}
+.section-heading .badge{background:#edf4e5;white-space:normal}
+.intake-form{display:grid;grid-template-columns:1fr;gap:24px}
+.intake-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;min-width:0;border:1px solid var(--sage);border-radius:14px;padding:20px;margin:0}
+.intake-group legend{font-family:Georgia,serif;font-size:1.2rem;font-weight:700;padding:0 8px}
+.intake-group label{min-width:0}
+.intake-group input,.intake-group select,.intake-group textarea{width:100%}
+.intake-form .wide{grid-column:1/-1}
+.login-screen{max-width:1100px;min-height:100vh;display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:0 32px}
+.login-screen header{grid-row:1 / span 2;border:0;border-radius:20px;padding:clamp(28px,5vw,56px);background:var(--green);color:#fff;align-self:stretch}
+.login-screen header .eyebrow{color:#e4f2c8}
+.login-screen header h1{font-size:clamp(2.4rem,5vw,4rem);line-height:1.1}
+.login-screen header p:last-child{max-width:32ch}
+.login-screen .login-form-card{grid-column:2;grid-row:1;margin:0}
+.login-screen .login-status{grid-column:2;grid-row:2;margin:16px 0 0;padding:16px 24px}
+.login-status h2{font-size:.85rem;text-transform:uppercase;letter-spacing:.08em}
+.login-status p{margin-bottom:0}
+@media(max-width:900px){.shell{grid-template-columns:180px minmax(0,1fr)}}
+@media(max-width:640px){
+  .shell{display:block}
+  .content{padding:18px 16px calc(164px + env(safe-area-inset-bottom))}
+  .overview-welcome{padding:22px}
+  .overview-welcome button{width:100%}
+  .card,.login-main section{padding:20px}
+  .intake-group{grid-template-columns:1fr;padding:16px}
+  .login-screen{display:block;min-height:0}
+  .login-screen header{padding:28px}
+  .login-screen .login-form-card{margin:16px 0 0}
+}
