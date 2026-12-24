@@ -108,6 +108,13 @@ assertTrue(hogcare_case_detail($db,1,4,$roles(4),1) === null, 'other carer hidde
 // Replay identisch, Stale-Expected 409, Paeppler darf nicht zuweisen.
 assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
     'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1])['replayed'], 'assign replay');
+// Netzwerk-Retry mit dem urspruenglichen Payload (expected null) ist
+// ebenfalls Replay und legt keine zweite Historien-Zeile an.
+assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>null,
+    'handoverNote'=>'Demo Uebergabe'])['replayed'], 'assign network retry replay');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_assignments WHERE case_id=1')->fetchColumn() === 1,
+    'retry creates no history row');
 expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
     'caseId'=>1,'membershipId'=>4,'placeId'=>3,'expectedCurrentAssignmentId'=>null]),
     409,'assignment_changed','stale expected');
@@ -166,9 +173,14 @@ assertTrue(hogcare_case_list($db,1,1,$roles(1),['assignment'=>'unassigned'])['ca
 $result = hogcare_case_assign($db,1,2,$roles(2),2,[
     'caseId'=>1,'membershipId'=>6,'expectedCurrentAssignmentId'=>null]);
 assertTrue(hogcare_case_detail($db,1,6,$roles(6),1)['finder']['name'] === 'Demo Finder', 'labor+carer assigned finder');
+expectError(fn() => hogcare_case_mark_release($db,1,6,$roles(6),6,['caseId'=>1]),
+    403,'release_forbidden','assigned innen carer cannot mark release');
 hogcare_case_unassign($db,1,2,$roles(2),2,[
     'caseId'=>1,'expectedCurrentAssignmentId'=>$result['assignmentId']]);
 assertTrue(hogcare_case_detail($db,1,6,$roles(6),1) === null, 'unassign removes access');
+// Netzwerk-Retry des unassign mit alter ID ist Replay, kein 409.
+assertTrue(hogcare_case_unassign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'expectedCurrentAssignmentId'=>$result['assignmentId']])['replayed'], 'unassign retry replay');
 
 // Abschluss Fall2: Zuweisung endet, Box frei, kein Zuweisen/erneutes Schliessen.
 hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>2,'closureType'=>'verlegung','note'=>'Demo Abschluss']);
@@ -181,6 +193,8 @@ expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
 expectError(fn() => hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>2,'closureType'=>'tod']),
     409,'case_closed','double close');
 // Liste: Suche/Status, keine Finder-Felder irgendwo.
+assertTrue(count(hogcare_case_list($db,1,1,$roles(1),['limit'=>1])['cases']) === 1
+    && count(hogcare_case_list($db,1,1,$roles(1),['limit'=>1,'offset'=>1])['cases']) === 1, 'list pagination');
 $list = hogcare_case_list($db,1,1,$roles(1),['search'=>'DEMO-0002','status'=>'abgeschlossen']);
 assertTrue(count($list['cases']) === 1 && !str_contains(json_encode($list), 'Demo Finder'), 'list search no finder');
 // Audit: Zuweisung/Ablehnung/Abschluss ohne Freitext-Gruende.

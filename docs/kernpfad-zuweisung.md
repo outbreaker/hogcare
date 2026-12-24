@@ -58,11 +58,14 @@ in die Deploy-Allowlists auf und registriert
     Eigentümer leer (Stationsplatz) oder Zielperson. Belegung über
     `hogcare_place_reserve/release` in derselben Transaktion,
     Sperrreihenfolge Fall → Zuweisung → Plätze nach ID. Gleicher
-    Platz bleibt belegt. Identische Wiederholung ist Replay.
-    Veraltetes `expectedCurrentAssignmentId` → 409
-    `assignment_changed`, voller Platz → 409 `place_full`.
+    Platz bleibt belegt. Identische Wiederholung ist Replay, auch
+    als Netzwerk-Retry mit dem ursprünglichen (dann veralteten)
+    `expectedCurrentAssignmentId`. Sonst veraltetes
+    `expectedCurrentAssignmentId` → 409 `assignment_changed`,
+    voller Platz → 409 `place_full`.
   - `unassign {caseId, expectedCurrentAssignmentId}` — Station,
     Fall wird unzugeordnet, Platz frei, Historie `entzug`.
+    Wiederholung bei bereits unzugeordnetem Fall ist Replay.
   - `decline {caseId, reason}` — nur aktuell zugewiesene Person,
     Grund Pflicht. Fall bleibt als unzugeordnet bei der Station,
     Platz frei, Historie `ablehnung` mit Grund. Benachrichtigung

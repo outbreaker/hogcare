@@ -511,7 +511,18 @@ function hogcare_case_assign(
         }
         $current = hogcare_case_active_assignment($db, $tenantId, $caseId, true);
         $currentId = $current === null ? null : (int)$current['id'];
-        if ($currentId !== $data['expectedCurrentAssignmentId']) {
+        $currentPlaceId = $current === null || $current['place_id'] === null
+            ? null : (int)$current['place_id'];
+        // Netzwerk-Retry: identische Wiederholung traegt noch das alte
+        // expectedCurrentAssignmentId (z. B. null), obwohl die Zuweisung
+        // schon angelegt wurde. Nur dieser Fall darf die 409-Pruefung
+        // ueberspringen; ob es wirklich ein Replay ist (gleiche Phase),
+        // entscheidet sich unten nach Ziel-/Platzvalidierung.
+        $expectedMismatch = $currentId !== $data['expectedCurrentAssignmentId'];
+        $possibleReplay = $current !== null
+            && (int)$current['membership_id'] === $targetId
+            && $currentPlaceId === $placeId;
+        if ($expectedMismatch && !$possibleReplay) {
             throw new HogcareCaseAssignmentException(
                 'Die Zuweisung wurde inzwischen geändert. Bitte neu laden.', 409, 'assignment_changed'
             );
@@ -533,13 +544,24 @@ function hogcare_case_assign(
                 'Diese Person kann keine Fälle übernehmen (keine passende Rolle).', 422, 'member_not_assignable'
             );
         }
-        $place = null;
-        if ($placeId !== null) {
+        // Alle beteiligten Plaetze (alt + neu) streng in ID-Reihenfolge
+        // sperren, bevor einer validiert wird: Sonst sperrt ein
+        // Ringtausch zweier Faelle (Platz 1->2 und 2->1) zuerst den
+        // jeweiligen Zielplatz und deadlockt in der sortierten Schleife.
+        $placeIds = array_values(array_unique(array_filter(
+            [$currentPlaceId, $placeId], static fn($id): bool => $id !== null
+        )));
+        sort($placeIds);
+        $lockedPlaces = [];
+        foreach ($placeIds as $id) {
             try {
-                $place = hogcare_place_find($db, $tenantId, $placeId, true);
+                $lockedPlaces[$id] = hogcare_place_find($db, $tenantId, $id, true);
             } catch (HogcarePlaceException $e) {
                 throw new HogcareCaseAssignmentException($e->getMessage(), $e->status, $e->errorCode);
             }
+        }
+        $place = $placeId === null ? null : $lockedPlaces[$placeId];
+        if ($place !== null) {
             if ((int)$place['station_id'] !== (int)$case['station_id']) {
                 throw new HogcareCaseAssignmentException(
                     'Der Platz gehört zu einer anderen Station.', 422, 'place_station_mismatch'
@@ -553,22 +575,17 @@ function hogcare_case_assign(
             }
         }
         $phase = hogcare_case_assignment_phase($targetRoles, $place, $data['phase'] ?? null);
-        $currentPlaceId = $current === null || $current['place_id'] === null
-            ? null : (int)$current['place_id'];
-        if ($current !== null && (int)$current['membership_id'] === $targetId
-            && $currentPlaceId === $placeId && (string)$current['phase'] === $phase) {
+        if ($possibleReplay && (string)$current['phase'] === $phase) {
             $db->commit();
             return ['assignmentId' => $currentId, 'replayed' => true];
         }
-        // Plaetze in ID-Reihenfolge sperren (Deadlock-Vermeidung),
-        // dann Belegung fortschreiben. Gleicher Platz bleibt belegt.
-        $placeIds = array_values(array_unique(array_filter(
-            [$currentPlaceId, $placeId], static fn($id): bool => $id !== null
-        )));
-        sort($placeIds);
-        foreach ($placeIds as $id) {
-            hogcare_place_find($db, $tenantId, $id, true);
+        if ($expectedMismatch) {
+            throw new HogcareCaseAssignmentException(
+                'Die Zuweisung wurde inzwischen geändert. Bitte neu laden.', 409, 'assignment_changed'
+            );
         }
+        // Belegung fortschreiben (Plaetze sind oben bereits gesperrt).
+        // Gleicher Platz bleibt belegt.
         try {
             if ($placeId !== null && $placeId !== $currentPlaceId) {
                 hogcare_place_reserve($db, $tenantId, $placeId);
@@ -615,7 +632,9 @@ function hogcare_case_unassign(
         );
     }
     $caseId = $data['caseId'] ?? null;
-    if (!is_int($caseId) || $caseId < 1 || !array_key_exists('expectedCurrentAssignmentId', $data)) {
+    if (!is_int($caseId) || $caseId < 1 || !array_key_exists('expectedCurrentAssignmentId', $data)
+        || ($data['expectedCurrentAssignmentId'] !== null
+            && !is_int($data['expectedCurrentAssignmentId']))) {
         throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'assign_invalid');
     }
     $db->beginTransaction();
@@ -625,14 +644,16 @@ function hogcare_case_unassign(
             throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
         }
         $current = hogcare_case_active_assignment($db, $tenantId, $caseId, true);
-        if (($current === null ? null : (int)$current['id']) !== $data['expectedCurrentAssignmentId']) {
+        if ($current === null) {
+            // Zielzustand erreicht, auch beim Netzwerk-Retry mit der
+            // alten Zuweisungs-ID als expectedCurrentAssignmentId.
+            $db->commit();
+            return ['assignmentId' => null, 'replayed' => true];
+        }
+        if ((int)$current['id'] !== $data['expectedCurrentAssignmentId']) {
             throw new HogcareCaseAssignmentException(
                 'Die Zuweisung wurde inzwischen geändert. Bitte neu laden.', 409, 'assignment_changed'
             );
-        }
-        if ($current === null) {
-            $db->commit();
-            return ['assignmentId' => null, 'replayed' => true];
         }
         if ($current['place_id'] !== null) {
             hogcare_place_release($db, $tenantId, (int)$current['place_id']);
