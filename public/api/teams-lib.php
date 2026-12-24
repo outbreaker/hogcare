@@ -187,6 +187,14 @@ function hogcare_teams_rename(PDO $db, array $actor, int $teamId, mixed $name): 
     }
 }
 
+/** isActive muss ein JSON-Boolean sein; alles andere ist 422 statt still false. */
+function hogcare_teams_valid_is_active(mixed $value): bool {
+    if (!is_bool($value)) {
+        throw new HogcareTeamsException('isActive muss true oder false sein.', 422);
+    }
+    return $value;
+}
+
 function hogcare_teams_set_active(PDO $db, array $actor, int $teamId, bool $active): void {
     hogcare_teams_require_manage($actor);
     hogcare_teams_load($db, $actor, $teamId);

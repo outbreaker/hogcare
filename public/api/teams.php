@@ -36,7 +36,8 @@ try {
             hogcare_teams_rename($db, $actor, $teamId, $data['name'] ?? null);
             break;
         case 'setActive':
-            hogcare_teams_set_active($db, $actor, $teamId, ($data['isActive'] ?? null) === true);
+            $isActive = hogcare_teams_valid_is_active($data['isActive'] ?? null);
+            hogcare_teams_set_active($db, $actor, $teamId, $isActive);
             break;
         case 'addMember':
             hogcare_teams_member_change($db, $actor, $teamId, $membershipId, 'add', $data['teamRole'] ?? null);

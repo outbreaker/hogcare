@@ -73,6 +73,18 @@ assertTrue(!hogcare_can($db, 3, 1, 'cases.view_all'), 'Teamwechsel aendert keine
 // Umbenennen/Deaktivieren nur Leitung; deaktiviertes Team nimmt keine Mitglieder.
 expectStatus(fn() => hogcare_teams_rename($db, $stellvertreter, $teamId, 'Neu'), 403, 'Leiter benennt nicht um');
 hogcare_teams_rename($db, $leitung, $teamId, 'Team Nord-Ost');
+// isActive: nur JSON-Boolean; fehlend/String/Zahl/Array sind 422 und aendern nichts.
+assertTrue(hogcare_teams_valid_is_active(true) === true, 'isActive true gueltig');
+assertTrue(hogcare_teams_valid_is_active(false) === false, 'isActive false gueltig');
+foreach ([null, 'true', 'false', 1, 0, '', []] as $invalid) {
+    expectStatus(fn() => hogcare_teams_valid_is_active($invalid), 422, 'isActive Nicht-Boolean 422: ' . var_export($invalid, true));
+}
+assertTrue((int)$db->query("SELECT is_active FROM teams WHERE id = $teamId")->fetchColumn() === 1, 'ungueltiges isActive deaktiviert nicht');
+// Endpoint validiert vor dem Mutator (Reihenfolge im Quelltext).
+$endpoint = (string)file_get_contents(__DIR__ . '/../public/api/teams.php');
+$validPos = strpos($endpoint, 'hogcare_teams_valid_is_active');
+$mutatorPos = strpos($endpoint, 'hogcare_teams_set_active');
+assertTrue($validPos !== false && $mutatorPos !== false && $validPos < $mutatorPos, 'isActive-Validierung vor Mutator');
 hogcare_teams_set_active($db, $leitung, $teamId, false);
 expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 2, 'add', 'member'), 409, 'deaktiviertes Team');
 $list = hogcare_teams_list($db, hogcare_teams_actor($db, 4, 1));
