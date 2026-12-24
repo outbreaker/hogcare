@@ -9,10 +9,9 @@ require_once __DIR__ . '/lab-lib.php';
  * POST {action:create, tenantId, caseId, targetKind, sampleType,
  *       collectedAt?, idempotencyKey}
  * POST {action:receive|finding|reject|cancel, tenantId, sampleId, ...}
- * Integration (Welle 0): api/lab.php + api/lab-lib.php in die
- * Deploy-Allowlisten (scripts/check-*.sh) aufnehmen und
- * samples.manage fuer Stationsleitung in permissions-lib.php
- * ergaenzen; diese Datei aendert Shared-Dateien bewusst nicht.
+ * Rechte: samples.manage (Stationsleitung/-personal/Admin),
+ * samples.submit nur zugewiesener aktiver Fall mit Ziel Station,
+ * Labor nur ausstehende Labor-Proben. DTO immer finderfrei.
  */
 $method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
 if (!in_array($method, ['GET', 'POST'], true)) {

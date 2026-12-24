@@ -22,7 +22,7 @@ assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
 // Bottom-Nav: lange Labels („Verwaltung“) dürfen nicht über die aktive
 // Hervorhebung ragen – Button darf schrumpfen, Schrift skaliert mit Viewport.
 assert.match(styles,/\.bottom-nav button\{flex:1 1 0;min-width:0;/);
-assert.match(styles,/font-size:clamp\(\.5rem,2\.6vw,\.72rem\);letter-spacing:-\.02em;white-space:nowrap;overflow:hidden/);
+assert.match(styles,/font-size:clamp\(\.45rem,2\.3vw,\.72rem\);letter-spacing:-\.02em;white-space:nowrap;overflow:hidden/);
 // Einladung: Token überlebt Reload per sessionStorage, nicht in der URL.
 assert.match(app,/sessionStorage\.getItem\(INVITE_STORAGE_KEY\)/);
 assert.match(app,/storeInvite\(inviteToken, inviteNeedsLogin\)/);
@@ -61,3 +61,15 @@ assert.match(styles,/\.purposes\{[^}]*min-width:0;max-width:100%\}/);
 assert.match(styles,/\.purpose-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 console.log('smoke ok');
 
+// Labor ist verdrahtet; Fallauswahl statt numerischer Fall-ID.
+assert.match(app,/import \{ LabView \} from '.\/features\/lab\/LabView'/);
+assert.match(app,/view: 'labor', label: 'Labor'/);
+assert.match(app,/canManage=\{can\(tenant, 'samples\.manage'\)\} canSubmit=\{can\(tenant, 'samples\.submit'\)\}/);
+const labView=readFileSync('src/features/lab/LabView.tsx','utf8');
+assert.match(labView,/api\/case-assignments\.php\?\$\{params\.toString\(\)\}/);
+assert.match(labView,/params\.set\('assignment', 'mine'\)/);
+assert.match(labView,/Nur die 200 neuesten Treffer/);
+assert.doesNotMatch(labView,/Fall-ID/);
+assert.match(labView,/Bitte Fall auswählen/);
+assert.match(labView,/function newIdempotencyKey\(\)/);
+assert.doesNotMatch(labView,/useRef\(crypto\.randomUUID\(\)\)/);

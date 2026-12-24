@@ -61,7 +61,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
   .content{padding:18px 16px 96px}
   .login-main{padding:16px}
   .bottom-nav{display:flex;gap:2px;position:fixed;left:0;right:0;bottom:0;background:var(--green);padding:8px 6px calc(8px + env(safe-area-inset-bottom));z-index:10}
-  .bottom-nav button{flex:1 1 0;min-width:0;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;gap:2px;padding:8px 2px;font-size:clamp(.5rem,2.6vw,.72rem);letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
+  .bottom-nav button{flex:1 1 0;min-width:0;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;gap:2px;padding:8px 2px;font-size:clamp(.45rem,2.3vw,.72rem);letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
   .bottom-nav button span{font-size:1.15rem}
   .bottom-nav button.active{background:var(--lime);color:var(--dark)}
 }

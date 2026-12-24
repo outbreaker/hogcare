@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 
 /**
  * Labor/Proben (Issues #19, #30), Strang C.
- * Bewusst nicht in App.tsx verdrahtet: Welle 0 bindet die Ansicht in
- * Navigation/Routing ein und ergaenzt die Deploy-Allowlisten um
- * api/lab.php + api/lab-lib.php. Das DTO ist finderfrei; diese
- * Ansicht zeigt keine Finder-/Personendaten und keine Medikamenten-/
- * Dosierungsangaben.
+ * In App.tsx als Labor-Ansicht verdrahtet. Das DTO ist finderfrei;
+ * diese Ansicht zeigt keine Finder-/Personendaten und keine
+ * Medikamenten-/Dosierungsangaben. Die Fallauswahl kommt aus der
+ * aktiven Fallliste (#97): Station sieht alle aktiven Faelle,
+ * Paeppler nur aktuell zugewiesene.
  */
 export type LabSample = {
   id: number;
@@ -37,11 +37,30 @@ export type LabSample = {
   canCancel: boolean;
 };
 
+type CaseOption = {
+  id: number;
+  caseNumber: string;
+  phaseLabel: string | null;
+  stationName: string;
+  memberName: string | null;
+};
+
 type LabResponse = {
   samples: LabSample[];
   targets: { key: string; label: string }[];
   sampleTypes: { key: string; label: string }[];
 };
+
+function newIdempotencyKey(): string {
+  // Wie App.tsx: crypto.randomUUID fehlt in unsicheren Kontexten
+  // (z. B. LAN-Test per HTTP); Fallback statt App-Absturz.
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  if (typeof crypto !== 'undefined' && 'getRandomValues' in crypto) {
+    const bytes = (crypto as Crypto).getRandomValues(new Uint8Array(16));
+    return `key-${Array.from(bytes, (byte: number) => byte.toString(16).padStart(2, '0')).join('')}`;
+  }
+  return `key-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
 
 function formatDateTime(value: string | null): string {
   if (!value) return '–';
@@ -51,17 +70,23 @@ function formatDateTime(value: string | null): string {
     : date.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export function LabView({ tenantId, csrfToken, canManage }: {
+export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
   tenantId: number;
   csrfToken: string;
   canManage: boolean;
+  canSubmit: boolean;
 }) {
+  const canCreate = canManage || canSubmit;
   const [data, setData] = useState<LabResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const [caseId, setCaseId] = useState('');
+  const [cases, setCases] = useState<CaseOption[]>([]);
+  const [casesLoading, setCasesLoading] = useState(false);
+  const [casesError, setCasesError] = useState('');
+  const [caseSearch, setCaseSearch] = useState('');
   const [targetKind, setTargetKind] = useState('labor');
   const [sampleType, setSampleType] = useState('kot');
   const [collectedAt, setCollectedAt] = useState('');
@@ -74,32 +99,68 @@ export function LabView({ tenantId, csrfToken, canManage }: {
   // Idempotency-Key bleibt ueber einen fehlgeschlagenen Versuch hinweg
   // stabil (Retry = Replay statt Doppel-Probe); erst Erfolg oder eine
   // Aenderung der Anlage-Felder erzeugt einen neuen Key.
-  const createKey = useRef(crypto.randomUUID());
-  const renewCreateKey = () => { createKey.current = crypto.randomUUID(); };
+  const createKey = useRef(newIdempotencyKey());
+  const generationRef = useRef(0);
+  const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
-  async function load() {
+  async function load(generation = generationRef.current) {
     setLoading(true);
     setError('');
     try {
       const response = await fetch(`api/lab.php?tenantId=${tenantId}`);
       const body = await response.json().catch(() => ({}));
+      if (generation !== generationRef.current) return;
       if (!response.ok) throw new Error(body.error || 'Proben konnten nicht geladen werden.');
       setData(body as LabResponse);
     } catch (loadError) {
+      if (generation !== generationRef.current) return;
       setError(loadError instanceof Error ? loadError.message : 'Proben konnten nicht geladen werden.');
     } finally {
-      setLoading(false);
+      if (generation === generationRef.current) setLoading(false);
+    }
+  }
+
+  async function loadCases(generation: number, search = '') {
+    if (!canCreate) return;
+    setCasesLoading(true);
+    setCasesError('');
+    try {
+      const params = new URLSearchParams({
+        tenantId: String(tenantId), status: 'aktiv', limit: '200',
+      });
+      // Submit-only darf nur eigene Fälle sehen, auch wenn eine
+      // Zusatzrolle (z. B. Tierarzt) cases.view_all verleiht.
+      if (!canManage) params.set('assignment', 'mine');
+      if (search.trim()) params.set('search', search.trim());
+      const response = await fetch(`api/case-assignments.php?${params.toString()}`);
+      const body = await response.json().catch(() => ({}));
+      if (generation !== generationRef.current) return;
+      if (!response.ok) throw new Error(body.error || 'Fälle konnten nicht geladen werden.');
+      setCases(Array.isArray(body.cases) ? body.cases as CaseOption[] : []);
+    } catch (loadError) {
+      if (generation !== generationRef.current) return;
+      setCases([]);
+      setCasesError(loadError instanceof Error ? loadError.message : 'Fälle konnten nicht geladen werden.');
+    } finally {
+      if (generation === generationRef.current) setCasesLoading(false);
     }
   }
 
   useEffect(() => {
+    const generation = ++generationRef.current;
     setData(null);
+    setCases([]); setCaseId(''); setCaseSearch('');
+    setTargetKind(canManage ? 'labor' : 'station');
     setFindingFor(null); setRejectFor(null); setCancelFor(null);
     setFinding(''); setRecommendation(''); setRejectReason('');
-    void load();
-  }, [tenantId]);
+    renewCreateKey();
+    void load(generation);
+    void loadCases(generation);
+    return () => { generationRef.current += 1; };
+  }, [tenantId, canManage, canSubmit]);
 
-  async function post(payload: Record<string, unknown>, success: string): Promise<boolean> {
+  async function post(payload: Record<string, unknown>, success: string): Promise<Record<string, any> | null> {
+    const generation = generationRef.current;
     setSaving(true);
     setError('');
     setNotice('');
@@ -114,6 +175,7 @@ export function LabView({ tenantId, csrfToken, canManage }: {
         body: JSON.stringify({ tenantId, ...payload }),
       });
       const body = await response.json().catch(() => ({}));
+      if (generation !== generationRef.current) return null;
       if (!response.ok) throw new Error(body.error || 'Die Änderung konnte nicht gespeichert werden.');
       setNotice(success);
       setFindingFor(null);
@@ -122,27 +184,32 @@ export function LabView({ tenantId, csrfToken, canManage }: {
       setFinding('');
       setRecommendation('');
       setRejectReason('');
-      await load();
-      return true;
+      await load(generation);
+      return generation === generationRef.current ? body : null;
     } catch (postError) {
+if (generation !== generationRef.current) return null;
       setError(postError instanceof Error ? postError.message : 'Die Änderung konnte nicht gespeichert werden.');
-      return false;
+      return null;
     } finally {
-      setSaving(false);
+      if (generation === generationRef.current) setSaving(false);
     }
   }
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
-    const ok = await post({
+    const result = await post({
       action: 'create',
       caseId: Number(caseId),
       targetKind,
       sampleType,
       collectedAt: collectedAt || null,
       idempotencyKey: createKey.current,
-    }, 'Probe angelegt. Bitte mit der angezeigten Beschriftung versehen.');
-    if (ok) {
+    }, 'Probe angelegt.');
+    if (result) {
+      const labelCode = result.sample?.labelCode;
+      if (typeof labelCode === 'string' && labelCode) {
+        setNotice(`Probe ${labelCode} angelegt. Bitte mit dieser Beschriftung versehen.`);
+      }
       renewCreateKey();
       setCaseId('');
       setCollectedAt('');
@@ -161,18 +228,52 @@ export function LabView({ tenantId, csrfToken, canManage }: {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="ok" role="status">{notice}</p>}
 
-      {canManage && (
+      {canCreate && (
         <form className="card form-grid" onSubmit={create}>
           <h3>Probe anlegen</h3>
           <label>
-            Fall-ID
-            <input inputMode="numeric" required value={caseId}
-              onChange={event => { setCaseId(event.target.value); renewCreateKey(); }} />
+            Fall suchen (Fallnummer, Person oder Platz)
+            <input value={caseSearch} placeholder="Suche eingeben und „Fälle suchen“ wählen"
+              onChange={event => setCaseSearch(event.target.value)} />
           </label>
+          <button type="button" className="ghost" disabled={casesLoading}
+            onClick={() => { setCaseId(''); renewCreateKey(); void loadCases(generationRef.current, caseSearch); }}>
+            Fälle suchen
+          </button>
+          <label>
+            Fall
+            <select required value={caseId} disabled={casesLoading || cases.length === 0}
+              onChange={event => { setCaseId(event.target.value); renewCreateKey(); }}>
+              <option value="">
+                {casesLoading ? 'Fälle werden geladen …'
+                  : cases.length === 0 ? 'Kein aktiver Fall verfügbar' : 'Bitte Fall auswählen'}
+              </option>
+              {cases.map(caseOption => (
+                <option key={caseOption.id} value={caseOption.id}>
+                  {caseOption.caseNumber}
+                  {caseOption.phaseLabel ? ` · ${caseOption.phaseLabel}` : ''}
+                  {caseOption.memberName ? ` · ${caseOption.memberName}` : ''}
+                  {` · ${caseOption.stationName}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {casesError && <p className="error" role="alert">{casesError}</p>}
+          {cases.length === 200 && (
+            <p className="muted">Nur die 200 neuesten Treffer werden angezeigt. Bitte die Suche eingrenzen.</p>
+          )}
+          {!casesLoading && !casesError && cases.length === 0 && (
+            <p className="muted">
+              {canManage
+                ? 'Es gibt derzeit keinen aktiven Fall für eine Probe.'
+                : 'Ihnen ist derzeit kein aktiver Fall zugewiesen.'}
+            </p>
+          )}
           <label>
             Ziel
-            <select value={targetKind} onChange={event => { setTargetKind(event.target.value); renewCreateKey(); }}>
-              {(data?.targets ?? []).map(target => (
+            <select value={targetKind} disabled={!canManage}
+              onChange={event => { setTargetKind(event.target.value); renewCreateKey(); }}>
+              {(data?.targets ?? []).filter(target => canManage || target.key === 'station').map(target => (
                 <option key={target.key} value={target.key}>{target.label}</option>
               ))}
             </select>
@@ -190,7 +291,7 @@ export function LabView({ tenantId, csrfToken, canManage }: {
             <input type="datetime-local" value={collectedAt}
               onChange={event => { setCollectedAt(event.target.value); renewCreateKey(); }} />
           </label>
-          <button type="submit" disabled={saving}>Probe anlegen</button>
+          <button type="submit" disabled={saving || casesLoading || !caseId}>Probe anlegen</button>
         </form>
       )}
 

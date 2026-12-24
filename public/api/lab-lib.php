@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/permissions-lib.php';
+require_once __DIR__ . '/case-assignments-lib.php';
 
 /**
  * Labor/Proben (Issues #19, #30), Strang C.
@@ -17,18 +18,17 @@ require_once __DIR__ . '/permissions-lib.php';
  * sichtbar sind, nie die Felder.
  *
  * Rechte aus der Matrix (permissions-lib.php):
- * - samples.manage (Stationspersonal, Admin ueber '*'): alle Proben
- *   des Vereins, anlegen, Annahme/Befund auch fuer Ziel Station,
- *   Storno. ANNAHME/Integration (Welle 0): Stationsleitung hat noch
- *   kein samples.manage; das gehoert in die Matrix (Shared-Datei),
- *   nicht als Hardcode hierher. Bis dahin Leitung+Personal-Union.
+ * - samples.manage (Stationsleitung/-personal, Admin ueber '*'):
+ *   alle Proben des Vereins, anlegen (Ziel Station oder Labor),
+ *   Annahme/Befund auch fuer Ziel Station, Storno.
  * - samples.view_pending + samples.result (Labor): nur Ziel Labor,
  *   erstellt/angenommen schreibend (Annahme/Befund/Ablehnung),
  *   befundet/abgelehnt bis lab_visible_until nur lesend.
  * - samples.submit (Innen-/Aussenpaeppler): nur selbst eingereichte
- *   Proben lesend. Anlegen erst, wenn die Zuweisungstabelle aus
- *   Strang A (#18) existiert und die Zuweisungsgrenze hier geprueft
- *   werden kann; bis dahin 403 statt Fallzugriff ohne Zuweisung.
+ *   Proben lesend und nur fuer einen aktuell zugewiesenen aktiven
+ *   Fall eine Probe mit Ziel Station anlegen. Die Zuweisungsgrenze
+ *   prueft das A-Praedikat hogcare_case_access() (#97) unter der
+ *   Fallzeilen-Sperre; fremd/nicht zugewiesen ist 404.
  * Fremder Verein/Fall/Probe und fuer die Rolle unsichtbare Probe:
  * 404 (Existenz nicht verraten). Sichtbar, aber Aktion verboten: 403.
  */
@@ -256,22 +256,26 @@ function hogcare_lab_audit(PDO $db, int $tenantId, array $actor, string $action,
 }
 
 /**
- * Probe anlegen. Nur samples.manage/Admin; Paeppler-Create folgt mit
- * der Zuweisungsgrenze aus Strang A (#18), Labor legt nie an.
+ * Probe anlegen. samples.manage darf Ziel Station/Labor waehlen;
+ * samples.submit nur Ziel Station und nur fuer den aktuell
+ * zugewiesenen aktiven Fall (A-Praedikat). Labor legt nie an.
+ * Idempotency-Replay ist an die einreichende Mitgliedschaft
+ * gebunden, damit ein bekannter Key keine fremde Probe offenlegt.
  * @return array{sample: array, replayed: bool}
  */
 function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?string $now = null): array {
     $now = hogcare_lab_now($now);
     $caps = hogcare_lab_capabilities($actor['roles']);
-    if (!$caps['manage']) {
+    if (!$caps['manage'] && !$caps['submit']) {
+        throw new HogcareLabException('Sie dürfen keine Proben anlegen.', 403, 'samples_forbidden');
+    }
+    $values = hogcare_lab_validate_create($data, $now);
+    if (!$caps['manage'] && $values['targetKind'] !== 'station') {
         throw new HogcareLabException(
-            $caps['submit']
-                ? 'Proben anlegen ist für Päppler erst mit der Fall-Zuweisung möglich. Bitte geben Sie die Probe an die Station.'
-                : 'Sie dürfen keine Proben anlegen.',
+            'Päppler geben Proben an die Station; die Station leitet sie bei Bedarf an das Labor weiter.',
             403, 'samples_forbidden'
         );
     }
-    $values = hogcare_lab_validate_create($data, $now);
     $findReplay = static function () use ($db, $tenantId, $values): ?array {
         $stmt = $db->prepare(HOGCARE_LAB_SELECT
             . ' WHERE s.tenant_id = ? AND s.idempotency_key = ? LIMIT 1');
@@ -279,21 +283,38 @@ function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
     };
-    $existing = $findReplay();
-    if ($existing !== null) {
-        if (!hogcare_lab_replay_matches($existing, $values)) {
+    $replayOrConflict = static function (array $existing) use ($caps, $actor, $values, $now): array {
+        if ((int)$existing['submitted_by_membership_id'] !== (int)$actor['membershipId']
+            || !hogcare_lab_replay_matches($existing, $values)) {
             throw new HogcareLabException('Diese Probe wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.', 409, 'idempotency_conflict');
         }
         return ['sample' => hogcare_lab_dto($existing, $caps, (int)$actor['membershipId'], $now), 'replayed' => true];
+    };
+    $existing = $findReplay();
+    if ($existing !== null) {
+        return $replayOrConflict($existing);
     }
     $db->beginTransaction();
     try {
+        // Sperrreihenfolge wie Zuweisung/Abschluss (#97): erst die
+        // Fallzeile sperren, dann das A-Praedikat auswerten. So kann
+        // eine parallele Uebergabe oder ein Abschluss keine veraltete
+        // Berechtigung durchlassen.
         $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
-        $stmt = $db->prepare('SELECT id, case_number FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
+        $stmt = $db->prepare('SELECT id, case_number, status FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
         $stmt->execute([$tenantId, $values['caseId']]);
         $case = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$case) {
             throw new HogcareLabException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        $access = hogcare_case_access(
+            $db, $tenantId, (int)$actor['membershipId'], $actor['roles'], $values['caseId']
+        );
+        if ($access === null || (!$caps['manage'] && !$access['isAssigned'])) {
+            throw new HogcareLabException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        if ((string)($case['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareLabException('Für einen abgeschlossenen Fall können keine Proben angelegt werden.', 409, 'case_closed');
         }
         // Label-Seq je Fall unter der Case-Sperre: kein Doppel-Label
         // bei paralleler Anlage (Unique-Key ist das Sicherheitsnetz).
@@ -314,16 +335,14 @@ function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?
     } catch (Throwable $e) {
         if ($db->inTransaction()) { $db->rollBack(); }
         // Paralleler Doppel-Submit: Unique-Key greift, Gewinner ist
-        // die Replay-Antwort (nur bei identischer Payload).
+        // die Replay-Antwort (nur eigene Mitgliedschaft + identische
+        // Payload, sonst 409 ohne fremde Daten).
         $isUnique = $e instanceof PDOException
             && ((string)$e->getCode() === '23000' || (int)($e->errorInfo[1] ?? 0) === 1062);
         if ($isUnique) {
             $existing = $findReplay();
             if ($existing !== null) {
-                if (!hogcare_lab_replay_matches($existing, $values)) {
-                    throw new HogcareLabException('Diese Probe wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.', 409, 'idempotency_conflict');
-                }
-                return ['sample' => hogcare_lab_dto($existing, $caps, (int)$actor['membershipId'], $now), 'replayed' => true];
+                return $replayOrConflict($existing);
             }
             throw new HogcareLabException('Die Probe konnte nicht angelegt werden. Bitte erneut versuchen.', 409, 'sample_conflict');
         }
@@ -426,12 +445,12 @@ function hogcare_lab_reject(PDO $db, int $tenantId, array $actor, int $sampleId,
         });
 }
 
-/** Storno nur durch Stationspersonal/Admin, nie durch Labor. */
+/** Storno nur durch samples.manage (Stationsleitung/-personal/Admin), nie durch Labor. */
 function hogcare_lab_cancel(PDO $db, int $tenantId, array $actor, int $sampleId, ?string $now = null): array {
     return hogcare_lab_transition($db, $tenantId, $actor, $sampleId, $now,
         static function (array $row, array $caps, string $now): array {
             if (!$caps['manage']) {
-                throw new HogcareLabException('Stornieren darf nur das Stationspersonal.', 403, 'samples_forbidden');
+                throw new HogcareLabException('Stornieren darf nur die Station.', 403, 'samples_forbidden');
             }
             if (!in_array((string)$row['status'], ['erstellt', 'angenommen'], true)) {
                 throw new HogcareLabException('Abgeschlossene Proben können nicht storniert werden.', 409, 'sample_status_conflict');
