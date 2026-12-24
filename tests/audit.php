@@ -10,7 +10,7 @@ assertTrue(str_contains($m, 'CREATE TABLE IF NOT EXISTS audit_events'), '008 ide
 assertTrue(str_contains($m, 'BEFORE UPDATE ON audit_events') && str_contains($m, 'BEFORE DELETE ON audit_events'), '008 append-only triggers');
 assertTrue(str_contains($m, 'DROP TRIGGER IF EXISTS trg_audit_events_no_update'), '008 trigger rerunnable');
 assertTrue(str_contains($m, 'REFERENCES tenants(id)') && str_contains($m, 'REFERENCES users(id)'), '008 tenant/actor FKs');
-assertTrue(!file_exists(__DIR__ . '/../database/migrations/007_audit_events.sql'), 'no 007 collision');
+assertTrue(file_exists(__DIR__ . '/../database/migrations/008_audit_events.sql'), 'audit migration is 008 (007 belongs to invitations)');
 // Kanonisches Schema (007 #84 = 008): action UND event_type, tenant NULL.
 assertTrue(str_contains($m, 'action VARCHAR(80) NULL') && str_contains($m, 'event_type VARCHAR(80) NULL'), '008 canonical action+event_type');
 assertTrue(str_contains($m, 'tenant_id BIGINT UNSIGNED NULL'), '008 tenant nullable');
@@ -19,6 +19,7 @@ $m010 = file_get_contents(__DIR__ . '/../database/migrations/010_audit_events_co
 assertTrue(str_contains($m010, "ADD COLUMN action VARCHAR(80) NULL") && str_contains($m010, "ADD COLUMN event_type VARCHAR(80) NULL"), '010 adds missing column guarded');
 assertTrue(str_contains($m010, 'information_schema.COLUMNS'), '010 guarded by information_schema');
 assertTrue(str_contains($m010, 'MODIFY tenant_id BIGINT UNSIGNED NULL') && str_contains($m010, 'MODIFY entity_id VARCHAR(64) NULL'), '010 tenant/entity canonical');
+assertTrue(str_contains($m010, 'SET action = event_type') && str_contains($m010, 'SET event_type = action'), '010 backfills counterpart column');
 assertTrue(str_contains($m010, 'BEFORE UPDATE ON audit_events') && str_contains($m010, 'BEFORE DELETE ON audit_events'), '010 append-only triggers');
 
 // Anbindung an bestehende kritische Aktionen, ohne PII-Felder.
@@ -45,7 +46,8 @@ $clean = hogcare_audit_sanitize_metadata([
 ]);
 assertTrue($clean === ['tenant_count' => 2, 'status' => 'active', 'reason' => 'superseded', 'roles' => ['admin', 'labor']], 'metadata allowlist: ' . json_encode($clean));
 
-if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "audit tests ok (sqlite skipped)\n"; exit(0); }
+// SQLite-Block nur ueberspringen, MySQL-Integration unten laeuft unabhaengig.
+if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $id = hogcare_audit_log($db, 1, 7, 'auth.login_success', 'user', 7, ['tenant_count' => 1, 'email' => 'demo@example.invalid']);
@@ -60,6 +62,7 @@ foreach ([['Bad Action', 'user', 1], ['auth.login_success', 'User!', 1], ['auth.
     assertTrue($threw, "invalid audit input rejected: $a/$e");
 }
 assertTrue((int)$db->query('SELECT COUNT(*) FROM audit_events')->fetchColumn() === 2, 'invalid input wrote nothing');
+}
 // Echte Trigger-/Compat-Pruefung gegen MySQL (nur CI-Service): Alt-Schema
 // aus #84 (nur event_type, tenant NOT NULL) anlegen, 008 + 010 einspielen,
 // schreiben und UPDATE/DELETE muessen an den Triggern scheitern.
@@ -81,6 +84,8 @@ if (getenv('GITHUB_ACTIONS') === 'true') {
             foreach (array_filter(array_map('trim', explode(';', $sql))) as $stmt) { $my->exec($stmt); }
         }
         $cols = $my->query("SELECT COLUMN_NAME, IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'audit_events'")->fetchAll(PDO::FETCH_KEY_PAIR);
+        $old = $my->query("SELECT action, event_type FROM audit_events WHERE entity_type = 'invitation'")->fetch();
+        assertTrue($old['action'] === 'invite.created' && $old['event_type'] === 'invite.created', '010 backfilled action from event_type: ' . json_encode($old));
         assertTrue(($cols['action'] ?? null) === 'YES' && ($cols['event_type'] ?? null) === 'YES' && ($cols['tenant_id'] ?? null) === 'YES', 'compat schema canonical: ' . json_encode($cols));
         $aid = hogcare_audit_log($my, null, 7, 'auth.login_success', 'user', 7, ['tenant_count' => 1, 'username' => 'alice']);
         $arow = $my->query('SELECT * FROM audit_events WHERE id = ' . $aid)->fetch();

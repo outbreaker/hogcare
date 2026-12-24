@@ -7,8 +7,11 @@
 -- action UND event_type (gleicher Wert, beide Helper schreiben beide),
 -- tenant_id NULL (Login/Logout), entity_id VARCHAR(64). Jeder Schritt
 -- ist per information_schema abgesichert und erneut ausfuehrbar
--- (MySQL committet DDL implizit). Kein Backfill noetig: Alt-Zeilen
--- behalten ihren Wert in der jeweils vorhandenen Spalte.
+-- (MySQL committet DDL implizit). Alt-Zeilen werden gebackfillt:
+-- die fehlende Gegen-Spalte bekommt den vorhandenen Wert, damit
+-- Abfragen ueber action historische Ereignisse nicht auslassen.
+-- Dafuer werden die Append-only-Trigger kurz entfernt und danach
+-- neu angelegt (einmalige Migration, kein App-Update-Pfad).
 CREATE TABLE IF NOT EXISTS audit_events (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   tenant_id BIGINT UNSIGNED NULL,
@@ -41,6 +44,9 @@ ALTER TABLE audit_events MODIFY event_type VARCHAR(80) NULL;
 ALTER TABLE audit_events MODIFY entity_id VARCHAR(64) NULL;
 ALTER TABLE audit_events MODIFY created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6);
 DROP TRIGGER IF EXISTS trg_audit_events_no_update;
+DROP TRIGGER IF EXISTS trg_audit_events_no_delete;
+UPDATE audit_events SET action = event_type WHERE action IS NULL AND event_type IS NOT NULL;
+UPDATE audit_events SET event_type = action WHERE event_type IS NULL AND action IS NOT NULL;
 CREATE TRIGGER trg_audit_events_no_update
   BEFORE UPDATE ON audit_events
   FOR EACH ROW
