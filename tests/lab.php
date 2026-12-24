@@ -1,0 +1,209 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/../public/api/lab-lib.php';
+function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
+function assertLabError(callable $fn, int $status, string $code, string $m): void {
+    try {
+        $fn();
+    } catch (HogcareLabException $e) {
+        assertTrue($e->status === $status && $e->errorCode === $code,
+            "$m (got {$e->status}/{$e->errorCode}: {$e->getMessage()})");
+        return;
+    }
+    assertTrue(false, "$m (no exception)");
+}
+
+// Rechte-Matrix (#19/#30): Labor nur pending+result, kein manage/submit,
+// kein finder.view; Paeppler nur submit; Personal manage.
+assertTrue(hogcare_lab_capabilities(['labor']) === ['manage' => false, 'labor' => true, 'submit' => false], 'labor caps');
+assertTrue(hogcare_lab_capabilities(['stationspersonal'])['manage'], 'personal manage');
+assertTrue(hogcare_lab_capabilities(['innenpaeppler']) === ['manage' => false, 'labor' => false, 'submit' => true], 'innen submit');
+assertTrue(hogcare_lab_capabilities(['tierarzt']) === ['manage' => false, 'labor' => false, 'submit' => false], 'tierarzt none');
+// Bekannte Luecke (Welle-0-Integration): Stationsleitung ohne samples.*.
+assertTrue(!hogcare_lab_capabilities(['stationsleitung'])['manage'], 'leitung noch ohne samples.manage (Integration)');
+assertTrue(hogcare_lab_capabilities(['admin'])['manage'], 'admin manage via *');
+// Union: Labor+Personal sieht alles ueber Personal, DTO bleibt finderfrei.
+assertTrue(hogcare_lab_capabilities(['labor', 'stationspersonal'])['manage'], 'union labor+personal manage');
+assertTrue(!hogcare_role_can('labor', 'finder.view'), 'labor nie finder.view');
+assertTrue(hogcare_lab_visible_until('2026-12-24 10:00:00') === '2027-01-07 10:00:00', '14 tage fenster');
+
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "lab tests ok (sqlite skipped)\n"; exit(0); }
+$db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+$db->exec('PRAGMA foreign_keys = ON');
+$db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
+$db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE (tenant_id, id))');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1, UNIQUE (tenant_id, id))');
+$db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
+  intake_at TEXT, case_number TEXT, sex TEXT, age_class TEXT, UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, station_id) REFERENCES stations(tenant_id, id))");
+// Finder-Tabelle existiert, darf aber nie im Labor-DTO auftauchen.
+$db->exec('CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER PRIMARY KEY, finder_name TEXT, find_location TEXT, finder_contact TEXT, delivered_by TEXT)');
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+// Spiegel der Migration 016 (SQLite-Dialekt, gleiche Constraints).
+$db->exec("CREATE TABLE case_samples (
+  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, case_id INTEGER NOT NULL,
+  target_kind TEXT NOT NULL, sample_type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'erstellt',
+  label_code TEXT NOT NULL, collected_at TEXT NULL,
+  submitted_by_membership_id INTEGER NOT NULL, received_by_membership_id INTEGER NULL, received_at TEXT NULL,
+  finding_by_membership_id INTEGER NULL, finding_at TEXT NULL, finding_text TEXT NULL, recommendation_text TEXT NULL,
+  rejected_by_membership_id INTEGER NULL, rejected_at TEXT NULL, rejection_reason TEXT NULL,
+  lab_visible_until TEXT NULL, idempotency_key TEXT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (tenant_id, id), UNIQUE (tenant_id, label_code), UNIQUE (tenant_id, idempotency_key),
+  FOREIGN KEY (tenant_id, case_id) REFERENCES cases(tenant_id, id),
+  FOREIGN KEY (tenant_id, submitted_by_membership_id) REFERENCES tenant_memberships(tenant_id, id),
+  CHECK (target_kind IN ('station','labor')),
+  CHECK (sample_type IN ('urin','kot','haut','blut','parasiten','sonstige')),
+  CHECK (status IN ('erstellt','angenommen','befundet','abgelehnt','storniert'))
+)");
+// Demo e.V. (1): Personal 11, Labor 12, Innen 13, Tierarzt 14, Labor+Personal 15.
+// Anderer e.V. (2): Personal 21. Nur fiktive Daten.
+$db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer-ev','Anderer e.V.')");
+$db->exec("INSERT INTO users VALUES (1,'p@example.invalid','Demo Personal',1),(2,'l@example.invalid','Demo Labor',1),
+  (3,'i@example.invalid','Demo Innen',1),(4,'t@example.invalid','Demo Tierarzt',1),
+  (5,'lp@example.invalid','Demo Labor Personal',1),(6,'f@example.invalid','Fremd Personal',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (11,1,1,'member',1),(12,1,2,'member',1),(13,1,3,'member',1),
+  (14,1,4,'member',1),(15,1,5,'member',1),(21,2,6,'member',1)");
+$db->exec("INSERT INTO stations VALUES (1,1,'demo','Demo-Station','DEMO',1),(2,2,'fremd','Fremd-Station','FREMD',1)");
+$db->exec("INSERT INTO cases VALUES (101,1,1,'2026-12-20 09:00:00','2026-DEMO-0001','weiblich','adult'),
+  (201,2,2,'2026-12-20 09:00:00','2026-FREMD-0001',NULL,NULL)");
+$db->exec("INSERT INTO case_finder_details VALUES (1,101,'Geheim Finder','Geheim Ort','geheim@example.invalid','Geheim Ueberbringer')");
+$personal = ['userId' => 1, 'membershipId' => 11, 'roles' => ['stationspersonal']];
+$labor = ['userId' => 2, 'membershipId' => 12, 'roles' => ['labor']];
+$innen = ['userId' => 3, 'membershipId' => 13, 'roles' => ['innenpaeppler']];
+$tierarzt = ['userId' => 4, 'membershipId' => 14, 'roles' => ['tierarzt']];
+$laborPersonal = ['userId' => 5, 'membershipId' => 15, 'roles' => ['labor', 'stationspersonal']];
+$fremd = ['userId' => 6, 'membershipId' => 21, 'roles' => ['stationspersonal']];
+$now = '2026-12-24 10:00:00';
+
+// Anlegen Ziel Labor + Ziel Station, Label je Fall fortlaufend.
+$created = hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 101, 'targetKind' => 'labor', 'sampleType' => 'kot',
+    'collectedAt' => '2026-12-24T08:30', 'idempotencyKey' => 'lab-test-key-1',
+], $now);
+assertTrue(!$created['replayed'] && $created['sample']['labelCode'] === '2026-DEMO-0001-KOT-01', 'label labor probe');
+assertTrue($created['sample']['status'] === 'erstellt' && $created['sample']['canReceive'], 'erstellt canReceive');
+$stationProbe = hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 101, 'targetKind' => 'station', 'sampleType' => 'urin',
+    'collectedAt' => null, 'idempotencyKey' => 'lab-test-key-2',
+], $now)['sample'];
+assertTrue($stationProbe['labelCode'] === '2026-DEMO-0001-URIN-02', 'label station probe seq');
+// Idempotency: Replay identisch, abweichend 409, kein zweiter Datensatz.
+$replay = hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 101, 'targetKind' => 'labor', 'sampleType' => 'kot',
+    'collectedAt' => '2026-12-24T08:30', 'idempotencyKey' => 'lab-test-key-1',
+], $now);
+assertTrue($replay['replayed'] && $replay['sample']['id'] === $created['sample']['id'], 'idempotency replay');
+assertLabError(fn() => hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 101, 'targetKind' => 'station', 'sampleType' => 'kot',
+    'collectedAt' => '2026-12-24T08:30', 'idempotencyKey' => 'lab-test-key-1',
+], $now), 409, 'idempotency_conflict', 'idempotency abweichend 409');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_samples')->fetchColumn() === 2, 'kein duplikat');
+// Validierung + Rechte beim Anlegen.
+assertLabError(fn() => hogcare_lab_create($db, 1, $labor, [
+    'caseId' => 101, 'targetKind' => 'labor', 'sampleType' => 'kot', 'idempotencyKey' => 'lab-test-key-3',
+], $now), 403, 'samples_forbidden', 'labor legt nie an');
+assertLabError(fn() => hogcare_lab_create($db, 1, $innen, [
+    'caseId' => 101, 'targetKind' => 'station', 'sampleType' => 'kot', 'idempotencyKey' => 'lab-test-key-4',
+], $now), 403, 'samples_forbidden', 'paeppler create erst mit zuweisung');
+assertLabError(fn() => hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 201, 'targetKind' => 'labor', 'sampleType' => 'kot', 'idempotencyKey' => 'lab-test-key-5',
+], $now), 404, 'case_not_found', 'fremder fall 404');
+assertLabError(fn() => hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 101, 'targetKind' => 'labor', 'sampleType' => 'kot',
+    'collectedAt' => '2026-12-25T08:30', 'idempotencyKey' => 'lab-test-key-6',
+], $now), 422, 'collected_invalid', 'entnahme zukunft 422');
+
+// Labor-Sicht: nur Ziel Labor, DTO ohne Finder/Personen (strukturell).
+$laborList = hogcare_lab_list($db, 1, $labor, $now);
+assertTrue(count($laborList) === 1 && $laborList[0]['targetKind'] === 'labor', 'labor nur labor-proben');
+$dtoJson = json_encode($laborList[0]);
+foreach (['Geheim', 'finder', 'findLocation', 'Demo Personal', 'submittedBy'] as $needle) {
+    assertTrue(!str_contains($dtoJson, $needle), "labor dto ohne $needle");
+}
+assertTrue(count(hogcare_lab_list($db, 1, $personal, $now)) === 2, 'personal alle proben');
+assertTrue(count(hogcare_lab_list($db, 1, $laborPersonal, $now)) === 2, 'union labor+personal alle');
+assertTrue(hogcare_lab_list($db, 1, $innen, $now) === [], 'innen ohne eigene proben leer');
+assertLabError(fn() => hogcare_lab_list($db, 1, $tierarzt, $now), 403, 'samples_forbidden', 'tierarzt keine proben');
+assertTrue(hogcare_lab_list($db, 2, $fremd, $now) === [], 'fremder verein leer');
+
+// Annahme: Labor nur eigene Ziel-Probe, Stationsprobe fuer Labor 404.
+$sampleId = $created['sample']['id'];
+assertLabError(fn() => hogcare_lab_receive($db, 1, $labor, $stationProbe['id'], $now),
+    404, 'sample_not_found', 'labor stationsprobe 404');
+assertLabError(fn() => hogcare_lab_finding($db, 1, $labor, $sampleId, ['finding' => 'x'], $now),
+    409, 'sample_status_conflict', 'befund vor annahme 409');
+$received = hogcare_lab_receive($db, 1, $labor, $sampleId, $now);
+assertTrue($received['status'] === 'angenommen' && $received['canFinding'] && !$received['canCancel'], 'labor annahme');
+assertLabError(fn() => hogcare_lab_receive($db, 1, $labor, $sampleId, $now),
+    409, 'sample_status_conflict', 'doppelte annahme 409');
+assertLabError(fn() => hogcare_lab_cancel($db, 1, $labor, $sampleId, $now),
+    403, 'samples_forbidden', 'labor kein storno');
+
+// Befund + Empfehlung, danach 14 Tage lesend, kein Ueberschreiben/Storno.
+$found = hogcare_lab_finding($db, 1, $labor, $sampleId, [
+    'finding' => 'Parasiten nachgewiesen (fiktiv).', 'recommendation' => 'Erneute Kotprobe in 7 Tagen.',
+], '2026-12-24 12:00:00');
+assertTrue($found['status'] === 'befundet' && $found['labVisibleUntil'] === '2027-01-07T12:00:00', 'befund fenster');
+assertTrue(!$found['canFinding'] && !$found['canReceive'], 'befundet nur lesend');
+assertLabError(fn() => hogcare_lab_finding($db, 1, $labor, $sampleId, ['finding' => 'neu'], $now),
+    409, 'sample_status_conflict', 'befund nicht ueberschreibbar');
+assertLabError(fn() => hogcare_lab_cancel($db, 1, $personal, $sampleId, $now),
+    409, 'sample_status_conflict', 'befundet kein storno');
+assertTrue(count(hogcare_lab_list($db, 1, $labor, '2027-01-07 11:59:59')) === 1, 'labor liest im fenster');
+assertTrue(hogcare_lab_list($db, 1, $labor, '2027-01-07 12:00:00') === [], 'labor fenster ende exklusiv');
+assertTrue(hogcare_lab_list($db, 1, $labor, '2027-01-08 12:00:00') === [], 'labor nach 14 tagen kein zugriff');
+assertTrue(count(hogcare_lab_list($db, 1, $personal, '2027-01-08 12:00:00')) === 2, 'personal sieht weiter alles');
+
+// Ablehnung ungenuegender Probe (Ziel Labor), Grund Pflicht, Fenster lesend.
+$probe2 = hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 101, 'targetKind' => 'labor', 'sampleType' => 'blut', 'idempotencyKey' => 'lab-test-key-7',
+], $now)['sample'];
+hogcare_lab_receive($db, 1, $labor, $probe2['id'], $now);
+assertLabError(fn() => hogcare_lab_reject($db, 1, $labor, $probe2['id'], ['reason' => ''], $now),
+    422, 'reason_invalid', 'ablehnung ohne grund 422');
+$rejected = hogcare_lab_reject($db, 1, $labor, $probe2['id'], ['reason' => 'Probe ausgelaufen (fiktiv).'], $now);
+assertTrue($rejected['status'] === 'abgelehnt' && $rejected['labVisibleUntil'] === '2027-01-07T10:00:00', 'abgelehnt fenster');
+
+// Ziel Station: Annahme+Befund durch Personal, Labor sieht sie nie.
+hogcare_lab_receive($db, 1, $personal, $stationProbe['id'], $now);
+$stationFound = hogcare_lab_finding($db, 1, $personal, $stationProbe['id'], ['finding' => 'Unauffaellig (fiktiv).'], $now);
+assertTrue($stationFound['status'] === 'befundet' && $stationFound['labVisibleUntil'] === null, 'station befund ohne laborfenster');
+foreach (hogcare_lab_list($db, 1, $labor, $now) as $row) {
+    assertTrue($row['targetKind'] === 'labor', 'labor nie stationsprobe');
+}
+
+// Storno durch Personal; Cross-Tenant-Aktion 404.
+$probe3 = hogcare_lab_create($db, 1, $personal, [
+    'caseId' => 101, 'targetKind' => 'labor', 'sampleType' => 'haut', 'idempotencyKey' => 'lab-test-key-8',
+], $now)['sample'];
+assertLabError(fn() => hogcare_lab_cancel($db, 2, $fremd, $probe3['id'], $now),
+    404, 'sample_not_found', 'cross-tenant storno 404');
+$cancelled = hogcare_lab_cancel($db, 1, $personal, $probe3['id'], $now);
+assertTrue($cancelled['status'] === 'storniert', 'storno personal');
+assertTrue(!in_array($probe3['id'], array_column(hogcare_lab_list($db, 1, $labor, $now), 'id'), true),
+    'storniert fuer labor unsichtbar');
+
+// Audit ohne Freitext/PII.
+$audit = $db->query('SELECT action, metadata FROM audit_events ORDER BY id')->fetchAll();
+$actions = array_column($audit, 'action');
+foreach (['sample.created', 'sample.received', 'sample.finding', 'sample.rejected', 'sample.cancelled'] as $action) {
+    assertTrue(in_array($action, $actions, true), "audit $action");
+}
+$auditJson = json_encode($audit);
+foreach (['Geheim', 'Parasiten nachgewiesen', 'ausgelaufen'] as $needle) {
+    assertTrue(!str_contains($auditJson, $needle), "audit ohne $needle");
+}
+
+// Migration 016: reservierte Nummer, finderfrei, Fenster-CHECK.
+$m016 = file_get_contents(__DIR__ . '/../database/migrations/016_lab_samples.sql');
+assertTrue(str_contains($m016, 'CREATE TABLE IF NOT EXISTS case_samples'), '016 idempotent');
+assertTrue(!str_contains($m016, 'finder_name') && !str_contains($m016, 'REFERENCES case_finder_details'), '016 ohne finder');
+assertTrue(str_contains($m016, 'chk_sample_lab_window') && str_contains($m016, "'abgelehnt'"), '016 fenster+ablehnung');
+// Labor-Lib liest Finder-Tabelle strukturell nie.
+$lib = file_get_contents(__DIR__ . '/../public/api/lab-lib.php');
+assertTrue(!preg_match('/FROM\s+case_finder_details|JOIN\s+case_finder_details/i', $lib), 'lib ohne finder-query');
+
+echo "lab tests ok\n";

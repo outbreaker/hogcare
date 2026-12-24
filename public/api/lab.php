@@ -1,0 +1,97 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/lab-lib.php';
+
+/**
+ * Labor/Proben (Issues #19, #30).
+ * GET  ?tenantId=            sichtbare Proben (finderfreies DTO)
+ * POST {action:create, tenantId, caseId, targetKind, sampleType,
+ *       collectedAt?, idempotencyKey}
+ * POST {action:receive|finding|reject|cancel, tenantId, sampleId, ...}
+ * Integration (Welle 0): api/lab.php + api/lab-lib.php in die
+ * Deploy-Allowlisten (scripts/check-*.sh) aufnehmen und
+ * samples.manage fuer Stationsleitung in permissions-lib.php
+ * ergaenzen; diese Datei aendert Shared-Dateien bewusst nicht.
+ */
+$method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
+if (!in_array($method, ['GET', 'POST'], true)) {
+    header('Allow: GET, POST');
+    hogcare_respond(['error' => 'Methode nicht erlaubt.'], 405);
+}
+
+$db = hogcare_db();
+$session = hogcare_require_auth($db);
+$userId = (int)$session['user']['id'];
+
+$data = [];
+if ($method === 'GET') {
+    $tenantId = filter_input(INPUT_GET, 'tenantId', FILTER_VALIDATE_INT);
+} else {
+    hogcare_require_json_request();
+    hogcare_require_csrf($session);
+    $data = hogcare_request_data();
+    $tenantId = $data['tenantId'] ?? null;
+}
+if (!is_int($tenantId) || $tenantId < 1) {
+    hogcare_respond(['error' => 'Bitte einen Verein auswählen.', 'code' => 'tenant_invalid'], 422);
+}
+
+// Mitgliedschaft entscheidet zwischen 404 (kein Mitglied / fremder
+// Verein) und 403 (Mitglied ohne Proben-Rechte, z. B. nur Tierarzt).
+$stmt = $db->prepare(
+    'SELECT m.id FROM tenant_memberships m
+     JOIN users u ON u.id = m.user_id
+     WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+);
+$stmt->execute([$userId, $tenantId]);
+$membership = $stmt->fetch();
+if (!$membership) {
+    hogcare_respond(['error' => 'Verein nicht gefunden.', 'code' => 'tenant_not_found'], 404);
+}
+$actor = [
+    'userId' => $userId,
+    'membershipId' => (int)$membership['id'],
+    'roles' => hogcare_membership_roles($db, (int)$membership['id']),
+];
+
+try {
+    if ($method === 'GET') {
+        hogcare_respond([
+            'samples' => hogcare_lab_list($db, $tenantId, $actor),
+            'targets' => array_map(
+                static fn(string $k, string $l): array => ['key' => $k, 'label' => $l],
+                array_keys(HOGCARE_LAB_TARGETS), array_values(HOGCARE_LAB_TARGETS)
+            ),
+            'sampleTypes' => array_map(
+                static fn(string $k, string $l): array => ['key' => $k, 'label' => $l],
+                array_keys(HOGCARE_LAB_TYPES), array_values(HOGCARE_LAB_TYPES)
+            ),
+        ]);
+    }
+    $action = $data['action'] ?? null;
+    if ($action === 'create') {
+        $result = hogcare_lab_create($db, $tenantId, $actor, $data);
+        hogcare_respond(
+            ['sample' => $result['sample'], 'replayed' => $result['replayed']],
+            $result['replayed'] ? 200 : 201
+        );
+    }
+    $sampleId = $data['sampleId'] ?? null;
+    if (!is_int($sampleId) || $sampleId < 1) {
+        hogcare_respond(['error' => 'Probe nicht gefunden.', 'code' => 'sample_not_found'], 404);
+    }
+    $sample = match ($action) {
+        'receive' => hogcare_lab_receive($db, $tenantId, $actor, $sampleId),
+        'finding' => hogcare_lab_finding($db, $tenantId, $actor, $sampleId, $data),
+        'reject' => hogcare_lab_reject($db, $tenantId, $actor, $sampleId, $data),
+        'cancel' => hogcare_lab_cancel($db, $tenantId, $actor, $sampleId),
+        default => hogcare_respond(['error' => 'Ungültige Aktion.', 'code' => 'action_invalid'], 422),
+    };
+    hogcare_respond(['sample' => $sample]);
+} catch (HogcareLabException $e) {
+    hogcare_respond(['error' => $e->getMessage(), 'code' => $e->errorCode], $e->status);
+} catch (PDOException $e) {
+    error_log('hogcare lab failed: ' . $e->getCode());
+    hogcare_respond(['error' => 'Die Probe konnte nicht gespeichert werden. Bitte erneut versuchen.'], 500);
+}

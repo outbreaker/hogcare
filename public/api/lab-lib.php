@@ -1,0 +1,443 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/permissions-lib.php';
+
+/**
+ * Labor/Proben (Issues #19, #30), Strang C.
+ *
+ * Defaults (2026-12-24): Finder-Daten fuer Labor nie; Rollen-Union,
+ * aber Fallzugriff an Zuweisung gebunden; Labor nur ausstehende
+ * Proben; nach Befund/Ablehnung 14 Tage lesend, danach kein
+ * Laborzugriff. Keine Medikamenten-/Dosierungsangaben.
+ *
+ * Struktureller Datenschutz: Diese Datei liest case_finder_details
+ * nie und joint keine Personennamen. Das DTO ist fuer alle Rollen
+ * identisch finderfrei; Zusatzrollen erweitern nur, welche Proben
+ * sichtbar sind, nie die Felder.
+ *
+ * Rechte aus der Matrix (permissions-lib.php):
+ * - samples.manage (Stationspersonal, Admin ueber '*'): alle Proben
+ *   des Vereins, anlegen, Annahme/Befund auch fuer Ziel Station,
+ *   Storno. ANNAHME/Integration (Welle 0): Stationsleitung hat noch
+ *   kein samples.manage; das gehoert in die Matrix (Shared-Datei),
+ *   nicht als Hardcode hierher. Bis dahin Leitung+Personal-Union.
+ * - samples.view_pending + samples.result (Labor): nur Ziel Labor,
+ *   erstellt/angenommen schreibend (Annahme/Befund/Ablehnung),
+ *   befundet/abgelehnt bis lab_visible_until nur lesend.
+ * - samples.submit (Innen-/Aussenpaeppler): nur selbst eingereichte
+ *   Proben lesend. Anlegen erst, wenn die Zuweisungstabelle aus
+ *   Strang A (#18) existiert und die Zuweisungsgrenze hier geprueft
+ *   werden kann; bis dahin 403 statt Fallzugriff ohne Zuweisung.
+ * Fremder Verein/Fall/Probe und fuer die Rolle unsichtbare Probe:
+ * 404 (Existenz nicht verraten). Sichtbar, aber Aktion verboten: 403.
+ */
+
+const HOGCARE_LAB_TARGETS = ['station' => 'Station', 'labor' => 'Labor'];
+const HOGCARE_LAB_TYPES = [
+    'urin' => 'Urin', 'kot' => 'Kot', 'haut' => 'Haut',
+    'blut' => 'Blut', 'parasiten' => 'Parasiten', 'sonstige' => 'Sonstige',
+];
+const HOGCARE_LAB_STATUS = [
+    'erstellt' => 'Erstellt', 'angenommen' => 'Angenommen',
+    'befundet' => 'Befundet', 'abgelehnt' => 'Abgelehnt',
+    'storniert' => 'Storniert',
+];
+const HOGCARE_LAB_READ_DAYS = 14;
+
+final class HogcareLabException extends RuntimeException {
+    public function __construct(string $message, public int $status, public string $errorCode) {
+        parent::__construct($message);
+    }
+}
+
+function hogcare_lab_now(?string $now = null): string {
+    if ($now !== null) { return $now; }
+    return (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
+        ->format('Y-m-d H:i:s');
+}
+
+/** Lesefenster-Ende: gleiche Uhr/Zeitzone wie finding_at (Wandzeit). */
+function hogcare_lab_visible_until(string $terminalAt): string {
+    return (new DateTimeImmutable($terminalAt, new DateTimeZone('Europe/Berlin')))
+        ->modify('+' . HOGCARE_LAB_READ_DAYS . ' days')
+        ->format('Y-m-d H:i:s');
+}
+
+/** @return array{manage:bool,labor:bool,submit:bool} */
+function hogcare_lab_capabilities(array $roles): array {
+    $permissions = hogcare_permissions_for_roles($roles);
+    $has = static fn(string $p): bool =>
+        in_array('*', $permissions, true) || in_array($p, $permissions, true);
+    return [
+        'manage' => $has('samples.manage'),
+        'labor' => $has('samples.view_pending') && $has('samples.result'),
+        'submit' => $has('samples.submit'),
+    ];
+}
+
+function hogcare_lab_any_capability(array $caps): bool {
+    return $caps['manage'] || $caps['labor'] || $caps['submit'];
+}
+
+/** Labor-Sicht auf eine Zeile: ausstehend oder im 14-Tage-Fenster. */
+function hogcare_lab_row_visible_to_lab(array $row, string $now): bool {
+    if (($row['target_kind'] ?? null) !== 'labor') { return false; }
+    $status = (string)($row['status'] ?? '');
+    if ($status === 'erstellt' || $status === 'angenommen') { return true; }
+    if (($status === 'befundet' || $status === 'abgelehnt')
+        && !empty($row['lab_visible_until'])) {
+        return (string)$row['lab_visible_until'] > $now;
+    }
+    return false;
+}
+
+function hogcare_lab_row_visible(array $row, array $caps, int $membershipId, string $now): bool {
+    if ($caps['manage']) { return true; }
+    if ($caps['labor'] && hogcare_lab_row_visible_to_lab($row, $now)) { return true; }
+    if ($caps['submit'] && (int)($row['submitted_by_membership_id'] ?? 0) === $membershipId) {
+        return true;
+    }
+    return false;
+}
+
+/** Darf der Akteur Annahme/Befund/Ablehnung fuer diese Probe ausfuehren? */
+function hogcare_lab_can_process(array $row, array $caps): bool {
+    if ($caps['manage']) { return true; }
+    return $caps['labor'] && ($row['target_kind'] ?? null) === 'labor';
+}
+
+/**
+ * Finderfreies DTO. Bewusst keine Namen/IDs von Personen und keine
+ * Finder-/Fundort-Felder, fuer keine Rolle.
+ */
+function hogcare_lab_dto(array $row, array $caps, int $membershipId, string $now): array {
+    $status = (string)$row['status'];
+    $process = hogcare_lab_can_process($row, $caps);
+    $iso = static fn($v): ?string => $v === null ? null : str_replace(' ', 'T', (string)$v);
+    return [
+        'id' => (int)$row['id'],
+        'labelCode' => (string)$row['label_code'],
+        'caseId' => (int)$row['case_id'],
+        'caseNumber' => (string)$row['case_number'],
+        'stationId' => (int)$row['station_id'],
+        'sex' => $row['sex'] !== null ? (string)$row['sex'] : null,
+        'ageClass' => $row['age_class'] !== null ? (string)$row['age_class'] : null,
+        'targetKind' => (string)$row['target_kind'],
+        'targetLabel' => HOGCARE_LAB_TARGETS[(string)$row['target_kind']] ?? (string)$row['target_kind'],
+        'sampleType' => (string)$row['sample_type'],
+        'sampleTypeLabel' => HOGCARE_LAB_TYPES[(string)$row['sample_type']] ?? (string)$row['sample_type'],
+        'status' => $status,
+        'statusLabel' => HOGCARE_LAB_STATUS[$status] ?? $status,
+        'collectedAt' => $iso($row['collected_at']),
+        'createdAt' => $iso($row['created_at']),
+        'receivedAt' => $iso($row['received_at']),
+        'findingAt' => $iso($row['finding_at']),
+        'finding' => $row['finding_text'] !== null ? (string)$row['finding_text'] : null,
+        'recommendation' => $row['recommendation_text'] !== null ? (string)$row['recommendation_text'] : null,
+        'rejectedAt' => $iso($row['rejected_at']),
+        'rejectionReason' => $row['rejection_reason'] !== null ? (string)$row['rejection_reason'] : null,
+        'labVisibleUntil' => $iso($row['lab_visible_until']),
+        'canReceive' => $process && $status === 'erstellt',
+        'canFinding' => $process && $status === 'angenommen',
+        'canReject' => $process && $status === 'angenommen',
+        'canCancel' => $caps['manage'] && in_array($status, ['erstellt', 'angenommen'], true),
+    ];
+}
+
+const HOGCARE_LAB_SELECT =
+    'SELECT s.*, c.case_number, c.station_id, c.sex, c.age_class
+     FROM case_samples s
+     JOIN cases c ON c.tenant_id = s.tenant_id AND c.id = s.case_id';
+
+function hogcare_lab_list(PDO $db, int $tenantId, array $actor, ?string $now = null): array {
+    $now = hogcare_lab_now($now);
+    $caps = hogcare_lab_capabilities($actor['roles']);
+    if (!hogcare_lab_any_capability($caps)) {
+        throw new HogcareLabException('Proben sind für Ihre Rolle nicht verfügbar.', 403, 'samples_forbidden');
+    }
+    $where = ['s.tenant_id = ?'];
+    $params = [$tenantId];
+    if (!$caps['manage']) {
+        $visible = [];
+        if ($caps['labor']) {
+            $visible[] = "(s.target_kind = 'labor' AND (s.status IN ('erstellt', 'angenommen')"
+                . " OR (s.status IN ('befundet', 'abgelehnt') AND s.lab_visible_until > ?)))";
+            $params[] = $now;
+        }
+        if ($caps['submit']) {
+            $visible[] = 's.submitted_by_membership_id = ?';
+            $params[] = (int)$actor['membershipId'];
+        }
+        $where[] = '(' . implode(' OR ', $visible) . ')';
+    }
+    $stmt = $db->prepare(HOGCARE_LAB_SELECT . ' WHERE ' . implode(' AND ', $where)
+        . ' ORDER BY s.created_at DESC, s.id DESC LIMIT 500');
+    $stmt->execute($params);
+    return array_map(
+        static fn(array $row): array => hogcare_lab_dto($row, $caps, (int)$actor['membershipId'], $now),
+        $stmt->fetchAll(PDO::FETCH_ASSOC)
+    );
+}
+
+function hogcare_lab_fetch(PDO $db, int $tenantId, int $sampleId, bool $forUpdate = false): ?array {
+    $lock = $forUpdate && $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    // FOR UPDATE nur auf der Probe: c.* ist Kontext, s-Zeile wird gesperrt.
+    $sql = str_replace('SELECT s.*', 'SELECT s.*', HOGCARE_LAB_SELECT)
+        . ' WHERE s.tenant_id = ? AND s.id = ? LIMIT 1' . ($lock !== '' ? ' FOR UPDATE OF s' : '');
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+        $sql = HOGCARE_LAB_SELECT . ' WHERE s.tenant_id = ? AND s.id = ? LIMIT 1';
+    }
+    $stmt = $db->prepare($sql);
+    $stmt->execute([$tenantId, $sampleId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+/** Sichtbare Probe oder 404; Rechte fuer die Aktion prueft der Aufrufer. */
+function hogcare_lab_visible_or_404(PDO $db, int $tenantId, int $sampleId, array $actor, string $now, bool $forUpdate = false): array {
+    $row = hogcare_lab_fetch($db, $tenantId, $sampleId, $forUpdate);
+    $caps = hogcare_lab_capabilities($actor['roles']);
+    if ($row === null || !hogcare_lab_row_visible($row, $caps, (int)$actor['membershipId'], $now)) {
+        throw new HogcareLabException('Probe nicht gefunden.', 404, 'sample_not_found');
+    }
+    return $row;
+}
+
+function hogcare_lab_validate_create(array $data, string $now): array {
+    $caseId = $data['caseId'] ?? null;
+    if (!is_int($caseId) || $caseId < 1) {
+        throw new HogcareLabException('Bitte einen Fall auswählen.', 422, 'case_invalid');
+    }
+    $target = $data['targetKind'] ?? null;
+    if (!is_string($target) || !isset(HOGCARE_LAB_TARGETS[$target])) {
+        throw new HogcareLabException('Bitte ein Ziel auswählen: Station oder Labor.', 422, 'target_invalid');
+    }
+    $type = $data['sampleType'] ?? null;
+    if (!is_string($type) || !isset(HOGCARE_LAB_TYPES[$type])) {
+        throw new HogcareLabException('Bitte eine Probenart auswählen.', 422, 'sample_type_invalid');
+    }
+    $collected = $data['collectedAt'] ?? null;
+    if ($collected === null || $collected === '') {
+        $collected = null;
+    } elseif (!is_string($collected)
+        || !preg_match('/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/', trim($collected), $m)
+        || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])
+        || (int)$m[4] > 23 || (int)$m[5] > 59 || (int)($m[6] ?? 0) > 59) {
+        throw new HogcareLabException('Entnahmezeit ist ungültig.', 422, 'collected_invalid');
+    } else {
+        $collected = sprintf('%s-%s-%s %s:%s:%02d', $m[1], $m[2], $m[3], $m[4], $m[5], (int)($m[6] ?? 0));
+        if ($collected > $now) {
+            throw new HogcareLabException('Entnahmezeit darf nicht in der Zukunft liegen.', 422, 'collected_invalid');
+        }
+    }
+    $key = $data['idempotencyKey'] ?? null;
+    if (!is_string($key) || !preg_match('/^[A-Za-z0-9_-]{8,128}$/', $key)) {
+        throw new HogcareLabException('Die Anfrage ist ungültig. Bitte laden Sie die Seite neu.', 422, 'idempotency_invalid');
+    }
+    return ['caseId' => $caseId, 'targetKind' => $target, 'sampleType' => $type,
+        'collectedAt' => $collected, 'idempotencyKey' => $key];
+}
+
+function hogcare_lab_replay_matches(array $row, array $values): bool {
+    $collected = $row['collected_at'] === null ? null : (string)$row['collected_at'];
+    return (int)$row['case_id'] === $values['caseId']
+        && (string)$row['target_kind'] === $values['targetKind']
+        && (string)$row['sample_type'] === $values['sampleType']
+        && $collected === $values['collectedAt'];
+}
+
+function hogcare_lab_audit(PDO $db, int $tenantId, array $actor, string $action, array $row): void {
+    // Nur Codes/IDs, kein Freitext, keine Personendaten.
+    hogcare_audit_log($db, $tenantId, (int)$actor['userId'], $action, 'case_sample', (int)$row['id'], [
+        'type' => (string)$row['sample_type'],
+        'kind' => (string)$row['target_kind'],
+        'status' => (string)$row['status'],
+        'case_id' => (int)$row['case_id'],
+    ]);
+}
+
+/**
+ * Probe anlegen. Nur samples.manage/Admin; Paeppler-Create folgt mit
+ * der Zuweisungsgrenze aus Strang A (#18), Labor legt nie an.
+ * @return array{sample: array, replayed: bool}
+ */
+function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?string $now = null): array {
+    $now = hogcare_lab_now($now);
+    $caps = hogcare_lab_capabilities($actor['roles']);
+    if (!$caps['manage']) {
+        throw new HogcareLabException(
+            $caps['submit']
+                ? 'Proben anlegen ist für Päppler erst mit der Fall-Zuweisung möglich. Bitte geben Sie die Probe an die Station.'
+                : 'Sie dürfen keine Proben anlegen.',
+            403, 'samples_forbidden'
+        );
+    }
+    $values = hogcare_lab_validate_create($data, $now);
+    $findReplay = static function () use ($db, $tenantId, $values): ?array {
+        $stmt = $db->prepare(HOGCARE_LAB_SELECT
+            . ' WHERE s.tenant_id = ? AND s.idempotency_key = ? LIMIT 1');
+        $stmt->execute([$tenantId, $values['idempotencyKey']]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    };
+    $existing = $findReplay();
+    if ($existing !== null) {
+        if (!hogcare_lab_replay_matches($existing, $values)) {
+            throw new HogcareLabException('Diese Probe wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.', 409, 'idempotency_conflict');
+        }
+        return ['sample' => hogcare_lab_dto($existing, $caps, (int)$actor['membershipId'], $now), 'replayed' => true];
+    }
+    $db->beginTransaction();
+    try {
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $db->prepare('SELECT id, case_number FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
+        $stmt->execute([$tenantId, $values['caseId']]);
+        $case = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$case) {
+            throw new HogcareLabException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        // Label-Seq je Fall unter der Case-Sperre: kein Doppel-Label
+        // bei paralleler Anlage (Unique-Key ist das Sicherheitsnetz).
+        $count = $db->prepare('SELECT COUNT(*) FROM case_samples WHERE tenant_id = ? AND case_id = ?');
+        $count->execute([$tenantId, $values['caseId']]);
+        $label = sprintf('%s-%s-%02d', (string)$case['case_number'],
+            strtoupper($values['sampleType']), (int)$count->fetchColumn() + 1);
+        $db->prepare(
+            'INSERT INTO case_samples (tenant_id, case_id, target_kind, sample_type, status,
+                label_code, collected_at, submitted_by_membership_id, idempotency_key)
+             VALUES (?, ?, ?, ?, \'erstellt\', ?, ?, ?, ?)'
+        )->execute([$tenantId, $values['caseId'], $values['targetKind'], $values['sampleType'],
+            $label, $values['collectedAt'], (int)$actor['membershipId'], $values['idempotencyKey']]);
+        $sampleId = (int)$db->lastInsertId();
+        $row = hogcare_lab_fetch($db, $tenantId, $sampleId);
+        hogcare_lab_audit($db, $tenantId, $actor, 'sample.created', $row);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
+        // Paralleler Doppel-Submit: Unique-Key greift, Gewinner ist
+        // die Replay-Antwort (nur bei identischer Payload).
+        $isUnique = $e instanceof PDOException
+            && ((string)$e->getCode() === '23000' || (int)($e->errorInfo[1] ?? 0) === 1062);
+        if ($isUnique) {
+            $existing = $findReplay();
+            if ($existing !== null) {
+                if (!hogcare_lab_replay_matches($existing, $values)) {
+                    throw new HogcareLabException('Diese Probe wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.', 409, 'idempotency_conflict');
+                }
+                return ['sample' => hogcare_lab_dto($existing, $caps, (int)$actor['membershipId'], $now), 'replayed' => true];
+            }
+            throw new HogcareLabException('Die Probe konnte nicht angelegt werden. Bitte erneut versuchen.', 409, 'sample_conflict');
+        }
+        throw $e;
+    }
+    return ['sample' => hogcare_lab_dto($row, $caps, (int)$actor['membershipId'], $now), 'replayed' => false];
+}
+
+/**
+ * Zustandswechsel in einer Transaktion mit Zeilensperre + Audit.
+ * $apply bekommt die gesperrte Zeile und liefert [SQL-SET, Params,
+ * Audit-Aktion]; Statuspruefung dort wirft 409 bei falschem Status.
+ */
+function hogcare_lab_transition(PDO $db, int $tenantId, array $actor, int $sampleId, ?string $now, callable $apply): array {
+    $now = hogcare_lab_now($now);
+    $caps = hogcare_lab_capabilities($actor['roles']);
+    if (!hogcare_lab_any_capability($caps)) {
+        throw new HogcareLabException('Proben sind für Ihre Rolle nicht verfügbar.', 403, 'samples_forbidden');
+    }
+    $db->beginTransaction();
+    try {
+        $row = hogcare_lab_visible_or_404($db, $tenantId, $sampleId, $actor, $now, true);
+        [$set, $params, $action] = $apply($row, $caps, $now);
+        $stmt = $db->prepare("UPDATE case_samples SET $set WHERE tenant_id = ? AND id = ?");
+        $stmt->execute([...$params, $tenantId, $sampleId]);
+        if ($stmt->rowCount() !== 1) {
+            throw new HogcareLabException('Die Probe wurde zwischenzeitlich geändert. Bitte laden Sie die Seite neu.', 409, 'sample_conflict');
+        }
+        $fresh = hogcare_lab_fetch($db, $tenantId, $sampleId);
+        hogcare_lab_audit($db, $tenantId, $actor, $action, $fresh);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+    return hogcare_lab_dto($fresh, $caps, (int)$actor['membershipId'], $now);
+}
+
+function hogcare_lab_require_process(array $row, array $caps): void {
+    if (!hogcare_lab_can_process($row, $caps)) {
+        throw new HogcareLabException('Sie dürfen diese Probe nicht bearbeiten.', 403, 'samples_forbidden');
+    }
+}
+
+function hogcare_lab_require_status(array $row, string $status, string $message): void {
+    if ((string)$row['status'] !== $status) {
+        throw new HogcareLabException($message, 409, 'sample_status_conflict');
+    }
+}
+
+/** Probenannahme durch das Ziel (Labor bzw. Station). */
+function hogcare_lab_receive(PDO $db, int $tenantId, array $actor, int $sampleId, ?string $now = null): array {
+    return hogcare_lab_transition($db, $tenantId, $actor, $sampleId, $now,
+        static function (array $row, array $caps, string $now) use ($actor): array {
+            hogcare_lab_require_process($row, $caps);
+            hogcare_lab_require_status($row, 'erstellt', 'Diese Probe wurde bereits angenommen oder abgeschlossen.');
+            return ['status = \'angenommen\', received_at = ?, received_by_membership_id = ?',
+                [$now, (int)$actor['membershipId']], 'sample.received'];
+        });
+}
+
+/** Befund + optionale Empfehlung (keine Medikamenten-/Dosierungsangaben). */
+function hogcare_lab_finding(PDO $db, int $tenantId, array $actor, int $sampleId, array $data, ?string $now = null): array {
+    $finding = $data['finding'] ?? null;
+    if (!is_string($finding) || trim($finding) === '' || mb_strlen(trim($finding)) > 4000) {
+        throw new HogcareLabException('Bitte einen Befund eintragen (höchstens 4000 Zeichen).', 422, 'finding_invalid');
+    }
+    $recommendation = $data['recommendation'] ?? null;
+    if ($recommendation !== null && (!is_string($recommendation) || mb_strlen(trim($recommendation)) > 2000)) {
+        throw new HogcareLabException('Empfehlung darf höchstens 2000 Zeichen lang sein.', 422, 'recommendation_invalid');
+    }
+    $recommendation = is_string($recommendation) && trim($recommendation) !== '' ? trim($recommendation) : null;
+    return hogcare_lab_transition($db, $tenantId, $actor, $sampleId, $now,
+        static function (array $row, array $caps, string $now) use ($actor, $finding, $recommendation): array {
+            hogcare_lab_require_process($row, $caps);
+            hogcare_lab_require_status($row, 'angenommen', 'Ein Befund ist erst nach der Probenannahme möglich und kann nicht überschrieben werden.');
+            $visibleUntil = $row['target_kind'] === 'labor' ? hogcare_lab_visible_until($now) : null;
+            return ['status = \'befundet\', finding_at = ?, finding_by_membership_id = ?,'
+                . ' finding_text = ?, recommendation_text = ?, lab_visible_until = ?',
+                [$now, (int)$actor['membershipId'], trim($finding), $recommendation, $visibleUntil],
+                'sample.finding'];
+        });
+}
+
+/** Ungenügende Probe ablehnen (Grund Pflicht), danach 14 Tage lesend für Labor. */
+function hogcare_lab_reject(PDO $db, int $tenantId, array $actor, int $sampleId, array $data, ?string $now = null): array {
+    $reason = $data['reason'] ?? null;
+    if (!is_string($reason) || trim($reason) === '' || mb_strlen(trim($reason)) > 1000) {
+        throw new HogcareLabException('Bitte einen Ablehnungsgrund eintragen (höchstens 1000 Zeichen).', 422, 'reason_invalid');
+    }
+    return hogcare_lab_transition($db, $tenantId, $actor, $sampleId, $now,
+        static function (array $row, array $caps, string $now) use ($actor, $reason): array {
+            hogcare_lab_require_process($row, $caps);
+            hogcare_lab_require_status($row, 'angenommen', 'Ablehnen ist erst nach der Probenannahme möglich.');
+            $visibleUntil = $row['target_kind'] === 'labor' ? hogcare_lab_visible_until($now) : null;
+            return ['status = \'abgelehnt\', rejected_at = ?, rejected_by_membership_id = ?,'
+                . ' rejection_reason = ?, lab_visible_until = ?',
+                [$now, (int)$actor['membershipId'], trim($reason), $visibleUntil],
+                'sample.rejected'];
+        });
+}
+
+/** Storno nur durch Stationspersonal/Admin, nie durch Labor. */
+function hogcare_lab_cancel(PDO $db, int $tenantId, array $actor, int $sampleId, ?string $now = null): array {
+    return hogcare_lab_transition($db, $tenantId, $actor, $sampleId, $now,
+        static function (array $row, array $caps, string $now): array {
+            if (!$caps['manage']) {
+                throw new HogcareLabException('Stornieren darf nur das Stationspersonal.', 403, 'samples_forbidden');
+            }
+            if (!in_array((string)$row['status'], ['erstellt', 'angenommen'], true)) {
+                throw new HogcareLabException('Abgeschlossene Proben können nicht storniert werden.', 409, 'sample_status_conflict');
+            }
+            return ['status = \'storniert\'', [], 'sample.cancelled'];
+        });
+}
