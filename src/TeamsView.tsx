@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 type TeamRole = 'leader' | 'deputy' | 'member';
 type Member = { membershipId: number; displayName: string; teamRole: TeamRole };
@@ -22,21 +22,39 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
   const [newName, setNewName] = useState('');
   const [addSelection, setAddSelection] = useState<Record<number, { membershipId: string; teamRole: TeamRole }>>({});
 
-  const load = useCallback(async () => {
+  // Generation guard: TeamsView stays mounted across a Verein switch, so a
+  // late GET/POST response for the previous tenant must never render under
+  // the new one.
+  const generationRef = useRef(0);
+
+  const load = useCallback(async (generation: number) => {
     try {
       const response = await fetch(`api/teams.php?tenantId=${tenantId}`);
       const body = await response.json().catch(() => ({}));
+      if (generation !== generationRef.current) return;
       if (!response.ok) throw new Error(body.error || 'Teams konnten nicht geladen werden.');
       setData(body as TeamsData);
       setError('');
     } catch (e) {
+      if (generation !== generationRef.current) return;
       setError(e instanceof Error ? e.message : 'Teams konnten nicht geladen werden.');
     }
   }, [tenantId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const generation = ++generationRef.current;
+    setData(null);
+    setError('');
+    setBusy(false);
+    setAddSelection({});
+    void load(generation);
+    return () => {
+      if (generationRef.current === generation) generationRef.current += 1;
+    };
+  }, [load]);
 
   async function act(payload: Record<string, unknown>) {
+    const generation = generationRef.current;
     setBusy(true);
     try {
       const response = await fetch('api/teams.php', {
@@ -45,15 +63,18 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
         body: JSON.stringify({ tenantId, ...payload }),
       });
       const body = await response.json().catch(() => ({}));
+      if (generation !== generationRef.current) return false;
       if (!response.ok) throw new Error(body.error || 'Aktion fehlgeschlagen.');
-      if (body.teams) setData(body as TeamsData); else await load();
+      if (body.teams) setData(body as TeamsData); else await load(generation);
+      if (generation !== generationRef.current) return false;
       setError('');
       return true;
     } catch (e) {
+      if (generation !== generationRef.current) return false;
       setError(e instanceof Error ? e.message : 'Aktion fehlgeschlagen.');
       return false;
     } finally {
-      setBusy(false);
+      if (generation === generationRef.current) setBusy(false);
     }
   }
 
