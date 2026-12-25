@@ -146,7 +146,7 @@ if (getenv('GITHUB_ACTIONS') === 'true') {
         // Trigger wiederherstellen, statt audit_events mutierbar zu lassen.
         $migDir = sys_get_temp_dir() . '/hogcare_audit_mig_' . getmypid();
         mkdir($migDir . '/migrations', 0777, true);
-        file_put_contents($migDir . '/migrations/001_audit.sql', "CREATE TABLE IF NOT EXISTS audit_events (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, action VARCHAR(80) NULL) ENGINE=InnoDB;\nCREATE TABLE IF NOT EXISTS case_history_entries (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, note VARCHAR(80) NULL) ENGINE=InnoDB;\nDROP TRIGGER IF EXISTS trg_audit_events_no_update;\nCREATE TRIGGER trg_audit_events_no_update BEFORE UPDATE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';\nDROP TRIGGER IF EXISTS trg_audit_events_no_delete;\nCREATE TRIGGER trg_audit_events_no_delete BEFORE DELETE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';\nDROP TRIGGER IF EXISTS trg_case_history_no_update;\nCREATE TRIGGER trg_case_history_no_update BEFORE UPDATE ON case_history_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_history_entries is append-only';\nDROP TRIGGER IF EXISTS trg_case_history_no_delete;\nCREATE TRIGGER trg_case_history_no_delete BEFORE DELETE ON case_history_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_history_entries is append-only';\n");
+        file_put_contents($migDir . '/migrations/001_audit.sql', "CREATE TABLE IF NOT EXISTS audit_events (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, action VARCHAR(80) NULL) ENGINE=InnoDB;\nCREATE TABLE IF NOT EXISTS case_history_entries (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, note VARCHAR(80) NULL) ENGINE=InnoDB;\nCREATE TABLE IF NOT EXISTS case_clinical_entries (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, note VARCHAR(80) NULL) ENGINE=InnoDB;\nDROP TRIGGER IF EXISTS trg_audit_events_no_update;\nCREATE TRIGGER trg_audit_events_no_update BEFORE UPDATE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';\nDROP TRIGGER IF EXISTS trg_audit_events_no_delete;\nCREATE TRIGGER trg_audit_events_no_delete BEFORE DELETE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only';\nDROP TRIGGER IF EXISTS trg_case_history_no_update;\nCREATE TRIGGER trg_case_history_no_update BEFORE UPDATE ON case_history_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_history_entries is append-only';\nDROP TRIGGER IF EXISTS trg_case_history_no_delete;\nCREATE TRIGGER trg_case_history_no_delete BEFORE DELETE ON case_history_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_history_entries is append-only';\nDROP TRIGGER IF EXISTS trg_case_clinical_no_update;\nCREATE TRIGGER trg_case_clinical_no_update BEFORE UPDATE ON case_clinical_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_clinical_entries is append-only';\nDROP TRIGGER IF EXISTS trg_case_clinical_no_delete;\nCREATE TRIGGER trg_case_clinical_no_delete BEFORE DELETE ON case_clinical_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_clinical_entries is append-only';\n");
         $runMigrate = static function () use ($migDir): int {
             $cmd = 'DB_HOST=127.0.0.1 DB_DATABASE=hogcare_audit_test DB_USER=root DB_PASSWORD=root HOGCARE_AUDIT_RECOVERY_DELAY_MS=10 HOGCARE_MIGRATIONS_DIR=' . escapeshellarg($migDir . '/migrations')
                 . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../database/migrate.php') . ' 2>&1';
@@ -156,10 +156,10 @@ if (getenv('GITHUB_ACTIONS') === 'true') {
             return $code;
         };
         assertTrue($runMigrate() === 0, 'audit recovery setup migration applies');
-        file_put_contents($migDir . '/migrations/002_failing.sql', "LOCK TABLES audit_events WRITE, case_history_entries WRITE;\nDROP TRIGGER IF EXISTS trg_audit_events_no_update;\nDROP TRIGGER IF EXISTS trg_audit_events_no_delete;\nDROP TRIGGER IF EXISTS trg_case_history_no_update;\nDROP TRIGGER IF EXISTS trg_case_history_no_delete;\nSELECT * FROM hogcare_missing_table_xyz;\n");
+        file_put_contents($migDir . '/migrations/002_failing.sql', "LOCK TABLES audit_events WRITE, case_history_entries WRITE, case_clinical_entries WRITE;\nDROP TRIGGER IF EXISTS trg_audit_events_no_update;\nDROP TRIGGER IF EXISTS trg_audit_events_no_delete;\nDROP TRIGGER IF EXISTS trg_case_history_no_update;\nDROP TRIGGER IF EXISTS trg_case_history_no_delete;\nDROP TRIGGER IF EXISTS trg_case_clinical_no_update;\nDROP TRIGGER IF EXISTS trg_case_clinical_no_delete;\nSELECT * FROM hogcare_missing_table_xyz;\n");
         assertTrue($runMigrate() !== 0, 'failing migration exits non-zero');
         $triggers = $my->query("SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() ORDER BY TRIGGER_NAME")->fetchAll(PDO::FETCH_COLUMN);
-        assertTrue($triggers === ['trg_audit_events_no_delete', 'trg_audit_events_no_update', 'trg_case_history_no_delete', 'trg_case_history_no_update'], 'runner restored all append-only triggers after failure: ' . json_encode($triggers));
+        assertTrue($triggers === ['trg_audit_events_no_delete', 'trg_audit_events_no_update', 'trg_case_clinical_no_delete', 'trg_case_clinical_no_update', 'trg_case_history_no_delete', 'trg_case_history_no_update'], 'runner restored all append-only triggers after failure: ' . json_encode($triggers));
         $rejected = false;
         try { $my->exec("UPDATE audit_events SET action = 'x' WHERE id = $aid"); } catch (PDOException) { $rejected = true; }
         assertTrue($rejected, 'audit_events still append-only after failed migration');
@@ -169,6 +169,13 @@ if (getenv('GITHUB_ACTIONS') === 'true') {
             $rejected = false;
             try { $my->exec($mut); } catch (PDOException) { $rejected = true; }
             assertTrue($rejected, "case history still append-only after failed migration: $mut");
+        }
+        $my->exec("INSERT INTO case_clinical_entries (note) VALUES ('Demo')");
+        $clinicalId = (int)$my->lastInsertId();
+        foreach (["UPDATE case_clinical_entries SET note = 'x' WHERE id = $clinicalId", "DELETE FROM case_clinical_entries WHERE id = $clinicalId"] as $mut) {
+            $rejected = false;
+            try { $my->exec($mut); } catch (PDOException) { $rejected = true; }
+            assertTrue($rejected, "case clinical still append-only after failed migration: $mut");
         }
         // Unheilbarer Fall: audit_events ist nur eine View, CREATE
         // TRIGGER scheitert dauerhaft (die echten Trigger haengen an
@@ -181,6 +188,7 @@ if (getenv('GITHUB_ACTIONS') === 'true') {
         $my->exec('CREATE VIEW audit_events AS SELECT * FROM audit_events_bak');
         assertTrue($runMigrate() === 2, 'unrecoverable trigger restore exits 2');
         assertTrue(str_contains((string)($GLOBALS['hogcare_migrate_out'] ?? ''), 'CRITICAL: append-only triggers could not be restored'), 'unrecoverable restore is surfaced loudly: ' . (string)($GLOBALS['hogcare_migrate_out'] ?? ''));
+        assertTrue(str_contains((string)($GLOBALS['hogcare_migrate_out'] ?? ''), 'case_clinical_entries may be mutable') && str_contains((string)($GLOBALS['hogcare_migrate_out'] ?? ''), 'CREATE TRIGGER trg_case_clinical_no_update BEFORE UPDATE ON case_clinical_entries') && str_contains((string)($GLOBALS['hogcare_migrate_out'] ?? ''), 'CREATE TRIGGER trg_case_clinical_no_delete BEFORE DELETE ON case_clinical_entries'), 'CRITICAL remediation includes clinical triggers');
         $my->exec('DROP VIEW audit_events');
         $my->exec('RENAME TABLE audit_events_bak TO audit_events');
         unlink($migDir . '/migrations/003_failing.sql');

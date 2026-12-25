@@ -54,6 +54,12 @@ $migration = (string)file_get_contents(__DIR__ . '/../database/migrations/019_di
 assertClinical(str_contains($migration, 'CREATE TABLE IF NOT EXISTS clinical_list_items'), 'list table exists');
 assertClinical(str_contains($migration, 'CREATE TABLE IF NOT EXISTS case_clinical_entries'), 'clinical table exists');
 assertClinical(str_contains($migration, 'trg_case_clinical_no_update') && str_contains($migration, 'trg_case_clinical_no_delete'), 'append-only triggers exist');
+$runner = (string)file_get_contents(__DIR__ . '/../database/migrate.php');
+assertClinical(str_contains($runner, "'case_clinical_entries' => 'trg_case_clinical'"), 'runner restores clinical triggers after failed migration');
+assertClinical(str_contains($runner, 'case_clinical_entries may be mutable')
+    && str_contains($runner, 'CREATE TRIGGER trg_case_clinical_no_update BEFORE UPDATE ON case_clinical_entries')
+    && str_contains($runner, 'CREATE TRIGGER trg_case_clinical_no_delete BEFORE DELETE ON case_clinical_entries'),
+    'fail-closed remediation names clinical table and both triggers');
 assertClinical(!str_contains($migration, 'Dosierung') && !str_contains($migration, 'Medikament'), 'seed has no medication content');
 
 $endpoint = (string)file_get_contents(__DIR__ . '/../public/api/case-clinical.php');
