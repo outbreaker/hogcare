@@ -69,10 +69,12 @@ if ($currentMembership === null) {
 $visibleCases = [];
 foreach ($tasks as $task) {
     if (!array_key_exists($task['caseId'], $visibleCases)) {
-        $access = hogcare_case_access(
-            $db, $tenantId, $currentMembership['id'], $currentMembership['roles'], $task['caseId']
-        );
-        $visibleCases[$task['caseId']] = hogcare_tasks_case_is_active($access);
+        try {
+            $access = hogcare_medication_access($db, $tenantId, $currentMembership, $task['caseId']);
+            $visibleCases[$task['caseId']] = hogcare_tasks_case_is_active($access);
+        } catch (DomainException) {
+            $visibleCases[$task['caseId']] = false;
+        }
     }
 }
 $tasks = array_values(array_filter(
