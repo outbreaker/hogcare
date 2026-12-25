@@ -257,6 +257,12 @@ $void = $write($staff, $correction)['result']['id'];
 medThrows(fn() => $write($staff, array_replace($correction, ['idempotencyKey'=>'med-correct-0002','eventVersionId'=>$void])), RuntimeException::class, 'stale_version');
 $stop = ['action'=>'stop','idempotencyKey'=>'med-stop-00001','orderId'=>$order,'versionId'=>$order,'reason'=>'Ende'];
 $write($staff, $stop);
+$stoppedState = hogcare_medication_state(hogcare_medication_rows($db, 1, 1),
+    new DateTimeImmutable('@' . $tick), gmdate('Y-m-d\TH:i:s\Z', $now - 3600), gmdate('Y-m-d\TH:i:s\Z', $now + 7200));
+medAssert(array_filter($stoppedState['due'], static fn($due) => $due['orderId'] === $order && $due['eventId'] === null) === [],
+    'stopped order exposes no open due items');
+medAssert(array_filter($stoppedState['due'], static fn($due) => $due['orderId'] === $order && $due['eventId'] !== null) !== [],
+    'stopped order keeps documented due items');
 $fixAfterStop = ['action'=>'correct','idempotencyKey'=>'med-correct-0003','orderId'=>$order,'eventId'=>$nextEventId,'eventVersionId'=>$nextEventId,'kind'=>'void','reason'=>'Fehler'];
 medThrows(fn() => $write($carer, $fixAfterStop), RuntimeException::class, 'forbidden');
 $write($staff, $fixAfterStop);

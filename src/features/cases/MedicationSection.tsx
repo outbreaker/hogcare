@@ -110,7 +110,12 @@ function currentVersion(order: Order, now: number) {
   if (order.history.some(row => row.action === 'stop' && new Date(row.recordedAt).getTime() <= now)) return null;
   const started = order.history.filter(row => row.action !== 'stop' && new Date(row.data.startsAt).getTime() <= now);
   const latest = started.at(-1);
-  return latest && new Date(latest.data.endsAt).getTime() > now ? latest : null;
+  if (!latest) return null;
+  const index = order.history.indexOf(latest);
+  const boundaries = order.history.slice(index + 1).map(row => row.action === 'stop'
+    ? new Date(row.recordedAt).getTime() : new Date(row.data.startsAt).getTime());
+  const effectiveEndsAt = Math.min(new Date(latest.data.endsAt).getTime(), ...boundaries);
+  return effectiveEndsAt > now ? { row: latest, effectiveEndsAt } : null;
 }
 function previewTimes(form: Data, startsOffset: string, endsOffset: string) {
   try {
@@ -289,10 +294,10 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       <ul className="cases-medication-list">{data.orders.map(order => {
         const active = currentVersion(order, Date.now());
         return <li key={order.id}>
-        <strong>{active ? summary(active.data) : order.data.name}</strong> · {active ? 'Aktuell wirksam' : order.stopped ? 'Abgesetzt' : 'Zurzeit nicht wirksam'}
-        {active && <p>Beginn {display(active.data.startsAt)} · Ende {display(active.data.endsAt)}</p>}
+        <strong>{summary(active?.row.data ?? order.data)}</strong> · {active ? 'Aktuell wirksam' : order.stopped ? 'Abgesetzt' : 'Zurzeit nicht wirksam'}
+        {active && <p>Wirksam {display(active.row.data.startsAt)} bis {display(new Date(active.effectiveEndsAt).toISOString())}</p>}
         {active && order.nextDueAt && <p>Nächste Fälligkeit: {display(order.nextDueAt)}</p>}
-        {!order.stopped && active?.id !== order.versionId && <p>Zuletzt angeordnete Version: {summary(order.data)} ·
+        {!order.stopped && active?.row.id !== order.versionId && <p>Zuletzt angeordnete Version: {summary(order.data)} ·
           Beginn {display(order.data.startsAt)} · Ende {display(order.data.endsAt)}</p>}
         <details><summary>Versionsverlauf für {order.data.name}</summary>
           <ul>{order.history.map(row => <li key={row.id}>
@@ -329,8 +334,8 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
         <button type="submit">Zeitraum laden</button>
       </form>
       {data.dueWindow.truncated && <p role="alert">Nicht alle Fälligkeiten geladen. Bitte Zeitraum verkürzen.</p>}
-      {data.due.length === 0 && <p>Keine Fälligkeiten im gewählten Zeitraum.</p>}
-      <ul className="cases-medication-list">{data.due.map(due => {
+      {data.due.filter(due => due.eventId || !data.orders.find(item => item.id === due.orderId)?.stopped).length === 0 && <p>Keine Fälligkeiten im gewählten Zeitraum.</p>}
+      <ul className="cases-medication-list">{data.due.filter(due => due.eventId || !data.orders.find(item => item.id === due.orderId)?.stopped).map(due => {
         const order = data.orders.find(item => item.id === due.orderId);
         const version = order?.history.find(item => item.id === due.versionId);
         const name = version?.data.name ?? 'Medikation';

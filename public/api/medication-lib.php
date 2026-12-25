@@ -223,10 +223,17 @@ function hogcare_medication_state(array $rows, ?DateTimeImmutable $now = null, ?
             }
         }
     }
+    $stoppedOrders = [];
+    foreach ($orders as $order) $stoppedOrders[$order['id']] = $order['stopped'];
     while (!$queue->isEmpty() && count($due) < 500) {
         $item = $queue->extract();
         $dueAt = gmdate('Y-m-d\TH:i:s\Z', $item['at']);
-        $due[] = ['orderId'=>$item['orderId'], 'versionId'=>$item['versionId'], 'dueAt'=>$dueAt, 'eventId'=>$eventIndex[$item['versionId'] . ':' . $dueAt] ?? null];
+        $eventId = $eventIndex[$item['versionId'] . ':' . $dueAt] ?? null;
+        // Abgesetzte Anordnungen erzeugen keine offenen Fälligkeiten mehr;
+        // bereits dokumentierte Gaben bleiben im Verlauf sichtbar.
+        if ($eventId !== null || !($stoppedOrders[$item['orderId']] ?? false)) {
+            $due[] = ['orderId'=>$item['orderId'], 'versionId'=>$item['versionId'], 'dueAt'=>$dueAt, 'eventId'=>$eventId];
+        }
         $item['at'] += $item['interval'];
         if ($item['at'] < $item['limit']) $queue->insert($item, [-$item['at'], -$item['orderId'], -$item['versionId']]);
     }

@@ -45,8 +45,9 @@ try {
   }));
   const open = render();
   assert.match(open, /01:00 MEZ/);
-  assert.match(open, /Testpräparat.*offen/);
-  assert.match(open, /aria-label="Testpräparat, fällig .* dokumentieren"/);
+  assert.doesNotMatch(open, /Testpräparat.*offen/);
+  assert.doesNotMatch(open, /aria-label="Testpräparat, fällig .* dokumentieren"/);
+  assert.match(open, /Testpräparat · 1,2 ml · oral · alle 60 Minuten.*Abgesetzt/);
   assert.match(open, /Storniert/);
   assert.doesNotMatch(open, /aria-label="Testpräparat, .* stornieren"/);
   assert.match(open, /Freigabe erteilen/);
@@ -64,6 +65,7 @@ try {
     history: [{ ...record, data: active }, { ...record, id: 2, action: 'revise', data: future }] }] };
   const scheduled = render('aktiv', futureData);
   assert.match(scheduled, /Aktuell.*Aktuell wirksam/);
+  assert.match(scheduled, /Wirksam .* bis /);
   assert.match(scheduled, /Nächste Fälligkeit:/);
   assert.match(scheduled, /Zuletzt angeordnete Version: Künftig/);
 
