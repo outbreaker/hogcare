@@ -68,4 +68,18 @@ assertTrue(str_contains($m011, 'FOREIGN KEY (tenant_id, place_id)'), '011 purpos
 assertTrue(str_contains($m011, 'CHECK (occupied_count <= capacity)'), '011 no overbooking check');
 assertTrue(str_contains($m011, 'information_schema.STATISTICS'), '011 guarded station unique key');
 assertTrue(!str_contains($m011, 'DROP TABLE') && !str_contains($m011, 'DROP COLUMN'), '011 additive only');
+$m017 = file_get_contents(__DIR__ . '/../database/migrations/017_case_contacts.sql');
+assertTrue(str_contains($m017, 'CREATE TABLE IF NOT EXISTS case_contact_details'), '017 contact table idempotent');
+assertTrue(str_contains($m017, 'information_schema.COLUMNS')
+    && str_contains($m017, 'ADD COLUMN contact_payload_state TINYINT UNSIGNED NOT NULL DEFAULT 0'),
+    '017 guards contact replay state');
+assertTrue(str_contains($m017, 'intake_payload_hash CHAR(64) NULL'),
+    '017 keeps contact replay fingerprint in the contact PII table');
+assertTrue(str_contains($m017, 'PRIMARY KEY (case_id)') && str_contains($m017, 'FOREIGN KEY (tenant_id, case_id)')
+    && str_contains($m017, 'REFERENCES cases(tenant_id, id) ON DELETE CASCADE'), '017 case- and tenant-bound contact');
+foreach (['name', 'street', 'postal_code', 'city', 'phone', 'mobile', 'email', 'relationship', 'note'] as $field) {
+    assertTrue((bool)preg_match('/\\b' . preg_quote($field, '/') . '\\s+(?:VARCHAR\\(\\d+\\)|TEXT) NULL\\b/i', $m017),
+        "017 optional $field");
+}
+assertTrue(!str_contains($m017, 'CREATE TABLE IF NOT EXISTS contacts'), '017 no contact register');
 echo "migration tests ok\n";

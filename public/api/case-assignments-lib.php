@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/cases-lib.php';
 require_once __DIR__ . '/places-lib.php';
+require_once __DIR__ . '/case-contacts-lib.php';
 
 /**
  * Kernpfad Fallzuweisung (Issues #18/#33, Grundlage fuer #23/#24).
@@ -227,6 +228,8 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
                 'contact' => $finder['finder_contact'] === null ? null : (string)$finder['finder_contact'],
                 'deliveredBy' => $finder['delivered_by'] === null ? null : (string)$finder['delivered_by'],
             ];
+            $contact = hogcare_case_contact_get($db, $tenantId, $caseId);
+            if ($contact !== null) { $detail['contactPerson'] = $contact; }
         }
     }
     return $detail;

@@ -1,12 +1,14 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/permissions-lib.php';
+require_once __DIR__ . '/case-contacts-lib.php';
 
 /**
  * Aufnahme eines Falls (Issue #22).
  * Nur Station/Admin legt an (cases.create), Finder-Personendaten liegen
- * getrennt in case_finder_details und werden nur mit finder.view geladen,
- * Labor bekommt sie strukturell nie. Fallnummer Jahr-Stationskuerzel-Seq
+ * getrennt in case_finder_details/case_contact_details und werden nur
+ * mit finder.view geladen, Labor bekommt sie strukturell nie.
+ * Fallnummer Jahr-Stationskuerzel-Seq
  * wird transaktional ueber case_number_counters vergeben (kein MAX()+1).
  */
 
@@ -142,7 +144,7 @@ function hogcare_cases_finder(PDO $db, int $tenantId, int $caseId, array $roles)
     return $row ?: null;
 }
 
-function hogcare_cases_dto(array $case, ?array $finder): array {
+function hogcare_cases_dto(array $case, ?array $finder, ?array $contact = null): array {
     $dto = [
         'id' => (int)$case['id'],
         'caseNumber' => (string)$case['case_number'],
@@ -157,13 +159,14 @@ function hogcare_cases_dto(array $case, ?array $finder): array {
             'deliveredBy' => $finder['delivered_by'] !== null ? (string)$finder['delivered_by'] : null,
         ];
     }
+    if ($contact !== null) { $dto['contactPerson'] = $contact; }
     return $dto;
 }
 
 /**
  * Replay nur bei identischer Anfrage: gespeicherte Werte inkl.
- * Finder-Details gegen die normalisierte Payload vergleichen, sonst
- * wuerde eine Korrektur nach verlorener Antwort still verworfen.
+ * unveraenderlichem Kontakt-Fingerprint gegen die normalisierte Payload
+ * vergleichen, damit spaetere Kontaktbearbeitung Retries nicht veraendert.
  * Interner Vergleich, gibt keine Finder-Daten nach aussen.
  */
 function hogcare_cases_replay_matches(PDO $db, int $tenantId, array $existing, int $stationId, array $values): bool {
@@ -184,11 +187,20 @@ function hogcare_cases_replay_matches(PDO $db, int $tenantId, array $existing, i
     );
     $stmt->execute([$tenantId, (int)$existing['id']]);
     $finder = $stmt->fetch();
-    return $finder !== false
+    $matches = $finder !== false
         && (string)$finder['finder_name'] === (string)$values['finderName']
         && (string)$finder['find_location'] === (string)$values['findLocation']
         && $text($finder['finder_contact']) === $text($values['finderContact'])
         && $text($finder['delivered_by']) === $text($values['deliveredBy']);
+    if (!$matches) { return false; }
+    $expectedContact = $values['contact'] ?? null;
+    $state = (int)($existing['contact_payload_state'] ?? 0);
+    if ($state === 2) { return false; }
+    $expectedHash = hogcare_case_contact_fingerprint($expectedContact);
+    if ($state === 0) { return $expectedHash === null; }
+    $storedHash = hogcare_case_contact_intake_fingerprint($db, $tenantId, (int)$existing['id']);
+    return $state === 1 && $expectedHash !== null
+        && $storedHash !== null && hash_equals($storedHash, $expectedHash);
 }
 
 /** Naechste Seq atomar vergeben; muss in einer Transaktion laufen. */
@@ -215,14 +227,17 @@ function hogcare_cases_allocate_seq(PDO $db, int $tenantId, int $stationId, int 
 }
 
 /**
- * Fall + Finder in einer Transaktion anlegen.
+ * Fall, Finder und optionalen Kontakt in einer Transaktion anlegen.
  * Idempotency-Lookup zuerst: Replay verbraucht keine Seq.
  * @return array{case: array, replayed: bool}
  * @throws DomainException 'station_not_found'
  * @throws RuntimeException 'conflict' | 'idempotency_conflict' (gleicher
  *         Key, aber abweichende Payload/Station: kein Replay, kein Fall)
  */
-function hogcare_cases_create(PDO $db, int $tenantId, int $membershipId, int $stationId, array $values): array {
+function hogcare_cases_create(
+    PDO $db, int $tenantId, int $membershipId, int $stationId, array $values,
+    ?int $actorUserId = null, ?callable $audit = null
+): array {
     $key = $values['idempotencyKey'] ?? null;
     if (is_string($key)) {
         $existing = hogcare_cases_find_by_idempotency($db, $tenantId, $key);
@@ -255,6 +270,25 @@ function hogcare_cases_create(PDO $db, int $tenantId, int $membershipId, int $st
             'INSERT INTO case_finder_details (tenant_id, case_id, finder_name, find_location, finder_contact, delivered_by)
              VALUES (?, ?, ?, ?, ?, ?)'
         )->execute([$tenantId, $caseId, $values['finderName'], $values['findLocation'], $values['finderContact'], $values['deliveredBy']]);
+        $contact = $values['contact'] ?? null;
+        if (is_array($contact) && !hogcare_case_contact_is_empty($contact)) {
+            $db->prepare(
+                'INSERT INTO case_contact_details
+                    (tenant_id, case_id, name, street, postal_code, city, phone, mobile, email, relationship, note,
+                     intake_payload_hash)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([
+                $tenantId, $caseId, $contact['name'], $contact['street'], $contact['postalCode'],
+                $contact['city'], $contact['phone'], $contact['mobile'], $contact['email'],
+                $contact['relationship'], $contact['note'], hogcare_case_contact_fingerprint($contact),
+            ]);
+            $audit ??= function_exists('hogcare_audit_log') ? 'hogcare_audit_log' : null;
+            if ($audit === null) { throw new LogicException('contact_audit_unavailable'); }
+            $audit($db, $tenantId, $actorUserId, 'case.contact.created',
+                'case_contact', $caseId, ['case_id' => $caseId]);
+            $db->prepare('UPDATE cases SET contact_payload_state = 1 WHERE tenant_id = ? AND id = ?')
+                ->execute([$tenantId, $caseId]);
+        }
         $db->commit();
     } catch (Throwable $e) {
         if ($db->inTransaction()) { $db->rollBack(); }

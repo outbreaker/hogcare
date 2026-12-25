@@ -1,0 +1,27 @@
+/* Fall-Kontaktperson (Issue #100): Feature-CSS, Klassen mit cases-Praefix. */
+.cases-contact-summary{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border:1px solid var(--sage);border-radius:12px;padding:14px;background:var(--cream);min-width:0}
+.cases-contact-summary p{margin:.5em 0 0}
+.cases-contact-details{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:3px;overflow-wrap:anywhere}
+.cases-contact-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cases-contact-overlay{position:fixed;inset:0;z-index:50;background:rgba(24,35,24,.48);display:grid;place-items:center;padding:20px}
+.cases-contact-dialog{width:min(700px,100%);max-height:min(88vh,760px);overflow:auto;background:#fff;border:1px solid var(--sage);border-radius:18px;padding:22px;box-shadow:0 20px 60px rgba(24,35,24,.3)}
+.cases-contact-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
+.cases-contact-dialog-head h2{margin:0;font-size:1.25rem}
+.cases-contact-dialog-head p{margin:5px 0 0;color:#5a6b5a}
+.cases-contact-close{flex:none;font-size:1.4rem;line-height:1;padding:5px 12px!important}
+.cases-contact-form{max-width:none}
+.cases-contact-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+.cases-contact-fields>*{min-width:0}
+.cases-contact-fields .wide{grid-column:1/-1}
+.cases-contact-fields input,.cases-contact-fields textarea{width:100%;min-width:0}
+.cases-contact-form textarea{max-width:100%}
+.cases-contact-form .cases-contact-actions{margin-top:4px}
+@media(max-width:640px){
+  .cases-contact-summary{align-items:stretch;flex-direction:column}
+  .cases-contact-summary .cases-contact-actions button{flex:1 1 auto}
+  .cases-contact-overlay{align-items:end;padding:0}
+  .cases-contact-dialog{width:100%;max-height:92dvh;border-radius:18px 18px 0 0;padding:20px 16px calc(18px + env(safe-area-inset-bottom))}
+  .cases-contact-fields{grid-template-columns:1fr}
+  .cases-contact-fields .wide{grid-column:auto}
+  .cases-contact-form .cases-contact-actions{display:grid;grid-template-columns:1fr}
+}

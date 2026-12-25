@@ -40,6 +40,9 @@ $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id I
   closure_note TEXT, release_requested_at TEXT, release_requested_by_membership_id INTEGER,
   UNIQUE(tenant_id, id), UNIQUE(tenant_id, case_number))");
 $db->exec('CREATE TABLE case_finder_details (tenant_id INTEGER NOT NULL, case_id INTEGER PRIMARY KEY, finder_name TEXT NOT NULL, find_location TEXT NOT NULL, finder_contact TEXT, delivered_by TEXT)');
+$db->exec('CREATE TABLE case_contact_details (tenant_id INTEGER NOT NULL, case_id INTEGER PRIMARY KEY,
+  name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT,
+  relationship TEXT, note TEXT)');
 $db->exec("CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
   owner_membership_id INTEGER, created_by_membership_id INTEGER, name TEXT NOT NULL, location_kind TEXT NOT NULL,
   notes TEXT, capacity INTEGER NOT NULL DEFAULT 1, occupied_count INTEGER NOT NULL DEFAULT 0,
@@ -78,6 +81,7 @@ $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year
          (2,1,1,'2026-12-24 11:00:00',2026,2,'2026-DEMO-0002',NULL,2),
          (3,2,2,'2026-12-24 12:00:00',2026,1,'2026-FREMD-0001',NULL,9)");
 $db->exec("INSERT INTO case_finder_details VALUES (1,1,'Demo Finder','Demo-Ort','demo@example.invalid',NULL)");
+$db->exec("INSERT INTO case_contact_details VALUES (1,1,'Demo Kontakt',NULL,NULL,'Demo-Ort',NULL,NULL,NULL,'Finder',NULL)");
 // 1 Stationsbox Kap 1, 2 Innen-Platz von 3, 3 Aussen-Platz von 4, 4 Platz von 3 andere Station, 5 inaktiv
 $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active) VALUES
   (1,1,1,NULL,'Box 1','innen',1,0,1),(2,1,1,3,'Innen zuhause','innen',2,0,1),
@@ -86,7 +90,9 @@ $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,
 
 // Sichtbarkeit vor Zuweisung: Station/Tierarzt/Admin ja, Paeppler/Labor nein, fremd nein.
 assertTrue(hogcare_case_detail($db,1,2,$roles(2),1)['finder']['name'] === 'Demo Finder', 'personal finder');
-assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),1)['finder']), 'tierarzt no finder');
+assertTrue(hogcare_case_detail($db,1,2,$roles(2),1)['contactPerson']['name'] === 'Demo Kontakt', 'personal contact');
+assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),1)['finder'])
+    && !isset(hogcare_case_detail($db,1,7,$roles(7),1)['contactPerson']), 'tierarzt no finder/contact');
 assertTrue(isset(hogcare_case_detail($db,1,8,$roles(8),1)['finder']), 'admin finder via *');
 assertTrue(hogcare_case_detail($db,1,3,$roles(3),1) === null, 'unassigned carer hidden');
 assertTrue(hogcare_case_detail($db,1,5,$roles(5),1) === null, 'labor hidden');
@@ -104,7 +110,8 @@ $result = hogcare_case_assign($db,1,2,$roles(2),2,[
     'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>null,'handoverNote'=>'Demo Uebergabe']);
 $a1 = $result['assignmentId'];
 $detail = hogcare_case_detail($db,1,3,$roles(3),1);
-assertTrue($detail['phase'] === 'innen' && $detail['finder']['name'] === 'Demo Finder', 'assigned carer phase+finder');
+assertTrue($detail['phase'] === 'innen' && $detail['finder']['name'] === 'Demo Finder'
+    && $detail['contactPerson']['name'] === 'Demo Kontakt', 'assigned carer phase+finder/contact');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 1, 'place reserved');
 assertTrue(count(hogcare_case_list($db,1,3,$roles(3))['cases']) === 1, 'carer list own case');
 assertTrue(hogcare_case_detail($db,1,4,$roles(4),1) === null, 'other carer hidden');
