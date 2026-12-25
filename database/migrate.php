@@ -64,6 +64,7 @@ foreach ($files as $file) {
                 'audit_events' => 'trg_audit_events',
                 'case_history_entries' => 'trg_case_history',
                 'case_clinical_entries' => 'trg_case_clinical',
+                'case_medication_records' => 'trg_case_medication',
             ];
             // Returns true only when both append-only triggers are
             // verified present on every existing append-only table
@@ -114,13 +115,15 @@ foreach ($files as $file) {
                 $appendOnlyRecoveryFailed = true;
                 fwrite(STDERR, "CRITICAL: append-only triggers could not be restored after failed migration $version"
                     . ($recoveryError ? " ($recoveryError)" : '')
-                    . ". audit_events, case_history_entries and/or case_clinical_entries may be mutable. Deployment blocked. Restore immediately with: "
+                    . ". audit_events, case_history_entries, case_clinical_entries and/or case_medication_records may be mutable. Deployment blocked. Restore immediately with: "
                     . "CREATE TRIGGER trg_audit_events_no_update BEFORE UPDATE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only'; "
                     . "CREATE TRIGGER trg_audit_events_no_delete BEFORE DELETE ON audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_events is append-only'; "
                     . "CREATE TRIGGER trg_case_history_no_update BEFORE UPDATE ON case_history_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_history_entries is append-only'; "
                     . "CREATE TRIGGER trg_case_history_no_delete BEFORE DELETE ON case_history_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_history_entries is append-only'; "
                     . "CREATE TRIGGER trg_case_clinical_no_update BEFORE UPDATE ON case_clinical_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_clinical_entries is append-only'; "
-                    . "CREATE TRIGGER trg_case_clinical_no_delete BEFORE DELETE ON case_clinical_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_clinical_entries is append-only';\n");
+                    . "CREATE TRIGGER trg_case_clinical_no_delete BEFORE DELETE ON case_clinical_entries FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_clinical_entries is append-only'; "
+                    . "CREATE TRIGGER trg_case_medication_no_update BEFORE UPDATE ON case_medication_records FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_medication_records is append-only'; "
+                    . "CREATE TRIGGER trg_case_medication_no_delete BEFORE DELETE ON case_medication_records FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_medication_records is append-only';\n");
             }
         }
         try { if ($pdo->inTransaction()) { $pdo->rollBack(); } } catch (Throwable) {}

@@ -52,6 +52,16 @@ $m013 = file_get_contents(__DIR__ . '/../database/migrations/013_station_code_ca
 assertTrue(str_contains($m013, 'GENERATED ALWAYS AS (UPPER(code)) STORED') && str_contains($m013, 'UNIQUE KEY uq_station_tenant_code_upper (tenant_id, code_upper)'), '013 case-insensitive code unique');
 assertTrue(str_contains($m013, 'information_schema.COLUMNS') && str_contains($m013, 'information_schema.STATISTICS'), '013 guarded rerunnable');
 $m018 = file_get_contents(__DIR__ . '/../database/migrations/018_shift_calendar.sql');
+$m020 = file_get_contents(__DIR__ . '/../database/migrations/020_medication.sql');
+assertTrue(str_contains($m020, 'CREATE TABLE IF NOT EXISTS case_medication_records')
+    && str_contains($m020, 'FOREIGN KEY (tenant_id, case_id)')
+    && str_contains($m020, 'FOREIGN KEY (tenant_id, author_membership_id)'), '020 tenant-bound and rerunnable');
+assertTrue(str_contains($m020, 'trg_case_medication_no_update') && str_contains($m020, 'trg_case_medication_no_delete')
+    && !str_contains($m020, 'DROP TABLE'), '020 append-only guards');
+$runner = file_get_contents(__DIR__ . '/../database/migrate.php');
+assertTrue(str_contains($runner, "'case_medication_records' => 'trg_case_medication'")
+    && str_contains($runner, 'CREATE TRIGGER trg_case_medication_no_update')
+    && str_contains($runner, 'CREATE TRIGGER trg_case_medication_no_delete'), 'failure recovery includes medication');
 assertTrue(str_contains($m018, 'CREATE TABLE IF NOT EXISTS shift_slots') && str_contains($m018, 'CREATE TABLE IF NOT EXISTS shift_participations'), '018 rerunnable shift tables');
 assertTrue(str_contains($m018, 'FOREIGN KEY (tenant_id, station_id)') && str_contains($m018, 'FOREIGN KEY (tenant_id, membership_id)'), '018 tenant-bound references');
 assertTrue(str_contains($m018, 'uq_shift_participation_active') && str_contains($m018, 'active_membership_id'), '018 duplicate active participation guard');

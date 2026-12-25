@@ -104,10 +104,27 @@ beschrieben, dann umgesetzt.
 - Anordnung: Präparat, Dosis, Gewicht, Applikation, Intervall, Start/Ende,
   Grund; anordnende Person automatisch aus Login.
 - Medikamentenliste pflegt Stationspersonal (später ausbauen).
-- Gabe mit Datum/Uhrzeit; vergessen/verspätet/ablehnt mit optionalem Grund.
+- Gabe mit Datum/Uhrzeit; vergessen, verspätet und abgelehnt mit
+  verpflichtendem Grund.
 - Medikamentenbestand/Hausapotheke später.
-- Korrekturen: Autor oder Leitung darf anpassen, Eintrag bleibt als geändert
-  markiert, Log zeigt wer/was/wann und ggf. warum; Rollback möglich.
+- Korrekturen und Stornos bleiben mit Autor, Zeitpunkt und Grund im Verlauf
+  sichtbar; der ursprüngliche Eintrag bleibt erhalten.
+- Fallakte: Stationsleitung, Stationspersonal und Tierarzt können
+  Anordnungen mit einem zeitlichen Intervall anlegen, ändern und absetzen.
+  Änderungen gelten erst ab dem ausdrücklich gewählten neuen Beginn, der
+  zugleich Intervallanker ist; frühere Versionen bleiben sichtbar.
+  Stationspersonal kann der aktuell zugewiesenen Pflegeperson die
+  Dokumentation freigeben oder entziehen. Gaben können als gegeben,
+  vergessen, verspätet oder abgelehnt dokumentiert und nachvollziehbar
+  korrigiert oder storniert werden. Für vergessene, verspätete und abgelehnte Gaben
+  ist ein Grund erforderlich. Eine Warnung bei zeitlich nahen Gaben muss
+  ausdrücklich bestätigt werden. Abgeschlossene Fälle sind nur lesbar.
+  Fälligkeiten kommen aus der API und sind über einen Zeitraum auswählbar;
+  sie sind keine Aufgaben oder Tagesliste. Anzeige und Eingabe verwenden
+  Europe/Berlin mit Minutenpräzision; bei der Zeitumstellung doppelte
+  Uhrzeiten erfordern die Auswahl von Sommer- oder Winterzeit, nicht
+  existierende Uhrzeiten werden abgelehnt. Die Speicherung erfolgt in UTC.
+  Es gibt keine Dosisberechnung oder Therapieempfehlung.
 
 ## Labor und Proben
 
