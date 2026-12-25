@@ -55,7 +55,8 @@ foreach ($files as $file) {
         // CREATE TRIGGER error). Recreate any missing trigger on this
         // connection, while a LOCK TABLES write lock from the migration is
         // still held, so no append-only table (audit_events,
-        // case_history_entries, case_clinical_entries) is left mutable
+        // case_history_entries, case_clinical_entries,
+        // case_medication_records) is left mutable
         // when the lock is released at process exit. Existing
         // triggers are left alone.
         $appendOnlyRecoveryFailed = false;
