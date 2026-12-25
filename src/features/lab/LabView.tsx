@@ -275,7 +275,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
       });
       const response = await fetch(`api/lab.php?${params.toString()}`);
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error('Probe nicht gefunden oder keine Berechtigung.');
+      if (!response.ok) throw new Error(body.error || 'Probe nicht gefunden oder keine Berechtigung.');
       if (seq === labelSeqRef.current) setLabel(body.sample as SampleLabel);
     } catch (requestError) {
       if (seq === labelSeqRef.current) {

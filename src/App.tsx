@@ -1614,7 +1614,7 @@ export default function App() {
         </section>
         : activeView === 'labor' && <LabView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
           canManage={can(tenant, 'samples.manage')} canSubmit={can(tenant, 'samples.submit')}
-          linkedSampleId={sampleLabelTarget?.sampleId ?? null}
+          linkedSampleId={sampleLabelTarget?.tenantId === tenant.id ? sampleLabelTarget.sampleId : null}
           onTargetOpened={clearSampleLabelTarget} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}

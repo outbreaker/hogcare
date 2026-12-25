@@ -58,7 +58,7 @@ assert.match(app, /function sampleLinkFromUrl\(\)/);
 assert.match(app, /setView\('labor'\)/);
 assert.match(app, /sampleLabelLinkDenied/);
 assert.match(app, /useCallback\(\(\) => setSampleLabelTarget\(null\), \[\]\)/);
-assert.match(app, /linkedSampleId=\{sampleLabelTarget\?\.sampleId \?\? null\}/);
+assert.match(app, /linkedSampleId=\{sampleLabelTarget\?\.tenantId === tenant\.id \? sampleLabelTarget\.sampleId : null\}/);
 assert.match(app, /function caseLinkFromUrl\(\)/);
 assert.match(app, /setView\('faelle'\)/);
 assert.match(app, /addEventListener\('hashchange', onHashChange\)/);
@@ -70,6 +70,7 @@ assert.match(app, /setLabelLinkDenied\(false\); setView\(item\.view\)/);
 
 const lab = readFileSync(new URL('../src/features/lab/LabView.tsx', import.meta.url), 'utf8');
 assert.match(lab, /label: '1'/);
+assert.match(lab, /body\.error \|\| 'Probe nicht gefunden oder keine Berechtigung\.'/);
 assert.match(lab, /QRCode\.toDataURL\(labelQrUrl/);
 assert.match(lab, /Etikett drucken/);
 assert.match(lab, /Anzahl Etiketten/);
