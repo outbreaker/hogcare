@@ -319,8 +319,10 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
             </div>
             <p className="badges">{place.purposeLabels.map(label =>
               <span key={label} className="badge purpose">{label}</span>)}</p>
-            <p className="place-free"><strong>{place.free}</strong> frei
-              <span> von {place.capacity} · {place.occupied} belegt</span></p>
+            <p className="place-free">{place.isActive
+              ? <><strong>{place.free}</strong> frei
+                <span> von {place.capacity} · {place.occupied} belegt</span></>
+              : 'Deaktiviert – nicht belegbar'}</p>
             <p className="muted">{place.stationName ?? 'Station'}
               {' · '}{place.ownerName ?? 'Stationsplatz'}</p>
             {place.notes && <p>{place.notes}</p>}

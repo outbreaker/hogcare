@@ -65,6 +65,7 @@ assert.match(teamsView,/if \(generation !== generationRef\.current\) return;/);
 assert.match(teamsView,/if \(generation !== generationRef\.current\) return false;/);
 // Plätze-Formular (Desktop): Name/Station brauchen sichtbaren Abstand und
 // dürfen ihre Grid-Spalte nicht überlaufen.
+assert.match(app, /<p className="place-free">\{place\.isActive\s*\? <><strong>\{place\.free\}<\/strong> frei\s*<span> von \{place\.capacity\} · \{place\.occupied\} belegt<\/span><\/>\s*: 'Deaktiviert – nicht belegbar'\}<\/p>/);
 assert.match(styles,/\.form-grid\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(200px,100%\),1fr\)\);gap:16px 18px;min-width:0\}/);
 assert.match(styles,/\.form-grid label\{min-width:0\}/);
 assert.match(styles,/\.form-grid input,\.form-grid select\{width:100%;min-width:0\}/);
