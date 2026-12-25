@@ -38,10 +38,10 @@ if (!is_int($tenantId) || $tenantId < 1) {
 // Mitgliedschaft entscheidet zwischen 404 (kein Mitglied / fremder
 // Verein) und 403 (Mitglied ohne die nötige Berechtigung).
 $stmt = $db->prepare(
-    'SELECT t.id, t.name FROM tenant_memberships m
+    'SELECT t.id, t.name, m.id AS membership_id FROM tenant_memberships m
      JOIN tenants t ON t.id = m.tenant_id
      JOIN users u ON u.id = m.user_id
-     WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+     WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
 );
 $stmt->execute([$userId, $tenantId]);
 $tenant = $stmt->fetch();
@@ -72,7 +72,8 @@ try {
         if (!is_string($name) || !is_string($code)) {
             hogcare_respond(['error' => 'Bitte Stationsname und Stationskürzel angeben.', 'code' => 'station_invalid'], 422);
         }
-        $station = hogcare_station_create($db, $tenantId, $name, $code);
+        $station = hogcare_station_write($db, $tenantId, (int)$tenant['membership_id'], $userId,
+            static fn(): array => hogcare_station_create($db, $tenantId, $name, $code));
         hogcare_respond(['station' => $station], 201);
     }
     // PATCH: entweder Bearbeiten (name/code) oder Aktiv-Status, nie beides.
@@ -89,7 +90,8 @@ try {
         if (!is_bool($data['isActive'])) {
             hogcare_respond(['error' => 'Ungültige Anfrage.', 'code' => 'station_invalid'], 422);
         }
-        $station = hogcare_station_set_active($db, $tenantId, $stationId, $data['isActive']);
+        $station = hogcare_station_write($db, $tenantId, (int)$tenant['membership_id'], $userId,
+            static fn(): array => hogcare_station_set_active($db, $tenantId, $stationId, $data['isActive']));
     } else {
         $name = $data['name'] ?? null;
         $code = $data['code'] ?? null;
@@ -97,7 +99,8 @@ try {
         if (!is_string($name) || !is_string($code) || !is_bool($confirm)) {
             hogcare_respond(['error' => 'Bitte Stationsname und Stationskürzel angeben.', 'code' => 'station_invalid'], 422);
         }
-        $station = hogcare_station_update($db, $tenantId, $stationId, $name, $code, $confirm);
+        $station = hogcare_station_write($db, $tenantId, (int)$tenant['membership_id'], $userId,
+            static fn(): array => hogcare_station_update($db, $tenantId, $stationId, $name, $code, $confirm));
     }
     hogcare_respond(['station' => $station]);
 } catch (HogcareStationException $e) {

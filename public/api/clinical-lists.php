@@ -27,9 +27,14 @@ if ($method === 'GET') {
 }
 if (!hogcare_clinical_can_manage($membership['roles'])) hogcare_respond(['error' => 'Sie dürfen diese Listen nicht pflegen.'], 403);
 try {
-    $item = hogcare_clinical_list_upsert($db, $tenantId, $data);
+    $item = hogcare_clinical_list_write($db, $tenantId, (int)$membership['id'], (int)$session['user']['id'], $data);
     hogcare_respond(['item' => $item], 200);
 } catch (InvalidArgumentException $e) {
     $payload = json_decode($e->getMessage(), true);
     hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.', 'fields' => $payload['fields'] ?? []], 400);
+} catch (PDOException $e) {
+    throw $e;
+} catch (RuntimeException $e) {
+    if ($e->getMessage() !== 'clinical_list_forbidden') { throw $e; }
+    hogcare_respond(['error' => 'Sie dürfen diese Listen nicht pflegen.'], 403);
 }

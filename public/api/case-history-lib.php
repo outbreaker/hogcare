@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/permissions-lib.php';
 
 /**
  * Verlauf eines Falls (Issue #25, Korrektur-Ausschnitt aus #20):
@@ -321,7 +322,7 @@ function hogcare_history_dto(array $row): array {
 
 function hogcare_history_fetch(PDO $db, int $tenantId, int $entryId): ?array {
     $stmt = $db->prepare(
-        'SELECT e.*, u.display_name AS author_display_name,
+        'SELECT e.*, COALESCE(m.offboard_label, u.display_name) AS author_display_name,
                 (SELECT x.id FROM case_history_entries x
                   WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
                   LIMIT 1) AS superseded_by_id
@@ -368,19 +369,20 @@ function hogcare_history_create(
     ?callable $predicate = null, ?callable $audit = null
 ): array {
     $action = $values['entryKind'] === 'normal' ? 'history.write' : 'history.correct';
-    $roles = array_values(array_filter((array)($membership['roles'] ?? []), 'is_string'));
     // Tierarzt allein dokumentiert Beobachtungen (vet.document);
     // mit Zusatzrolle Station/Päppler gilt die Union des Praedikats.
     // Labor ist fuer Verlauf irrelevant und darf die Tierarzt-Sperre
     // nicht durch eine Zusatzrolle aushebeln.
-    if (array_values(array_intersect($roles, HOGCARE_HISTORY_ROLES)) === ['tierarzt']
-        && $values['entryType'] !== 'observation') {
-        throw new RuntimeException('history_forbidden');
-    }
     $membershipId = (int)$membership['id'];
     $db->beginTransaction();
     try {
-        // Fallzeile zuerst sperren (gleiche Sperrreihenfolge wie
+        $membership = hogcare_write_actor($db, $tenantId, $membershipId, $membership['userId'] ?? null);
+        if ($membership === null) { throw new RuntimeException('history_forbidden'); }
+        if (array_values(array_intersect($membership['roles'], HOGCARE_HISTORY_ROLES)) === ['tierarzt']
+            && $values['entryType'] !== 'observation') {
+            throw new RuntimeException('history_forbidden');
+        }
+        // Nach dem Akteur die Fallzeile sperren (gleiche Reihenfolge wie
         // Zuweisung/Abschluss in #97) und Zugriff erst danach
         // pruefen: So kann eine parallele Uebergabe oder ein
         // Abschluss zwischen Praedikat und Insert keinen Eintrag
@@ -479,16 +481,32 @@ function hogcare_history_create(
         $isUnique = $e instanceof PDOException
             && ((string)$e->getCode() === '23000' || (int)($e->errorInfo[1] ?? 0) === 1062);
         if ($isUnique) {
+            $db->beginTransaction();
+            try {
+            $membership = hogcare_write_actor($db, $tenantId, $membershipId);
+            if ($membership === null) { throw new RuntimeException('history_forbidden'); }
+            $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $stmt = $db->prepare('SELECT id FROM cases WHERE tenant_id = ? AND id = ?' . $lock);
+            $stmt->execute([$tenantId, $caseId]);
+            if ($stmt->fetchColumn() === false) { throw new DomainException('case_not_found'); }
+            $context = hogcare_history_access($db, $tenantId, $membership, $caseId, $action, $predicate);
+            if ($context === null) { throw new DomainException('case_not_found'); }
             $stmt = $db->prepare(
                 'SELECT * FROM case_history_entries WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1'
             );
             $stmt->execute([$tenantId, $values['idempotencyKey']]);
             $existing = $stmt->fetch();
             if ($existing && hogcare_history_replay_matches($existing, $caseId, $membershipId, $values)) {
-                return ['entry' => hogcare_history_fetch($db, $tenantId, (int)$existing['id']), 'replayed' => true];
+                $entry = hogcare_history_fetch($db, $tenantId, (int)$existing['id']);
+                $db->commit();
+                return ['entry' => $entry, 'replayed' => true];
             }
             throw new RuntimeException(
                 $existing ? 'idempotency_conflict' : 'history_conflict', 0, $e);
+            } catch (Throwable $replayError) {
+                if ($db->inTransaction()) { $db->rollBack(); }
+                throw $replayError;
+            }
         }
         throw $e;
     }
@@ -533,7 +551,7 @@ function hogcare_history_list(
         $params[] = (int)$options['cursorId'];
     }
     $stmt = $db->prepare(
-        'SELECT e.*, u.display_name AS author_display_name,
+        'SELECT e.*, COALESCE(m.offboard_label, u.display_name) AS author_display_name,
                 (SELECT x.id FROM case_history_entries x
                   WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
                   LIMIT 1) AS superseded_by_id

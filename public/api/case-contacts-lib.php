@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/permissions-lib.php';
 
 const HOGCARE_CASE_CONTACT_FIELDS = [
     'name' => ['name', 190, 'Name'],
@@ -109,20 +110,13 @@ function hogcare_case_contact_save(
 ): ?array {
     $db->beginTransaction();
     try {
+        $actor = hogcare_write_actor($db, $tenantId, $membershipId, $userId);
+        if ($actor === null) { throw new DomainException('case_not_found'); }
+        $roles = $actor['roles'];
         $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $stmt = $db->prepare('SELECT id FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
         $stmt->execute([$tenantId, $caseId]);
         if (!$stmt->fetch()) { throw new DomainException('case_not_found'); }
-        $membershipLock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
-        $member = $db->prepare(
-            'SELECT m.id FROM tenant_memberships m
-             JOIN users u ON u.id = m.user_id
-             WHERE m.id = ? AND m.tenant_id = ? AND m.user_id = ?
-               AND m.is_active = 1 AND u.is_active = 1 LIMIT 1' . $membershipLock
-        );
-        $member->execute([$membershipId, $tenantId, $userId]);
-        if (!$member->fetch()) { throw new DomainException('case_not_found'); }
-        $roles = hogcare_membership_roles($db, $membershipId, true);
         $context = ($access ?? 'hogcare_case_access')($db, $tenantId, $membershipId, $roles, $caseId);
         if ($context === null) { throw new DomainException('case_not_found'); }
         if (!$context['canFinder']) { throw new RuntimeException('contact_forbidden'); }

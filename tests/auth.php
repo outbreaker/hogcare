@@ -14,7 +14,7 @@ if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "auth tests ok
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, display_name TEXT, is_active INTEGER)');
-$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)');
 $db->exec('CREATE TABLE auth_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, token_hash TEXT, csrf_hash TEXT, expires_at TEXT, revoked_at TEXT, last_seen_at TEXT)');
 $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
@@ -23,7 +23,8 @@ $db->exec('CREATE TABLE team_members (team_id INTEGER, membership_id INTEGER, te
 $db->exec('CREATE TABLE login_attempts (id INTEGER PRIMARY KEY, email_hash TEXT, ip_hash TEXT, success INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
 $db->exec("INSERT INTO users VALUES (1, 'demo@example.invalid', NULL, 'Demo Admin', 1)");
-$db->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1)");
+$db->exec('ALTER TABLE users ADD COLUMN memberships_disabled INTEGER NOT NULL DEFAULT 0');
+$db->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1,NULL,NULL)");
 $db->exec("INSERT INTO stations VALUES (1, 1, 'demo-station', 'Demo-Station', 'DEMO', 1)");
 $db->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
 $db->exec("INSERT INTO teams VALUES (1, 1, 'Demo-Team', 1)");
@@ -101,7 +102,7 @@ function bootstrapDb(): PDO {
     $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
     $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT UNIQUE, name TEXT)');
     $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT, display_name TEXT, is_active INTEGER DEFAULT 1)');
-    $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE(tenant_id, user_id))');
+    $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT, UNIQUE(tenant_id, user_id))');
     $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
     $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, UNIQUE(tenant_id, slug), UNIQUE(tenant_id, code))');
     $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
@@ -115,7 +116,7 @@ assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'other@example.invalid', 'boot
 assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'bootstrap second run creates nobody');
 $b = bootstrapDb();
 $b->exec("INSERT INTO users VALUES (1, 'sso-admin@example.invalid', NULL, 'Existing Admin', 1)");
-$b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1)");
+$b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1,NULL,NULL)");
 assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'new@example.invalid', 'bootstrap-test-password', 'New Admin') === 'exists', 'passwordless admin also skips bootstrap');
 assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'passwordless admin remains unchanged');
 // Existing member / offboarded account must be rejected unchanged.
@@ -123,7 +124,7 @@ foreach ([1, 0] as $active) {
     $b = bootstrapDb();
     $hash = password_hash('existing-test-password', PASSWORD_ARGON2ID);
     $b->prepare('INSERT INTO users VALUES (1, ?, ?, ?, ?)')->execute(['member@example.invalid', $hash, 'Member', $active]);
-    $b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'member', $active)");
+    $b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'member', $active,NULL,NULL)");
     $rejected = false;
     try { hogcare_bootstrap_admin($b, 'demo-ev', 'member@example.invalid', 'bootstrap-test-password', 'Taken Over'); }
     catch (RuntimeException) { $rejected = true; }
@@ -135,7 +136,7 @@ foreach ([1, 0] as $active) {
 // als vorhandener Admin: Bootstrap legt keinen zweiten Admin an.
 $b = bootstrapDb();
 $b->exec("INSERT INTO users VALUES (1, 'multi@example.invalid', NULL, 'Multi Admin', 1)");
-$b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'member', 1)");
+$b->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'member', 1,NULL,NULL)");
 $b->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
 assertTrue(hogcare_bootstrap_admin($b, 'demo-ev', 'new@example.invalid', 'bootstrap-test-password', 'New Admin') === 'exists', 'multi-role admin skips bootstrap');
 assertTrue((int)$b->query('SELECT COUNT(*) FROM users')->fetchColumn() === 1, 'multi-role admin remains only user');

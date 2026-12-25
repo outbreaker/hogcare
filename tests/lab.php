@@ -31,7 +31,7 @@ $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_
 $db->exec('PRAGMA foreign_keys = ON');
 $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER)');
-$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE (tenant_id, id))');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT, UNIQUE (tenant_id, id))');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1, UNIQUE (tenant_id, id))');
 $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
@@ -73,9 +73,9 @@ $db->exec("INSERT INTO users VALUES (1,'p@example.invalid','Demo Personal',1),(2
   (5,'lp@example.invalid','Demo Labor Personal',1),(6,'f@example.invalid','Fremd Personal',1),
   (7,'leitung@example.invalid','Demo Leitung',1),(8,'i2@example.invalid','Demo Innen Zwei',1),
   (9,'li@example.invalid','Demo Labor Innen',1)");
-$db->exec("INSERT INTO tenant_memberships VALUES (11,1,1,'member',1),(12,1,2,'member',1),(13,1,3,'member',1),
-  (14,1,4,'member',1),(15,1,5,'member',1),(16,1,7,'member',1),(17,1,8,'member',1),
-  (18,1,9,'member',1),(21,2,6,'member',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (11,1,1,'member',1,NULL,NULL),(12,1,2,'member',1,NULL,NULL),(13,1,3,'member',1,NULL,NULL),
+  (14,1,4,'member',1,NULL,NULL),(15,1,5,'member',1,NULL,NULL),(16,1,7,'member',1,NULL,NULL),(17,1,8,'member',1,NULL,NULL),
+  (18,1,9,'member',1,NULL,NULL),(21,2,6,'member',1,NULL,NULL)");
 $db->exec("INSERT INTO stations VALUES (1,1,'demo','Demo-Station','DEMO',1),(2,2,'fremd','Fremd-Station','FREMD',1)");
 $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number,sex,age_class,status) VALUES
   (101,1,1,'2026-12-20 09:00:00','2026-DEMO-0001','weiblich','adult','aktiv'),
@@ -86,6 +86,9 @@ $db->exec("INSERT INTO case_assignments (tenant_id,case_id,membership_id,phase,a
   VALUES (1,101,13,'innen',11),(1,103,13,'innen',11)");
 $db->exec("INSERT INTO case_finder_details VALUES (1,101,'Geheim Finder','Geheim Ort','geheim@example.invalid','Geheim Ueberbringer')");
 $personal = ['userId' => 1, 'membershipId' => 11, 'roles' => ['stationspersonal']];
+$db->exec("INSERT INTO membership_roles VALUES (11,'stationspersonal'),(12,'labor'),(13,'innenpaeppler'),
+    (14,'tierarzt'),(15,'labor'),(15,'stationspersonal'),(16,'stationsleitung'),
+    (17,'innenpaeppler'),(18,'labor'),(18,'innenpaeppler'),(21,'stationspersonal')");
 $labor = ['userId' => 2, 'membershipId' => 12, 'roles' => ['labor']];
 $innen = ['userId' => 3, 'membershipId' => 13, 'roles' => ['innenpaeppler']];
 $tierarzt = ['userId' => 4, 'membershipId' => 14, 'roles' => ['tierarzt']];

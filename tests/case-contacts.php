@@ -38,8 +38,10 @@ $db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NUL
     contact_payload_state INTEGER NOT NULL DEFAULT 0, UNIQUE (tenant_id, id))');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER NOT NULL)');
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER,
-    is_active INTEGER NOT NULL)');
+    is_active INTEGER NOT NULL, offboarded_at TEXT, offboard_label TEXT)');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+$db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY)');
+$db->exec('INSERT INTO tenants VALUES (1),(2)');
 $db->exec('CREATE TABLE case_assignments (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL,
     case_id INTEGER NOT NULL, membership_id INTEGER NOT NULL, ended_at TEXT)');
 $db->exec('CREATE TABLE case_contact_details (
@@ -52,7 +54,7 @@ $db->exec("INSERT INTO cases VALUES
     (1,1,'2026-DEMO-0001',0),(2,1,'2026-DEMO-0002',0),(3,2,'2026-ANDERER-0001',0)");
 $db->exec('INSERT INTO users VALUES (20,1),(30,1),(40,1),(50,1),(70,1)');
 $db->exec("INSERT INTO tenant_memberships VALUES
-    (2,1,20,1),(3,1,30,1),(4,1,40,1),(5,1,50,1),(7,1,70,1)");
+    (2,1,20,1,NULL,NULL),(3,1,30,1,NULL,NULL),(4,1,40,1,NULL,NULL),(5,1,50,1,NULL,NULL),(7,1,70,1,NULL,NULL)");
 $db->exec("INSERT INTO membership_roles VALUES
     (2,'stationspersonal'),(3,'innenpaeppler'),(4,'innenpaeppler'),(5,'labor'),(7,'tierarzt')");
 $db->exec('INSERT INTO case_assignments VALUES (1,1,1,3,NULL)');

@@ -94,6 +94,23 @@ hogcare_case_access(PDO $db, int $tenantId, int $membershipId,
 - Kein PATCH/DELETE (405). DTO ohne E-Mail und ohne Finder-Daten;
   Autor nur als `authorMembershipId` + `authorDisplayName`.
 
+## Schreibzugriff und Verabschiedung
+
+Schreibtransaktionen laden den Akteur erneut unter Sperren: Verein →
+Mitgliedschaft → Benutzerkonto → aktuelle Rollen → Fall/weitere Fachzeilen.
+Die Sperren bleiben bis Commit bestehen; ein vor der Verabschiedung geladenes
+Rollen-Snapshot berechtigt keinen späteren Schreibzugriff. Das gilt auch
+für Korrekturen und Idempotenz-Replays. Die Vereinssperre serialisiert
+Schreibzugriffe innerhalb eines Vereins; Lastverhalten und vereinsübergreifende
+Deadlocks sind damit nicht ausgeschlossen. Datenbankfehler werden nicht als
+erfolgreiche Schreibzugriffe behandelt.
+
+Gezielte Regression: `php tests/write-revocation.php`. Der getrennte
+MySQL-Test `tests/write-revocation-integration.php` benötigt
+`HOGCARE_RACE_DSN` auf eine wegwerfbare Instanz und prüft echte Sperrwartezeiten
+für Verlauf/Teams sowie die umgekehrte Commit-Reihenfolge. Er ersetzt keine
+vollständige Parallelitäts- oder Vorschauprüfung aller Endpunkte.
+
 ## Vorbereitung #26
 
 - Gewichtskurve: `GET ...&type=weight&effectiveOnly=1&sort=asc`,

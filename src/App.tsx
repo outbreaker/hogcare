@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import TeamsView from './TeamsView';
 import { LabView } from './features/lab/LabView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
+import MembersView from './features/admin/MembersView';
 import CasesView from './features/cases/CasesView';
 import {
   loadClinicalLists, newClinicalKey, postJson,
@@ -21,7 +22,7 @@ type Tenant = {
   stations: Station[]; teams: Team[]; inviteTeams: InviteTeam[];
 };
 type Invitation = {
-  id: number; email: string; roles: string[]; roleLabels: string[];
+  id: number; email: string | null; roles: string[]; roleLabels: string[];
   teamId: number | null; teamName: string | null;
   status: 'open' | 'accepted' | 'revoked' | 'expired';
   createdAt: string; expiresAt: string;
@@ -1620,6 +1621,9 @@ export default function App() {
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'verwaltung' && <>
+        {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
+          <MembersView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
+            viewerId={user.id} isAdmin={tenant.roles.includes('admin')} />}
         {can(tenant, 'members.invite') &&
           <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
@@ -1789,7 +1793,7 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
     : invitations.length === 0 ? <p>Noch keine Einladungen erstellt.</p>
     : <ul className="rows invite-rows">{invitations.map(invitation => <li key={invitation.id}>
         <div>
-          <strong>{invitation.email}</strong>
+          <strong>{invitation.email ?? 'Ausgeschiedenes Mitglied'}</strong>
           <span>{invitation.roleLabels.join(', ')}
             {invitation.teamName ? ` · Team ${invitation.teamName}` : ''}</span>
           <span>Erstellt {formatDate(invitation.createdAt)} ·{' '}

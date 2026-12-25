@@ -1,5 +1,22 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/permissions-lib.php';
+
+function hogcare_clinical_list_write(PDO $db, int $tenantId, int $membershipId, int $userId, array $data): array {
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, $membershipId, $userId);
+        if ($actor === null || !hogcare_clinical_can_manage($actor['roles'])) {
+            throw new RuntimeException('clinical_list_forbidden');
+        }
+        $result = hogcare_clinical_list_upsert($db, $tenantId, $data);
+        $db->commit();
+        return $result;
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
 
 const HOGCARE_CLINICAL_LIST_KEYS = ['intake_reason', 'diagnosis', 'finding'];
 
@@ -46,7 +63,7 @@ function hogcare_clinical_membership(PDO $db, int $userId, int $tenantId): ?arra
     $stmt = $db->prepare(
         'SELECT m.id FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
     );
     $stmt->execute([$userId, $tenantId]);
     $row = $stmt->fetch();

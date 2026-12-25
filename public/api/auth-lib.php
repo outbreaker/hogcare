@@ -50,7 +50,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
     $stmt = $db->prepare(
         'SELECT t.id, t.slug, t.name, m.id AS membership_id
          FROM tenant_memberships m JOIN tenants t ON t.id = m.tenant_id
-         WHERE m.user_id = ? AND m.is_active = 1 ORDER BY t.name'
+         WHERE m.user_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL ORDER BY t.name'
     );
     $stmt->execute([(int)$user['id']]);
     $tenants = [];
@@ -154,7 +154,7 @@ function hogcare_deactivate_user(PDO $db, int $userId): int {
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) { $db->beginTransaction(); }
     try {
-        $db->prepare('UPDATE users SET is_active = 0 WHERE id = ?')->execute([$userId]);
+        $db->prepare('UPDATE users SET is_active = 0, memberships_disabled = 0 WHERE id = ?')->execute([$userId]);
         $revoked = hogcare_revoke_user_sessions($db, $userId);
         if ($ownTransaction) { $db->commit(); }
         return $revoked;

@@ -16,7 +16,7 @@ $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_
 $db->exec('PRAGMA foreign_keys = ON');
 $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT, display_name TEXT, is_active INTEGER DEFAULT 1)');
-$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER DEFAULT 1, UNIQUE(tenant_id, user_id))');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER DEFAULT 1, offboard_label TEXT, offboarded_at TEXT, UNIQUE(tenant_id, user_id))');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1)');
 $db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, is_active INTEGER DEFAULT 1)');
@@ -184,27 +184,32 @@ $joined = $db->prepare('SELECT COUNT(*) FROM team_members tm JOIN tenant_members
 $joined->execute([$result['userId']]);
 assertTrue((int)$joined->fetchColumn() === 1, 'teamzuordnung erfolgt');
 
-// Reaktivierung ersetzt alte Rechte: Bestand war in Verein 1 deaktiviert
-// und hatte dort Admin + Labor + Team; Einladung nur als Innenpaeppler
-// darf genau diese Rolle geben, nicht die alten zurueck.
+// Einladungen dürfen weder eine Deaktivierung umgehen noch nachträglich
+// eine inaktive Mitgliedschaft reaktivieren.
 $bestandMembership = (int)$db->query('SELECT id FROM tenant_memberships WHERE tenant_id = 1 AND user_id = 5')->fetchColumn();
+$reactivateInvite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['innenpaeppler'], null);
 $db->exec("UPDATE tenant_memberships SET is_active = 0, role_key = 'admin' WHERE id = $bestandMembership");
 $db->exec("INSERT OR IGNORE INTO membership_roles VALUES ($bestandMembership, 'admin')");
 $db->exec("INSERT OR IGNORE INTO team_members VALUES (1, 1, $bestandMembership, 'member')");
-$reactivateInvite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['innenpaeppler'], null);
-$result = hogcare_accept_invitation($db, $reactivateInvite['token'], '', '', 5, $ip);
-assertTrue(!$result['isNewUser'], 'reaktivierung bestand');
-$rolesNow = $db->query("SELECT role_key FROM membership_roles WHERE membership_id = $bestandMembership ORDER BY role_key")->fetchAll(PDO::FETCH_COLUMN);
-assertTrue($rolesNow === ['innenpaeppler'], 'reaktivierung nur Einladungsrollen, kein altes Admin/Labor');
-assertTrue($db->query("SELECT role_key FROM tenant_memberships WHERE id = $bestandMembership")->fetchColumn() === 'member', 'reaktivierung legacy role gesenkt');
-assertTrue((int)$db->query("SELECT COUNT(*) FROM team_members WHERE membership_id = $bestandMembership")->fetchColumn() === 0, 'reaktivierung alte Teams entfernt');
-$auditMeta = (string)$db->query("SELECT metadata FROM audit_events WHERE event_type = 'invite.accepted' ORDER BY id DESC LIMIT 1")->fetchColumn();
-assertTrue(str_contains($auditMeta, '"reactivated":true') && str_contains($auditMeta, 'admin'), 'audit reaktivierung mit alten Rollen');
+expectInviteError(fn() => hogcare_accept_invitation($db, $reactivateInvite['token'], '', '', 5, $ip), 409, 'inaktives Mitglied nicht reaktivieren', 'membership_inactive');
+$inactiveInvite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['innenpaeppler'], null);
+expectInviteError(fn() => hogcare_accept_invitation($db, $inactiveInvite['token'], '', '', 5, $ip), 409, 'neue Einladung reaktiviert nicht', 'membership_inactive');
+assertTrue((int)$db->query("SELECT is_active FROM tenant_memberships WHERE id = $bestandMembership")->fetchColumn() === 0, 'Mitglied bleibt inaktiv');
+$db->exec("UPDATE tenant_memberships SET is_active = 1, role_key = 'member' WHERE id = $bestandMembership");
+$db->exec("DELETE FROM membership_roles WHERE membership_id = $bestandMembership");
+$db->exec("INSERT INTO membership_roles VALUES ($bestandMembership, 'innenpaeppler')");
 // Aktive Mitgliedschaft: Einladungsrollen kommen hinzu (Vereinigung).
 $unionInvite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['labor'], null);
 hogcare_accept_invitation($db, $unionInvite['token'], '', '', 5, $ip);
 $rolesNow = $db->query("SELECT role_key FROM membership_roles WHERE membership_id = $bestandMembership ORDER BY role_key")->fetchAll(PDO::FETCH_COLUMN);
 assertTrue($rolesNow === ['innenpaeppler', 'labor'], 'aktive Mitgliedschaft Rollenvereinigung');
+// Historische Einladungen verbergen die Adresse nur im betroffenen Verein.
+$otherTenantInvite = hogcare_create_invitation($db, 4, 2, 'bestand@example.invalid', ['labor'], null);
+$db->exec("UPDATE tenant_memberships SET is_active = 0, offboard_label = 'Ehemaliges Mitglied #$bestandMembership' WHERE id = $bestandMembership");
+$masked = array_values(array_filter(hogcare_list_invitations($db, 1, 1), fn(array $i): bool => $i['id'] === $unionInvite['id']))[0];
+$unmasked = array_values(array_filter(hogcare_list_invitations($db, 4, 2), fn(array $i): bool => $i['id'] === $otherTenantInvite['id']))[0];
+assertTrue($masked['email'] === null && $unmasked['email'] === 'bestand@example.invalid', 'Einladungsadresse nur im betroffenen Verein verborgen');
+$db->exec("UPDATE tenant_memberships SET is_active = 1, offboard_label = NULL WHERE id = $bestandMembership");
 
 // Einladende Berechtigung wird bei Vorschau/Annahme erneut geprueft:
 // Leitung laedt als Stationsleitung ein, wird dann demoted und
@@ -271,4 +276,11 @@ assertTrue((int)$db->query("SELECT COUNT(*) FROM users WHERE LOWER(email) = 'gem
 $mixedRow = $db->query('SELECT email, password_hash, display_name FROM users WHERE id = 1000')->fetch();
 assertTrue($mixedRow['email'] === 'Gemischt@Example.INVALID' && $mixedRow['password_hash'] === $mixedHash && $mixedRow['display_name'] === 'Gemischt', 'bestand gemischt unveraendert');
 
+// Endgueltig verabschiedet + per Legacy-App reaktiviert: Einladung
+// darf keine Rollen zurueckgeben.
+$offboardInvite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['admin'], null);
+$db->exec("UPDATE tenant_memberships SET is_active = 1, offboarded_at = CURRENT_TIMESTAMP, offboard_label = 'Ehemaliges Mitglied #$bestandMembership' WHERE id = $bestandMembership");
+expectInviteError(fn() => hogcare_accept_invitation($db, $offboardInvite['token'], '', '', 5, $ip), 409, 'offboarded mitglied keine rollen per einladung', 'membership_offboarded');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM membership_roles WHERE membership_id = $bestandMembership AND role_key = 'admin'")->fetchColumn() === 0, 'keine admin-rolle zurueck');
+$db->exec("UPDATE tenant_memberships SET offboarded_at = NULL, offboard_label = NULL WHERE id = $bestandMembership");
 echo "invitation tests ok\n";

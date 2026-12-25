@@ -156,8 +156,8 @@ function hogcare_case_assignment_dto(array $row): array {
 }
 
 const HOGCARE_CASE_ASSIGNMENT_SELECT =
-    'SELECT a.*, u.display_name AS member_name, p.name AS place_name,
-            au.display_name AS assigned_by_name
+    'SELECT a.*, COALESCE(m.offboard_label, u.display_name) AS member_name, p.name AS place_name,
+            COALESCE(am.offboard_label, au.display_name) AS assigned_by_name
      FROM case_assignments a
      JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = a.tenant_id
      JOIN users u ON u.id = m.user_id
@@ -307,7 +307,7 @@ function hogcare_case_list(
         // Literalen mehrdeutig, SQLite-Tests wuerden das nicht sehen.
         $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search) . '%';
         $where[] = "(c.case_number LIKE ? ESCAPE '!' OR c.intake_reason LIKE ? ESCAPE '!'"
-            . " OR u.display_name LIKE ? ESCAPE '!' OR p.name LIKE ? ESCAPE '!')";
+            . " OR COALESCE(m.offboard_label, u.display_name) LIKE ? ESCAPE '!' OR p.name LIKE ? ESCAPE '!')";
         array_push($params, $like, $like, $like, $like);
     }
     $limit = max(1, min(200, (int)($filters['limit'] ?? 100)));
@@ -315,7 +315,7 @@ function hogcare_case_list(
     $sql = 'SELECT c.id, c.case_number, c.status, c.closure_type, c.intake_at, c.station_id,
                    s.name AS station_name, s.code AS station_code,
                    a.id AS assignment_id, a.membership_id, a.place_id, a.phase,
-                   u.display_name AS member_name, p.name AS place_name,
+                   COALESCE(m.offboard_label, u.display_name) AS member_name, p.name AS place_name,
                    p.capacity AS place_capacity, p.occupied_count AS place_occupied
             FROM cases c
             JOIN stations s ON s.id = c.station_id AND s.tenant_id = c.tenant_id
@@ -384,12 +384,12 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
         return null;
     }
     $stmt = $db->prepare(
-        'SELECT m.id, u.display_name, GROUP_CONCAT(r.role_key) AS role_keys
+        'SELECT m.id, COALESCE(m.offboard_label, u.display_name) AS display_name, GROUP_CONCAT(r.role_key) AS role_keys
          FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
          JOIN membership_roles r ON r.membership_id = m.id
-         WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
-         GROUP BY m.id, u.display_name ORDER BY u.display_name'
+         WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1
+         GROUP BY m.id, m.offboard_label, u.display_name ORDER BY display_name, m.id'
     );
     $stmt->execute([$tenantId]);
     $members = [];
@@ -522,6 +522,11 @@ function hogcare_case_assign(
     $handoverNote = hogcare_case_assignment_text($data['handoverNote'] ?? null, 2000, 'Übergabe-Info', false);
     $db->beginTransaction();
     try {
+        $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
+        $actorRoles = $actor['roles'] ?? [];
+        if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
+            throw new HogcareCaseAssignmentException('Sie dürfen keine Fälle zuweisen.', 403, 'assign_forbidden');
+        }
         $case = hogcare_case_find($db, $tenantId, $caseId, true);
         if ($case === null) {
             throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
@@ -553,7 +558,7 @@ function hogcare_case_assign(
         // Admin allein ist bewusst nicht zuweisbar (Systemrolle).
         $stmt = $db->prepare(
             'SELECT m.id FROM tenant_memberships m JOIN users u ON u.id = m.user_id
-             WHERE m.tenant_id = ? AND m.id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+             WHERE m.tenant_id = ? AND m.id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
             . hogcare_case_assignment_lock($db)
         );
         $stmt->execute([$tenantId, $targetId]);
@@ -661,6 +666,11 @@ function hogcare_case_unassign(
     }
     $db->beginTransaction();
     try {
+        $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
+        $actorRoles = $actor['roles'] ?? [];
+        if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
+            throw new HogcareCaseAssignmentException('Sie dürfen keine Zuweisungen ändern.', 403, 'assign_forbidden');
+        }
         $case = hogcare_case_find($db, $tenantId, $caseId, true);
         if ($case === null) {
             throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
@@ -717,6 +727,12 @@ function hogcare_case_decline(
     $reason = hogcare_case_assignment_text($data['reason'] ?? null, 1000, 'Ablehnungsgrund', true);
     $db->beginTransaction();
     try {
+        $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
+        if ($actor === null || (!hogcare_cases_roles_can($actor['roles'], 'cases.view_assigned')
+            && !hogcare_cases_roles_can($actor['roles'], 'cases.view_all'))) {
+            throw new HogcareCaseAssignmentException('Sie dürfen keine Zuweisungen ändern.', 403, 'decline_forbidden');
+        }
+        $actorRoles = $actor['roles'];
         $case = hogcare_case_find($db, $tenantId, $caseId, true);
         $current = $case === null ? null
             : hogcare_case_active_assignment($db, $tenantId, $caseId, true);
@@ -800,6 +816,11 @@ function hogcare_case_close(
     $note = hogcare_case_assignment_text($data['note'] ?? null, 2000, 'Abschlussnotiz', false);
     $db->beginTransaction();
     try {
+        $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
+        $actorRoles = $actor['roles'] ?? [];
+        if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.close')) {
+            throw new HogcareCaseAssignmentException('Sie dürfen keine Fälle abschließen.', 403, 'close_forbidden');
+        }
         $case = hogcare_case_find($db, $tenantId, $caseId, true);
         if ($case === null) {
             throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
@@ -851,6 +872,11 @@ function hogcare_case_mark_release(
     }
     $db->beginTransaction();
     try {
+        $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
+        if ($actor === null) {
+            throw new HogcareCaseAssignmentException('Sie dürfen keine Fälle ändern.', 403, 'release_forbidden');
+        }
+        $actorRoles = $actor['roles'];
         $case = hogcare_case_find($db, $tenantId, $caseId, true);
         $current = $case === null ? null
             : hogcare_case_active_assignment($db, $tenantId, $caseId, true);

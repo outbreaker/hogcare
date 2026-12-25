@@ -102,6 +102,8 @@ $db->exec("INSERT INTO users VALUES
   (4,'fremd@example.invalid','Fremd Innen',1)");
 $db->exec("INSERT INTO tenant_memberships VALUES
   (11,1,1,'member',1),(12,1,2,'member',1),(13,1,3,'member',1),(21,2,4,'member',1)");
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboarded_at TEXT');
 $db->exec("INSERT INTO membership_roles VALUES
   (11,'stationsleitung'),(12,'innenpaeppler'),(13,'labor'),(21,'innenpaeppler')");
 $db->exec("INSERT INTO stations VALUES
@@ -118,6 +120,14 @@ assertTrue($own['capacity'] === 2 && $own['occupied'] === 0 && $own['free'] === 
 assertTrue($own['purposes'] === ['box', 'intensiv'], 'multiple purposes');
 assertTrue($own['purposeLabels'] === ['Box', 'Intensivplatz'], 'purpose labels');
 assertTrue($own['canEdit'] === true, 'own place editable');
+$db->exec("UPDATE tenant_memberships SET is_active = 0 WHERE id = 12");
+assertTrue(hogcare_place_get($db, 1, $own['id'], 11, true)['ownerName'] === 'Demo Innen',
+    'deactivation alone retains owner name');
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Ehemaliges Mitglied #12' WHERE id = 12");
+$masked = hogcare_place_get($db, 1, $own['id'], 11, true);
+assertTrue($masked['ownerName'] === 'Ehemaliges Mitglied #12' && $masked['ownerMembershipId'] === 12,
+    'offboarded owner name masked and ID retained');
+$db->exec('UPDATE tenant_memberships SET is_active = 1, offboard_label = NULL WHERE id = 12');
 
 // Fremd anlegen ohne Leitung: 403. Stationsplatz ohne Leitung: 403.
 assertPlaceError(fn() => hogcare_place_create($db, 1, 12, false, array_merge($valid, ['ownerMembershipId' => 11])),

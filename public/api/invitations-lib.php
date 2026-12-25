@@ -48,7 +48,7 @@ function hogcare_invite_actor(PDO $db, int $userId, int $tenantId, bool $forUpda
     $stmt = $db->prepare(
         'SELECT m.id, m.role_key FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1' . $lock
+         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1' . $lock
     );
     $stmt->execute([$userId, $tenantId]);
     $membership = $stmt->fetch();
@@ -79,7 +79,7 @@ function hogcare_invite_inviter_authorized(PDO $db, int $tenantId, int $inviterM
     $stmt = $db->prepare(
         'SELECT m.role_key FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1' . $lock
+         WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1' . $lock
     );
     $stmt->execute([$inviterMembershipId, $tenantId]);
     $membership = $stmt->fetch();
@@ -214,7 +214,11 @@ function hogcare_create_invitation(PDO $db, int $actorUserId, int $tenantId, str
 function hogcare_list_invitations(PDO $db, int $actorUserId, int $tenantId): array {
     hogcare_invite_actor($db, $actorUserId, $tenantId);
     $stmt = $db->prepare(
-        'SELECT i.id, i.email, i.team_id, t.name AS team_name, i.expires_at,
+        'SELECT i.id, CASE WHEN EXISTS (
+                    SELECT 1 FROM tenant_memberships m JOIN users u ON u.id = m.user_id
+                    WHERE m.tenant_id = i.tenant_id AND m.offboard_label IS NOT NULL
+                      AND LOWER(TRIM(u.email)) = LOWER(TRIM(i.email))
+                ) THEN NULL ELSE i.email END AS email, i.team_id, t.name AS team_name, i.expires_at,
                 i.accepted_at, i.revoked_at, i.created_at,
                 CASE WHEN i.expires_at <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS is_expired
          FROM invitations i
@@ -247,7 +251,7 @@ function hogcare_list_invitations(PDO $db, int $actorUserId, int $tenantId): arr
         ));
         return [
             'id' => (int)$row['id'],
-            'email' => (string)$row['email'],
+            'email' => $row['email'] === null ? null : (string)$row['email'],
             'roles' => $roles,
             'roleLabels' => array_map(static fn(string $r): string => HOGCARE_ROLES[$r], $roles),
             'teamId' => $row['team_id'] === null ? null : (int)$row['team_id'],
@@ -531,7 +535,7 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
 
         $legacyRole = in_array('admin', $roles, true) ? 'admin' : 'member';
         $membershipStmt = $db->prepare(
-            'SELECT id, role_key, is_active FROM tenant_memberships WHERE tenant_id = ? AND user_id = ? LIMIT 1' . $forUpdate
+            'SELECT id, role_key, is_active, offboarded_at, offboard_label FROM tenant_memberships WHERE tenant_id = ? AND user_id = ? LIMIT 1' . $forUpdate
         );
         $membershipStmt->execute([$tenantId, $userId]);
         $membership = $membershipStmt->fetch();
@@ -539,22 +543,14 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
         $previousRoles = [];
         if ($membership) {
             $membershipId = (int)$membership['id'];
+            if (($membership['offboarded_at'] ?? null) !== null || ($membership['offboard_label'] ?? null) !== null) {
+                // Endgueltig verabschiedet: auch wenn eine aeltere
+                // App-Version is_active zurueckgesetzt hat, darf eine
+                // Einladung keine Rollen mehr vergeben.
+                throw new HogcareInviteException('Diese Mitgliedschaft wurde endgültig verabschiedet.', 409, 'membership_offboarded');
+            }
             if ((int)$membership['is_active'] !== 1) {
-                // Reaktivierung ersetzt die alten Rechte vollstaendig:
-                // Wer z. B. als Admin deaktiviert wurde und nur als
-                // einfaches Mitglied neu eingeladen wird, bekommt nicht
-                // seine alten Rollen/Teams zurueck, sondern genau die
-                // Rollen (und ggf. das Team) dieser Einladung.
-                $reactivated = true;
-                $previousRoles = hogcare_membership_roles(
-                    $db, $membershipId, true
-                );
-                $db->prepare('DELETE FROM membership_roles WHERE membership_id = ?')
-                    ->execute([$membershipId]);
-                $db->prepare('DELETE FROM team_members WHERE tenant_id = ? AND membership_id = ?')
-                    ->execute([$tenantId, $membershipId]);
-                $db->prepare('UPDATE tenant_memberships SET is_active = 1, role_key = ? WHERE id = ?')
-                    ->execute([$legacyRole, $membershipId]);
+                throw new HogcareInviteException('Diese Mitgliedschaft muss durch die Verwaltung reaktiviert werden.', 409, 'membership_inactive');
             } else {
                 // Aktive Mitgliedschaft: Einladungsrollen kommen hinzu,
                 // vorhandene Admin-Legacyrolle wird nie gesenkt.

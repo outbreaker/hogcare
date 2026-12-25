@@ -93,7 +93,7 @@ function hogcare_cases_membership(PDO $db, int $userId, int $tenantId): ?array {
     $stmt = $db->prepare(
         'SELECT m.id FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
     );
     $stmt->execute([$userId, $tenantId]);
     $row = $stmt->fetch();
@@ -239,17 +239,22 @@ function hogcare_cases_create(
     ?int $actorUserId = null, ?callable $audit = null
 ): array {
     $key = $values['idempotencyKey'] ?? null;
+    $db->beginTransaction();
+    try {
+    $actor = hogcare_write_actor($db, $tenantId, $membershipId, $actorUserId);
+    if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.create')) {
+        throw new RuntimeException('cases_forbidden');
+    }
     if (is_string($key)) {
         $existing = hogcare_cases_find_by_idempotency($db, $tenantId, $key);
         if ($existing !== null) {
             if (!hogcare_cases_replay_matches($db, $tenantId, $existing, $stationId, $values)) {
                 throw new RuntimeException('idempotency_conflict');
             }
+            $db->commit();
             return ['case' => $existing, 'replayed' => true];
         }
     }
-    $db->beginTransaction();
-    try {
         $station = hogcare_cases_station($db, $tenantId, $stationId);
         if ($station === null) { throw new DomainException('station_not_found'); }
         $year = (int)$values['intakeYear'];
@@ -298,12 +303,24 @@ function hogcare_cases_create(
         $isUniqueViolation = $e instanceof PDOException
             && ((string)$e->getCode() === '23000' || (int)($e->errorInfo[1] ?? 0) === 1062);
         if ($isUniqueViolation && is_string($key)) {
+            $db->beginTransaction();
+            try {
+            $actor = hogcare_write_actor($db, $tenantId, $membershipId, $actorUserId);
+            if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.create')) {
+                throw new RuntimeException('cases_forbidden');
+            }
             $existing = hogcare_cases_find_by_idempotency($db, $tenantId, $key);
             if ($existing !== null) {
                 if (!hogcare_cases_replay_matches($db, $tenantId, $existing, $stationId, $values)) {
                     throw new RuntimeException('idempotency_conflict', 0, $e);
                 }
+                $db->commit();
                 return ['case' => $existing, 'replayed' => true];
+            }
+            $db->rollBack();
+            } catch (Throwable $replayError) {
+                if ($db->inTransaction()) { $db->rollBack(); }
+                throw $replayError;
             }
         }
         if ($isUniqueViolation) {

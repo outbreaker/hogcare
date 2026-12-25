@@ -30,7 +30,7 @@ function hogcare_teams_lock(PDO $db): string {
 function hogcare_teams_actor(PDO $db, int $userId, int $tenantId): array {
     $stmt = $db->prepare(
         'SELECT m.id FROM tenant_memberships m JOIN users u ON u.id = m.user_id
-         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
     );
     $stmt->execute([$userId, $tenantId]);
     $membershipId = $stmt->fetchColumn();
@@ -117,12 +117,14 @@ function hogcare_teams_list(PDO $db, array $actor): array {
     $stmt->execute([$actor['membershipId'], $actor['tenantId']]);
     $teams = [];
     $memberStmt = $db->prepare(
-        'SELECT tm.membership_id, tm.team_role, u.display_name
+        'SELECT tm.membership_id, tm.team_role, COALESCE(m.offboard_label, u.display_name) AS display_name,
+                CASE WHEN m.is_active = 1 AND u.is_active = 1 AND m.offboard_label IS NULL
+                     THEN 1 ELSE 0 END AS role_active
          FROM team_members tm
          JOIN tenant_memberships m ON m.id = tm.membership_id AND m.tenant_id = tm.tenant_id
          JOIN users u ON u.id = m.user_id
          WHERE tm.tenant_id = ? AND tm.team_id = ?
-         ORDER BY CASE tm.team_role WHEN \'leader\' THEN 0 WHEN \'deputy\' THEN 1 ELSE 2 END, u.display_name'
+         ORDER BY CASE tm.team_role WHEN \'leader\' THEN 0 WHEN \'deputy\' THEN 1 ELSE 2 END, display_name, tm.membership_id'
     );
     $managesAny = $canManage;
     foreach ($stmt->fetchAll() as $row) {
@@ -138,16 +140,17 @@ function hogcare_teams_list(PDO $db, array $actor): array {
                 'membershipId' => (int)$m['membership_id'],
                 'displayName' => (string)$m['display_name'],
                 'teamRole' => (string)$m['team_role'],
+                'isRoleActive' => (int)$m['role_active'] === 1,
             ], $memberStmt->fetchAll()),
         ];
     }
     $candidates = [];
     if ($managesAny) {
         $stmt = $db->prepare(
-            'SELECT m.id, u.display_name FROM tenant_memberships m
+            'SELECT m.id, COALESCE(m.offboard_label, u.display_name) AS display_name FROM tenant_memberships m
              JOIN users u ON u.id = m.user_id
-             WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
-             ORDER BY u.display_name'
+             WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboard_label IS NULL AND u.is_active = 1
+             ORDER BY display_name, m.id'
         );
         $stmt->execute([$actor['tenantId']]);
         $candidates = array_map(static fn(array $c): array => [
@@ -160,27 +163,46 @@ function hogcare_teams_list(PDO $db, array $actor): array {
 function hogcare_teams_create(PDO $db, array $actor, mixed $name): int {
     hogcare_teams_require_manage($actor);
     $name = hogcare_teams_valid_name($name);
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
     try {
+        $actor = hogcare_teams_write_actor($db, $actor);
+        hogcare_teams_require_manage($actor);
         $db->prepare('INSERT INTO teams (tenant_id, name, is_active) VALUES (?, ?, 1)')
             ->execute([$actor['tenantId'], $name]);
-    } catch (PDOException $e) {
-        if ((string)$e->getCode() === '23000') {
+        $id = (int)$db->lastInsertId();
+        if ($ownTransaction) { $db->commit(); }
+        return $id;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        if ($e instanceof PDOException && (string)$e->getCode() === '23000') {
             throw new HogcareTeamsException('Ein Team mit diesem Namen gibt es bereits.', 409);
         }
         throw $e;
     }
-    return (int)$db->lastInsertId();
+}
+
+function hogcare_teams_write_actor(PDO $db, array $actor): array {
+    $fresh = hogcare_write_actor($db, (int)$actor['tenantId'], (int)$actor['membershipId'], (int)$actor['userId']);
+    if ($fresh === null) { throw new HogcareTeamsException('Verein nicht gefunden.', 404); }
+    return $fresh;
 }
 
 function hogcare_teams_rename(PDO $db, array $actor, int $teamId, mixed $name): void {
     hogcare_teams_require_manage($actor);
     $name = hogcare_teams_valid_name($name);
-    hogcare_teams_load($db, $actor, $teamId);
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
     try {
+        $actor = hogcare_teams_write_actor($db, $actor);
+        hogcare_teams_require_manage($actor);
+        hogcare_teams_load($db, $actor, $teamId, true);
         $db->prepare('UPDATE teams SET name = ? WHERE id = ? AND tenant_id = ?')
             ->execute([$name, $teamId, $actor['tenantId']]);
-    } catch (PDOException $e) {
-        if ((string)$e->getCode() === '23000') {
+        if ($ownTransaction) { $db->commit(); }
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        if ($e instanceof PDOException && (string)$e->getCode() === '23000') {
             throw new HogcareTeamsException('Ein Team mit diesem Namen gibt es bereits.', 409);
         }
         throw $e;
@@ -197,9 +219,19 @@ function hogcare_teams_valid_is_active(mixed $value): bool {
 
 function hogcare_teams_set_active(PDO $db, array $actor, int $teamId, bool $active): void {
     hogcare_teams_require_manage($actor);
-    hogcare_teams_load($db, $actor, $teamId);
-    $db->prepare('UPDATE teams SET is_active = ? WHERE id = ? AND tenant_id = ?')
-        ->execute([$active ? 1 : 0, $teamId, $actor['tenantId']]);
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $actor = hogcare_teams_write_actor($db, $actor);
+        hogcare_teams_require_manage($actor);
+        hogcare_teams_load($db, $actor, $teamId, true);
+        $db->prepare('UPDATE teams SET is_active = ? WHERE id = ? AND tenant_id = ?')
+            ->execute([$active ? 1 : 0, $teamId, $actor['tenantId']]);
+        if ($ownTransaction) { $db->commit(); }
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
 }
 
 /**
@@ -213,6 +245,7 @@ function hogcare_teams_member_change(PDO $db, array $actor, int $teamId, int $me
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) { $db->beginTransaction(); }
     try {
+        $actor = hogcare_teams_write_actor($db, $actor);
         $team = hogcare_teams_load($db, $actor, $teamId, true);
         if ((int)$team['is_active'] !== 1) {
             throw new HogcareTeamsException('Dieses Team ist deaktiviert.', 409);
@@ -221,6 +254,18 @@ function hogcare_teams_member_change(PDO $db, array $actor, int $teamId, int $me
         $actorRole = hogcare_teams_actor_team_role($db, $actor, $teamId);
         if (!$canManage && $actorRole !== 'leader' && $actorRole !== 'deputy') {
             throw new HogcareTeamsException('Nur Admin, Stationsleitung, Teamleiter oder Stellvertreter dürfen Mitglieder pflegen.', 403);
+        }
+        if ($action === 'add' || $action === 'setRole') {
+            $stmt = $db->prepare(
+                'SELECT m.id FROM tenant_memberships m JOIN users u ON u.id = m.user_id
+                 WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1
+                   AND m.offboard_label IS NULL AND u.is_active = 1'
+                . hogcare_teams_lock($db)
+            );
+            $stmt->execute([$membershipId, $actor['tenantId']]);
+            if ($stmt->fetchColumn() === false) {
+                throw new HogcareTeamsException('Mitglied nicht gefunden.', 404);
+            }
         }
         $stmt = $db->prepare(
             'SELECT team_role FROM team_members WHERE tenant_id = ? AND team_id = ? AND membership_id = ?'
@@ -238,11 +283,16 @@ function hogcare_teams_member_change(PDO $db, array $actor, int $teamId, int $me
         // Letzter Leiter: erst Uebergabe, dann entfernen/herabstufen.
         if ($currentRole === 'leader' && $newRole !== 'leader') {
             $stmt = $db->prepare(
-                "SELECT COUNT(*) FROM team_members WHERE tenant_id = ? AND team_id = ? AND team_role = 'leader'"
+                "SELECT COUNT(*) FROM team_members tm
+                 JOIN tenant_memberships m ON m.tenant_id = tm.tenant_id AND m.id = tm.membership_id
+                 JOIN users u ON u.id = m.user_id
+                 WHERE tm.tenant_id = ? AND tm.team_id = ? AND tm.team_role = 'leader'
+                   AND tm.membership_id <> ? AND m.is_active = 1 AND m.offboard_label IS NULL
+                   AND u.is_active = 1"
                 . hogcare_teams_lock($db)
             );
-            $stmt->execute([$actor['tenantId'], $teamId]);
-            if ((int)$stmt->fetchColumn() <= 1) {
+            $stmt->execute([$actor['tenantId'], $teamId, $membershipId]);
+            if ((int)$stmt->fetchColumn() === 0) {
                 throw new HogcareTeamsException(
                     'Der letzte Teamleiter kann erst entfernt werden, wenn ein weiterer Teamleiter festgelegt ist (Übergabe).', 409);
             }
@@ -251,14 +301,6 @@ function hogcare_teams_member_change(PDO $db, array $actor, int $teamId, int $me
         if ($action === 'add') {
             if ($currentRole !== null) {
                 throw new HogcareTeamsException('Diese Person ist bereits im Team.', 409);
-            }
-            $stmt = $db->prepare(
-                'SELECT m.id FROM tenant_memberships m JOIN users u ON u.id = m.user_id
-                 WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1'
-            );
-            $stmt->execute([$membershipId, $actor['tenantId']]);
-            if ($stmt->fetchColumn() === false) {
-                throw new HogcareTeamsException('Mitglied nicht gefunden.', 404);
             }
             $db->prepare('INSERT INTO team_members (tenant_id, team_id, membership_id, team_role) VALUES (?, ?, ?, ?)')
                 ->execute([$actor['tenantId'], $teamId, $membershipId, $newRole]);

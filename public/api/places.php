@@ -46,7 +46,7 @@ $stmt = $db->prepare(
      FROM tenant_memberships m
      JOIN tenants t ON t.id = m.tenant_id
      JOIN users u ON u.id = m.user_id
-     WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+     WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
 );
 $stmt->execute([$userId, $tenantId]);
 $tenant = $stmt->fetch();
@@ -86,10 +86,10 @@ try {
             // Personenliste nur fuer die Stationsleitung, damit sie
             // Plaetze fuer andere anlegen/anpassen kann.
             $memberStmt = $db->prepare(
-                'SELECT m.id, u.display_name FROM tenant_memberships m
+                'SELECT m.id, COALESCE(m.offboard_label, u.display_name) AS display_name FROM tenant_memberships m
                  JOIN users u ON u.id = m.user_id
-                 WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
-                 ORDER BY u.display_name'
+                 WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1
+                 ORDER BY display_name, m.id'
             );
             $memberStmt->execute([$tenantId]);
             $members = array_map(static fn(array $row): array => [

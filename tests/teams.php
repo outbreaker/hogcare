@@ -23,6 +23,8 @@ foreach ([1,2,3,4,5,6] as $i) {
     $db->exec("INSERT INTO users VALUES ($i,'u$i@example.invalid','Person $i'," . ($i === 6 ? 0 : 1) . ')');
 }
 $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1),(2,1,2,'member',1),(3,1,3,'member',1),(4,1,4,'member',1),(5,2,5,'member',1),(6,1,6,'member',1)");
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboarded_at TEXT');
 $db->exec("INSERT INTO membership_roles VALUES (1,'stationsleitung'),(2,'innenpaeppler'),(3,'innenpaeppler'),(4,'aussenpaeppler'),(5,'admin'),(6,'innenpaeppler')");
 
 $leitung = hogcare_teams_actor($db, 1, 1);
@@ -66,6 +68,41 @@ assertTrue(count($list['teams']) === 1 && $list['candidates'] === [] && $list['c
 $list = hogcare_teams_list($db, $leitung);
 assertTrue($list['canCreate'] === true && count($list['candidates']) === 4, 'Leitung sieht Kandidaten ohne Inaktive/Fremde');
 assertTrue($list['teams'][0]['members'][0]['teamRole'] === 'leader', 'Leiter zuerst gelistet');
+assertTrue($list['teams'][0]['members'][0]['isRoleActive'] === true, 'active team role marked effective');
+$db->exec("UPDATE tenant_memberships SET is_active = 0 WHERE id = 4");
+$inactiveList = hogcare_teams_list($db, $leitung);
+assertTrue(end($inactiveList['teams'][0]['members'])['displayName'] === 'Person 4', 'deactivated team member retains name');
+assertTrue(end($inactiveList['teams'][0]['members'])['isRoleActive'] === false, 'deactivated role marked inactive');
+expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 4, 'setRole', 'deputy'), 404, 'inactive team role not assigned');
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Ehemaliges Mitglied #4', is_active = 1 WHERE id = 4");
+$offboardedList = hogcare_teams_list($db, $leitung);
+assertTrue(end($offboardedList['teams'][0]['members'])['displayName'] === 'Ehemaliges Mitglied #4',
+    'offboarded team member masked even if active');
+assertTrue(end($offboardedList['teams'][0]['members'])['isRoleActive'] === false, 'offboarded role marked inactive');
+expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 4, 'setRole', 'deputy'), 404, 'offboarded team role not assigned');
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Ehemaliges Mitglied #2' WHERE id = 2");
+expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 2, 'add', 'member'), 404, 'offboarded member not added');
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Z Ehemaliges Mitglied #2' WHERE id = 2");
+$db->exec("INSERT INTO team_members VALUES (1,$teamId,2,'member')");
+$sameRole = array_values(array_filter(hogcare_teams_list($db, $leitung)['teams'][0]['members'],
+    static fn($member) => $member['teamRole'] === 'member'));
+assertTrue(array_column($sameRole, 'membershipId') === [4, 2],
+    'team member ordering follows displayed pseudonyms');
+$db->exec("DELETE FROM team_members WHERE team_id = $teamId AND membership_id = 2");
+$db->exec('UPDATE tenant_memberships SET offboard_label = NULL WHERE id = 2');
+$db->exec('UPDATE tenant_memberships SET is_active = 1, offboard_label = NULL WHERE id = 4');
+// Eine ausstehende Leitungsrolle ist keine aktive Vertretung.
+$db->exec("INSERT INTO team_members VALUES (1,$teamId,2,'leader')");
+$db->exec("UPDATE tenant_memberships SET is_active = 0 WHERE id = 2");
+expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 3, 'setRole', 'member'), 409,
+    'deactivated leader cannot replace last active leader');
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Ehemaliges Mitglied #2' WHERE id = 2");
+expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 3, 'setRole', 'member'), 409,
+    'offboarded leader cannot replace last active leader');
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM team_members WHERE team_id = $teamId AND membership_id = 2")->fetchColumn() === 0,
+    'pending offboarded leader removable after active handover');
+$db->exec('UPDATE tenant_memberships SET is_active = 1, offboard_label = NULL WHERE id = 2');
 // Teamrollen verleihen keine Fachrechte.
 assertTrue(!hogcare_can($db, 3, 1, 'teams.manage'), 'Teamleiter ohne Fachrolle kein teams.manage');
 assertTrue(!hogcare_can($db, 3, 1, 'cases.view_all'), 'Teamwechsel aendert keine Fallrechte');

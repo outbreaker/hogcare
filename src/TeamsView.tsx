@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 type TeamRole = 'leader' | 'deputy' | 'member';
-type Member = { membershipId: number; displayName: string; teamRole: TeamRole };
+type Member = { membershipId: number; displayName: string; teamRole: TeamRole; isRoleActive: boolean };
 type Team = {
   id: number; name: string; isActive: boolean;
   ownRole: TeamRole | null; canManageMembers: boolean; members: Member[];
@@ -12,6 +12,32 @@ type TeamsData = { teams: Team[]; candidates: Candidate[]; canCreate: boolean };
 const ROLE_LABEL: Record<TeamRole, string> = {
   leader: 'Teamleiter', deputy: 'Stellvertreter', member: 'Mitglied',
 };
+
+export function TeamMemberRow({ member, teamId, canManage, busy, act }: {
+  member: Member; teamId: number; canManage: boolean; busy: boolean;
+  act: (payload: Record<string, unknown>) => void;
+}) {
+  return <li>
+    <strong>{member.displayName}</strong>
+    {canManage
+      ? <span className="team-member-actions">
+          {member.isRoleActive
+            ? <>
+                <label className="sr-only" htmlFor={`role-${teamId}-${member.membershipId}`}>Teamrolle von {member.displayName}</label>
+                <select id={`role-${teamId}-${member.membershipId}`} value={member.teamRole} disabled={busy}
+                  onChange={e => act({ action: 'setMemberRole', teamId, membershipId: member.membershipId, teamRole: e.target.value })}>
+                  {(Object.keys(ROLE_LABEL) as TeamRole[]).map(role =>
+                    <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
+                </select>
+              </>
+            : <span>Bisherige Teamrolle (inaktiv): {ROLE_LABEL[member.teamRole]}</span>}
+          <button type="button" className="ghost" disabled={busy}
+            onClick={() => act({ action: 'removeMember', teamId, membershipId: member.membershipId })}>
+            Entfernen</button>
+        </span>
+      : <span>{member.isRoleActive ? ROLE_LABEL[member.teamRole] : `Bisherige Teamrolle (inaktiv): ${ROLE_LABEL[member.teamRole]}`}</span>}
+  </li>;
+}
 
 /** Teams-Verwaltung (Issue #17). Rechte entscheidet das Backend;
  *  canCreate/canManageMembers steuern nur die Sichtbarkeit. */
@@ -105,22 +131,9 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
         <h2>{team.name}{team.isActive ? '' : ' (deaktiviert)'}</h2>
         {team.ownRole && <p>Ihre Rolle: {ROLE_LABEL[team.ownRole]}</p>}
         {team.members.length === 0 ? <p>Noch keine Mitglieder.</p>
-          : <ul className="rows">{team.members.map(member => <li key={member.membershipId}>
-            <strong>{member.displayName}</strong>
-            {team.canManageMembers && team.isActive
-              ? <span className="team-member-actions">
-                  <label className="sr-only" htmlFor={`role-${team.id}-${member.membershipId}`}>Teamrolle von {member.displayName}</label>
-                  <select id={`role-${team.id}-${member.membershipId}`} value={member.teamRole} disabled={busy}
-                    onChange={e => void act({ action: 'setMemberRole', teamId: team.id, membershipId: member.membershipId, teamRole: e.target.value })}>
-                    {(Object.keys(ROLE_LABEL) as TeamRole[]).map(role =>
-                      <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
-                  </select>
-                  <button type="button" className="ghost" disabled={busy}
-                    onClick={() => void act({ action: 'removeMember', teamId: team.id, membershipId: member.membershipId })}>
-                    Entfernen</button>
-                </span>
-              : <span>{ROLE_LABEL[member.teamRole]}</span>}
-          </li>)}</ul>}
+          : <ul className="rows">{team.members.map(member =>
+            <TeamMemberRow key={member.membershipId} member={member} teamId={team.id}
+              canManage={team.canManageMembers && team.isActive} busy={busy} act={act} />)}</ul>}
         {team.canManageMembers && team.isActive && available.length > 0 && <form className="team-form"
           onSubmit={e => {
             e.preventDefault();

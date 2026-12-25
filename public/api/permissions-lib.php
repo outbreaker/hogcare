@@ -32,7 +32,7 @@ const HOGCARE_PERMISSIONS = [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
         'cases.assign', 'cases.close', 'cases.create', 'finder.view',
         'teams.view', 'teams.manage',
-        'members.invite', 'roles.assign', 'export.run', 'samples.manage',
+        'members.invite', 'members.manage', 'roles.assign', 'export.run', 'samples.manage',
         'places.view_own', 'places.manage_own',
         'places.view_all', 'places.manage_all',
         'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate',
@@ -99,12 +99,43 @@ function hogcare_membership_roles(PDO $db, int $membershipId, bool $forUpdate = 
     ));
 }
 
+/**
+ * Refresh a write actor under locks held until the caller commits.
+ * Offboarding uses the same tenant -> membership -> user -> roles order.
+ * Never authorize a mutation from the request's earlier role snapshot.
+ */
+function hogcare_write_actor(PDO $db, int $tenantId, int $membershipId, ?int $userId = null): ?array {
+    if (!$db->inTransaction()) {
+        throw new LogicException('write_actor_requires_transaction');
+    }
+    $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $stmt = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $lock);
+    $stmt->execute([$tenantId]);
+    if ($stmt->fetchColumn() === false) { return null; }
+    $stmt = $db->prepare('SELECT id, user_id, is_active, offboarded_at, offboard_label FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
+    $stmt->execute([$tenantId, $membershipId]);
+    $membership = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$membership || (int)$membership['is_active'] !== 1
+        || ($membership['offboarded_at'] ?? null) !== null
+        || ($membership['offboard_label'] ?? null) !== null
+        || ($userId !== null && (int)$membership['user_id'] !== $userId)) { return null; }
+    $stmt = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+    $stmt->execute([(int)$membership['user_id']]);
+    if ((int)$stmt->fetchColumn() !== 1) { return null; }
+    $roles = hogcare_membership_roles($db, $membershipId, true);
+    return [
+        'id' => $membershipId, 'membershipId' => $membershipId,
+        'userId' => (int)$membership['user_id'], 'tenantId' => $tenantId,
+        'roles' => $roles, 'permissions' => hogcare_permissions_for_roles($roles),
+    ];
+}
+
 /** Serverseitige Rechtepruefung fuer einen Verein. */
 function hogcare_can(PDO $db, int $userId, int $tenantId, string $permission): bool {
     $stmt = $db->prepare(
         'SELECT m.id FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
     );
     $stmt->execute([$userId, $tenantId]);
     $membership = $stmt->fetch();
