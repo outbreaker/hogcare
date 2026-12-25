@@ -7,6 +7,7 @@ import {
   loadClinicalLists, newClinicalKey, postJson,
   type ClinicalListItem,
 } from './features/cases/ClinicalCases';
+import HistoryView from './features/history/HistoryView';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 
@@ -1565,6 +1566,9 @@ export default function App() {
           && <CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}
             csrfToken={csrfToken} onCsrfToken={setCsrfToken}
             linkedCaseId={labelTarget?.caseId ?? null}
+            renderHistory={(caseId, closed) => <HistoryView key={`${tenant.id}-${caseId}`}
+              tenantId={tenant.id} caseId={caseId} closed={closed}
+              roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />}
             onTargetOpened={() => setLabelTarget(null)} />}
         {labelLinkDenied && <section className="card empty" role="alert">
           <h2>Keine Berechtigung</h2>

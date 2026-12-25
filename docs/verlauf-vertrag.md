@@ -3,10 +3,9 @@
 Stand: Strang B, Migration `015_case_history.sql` (Welle 0 reserviert),
 Backend `public/api/case-history-lib.php` + `case-history.php`,
 Tests `tests/history.php` und `tests/history-access.php`
-(Integration mit dem echten A-Prädikat aus #97). UI folgt in
-`src/features/history/` (reserviert).
-Kein Eingriff in `App.tsx`, `styles.css`, `package.json` oder Allowlists;
-der automatische Test-Runner (Welle 0) findet `tests/history.php` selbst.
+(Integration mit dem echten A-Prädikat aus #97). Die Fallakte zeigt die
+Verlaufs-UI aus `src/features/history/`; der automatische Test-Runner
+findet die Verlaufstests selbst.
 
 ## Defaults (Welle 0)
 

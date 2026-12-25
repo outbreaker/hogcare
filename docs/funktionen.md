@@ -79,6 +79,9 @@ beschrieben, dann umgesetzt.
 
 - Optional je Tag/Schicht: Gewicht, Futterart/-menge, Wasser, Urin, Kot,
   Aktivität, Reinigung, Beobachtungen. Nicht alles wird täglich aufgenommen.
+- In der Fallakte sind Gewicht, Fütterung, Beobachtung, Urin und Kot im
+  chronologischen Verlauf dokumentierbar. Korrekturen und Ungültig-Markierungen
+  erfordern einen Grund und erhalten die ursprünglichen Einträge sichtbar.
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
 - Fütterungspläne durch Stationspersonal, Standardpläne und individuelle
   Pläne möglich.

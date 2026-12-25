@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
 import { ClinicalSection } from './ClinicalCases';
@@ -42,10 +42,11 @@ function formatDate(value: string) {
 }
 
 export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
-  linkedCaseId, onTargetOpened }: {
+  linkedCaseId, onTargetOpened, renderHistory }: {
   tenant: Tenant; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void;
   linkedCaseId: number | null; onTargetOpened: () => void;
+  renderHistory: (caseId: number, closed: boolean) => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(linkedCaseId);
@@ -183,6 +184,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           caseId={detail.id} status={detail.status}
           isAssignedToMe={detail.isAssignedToMe} />
+        {detail.id === selectedId && renderHistory(detail.id, detail.status === 'abgeschlossen')}
         <h3>Boxenetikett</h3>
         <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Hinweise
           werden nicht gespeichert.</p>

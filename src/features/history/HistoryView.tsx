@@ -1,0 +1,296 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import './history.css';
+
+type EntryType = 'weight' | 'feeding' | 'observation' | 'urine' | 'feces';
+type Kind = 'normal' | 'correction' | 'void';
+type Entry = {
+  id: number; entryType: EntryType; entryKind: Kind; occurredAt: string;
+  recordedAt: string; authorDisplayName: string | null; phase: string | null;
+  weightGrams: number | null; foodText: string | null; amountValue: string | null;
+  amountUnit: string | null; excretionStatus: string | null; note: string | null;
+  correctsEntryId: number | null; correctionReason: string | null;
+  supersededById: number | null; isHead: boolean; isEffective: boolean;
+};
+type Cursor = { cursorOccurredAt: string; cursorId: number };
+type Draft = {
+  occurredAt: string; weightGrams: string; foodText: string; amountValue: string;
+  amountUnit: string; excretionStatus: string; note: string; correctionReason: string;
+};
+const labels: Record<EntryType, string> = {
+  weight: 'Gewicht', feeding: 'Fütterung', observation: 'Beobachtung', urine: 'Urin', feces: 'Kot',
+};
+const phases: Record<string, string> = {
+  station: 'Station', innen: 'Innenpflege', aussen: 'Außenpflege',
+  innenpflege: 'Innenpflege', aussenpflege: 'Außenpflege',
+};
+const statuses: Record<string, string> = { normal: 'Normal', auffaellig: 'Auffällig', keine: 'Keine' };
+const units: Record<string, string> = { g: 'g', ml: 'ml', stueck: 'Stück' };
+
+function berlinNow() {
+  const parts = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date());
+  return parts.replace(' ', 'T');
+}
+function formatTime(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(value);
+  return match ? `${match[3]}.${match[2]}.${match[1]}, ${match[4]}:${match[5]}` : value;
+}
+function newKey() {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  if (typeof crypto !== 'undefined' && 'getRandomValues' in crypto) {
+    return Array.from((crypto as Crypto).getRandomValues(new Uint8Array(16)), (b: number) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return `history-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+function emptyDraft(entry?: Entry): Draft {
+  return {
+    occurredAt: entry?.occurredAt.slice(0, 16) ?? berlinNow(),
+    weightGrams: entry?.weightGrams?.toString() ?? '', foodText: entry?.foodText ?? '',
+    amountValue: entry?.amountValue?.replace('.', ',') ?? '', amountUnit: entry?.amountUnit ?? '',
+    excretionStatus: entry?.excretionStatus ?? '', note: entry?.note ?? '', correctionReason: '',
+  };
+}
+function valueText(entry: Entry) {
+  if (entry.entryKind === 'void') return 'Als ungültig markiert';
+  const value = entry.entryType === 'weight' ? `${entry.weightGrams} g`
+    : entry.entryType === 'feeding' ? [entry.foodText, entry.amountValue && `${entry.amountValue.replace('.', ',')} ${units[entry.amountUnit ?? ''] ?? ''}`].filter(Boolean).join(' · ')
+    : entry.entryType === 'urine' || entry.entryType === 'feces' ? statuses[entry.excretionStatus ?? ''] ?? '–'
+    : '';
+  return [value, entry.note].filter(Boolean).join(' · ');
+}
+
+export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken }: {
+  tenantId: number; caseId: number; closed: boolean; roles: string[]; csrfToken: string;
+  onCsrfToken: (token: string) => void;
+}) {
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [cursor, setCursor] = useState<Cursor | null>(null);
+  const [filter, setFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [form, setForm] = useState<{ type: EntryType; kind: Kind; target?: Entry } | null>(null);
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft());
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const alive = useRef(true);
+  const request = useRef(0);
+  const savingRef = useRef(false);
+  const pending = useRef<{ payload: string; key: string } | null>(null);
+  const stationOrCarer = roles.some(role =>
+    ['admin', 'stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler'].includes(role));
+  const types = (Object.keys(labels) as EntryType[]).filter(type =>
+    stationOrCarer || (roles.includes('tierarzt') && type === 'observation'));
+
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; request.current += 1; };
+  }, []);
+
+  async function load(next: Cursor | null = null) {
+    const generation = ++request.current;
+    setLoading(true);
+    setError('');
+    const params = new URLSearchParams({ tenantId: String(tenantId), caseId: String(caseId) });
+    if (filter) params.set('type', filter);
+    if (next) {
+      params.set('cursorOccurredAt', next.cursorOccurredAt);
+      params.set('cursorId', String(next.cursorId));
+    }
+    try {
+      const response = await fetch(`api/case-history.php?${params}`);
+      const data = await response.json().catch(() => ({}));
+      if ((response.status === 403 || response.status === 404) && alive.current && generation === request.current) {
+        setEntries([]); setCursor(null); setForm(null);
+      }
+      if (!response.ok) throw new Error(response.status === 404 || response.status === 403
+        ? 'Verlauf nicht gefunden oder keine Berechtigung.' : data.error || 'Verlauf konnte nicht geladen werden.');
+      if (!alive.current || generation !== request.current) return;
+      setEntries(previous => next ? [...previous, ...data.entries] : data.entries);
+      setCursor(data.nextCursor);
+    } catch (e) {
+      if (alive.current && generation === request.current) {
+        setError(e instanceof Error ? e.message : 'Verlauf konnte nicht geladen werden.');
+        if (!next) { setEntries([]); setCursor(null); }
+      }
+    } finally {
+      if (alive.current && generation === request.current) setLoading(false);
+    }
+  }
+  useEffect(() => { setEntries([]); setCursor(null); void load(); }, [tenantId, caseId, filter]);
+
+  function open(type: EntryType, kind: Kind = 'normal', target?: Entry) {
+    setForm({ type, kind, target });
+    setDraft(emptyDraft(target));
+    setFields({});
+    setError('');
+    setNotice('');
+    setUncertain(false);
+    pending.current = null;
+  }
+  function change(field: keyof Draft, value: string) {
+    setDraft(previous => ({ ...previous, [field]: value }));
+    setFields(previous => ({ ...previous, [field]: '' }));
+    pending.current = null;
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!form || savingRef.current) return;
+    const payload: Record<string, string | number> = {
+      tenantId, caseId, entryType: form.type, entryKind: form.kind,
+    };
+    if (form.kind !== 'void') payload.occurredAt = draft.occurredAt;
+    if (form.target) {
+      payload.correctsEntryId = form.target.id;
+      payload.correctionReason = draft.correctionReason;
+    }
+    if (form.kind !== 'void') {
+      if (form.type === 'weight') payload.weightGrams = draft.weightGrams;
+      if (form.type === 'feeding') {
+        payload.foodText = draft.foodText;
+        if (draft.amountValue) payload.amountValue = draft.amountValue;
+        if (draft.amountUnit) payload.amountUnit = draft.amountUnit;
+      }
+      if (form.type === 'urine' || form.type === 'feces') payload.excretionStatus = draft.excretionStatus;
+      if (draft.note || form.type === 'observation') payload.note = draft.note;
+    }
+    const fingerprint = JSON.stringify(payload);
+    if (!pending.current || pending.current.payload !== fingerprint) pending.current = { payload: fingerprint, key: newKey() };
+    savingRef.current = true;
+    setSaving(true);
+    setError('');
+    setFields({});
+    try {
+      const body = JSON.stringify({ ...payload, idempotencyKey: pending.current.key });
+      const send = (token: string) => fetch('api/case-history.php', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+        body,
+      });
+      let response = await send(csrfToken);
+      let data = await response.json().catch(() => ({}));
+      if (response.status === 403 && data.code === 'csrf_invalid') {
+        const me = await fetch('api/me.php');
+        const fresh = me.ok ? await me.json().catch(() => null) : null;
+        if (fresh?.csrfToken && alive.current) {
+          onCsrfToken(fresh.csrfToken);
+          response = await send(fresh.csrfToken);
+          data = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) {
+        if (!alive.current) return;
+        if (response.status >= 500) setUncertain(true);
+        if (response.status === 404) { setEntries([]); setCursor(null); }
+        if (response.status === 409) {
+          setForm(null);
+          pending.current = null;
+          await load();
+          if (alive.current) setError('Konflikt: Der Eintrag wurde möglicherweise bereits geändert. Der Verlauf wurde neu geladen.');
+          return;
+        }
+        setFields(data.fields || {});
+        throw new Error(data.code === 'csrf_invalid' ? 'Die Sitzung muss erneut angemeldet werden.'
+          : response.status === 403 ? 'Keine Berechtigung für diese Aktion.'
+          : response.status === 404 ? 'Fall oder Eintrag nicht gefunden oder keine Berechtigung.'
+          : data.error || 'Eintrag konnte nicht gespeichert werden.');
+      }
+      if (!alive.current) return;
+      pending.current = null;
+      setUncertain(false);
+      setForm(null);
+      setNotice('Eintrag gespeichert.');
+      await load();
+    } catch (e) {
+      if (alive.current) {
+        if (e instanceof TypeError) setUncertain(true);
+        setError(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Die Verbindung wurde unterbrochen. Der Eintrag könnte bereits gespeichert sein.');
+      }
+    } finally {
+      savingRef.current = false;
+      if (alive.current) setSaving(false);
+    }
+  }
+
+  return <section className="history-view" aria-label="Verlauf">
+    <h3>Verlauf</h3>
+    {closed ? <p>Der Fall ist abgeschlossen. Der Verlauf ist nur lesbar.</p> : <>
+      <p>Die Berechtigung zum Erfassen und Korrigieren wird beim Speichern geprüft.</p>
+      <div className="history-actions" aria-label="Schnellaktionen">
+        {types.map(type => <button type="button" key={type} disabled={saving || uncertain}
+          onClick={() => open(type)}>{labels[type]}</button>)}
+      </div>
+    </>}
+    {form && !closed && <form className="history-form" onSubmit={submit}>
+      <h4>{form.kind === 'normal' ? labels[form.type] : form.kind === 'void' ? 'Eintrag ungültig markieren' : 'Eintrag korrigieren'}</h4>
+      {form.target && <p>Eintrag #{form.target.id} · {labels[form.type]}. Das Original bleibt erhalten.</p>}
+      <fieldset disabled={saving || uncertain} className="history-fields">
+      {form.kind !== 'void' && <label>Datum und Uhrzeit (Berlin)
+        <input type="datetime-local" required value={draft.occurredAt} onChange={e => change('occurredAt', e.target.value)} />
+      </label>}
+      {form.kind !== 'void' && form.type === 'weight' && <label>Gewicht in Gramm
+        <input inputMode="numeric" required value={draft.weightGrams} onChange={e => change('weightGrams', e.target.value)} /></label>}
+      {form.kind !== 'void' && form.type === 'feeding' && <>
+        <label>Was wurde gefüttert?
+          <input required maxLength={255} value={draft.foodText} onChange={e => change('foodText', e.target.value)} /></label>
+        <label>Menge (optional)
+          <input inputMode="decimal" value={draft.amountValue} onChange={e => change('amountValue', e.target.value)} /></label>
+        <label>Einheit
+          <select value={draft.amountUnit} onChange={e => change('amountUnit', e.target.value)}>
+            <option value="">Bitte wählen</option><option value="g">g</option>
+            <option value="ml">ml</option><option value="stueck">Stück</option>
+          </select></label>
+      </>}
+      {form.kind !== 'void' && (form.type === 'urine' || form.type === 'feces') && <label>Angabe
+        <select required value={draft.excretionStatus} onChange={e => change('excretionStatus', e.target.value)}>
+          <option value="">Bitte wählen</option><option value="normal">Normal</option>
+          <option value="auffaellig">Auffällig</option><option value="keine">Keine</option>
+        </select></label>}
+      {form.kind !== 'void' && <label>{form.type === 'observation' ? 'Beobachtung' : 'Notiz (optional)'}
+        <textarea required={form.type === 'observation'} maxLength={2000}
+          value={draft.note} onChange={e => change('note', e.target.value)} /></label>}
+      {form.kind !== 'normal' && <label>Grund
+        <textarea required maxLength={500} value={draft.correctionReason} onChange={e => change('correctionReason', e.target.value)} /></label>}
+      </fieldset>
+      {Object.values(fields).filter(Boolean).map((message, index) => <p className="error" role="alert" key={index}>{message}</p>)}
+      {uncertain && <p role="alert">Der Speicherstand ist unklar. Wiederholen Sie die unveränderte Anfrage oder prüfen Sie den Verlauf, bevor Sie erneut erfassen.</p>}
+      <div className="history-actions"><button disabled={saving} type="submit">{saving ? 'Speichern …' : 'Speichern'}</button>
+        <button disabled={saving || uncertain} type="button" className="ghost" onClick={() => setForm(null)}>Abbrechen</button>
+        {uncertain && <button disabled={saving} type="button" className="ghost" onClick={() => {
+          setForm(null); setUncertain(false); pending.current = null; void load();
+        }}>Verlauf prüfen</button>}</div>
+    </form>}
+    {notice && <p role="status">{notice}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    <label>Eintragsart filtern
+      <select value={filter} disabled={loading || saving || uncertain} onChange={e => setFilter(e.target.value)}>
+        <option value="">Alle Einträge</option>
+        {(Object.keys(labels) as EntryType[]).map(type => <option value={type} key={type}>{labels[type]}</option>)}
+      </select></label>
+    {loading && <p role="status">Verlauf wird geladen …</p>}
+    {!loading && !error && entries.length === 0 && <p>Noch keine Verlaufseinträge vorhanden.</p>}
+    <ol className="history-list">
+      {entries.map(entry => <li key={entry.id}>
+        <strong>{labels[entry.entryType]} · {formatTime(entry.occurredAt)}</strong>
+        <p>{valueText(entry)}</p>
+        <p>Von {entry.authorDisplayName || 'Unbekannt'} · erfasst {formatTime(entry.recordedAt)}
+          {entry.phase ? ` · Phase: ${phases[entry.phase] ?? entry.phase}` : ''}</p>
+        <p>{entry.entryKind === 'correction' ? `Korrektur von #${entry.correctsEntryId}` :
+          entry.entryKind === 'void' ? `Ungültig-Markierung von #${entry.correctsEntryId}` : `Eintrag #${entry.id}`}
+          {entry.supersededById ? ` · ersetzt durch #${entry.supersededById}` : ''}
+          {entry.isEffective ? ' · aktuell' : ''}</p>
+        {entry.correctionReason && <p>Grund: {entry.correctionReason}</p>}
+        {!closed && entry.isHead && types.includes(entry.entryType) && <div className="history-actions">
+          <button type="button" className="ghost" disabled={saving || uncertain} onClick={() => open(entry.entryType, 'correction', entry)}>
+            {entry.entryKind === 'void' ? 'Wiederherstellen' : 'Korrigieren'}</button>
+          {entry.entryKind !== 'void' && <button type="button" className="ghost" disabled={saving || uncertain}
+            onClick={() => open(entry.entryType, 'void', entry)}>Ungültig markieren</button>}
+        </div>}
+      </li>)}
+    </ol>
+    {error && !uncertain && <button type="button" className="ghost" disabled={loading || saving} onClick={() => void load()}>Verlauf neu laden</button>}
+    {cursor && <button type="button" className="ghost" disabled={loading || saving || uncertain} onClick={() => void load(cursor)}>Weitere laden</button>}
+  </section>;
+}
