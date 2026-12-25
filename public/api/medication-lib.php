@@ -186,6 +186,26 @@ function hogcare_medication_state(array $rows, ?DateTimeImmutable $now = null, ?
     $due = []; $queue = new SplPriorityQueue();
     $eventIndex = [];
     foreach ($events as $event) if (!$event['void']) $eventIndex[$event['versionId'] . ':' . $event['dueAt']] = $event['id'];
+    foreach ($orders as &$order) {
+        $nextDue = null;
+        if (!$order['stopped']) {
+            foreach ($order['history'] as $version) {
+                if ($version['action'] === 'stop') continue;
+                $window = hogcare_medication_window($order, $version['id']);
+                if ($window === null) continue;
+                $interval = $version['data']['intervalMinutes'] * 60;
+                $first = $window['start'] + max(0, (int)ceil(($now->getTimestamp() - $window['start']) / $interval)) * $interval;
+                while ($first < $window['limit']) {
+                    $dueAt = gmdate('Y-m-d\TH:i:s\Z', $first);
+                    if (!isset($eventIndex[$version['id'] . ':' . $dueAt])) break;
+                    $first += $interval;
+                }
+                if ($first < $window['limit'] && ($nextDue === null || $first < $nextDue)) $nextDue = $first;
+            }
+        }
+        $order['nextDueAt'] = $nextDue === null ? null : gmdate('Y-m-d\TH:i:s\Z', $nextDue);
+    }
+    unset($order);
     foreach ($orders as $order) {
         $history = $order['history'];
         foreach ($history as $i => $version) {
@@ -220,11 +240,15 @@ function hogcare_medication_get(PDO $db, int $tenantId, array $actor, int $caseI
     $access = hogcare_medication_access($db, $tenantId, $actor, $caseId);
     $state = hogcare_medication_state(hogcare_medication_rows($db, $tenantId, $caseId), null, $from, $until, $cursor);
     $state['eligibleAssignee'] = null;
-    if ($access['assignment'] !== null) {
+    $staff = array_intersect($actor['roles'], ['admin','stationsleitung','stationspersonal']) !== [];
+    if ($access['assignment'] !== null && ($staff || $access['isAssigned'])) {
         $stmt = $db->prepare("SELECT m.id, u.display_name FROM tenant_memberships m JOIN users u ON u.id = m.user_id JOIN membership_roles r ON r.membership_id = m.id WHERE m.tenant_id = ? AND m.id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 AND r.role_key IN ('innenpaeppler','aussenpaeppler') LIMIT 1");
         $stmt->execute([$tenantId, $access['assignment']['membership_id']]);
         $assignee = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($assignee) $state['eligibleAssignee'] = ['personId'=>(int)$assignee['id'], 'displayName'=>$assignee['display_name'], 'assignmentId'=>(int)$access['assignment']['id']];
+        if ($assignee) {
+            $state['eligibleAssignee'] = ['personId'=>(int)$assignee['id'], 'assignmentId'=>(int)$access['assignment']['id']];
+            if ($staff) $state['eligibleAssignee']['displayName'] = (string)$assignee['display_name'];
+        }
     }
     foreach ($state['grants'] as &$grant) {
         $grant['active'] = $grant['active'] && $grant['assignmentId'] === ($state['eligibleAssignee']['assignmentId'] ?? null)
@@ -242,7 +266,6 @@ function hogcare_medication_write(PDO $db, int $tenantId, array $actor, int $cas
         hogcare_case_find($db, $tenantId, $caseId, true);
         $access = hogcare_medication_access($db, $tenantId, $actor, $caseId);
         $timestamp = ($now ?? new DateTimeImmutable('now', new DateTimeZone('UTC')))->getTimestamp();
-        if (($access['case']['status'] ?? '') !== 'aktiv') throw new RuntimeException('case_closed');
         $action = $values['action'];
         $staff = array_intersect($actor['roles'], ['admin','stationsleitung','stationspersonal']) !== [];
         $prescriber = $staff || in_array('tierarzt', $actor['roles'], true);
@@ -263,6 +286,7 @@ function hogcare_medication_write(PDO $db, int $tenantId, array $actor, int $cas
             $db->commit();
             return ['result'=>['id'=>(int)$existing['id'], 'warnings'=>json_decode((string)$existing['warnings'], true, 512, JSON_THROW_ON_ERROR)], 'replayed'=>true];
         }
+        if (($access['case']['status'] ?? '') !== 'aktiv') throw new RuntimeException('case_closed');
         if (in_array($action, ['order','revise'], true) && strtotime($values['startsAt']) < $timestamp - 59) throw new RuntimeException('invalid_start');
         $order = null;
         foreach ($state['orders'] as $candidate) if ($candidate['id'] === ($values['orderId'] ?? null)) $order = $candidate;

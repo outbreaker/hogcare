@@ -6,11 +6,11 @@ type Data = {
   status?: string; administeredAt?: string; kind?: string;
 };
 type RecordRow = { id: number; action: string; data: Data; authorName: string; recordedAt: string };
-type Order = { id: number; versionId: number; stopped: boolean; data: Data; history: RecordRow[] };
+type Order = { id: number; versionId: number; stopped: boolean; nextDueAt: string | null; data: Data; history: RecordRow[] };
 type DoseEvent = { id: number; orderId: number; versionId: number; dueAt: string; current: RecordRow; history: RecordRow[]; void: boolean };
 type Due = { orderId: number; versionId: number; dueAt: string; eventId: number | null };
 type ResponseData = { orders: Order[]; events: DoseEvent[]; grants: { personId: number; active: boolean; history: RecordRow[] }[];
-  eligibleAssignee: { personId: number; displayName: string; assignmentId: number } | null;
+  eligibleAssignee: { personId: number; displayName?: string; assignmentId: number } | null;
   due: Due[]; dueWindow: { truncated: boolean; nextCursor: { dueAt: string; orderId: number; versionId: number } | null } };
 type Props = { tenantId: number; caseId: number; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void; status: string; isAssignedToMe: boolean;
@@ -88,6 +88,11 @@ export function medicationInstant(value: string, offset = '') {
   if (!selected) throw new Error('Bitte Sommerzeit oder Winterzeit auswählen.');
   return selected.date.toISOString().replace('.000Z', 'Z');
 }
+export function medicationDefaultAdministrationTime(status: string, dueAt?: string, existingAt?: string, now = new Date()) {
+  if (existingAt) return localInput(new Date(existingAt));
+  if (status === 'gegeben' && dueAt) return localInput(new Date(dueAt));
+  return localInput(now);
+}
 function newKey() {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID() : `med-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -95,7 +100,7 @@ function newKey() {
 function initialWindow() {
   const today = localInput(new Date()).slice(0, 10);
   const midnight = new Date(`${today}T00:00:00Z`).getTime();
-  return { from: `${new Date(midnight - 6 * 86400000).toISOString().slice(0, 10)}T00:00`,
+  return { from: `${new Date(midnight - 13 * 86400000).toISOString().slice(0, 10)}T00:00`,
     until: `${new Date(midnight + 86400000).toISOString().slice(0, 10)}T00:00` };
 }
 function summary(data: Data) {
@@ -161,8 +166,8 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       const from = medicationInstant(windowRange.from, rangeOffsets.from);
       const until = medicationInstant(windowRange.until, rangeOffsets.until);
       if (new Date(until).getTime() <= new Date(from).getTime()
-          || new Date(until).getTime() - new Date(from).getTime() > 7 * 86400000 + 3600000) {
-        throw new Error('Bitte einen Zeitraum von höchstens sieben Tagen wählen.');
+          || new Date(until).getTime() - new Date(from).getTime() > 14 * 86400000 + 3600000) {
+        throw new Error('Bitte einen Zeitraum von höchstens 14 Tagen (plus Zeitumstellungsstunde) wählen.');
       }
       const query = new URLSearchParams({ tenantId: String(tenantId), caseId: String(caseId), from, until });
       let all: ResponseData | null = null;
@@ -202,9 +207,9 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       endsAt: localInput(new Date(next.order.data.endsAt)),
       reason: '' } : emptyData());
     setOffsets(previous => ({ ...previous, startsAt: '', endsAt: '', at: '' }));
-    setEventStatus(next.event?.current.data.status ?? 'gegeben');
-    setAt(next.event?.current.data.administeredAt
-      ? localInput(new Date(next.event.current.data.administeredAt)) : localInput(new Date()));
+    const nextStatus = next.event?.current.data.status ?? 'gegeben';
+    setEventStatus(nextStatus);
+    setAt(medicationDefaultAdministrationTime(nextStatus, next.due?.dueAt, next.event?.current.data.administeredAt));
   }
   function cancel() {
     const uncertain = pending?.uncertain;
@@ -286,6 +291,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
         return <li key={order.id}>
         <strong>{active ? summary(active.data) : order.data.name}</strong> · {active ? 'Aktuell wirksam' : order.stopped ? 'Abgesetzt' : 'Zurzeit nicht wirksam'}
         {active && <p>Beginn {display(active.data.startsAt)} · Ende {display(active.data.endsAt)}</p>}
+        {active && order.nextDueAt && <p>Nächste Fälligkeit: {display(order.nextDueAt)}</p>}
         {!order.stopped && active?.id !== order.versionId && <p>Zuletzt angeordnete Version: {summary(order.data)} ·
           Beginn {display(order.data.startsAt)} · Ende {display(order.data.endsAt)}</p>}
         <details><summary>Versionsverlauf für {order.data.name}</summary>
@@ -311,6 +317,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       <h4>Fälligkeiten</h4>
       <form className="cases-medication-window" onSubmit={e => { e.preventDefault(); setAutomaticWindow(false);
         setWindowRange(windowInput); setRangeOffsets({ from: offsets.from, until: offsets.until }); }}>
+        <p>Zeitraum bis zu 14 Tage; bei der Zeitumstellung kann eine Stunde hinzukommen.</p>
         <label>Zeitraum von<input type="datetime-local" required value={windowInput.from}
           onChange={e => setWindowInput({ ...windowInput, from: e.target.value })} /></label>
         <OffsetChoice label="Zeitraum von" value={offsets.from}

@@ -14,8 +14,8 @@ if ($method === 'GET') {
     $untilRaw = $_GET['until'] ?? null;
     $from = $fromRaw === null ? null : hogcare_medication_time($fromRaw);
     $until = $untilRaw === null ? null : hogcare_medication_time($untilRaw);
-    if (($fromRaw === null) !== ($untilRaw === null) || ($fromRaw !== null && ($from === null || $until === null || strtotime($until) <= strtotime($from) || strtotime($until) - strtotime($from) > 7 * 86400 + 3600))) {
-        hogcare_respond(['error'=>'Ungültiger Zeitraum.', 'fields'=>['from'=>'Bitte einen Zeitraum mit Offset von höchstens sieben Tagen wählen.']], 400);
+    if (($fromRaw === null) !== ($untilRaw === null) || ($fromRaw !== null && ($from === null || $until === null || strtotime($until) <= strtotime($from) || strtotime($until) - strtotime($from) > 14 * 86400 + 3600))) {
+        hogcare_respond(['error'=>'Ungültiger Zeitraum.', 'fields'=>['from'=>'Bitte einen Zeitraum mit Offset von höchstens 14 Tagen (plus Zeitumstellungsstunde) wählen.']], 400);
     }
     $cursor = null;
     if (isset($_GET['afterDueAt']) || isset($_GET['afterOrderId']) || isset($_GET['afterVersionId'])) {

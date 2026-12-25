@@ -7,7 +7,8 @@ import { createServer } from 'vite';
 process.env.TZ = 'Pacific/Honolulu';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { MedicationSection, MedicationWarnings, MedicationSubmitFeedback, medicationFailure, medicationInstant, medicationReasonRequired } =
+  const { MedicationSection, MedicationWarnings, MedicationSubmitFeedback, medicationFailure, medicationInstant,
+    medicationReasonRequired, medicationDefaultAdministrationTime } =
     await server.ssrLoadModule('/src/features/cases/MedicationSection.tsx');
   assert.equal(medicationInstant('2026-03-01T12:34'), '2026-03-01T11:34:00Z');
   assert.equal(medicationInstant('2026-07-01T12:34'), '2026-07-01T10:34:00Z');
@@ -16,6 +17,9 @@ try {
   assert.equal(medicationInstant('2026-10-25T02:30', '120'), '2026-10-25T00:30:00Z');
   assert.equal(medicationInstant('2026-10-25T02:30', '60'), '2026-10-25T01:30:00Z');
   assert.throws(() => medicationInstant('invalid'), /gültigen Berliner Zeitpunkt/);
+  assert.equal(medicationDefaultAdministrationTime('gegeben', '2026-03-01T11:34:00Z', undefined, new Date('2026-03-01T12:00:00Z')), '2026-03-01T12:34');
+  assert.equal(medicationDefaultAdministrationTime('vergessen', '2026-03-01T11:34:00Z', undefined, new Date('2026-03-01T12:00:00Z')), '2026-03-01T13:00');
+  assert.equal(medicationDefaultAdministrationTime('gegeben', '2026-03-01T11:34:00Z', '2026-03-01T11:40:00Z'), '2026-03-01T12:40');
   for (const status of ['vergessen', 'verspaetet', 'abgelehnt']) {
     assert.equal(medicationReasonRequired('event', status), true);
     assert.equal(medicationReasonRequired('correction', status), true);
@@ -55,12 +59,18 @@ try {
     endsAt: new Date(now + 3600000).toISOString() };
   const future = { ...active, name: 'Künftig', startsAt: new Date(now + 600000).toISOString() };
   const futureData = { ...data, orders: [{ id: 1, versionId: 2, stopped: false, data: future,
+    nextDueAt: new Date(now + 60000).toISOString(),
     history: [{ ...record, data: active }, { ...record, id: 2, action: 'revise', data: future }] }] };
   const scheduled = render('aktiv', futureData);
   assert.match(scheduled, /Aktuell.*Aktuell wirksam/);
+  assert.match(scheduled, /Nächste Fälligkeit:/);
   assert.match(scheduled, /Zuletzt angeordnete Version: Künftig/);
 
   const source = readFileSync('src/features/cases/MedicationSection.tsx', 'utf8');
+  const apiSource = readFileSync('public/api/medication.php', 'utf8');
+  assert.match(source, /14 \* 86400000 \+ 3600000/);
+  assert.match(apiSource, /14 \* 86400 \+ 3600/);
+  assert.match(source, /heute-13|midnight - 13 \* 86400000/);
   assert.match(source, /heading\.current\?\.focus\(\)/);
   assert.match(source, /window\.setInterval\(refresh, 60000\)/);
   assert.match(source, /addEventListener\('focus', focus\)/);

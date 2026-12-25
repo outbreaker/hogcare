@@ -77,6 +77,7 @@ $write = static function (array $actor, array $v, int $case = 1) use ($db, &$tic
 $order = $write($staff, $base)['result']['id'];
 $state = hogcare_medication_state(hogcare_medication_rows($db, 1, 1), new DateTimeImmutable('@' . $now));
 medAssert($state['due'][0]['dueAt'] === $base['startsAt'], 'initial current-minute occurrence retained');
+medAssert($state['orders'][0]['nextDueAt'] === $base['startsAt'], 'next pending due time exposed');
 medAssert($write($staff, $base)['replayed'], 'same request replays');
 medThrows(fn() => $write($staff, array_replace($base, ['dosage'=>'2'])), RuntimeException::class, 'idempotency_conflict');
 medThrows(fn() => $write($staff, array_replace($base, ['idempotencyKey'=>'old-start-00001', 'startsAt'=>gmdate('Y-m-d\TH:i:s\Z', $now - 60)])), RuntimeException::class, 'invalid_start');
@@ -96,6 +97,11 @@ $write($staff, $grant);
 medAssert($write($staff, $grant)['replayed'], 'grant replays without recomputing assignment');
 $detail = hogcare_medication_get($db, 1, $staff, 1);
 medAssert($detail['eligibleAssignee']['personId'] === 2 && $detail['grants'][0]['active'], 'active foster exposed for grant');
+medAssert(isset($detail['eligibleAssignee']['displayName']), 'staff can see eligible assignee name');
+$carerDetail = hogcare_medication_get($db, 1, $carer, 1);
+medAssert($carerDetail['eligibleAssignee']['personId'] === 2 && !isset($carerDetail['eligibleAssignee']['displayName']), 'assigned carer sees own grant without name disclosure');
+$vetDetail = hogcare_medication_get($db, 1, $vet, 1);
+medAssert($vetDetail['eligibleAssignee'] === null, 'vet does not receive assignee identity');
 medThrows(fn() => $write($carer, array_replace($event, ['idempotencyKey'=>'before-start-0001','administeredAt'=>gmdate('Y-m-d\TH:i:s\Z', $now - 60)])), RuntimeException::class, 'invalid_administration');
 medThrows(fn() => $write($carer, array_replace($event, ['idempotencyKey'=>'after-end-000001','administeredAt'=>gmdate('Y-m-d\TH:i:s\Z', $now + 7260)])), RuntimeException::class, 'invalid_administration');
 medThrows(fn() => $write($staff, array_replace($event, ['idempotencyKey'=>'missed-at-due-001','status'=>'vergessen','reason'=>'Grund'])), RuntimeException::class, 'invalid_administration');
@@ -265,6 +271,7 @@ $db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 1');
 medThrows(fn() => $write($staff, array_replace($base, ['idempotencyKey'=>'offboard-000001'])), RuntimeException::class, 'forbidden');
 $db->exec('UPDATE tenant_memberships SET is_active = 1 WHERE id = 1');
 $db->exec("UPDATE cases SET status = 'abgeschlossen' WHERE id = 1");
+medAssert($write($staff, $base)['replayed'], 'closed case retry replays existing write');
 medThrows(fn() => $write($staff, array_replace($base, ['idempotencyKey'=>'closed-case-0001'])), RuntimeException::class, 'case_closed');
 foreach (['case_closed'=>'abgeschlossen', 'invalid_start'=>'Beginn', 'invalid_due'=>'Fälligkeit',
     'invalid_administration'=>'Zeitpunkt', 'stale_version'=>'nicht mehr aktuell'] as $code=>$text) {
@@ -281,6 +288,8 @@ $synthetic = [
 $from = '2026-10-25T00:00:00Z'; $until = '2026-10-26T00:00:00Z';
 $page = hogcare_medication_state($synthetic, null, $from, $until);
 medAssert(count($page['due']) === 500 && $page['dueWindow']['truncated'], 'due bounded with continuation');
+$nextDueState = hogcare_medication_state($synthetic, new DateTimeImmutable($from), $from, $until);
+medAssert($nextDueState['orders'][0]['nextDueAt'] === $from, 'next due exists beyond selected due window');
 $next = hogcare_medication_state($synthetic, null, $from, $until, $page['dueWindow']['nextCursor']);
 medAssert($page['due'][499] !== $next['due'][0], 'pagination does not repeat boundary');
 foreach ($page['due'] as $due) {
