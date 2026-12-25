@@ -372,7 +372,15 @@ function hogcare_request_password_reset(PDO $db, string $email, string $ip): ?st
     $stmt = $db->prepare('SELECT id FROM users WHERE LOWER(TRIM(email)) = ? AND is_active = 1 LIMIT 1');
     $stmt->execute([$email]);
     $id = $stmt->fetchColumn();
-    if ($id === false) return null;
+    if ($id === false) {
+        // Gleiche Arbeitsmenge wie der Trefferpfad (Token/Hash +
+        // Schreibzugriffe auf leere Menge), kein Audit fuer Unbekannte,
+        // damit die Antwortzeit kein Konto verraet (Copilot #123).
+        $dummy = hogcare_token_hash(hogcare_token());
+        $db->prepare('UPDATE password_resets SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = 0 AND token_hash = ?')->execute([$dummy]);
+        $db->prepare('SELECT COUNT(*) FROM password_resets WHERE token_hash = ?')->execute([$dummy]);
+        return null;
+    }
     $db->beginTransaction();
     try { $token = hogcare_create_password_reset($db, (int)$id, 'self'); $db->commit(); return $token; }
     catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
@@ -386,6 +394,21 @@ function hogcare_redeem_password_reset(PDO $db, string $token, string $password)
         $stmt->execute([hogcare_token_hash($token)]);
         $row = $stmt->fetch();
         if (!$row) { $db->rollBack(); return false; }
+        if ((string)$row['source'] === 'admin') {
+            // Admin-Link gilt nur, solange das Ziel keine aktive
+            // Mitgliedschaft in einem anderen Verein hat; das kann sich
+            // nach dem Erstellen aendern (Copilot #123). User-Zeile
+            // sperren, damit keine Einladungsannahme dazwischenkommt.
+            $lockUser = $db->prepare('SELECT id FROM users WHERE id = ?' . $lock);
+            $lockUser->execute([(int)$row['user_id']]); $lockUser->fetch();
+            $other = $db->prepare('SELECT COUNT(*) FROM tenant_memberships WHERE user_id = ? AND is_active = 1
+                AND offboarded_at IS NULL AND offboard_label IS NULL AND tenant_id <> ?');
+            $other->execute([(int)$row['user_id'], (int)($row['tenant_id'] ?? 0)]);
+            if ((int)$other->fetchColumn() > 0) {
+                $db->prepare('UPDATE password_resets SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([(int)$row['id']]);
+                $db->commit(); return false;
+            }
+        }
         // Erst nach gueltigem Token teuer hashen (Copilot #123).
         $hash = password_hash($password, PASSWORD_ARGON2ID);
         $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$hash, (int)$row['user_id']]);

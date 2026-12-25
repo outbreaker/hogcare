@@ -7,6 +7,7 @@ $data = hogcare_request_data();
 $action = is_string($data['action'] ?? null) ? $data['action'] : '';
 $db = hogcare_db();
 if ($action === 'request') {
+    $startedAt = microtime(true);
     $email = hogcare_normalize_email(is_string($data['email'] ?? null) ? $data['email'] : '');
     $token = hogcare_request_password_reset($db, $email, (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
     $from = hogcare_env('HOGCARE_MAIL_FROM');
@@ -20,9 +21,12 @@ if ($action === 'request') {
             && !empty($parts['host']) && !isset($parts['user']) && !isset($parts['pass'])
             && !isset($parts['query']) && !isset($parts['fragment'])) {
             $url = rtrim($publicUrl, '/') . '/#reset=' . rawurlencode($token);
-            @mail($email, 'HogCare: Passwort zurücksetzen', "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.", 'From: ' . $from . "\r\nContent-Type: text/plain; charset=utf-8");
+            register_shutdown_function(static function () use ($email, $url, $from): void { if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); } @mail($email, 'HogCare: Passwort zurücksetzen', "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.", 'From: ' . $from . "\r\nContent-Type: text/plain; charset=utf-8"); });
         }
     }
+    // Mindestantwortzeit: bekannte/unbekannte Adressen gleich schnell.
+    $elapsedMs = (microtime(true) - $startedAt) * 1000;
+    if ($elapsedMs < 300) { usleep((int)((300 - $elapsedMs) * 1000)); }
     hogcare_respond(['ok' => true, 'message' => 'Falls ein aktives Konto existiert und E-Mail-Versand eingerichtet ist, wurde ein Link gesendet. Sonst hilft die Stationsleitung mit einem Reset-Link.']);
 }
 if ($action === 'redeem') {

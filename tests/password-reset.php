@@ -28,6 +28,10 @@ try { hogcare_members_password_reset_link($db, 1, 1, 4); check(false, 'cross ten
 try { hogcare_members_password_reset_link($db, 1, 1, 2); check(false, 'multi tenant global'); } catch (HogcareMembersException $e) { check($e->status === 403, 'multi tenant 403'); }
 $db->exec("INSERT INTO users VALUES(4,'only@example.invalid','O','x',1,0); INSERT INTO tenant_memberships VALUES(5,1,4,'labor',1,NULL,NULL); INSERT INTO membership_roles VALUES(5,'labor')");
 $adminToken = hogcare_members_password_reset_link($db, 1, 1, 5);
-check(hogcare_redeem_password_reset($db, $adminToken, 'admin-reset-12345'), 'admin link redeem');
-check((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE action LIKE 'auth.password_reset%'")->fetchColumn() === 4, 'audit');
+$db->exec("INSERT INTO tenant_memberships VALUES(6,2,4,'labor',1,NULL,NULL)");
+check(!hogcare_redeem_password_reset($db, $adminToken, 'admin-reset-12345'), 'admin link nach fremder mitgliedschaft ungueltig');
+$db->exec("UPDATE tenant_memberships SET is_active=0 WHERE id=6");
+$adminToken2 = hogcare_members_password_reset_link($db, 1, 1, 5);
+check(hogcare_redeem_password_reset($db, $adminToken2, 'admin-reset-12345'), 'admin link redeem');
+check((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE action LIKE 'auth.password_reset%'")->fetchColumn() === 6, 'audit');
 echo "password reset tests ok\n";
