@@ -21,21 +21,39 @@ function hogcare_retention_norm(?string $v): string {
 function hogcare_retention_phone(?string $v): string {
     return preg_replace('/\D+/', '', (string)$v) ?? '';
 }
-/** Identitaetsschluessel ohne Ausgabe: nur intern zum Gruppieren. */
+/** Starke Schluessel nur aus validierten, dedizierten Feldern.
+ * finder_contact ist Freitext: nur eine vollstaendige E-Mail zaehlt,
+ * Ziffernfolgen daraus sind kein Telefonnachweis (Copilot #120). */
 function hogcare_retention_keys(array $row): array {
     $keys = [];
-    foreach (['finder_contact', 'email'] as $f) {
-        $v = hogcare_retention_norm($row[$f] ?? null);
-        if (str_contains($v, '@')) { $keys[] = 'mail:' . $v; }
-        elseif (strlen(hogcare_retention_phone($v)) >= 6) { $keys[] = 'tel:' . hogcare_retention_phone($v); }
-    }
+    $finder = hogcare_retention_norm($row['finder_contact'] ?? null);
+    if (filter_var($finder, FILTER_VALIDATE_EMAIL)) { $keys[] = 'mail:' . $finder; }
+    $email = hogcare_retention_norm($row['email'] ?? null);
+    if (filter_var($email, FILTER_VALIDATE_EMAIL)) { $keys[] = 'mail:' . $email; }
     foreach (['phone', 'mobile'] as $f) {
-        $v = hogcare_retention_phone($row[$f] ?? null);
-        if (strlen($v) >= 6) { $keys[] = 'tel:' . $v; }
+        $raw = trim((string)($row[$f] ?? ''));
+        $digits = hogcare_retention_phone($raw);
+        if (preg_match('/^\+?[0-9][0-9 ()\/-]*$/', $raw) && strlen($digits) >= 6 && strlen($digits) <= 15) {
+            $keys[] = 'tel:' . $digits;
+        }
     }
-    // Namen sind kein starkes Identitaetsmerkmal: gleiche Namen duerfen
-    // keine Loeschgruppe bilden (Copilot #120). Nur Mail/Telefon unionieren.
     return array_values(array_unique($keys));
+}
+/** Personen-Knoten je Datensatz: Finder und Kontaktperson sind
+ * getrennte Identitaeten und duerfen nie unioniert werden. */
+function hogcare_retention_nodes(array $case): array {
+    $nodes = [];
+    $finder = ['finder_name' => $case['finder_name'] ?? null, 'finder_contact' => $case['finder_contact'] ?? null,
+        'find_location' => $case['find_location'] ?? null, 'delivered_by' => $case['delivered_by'] ?? null];
+    if (array_filter($finder, static fn($v) => hogcare_retention_norm($v) !== '')) {
+        $nodes[] = ['case' => $case, 'keys' => hogcare_retention_keys(['finder_contact' => $finder['finder_contact']])];
+    }
+    $contact = [];
+    foreach (['name','street','postal_code','city','phone','mobile','email','relationship','note'] as $f) { $contact[$f] = $case[$f] ?? null; }
+    if (array_filter($contact, static fn($v) => hogcare_retention_norm($v) !== '')) {
+        $nodes[] = ['case' => $case, 'keys' => hogcare_retention_keys($contact)];
+    }
+    return $nodes;
 }
 
 function hogcare_retention_actor(PDO $db, int $userId, int $tenantId): array {
@@ -100,8 +118,8 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
     $today ??= date('Y-m-d');
     $stmt = $db->prepare(
         'SELECT c.id, c.case_number, c.status, c.closed_at,
-                f.finder_name, f.finder_contact,
-                k.name, k.phone, k.mobile, k.email
+                f.finder_name, f.finder_contact, f.find_location, f.delivered_by,
+                k.name, k.street, k.postal_code, k.city, k.phone, k.mobile, k.email, k.relationship, k.note
          FROM cases c
          LEFT JOIN case_finder_details f ON f.tenant_id = c.tenant_id AND f.case_id = c.id
          LEFT JOIN case_contact_details k ON k.tenant_id = c.tenant_id AND k.case_id = c.id
@@ -109,38 +127,40 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
          ORDER BY c.id');
     $stmt->execute([$tenantId]);
     $cases = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $nodes = [];
+    foreach ($cases as $case) { foreach (hogcare_retention_nodes($case) as $node) { $nodes[] = $node; } }
     $parent = [];
     $find = function (int $x) use (&$parent, &$find): int {
         return $parent[$x] === $x ? $x : ($parent[$x] = $find($parent[$x]));
     };
-    foreach ($cases as $i => $_) { $parent[$i] = $i; }
+    foreach ($nodes as $i => $_) { $parent[$i] = $i; }
     $seen = [];
-    foreach ($cases as $i => $case) {
-        foreach (hogcare_retention_keys($case) as $key) {
-            if (isset($seen[$key])) {
-                $parent[$find($i)] = $find($seen[$key]);
-            } else { $seen[$key] = $i; }
+    foreach ($nodes as $i => $node) {
+        foreach ($node['keys'] as $key) {
+            if (isset($seen[$key])) { $parent[$find($i)] = $find($seen[$key]); }
+            else { $seen[$key] = $i; }
         }
     }
     $groups = [];
-    foreach ($cases as $i => $case) { $groups[$find($i)][] = $case; }
+    foreach ($nodes as $i => $node) { $groups[$find($i)][] = $node; }
     $eligible = []; $blockedOpen = 0; $blockedFrist = 0; $ambiguousName = 0; $blockedAmbiguous = 0;
     foreach ($groups as $group) {
+        // Jeder Knoten ohne starken Schluessel (Name-, Adress- oder
+        // Notiz-only) bleibt manuell/mehrdeutig, nie loeschfaehig.
         $ambiguous = false;
-        foreach ($group as $case) {
-            if (hogcare_retention_keys($case) === []
-                && (hogcare_retention_norm($case['finder_name'] ?? null) !== '' || hogcare_retention_norm($case['name'] ?? null) !== '')) { $ambiguous = true; $ambiguousName++; break; }
-        }
+        foreach ($group as $node) { if ($node['keys'] === []) { $ambiguous = true; break; } }
+        if ($ambiguous) { $ambiguousName++; }
+        $byCase = [];
+        foreach ($group as $node) { $byCase[(int)$node['case']['id']] = $node['case']; }
+        $groupCases = array_values($byCase);
         $open = false; $expired = true;
-        foreach ($group as $case) {
+        foreach ($groupCases as $case) {
             if (($case['status'] ?? '') !== 'abgeschlossen') { $open = true; }
             if (!hogcare_retention_case_expired($case, $years, $today)) { $expired = false; }
         }
-        // Name-only bleibt manuell/mehrdeutig und ist nie loeschfaehig,
-        // auch nicht als Singleton (Copilot Re-Review #120).
         if (!$open && $expired && !$ambiguous) {
-            $eligible[] = ['caseNumbers' => array_map(static fn($c) => (string)$c['case_number'], $group),
-                'caseCount' => count($group)];
+            $eligible[] = ['caseNumbers' => array_map(static fn($c) => (string)$c['case_number'], $groupCases),
+                'caseCount' => count($groupCases)];
         } elseif ($open) { $blockedOpen++; } elseif ($expired && $ambiguous) { $blockedAmbiguous++; } else { $blockedFrist++; }
     }
     return [

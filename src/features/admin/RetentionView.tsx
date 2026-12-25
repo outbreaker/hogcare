@@ -4,6 +4,7 @@ type DryRun = {
   retentionYears: number; groupCount: number; caseCount: number;
   eligibleGroupCount: number; eligibleCaseCount: number;
   blockedOpenGroupCount: number; blockedRetentionGroupCount: number;
+  ambiguousNameGroupCount: number; blockedAmbiguousGroupCount: number;
   eligible: { caseNumbers: string[]; caseCount: number }[];
 };
 
@@ -53,7 +54,8 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
       <p>{data.groupCount} Personen-Gruppen in {data.caseCount} Akten ·{' '}
         {data.eligibleGroupCount} löschfähig ({data.eligibleCaseCount} Akten) ·{' '}
         {data.blockedOpenGroupCount} durch offene Akten blockiert ·{' '}
-        {data.blockedRetentionGroupCount} noch in Frist</p>
+        {data.blockedRetentionGroupCount} noch in Frist ·{' '}
+        {data.blockedAmbiguousGroupCount} mehrdeutig/manuelle Prüfung ({data.ambiguousNameGroupCount} ohne starke Identität)</p>
       {data.eligible.length > 0 && <ul className="rows">
         {data.eligible.map((g, i) => <li key={i}>
           <strong>{g.caseNumbers.join(', ')}</strong><span>löschfähig (Dry-Run)</span>
