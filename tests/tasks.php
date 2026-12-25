@@ -13,6 +13,9 @@ tasksAssert($spring['until'] === '2026-03-29T22:00:00Z', 'Frühlingstag hat 23 S
 $autumn = hogcare_tasks_today_window(new DateTimeImmutable('2026-10-25T12:00:00+01:00'));
 tasksAssert($autumn['from'] === '2026-10-24T22:00:00Z', 'Herbst beginnt um Mitternacht Berlin');
 tasksAssert($autumn['until'] === '2026-10-25T23:00:00Z', 'Herbsttag hat 25 Stunden');
+tasksAssert(hogcare_tasks_case_is_active(['case'=>['status'=>'aktiv']]), 'aktive Fälle bleiben sichtbar');
+tasksAssert(!hogcare_tasks_case_is_active(['case'=>['status'=>'abgeschlossen']]), 'abgeschlossene Fälle werden ausgeblendet');
+tasksAssert(!hogcare_tasks_case_is_active(null), 'nicht mehr zugängliche Fälle werden ausgeblendet');
 
 $case = [
     'id' => 42,

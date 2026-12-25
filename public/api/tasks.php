@@ -29,6 +29,7 @@ try {
             'offset' => $offset,
         ]);
         foreach ($page['cases'] as $case) {
+            $caseTasks = [];
             $cursor = null;
             for ($pageNumber = 0; $pageNumber < 100; $pageNumber++) {
                 try {
@@ -36,13 +37,13 @@ try {
                         $db, $tenantId, $membership, $case['id'], $window['from'], $window['until'], $cursor
                     );
                 } catch (DomainException) {
-                    // In der Zwischenzeit übergebene oder abgeschlossene Fälle
-                    // gehören nicht mehr in die aktuelle Aufgabenliste.
+                    // In der Zwischenzeit übergebene Fälle gehören nicht mehr
+                    // in die aktuelle Aufgabenliste dieses Mitglieds.
                     continue 2;
                 }
                 foreach ($state['due'] as $due) {
                     $task = hogcare_tasks_due_dto($case, $due, $state);
-                    if ($task !== null) { $tasks[] = $task; }
+                    if ($task !== null) { $caseTasks[] = $task; }
                 }
                 $cursor = $state['dueWindow']['nextCursor'];
                 if (!$state['dueWindow']['truncated'] || $cursor === null) { break; }
@@ -50,6 +51,11 @@ try {
                     hogcare_respond(['error' => 'Die Tagesliste enthält zu viele Fälligkeiten. Bitte öffnen Sie die Fallakte.'], 422);
                 }
             }
+            $latestAccess = hogcare_case_access(
+                $db, $tenantId, $membership['id'], $membership['roles'], $case['id']
+            );
+            if (!hogcare_tasks_case_is_active($latestAccess)) { continue; }
+            $tasks = array_merge($tasks, $caseTasks);
         }
         $offset += count($page['cases']);
     } while (count($page['cases']) === $pageSize);

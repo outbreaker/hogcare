@@ -1199,13 +1199,11 @@ export default function App() {
   useEffect(() => {
     if (!user || !labelTarget) return;
     const targetTenant = user.tenants.find(tenant => tenant.id === labelTarget.tenantId);
-    const canOpenCases = !!targetTenant
-      && (can(targetTenant, 'cases.view_assigned') || can(targetTenant, 'cases.view_all'));
-    setLabelLinkDenied(!canOpenCases);
+    setLabelLinkDenied(!targetTenant || !can(targetTenant, 'cases.view_assigned'));
     if (targetTenant) setTenantId(targetTenant.id);
     setView('faelle');
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    if (!canOpenCases) {
+    if (!targetTenant || !can(targetTenant, 'cases.view_assigned')) {
       setLabelTarget(null);
     }
   }, [user, labelTarget]);
@@ -1597,7 +1595,7 @@ export default function App() {
         setView('faelle');
       }} />}
       {activeView === 'faelle' && <>
-        {!labelLinkDenied && (can(tenant, 'cases.view_assigned') || can(tenant, 'cases.view_all'))
+        {!labelLinkDenied && can(tenant, 'cases.view_assigned')
           && <CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}
             csrfToken={csrfToken} onCsrfToken={setCsrfToken}
             linkedCaseId={labelTarget?.caseId ?? null}
@@ -1611,7 +1609,7 @@ export default function App() {
         </section>}
         {!labelLinkDenied && (can(tenant, 'cases.create')
           ? <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-          : !can(tenant, 'cases.view_assigned') && !can(tenant, 'cases.view_all')
+          : !can(tenant, 'cases.view_assigned')
             && <section className="card empty"><h2>Fälle</h2>
             <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>)}
       </>}

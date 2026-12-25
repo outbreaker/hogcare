@@ -13,6 +13,10 @@ function hogcare_tasks_today_window(?DateTimeImmutable $now = null): array {
     ];
 }
 
+function hogcare_tasks_case_is_active(?array $access): bool {
+    return $access !== null && ($access['case']['status'] ?? null) === 'aktiv';
+}
+
 function hogcare_tasks_due_dto(array $case, array $due, array $state): ?array {
     $order = null;
     foreach ($state['orders'] as $candidate) {
