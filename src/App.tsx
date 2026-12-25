@@ -3,6 +3,7 @@ import TeamsView from './TeamsView';
 import { LabView } from './features/lab/LabView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
 import MembersView from './features/admin/MembersView';
+import RetentionView from './features/admin/RetentionView';
 import CasesView from './features/cases/CasesView';
 import {
   loadClinicalLists, newClinicalKey, postJson,
@@ -1627,6 +1628,8 @@ export default function App() {
             viewerId={user.id} isAdmin={tenant.roles.includes('admin')} />}
         {can(tenant, 'members.invite') &&
           <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
+        {can(tenant, 'privacy.retention') &&
+          <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken} />}
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
           <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
         {tenant.roles.includes('admin')
