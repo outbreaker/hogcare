@@ -3,6 +3,10 @@ import TeamsView from './TeamsView';
 import { LabView } from './features/lab/LabView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
 import CasesView from './features/cases/CasesView';
+import {
+  loadClinicalLists, newClinicalKey, postJson,
+  type ClinicalListItem,
+} from './features/cases/ClinicalCases';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 
@@ -433,11 +437,43 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
   const [contactSaving, setContactSaving] = useState(false);
   const [contactError, setContactError] = useState('');
   const contactTriggerRef = useRef<HTMLButtonElement>(null);
+  const [clinicalLists, setClinicalLists] = useState<ClinicalListItem[]>([]);
+  const [diagnosisId, setDiagnosisId] = useState('');
+  const [diagnosisText, setDiagnosisText] = useState('');
+  const [clinicalError, setClinicalError] = useState('');
+  const [clinicalSaving, setClinicalSaving] = useState(false);
+  const [clinicalKey, setClinicalKey] = useState(newClinicalKey);
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
+  useEffect(() => {
+    let cancelled = false;
+    loadClinicalLists(tenant.id)
+      .then(data => { if (!cancelled) setClinicalLists(data.items.filter(i => i.isActive)); })
+      .catch(() => { if (!cancelled) setClinicalLists([]); });
+    return () => { cancelled = true; };
+  }, [tenant.id]);
   const set = (key: keyof IntakeFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setFields(f => ({ ...f, [key]: e.target.value }));
   const fieldError = (key: string) => errors[key]
     ? <span className="field-error" role="alert">{errors[key]}</span> : null;
+
+  async function saveInitialDiagnosis(caseId: number) {
+    setClinicalSaving(true); setClinicalError('');
+    try {
+      await postJson('api/case-clinical.php', {
+        tenantId: tenant.id, caseId, entryType: 'diagnosis', entryKind: 'normal',
+        occurredAt: fields.intakeAt,
+        listItemId: diagnosisId ? Number(diagnosisId) : undefined,
+        listKey: diagnosisId ? 'diagnosis' : undefined,
+        freeText: diagnosisText.trim() || undefined,
+        idempotencyKey: clinicalKey,
+      }, csrfToken, onCsrfToken);
+    } catch (error) {
+      setClinicalError(error instanceof Error ? error.message
+        : 'Die Erstdiagnose konnte nicht gespeichert werden.');
+    } finally {
+      setClinicalSaving(false);
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -493,6 +529,9 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
       setCreatedNumber(data.case?.caseNumber ?? '');
       setCreatedCaseId(caseId);
       setContact(contactFromApi(data.case?.contactPerson));
+      if (diagnosisId || diagnosisText.trim()) {
+        await saveInitialDiagnosis(caseId);
+      }
     } catch (error) {
       setGeneralError(error instanceof Error ? error.message : 'Aufnahme fehlgeschlagen. Bitte erneut versuchen.');
     } finally {
@@ -574,9 +613,18 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
           setContactError(error instanceof Error ? error.message : 'Kontaktperson konnte nicht entfernt werden.')); }} />
       <ContactEditor open={contactEditorOpen} initialValue={contact} externalErrors={contactErrors}
         onCancel={closeContactEditor} onSave={persistContact} />
+
+      {clinicalError && <>
+        <p className="error" role="alert">Der Fall ist aufgenommen, aber die Erstdiagnose fehlt noch: {clinicalError}</p>
+        <button type="button" disabled={clinicalSaving || createdCaseId === null}
+          onClick={() => { if (createdCaseId !== null) void saveInitialDiagnosis(createdCaseId); }}>
+          {clinicalSaving ? 'Speichert …' : 'Erstdiagnose erneut speichern'}</button>
+      </>}
       <button type="button" onClick={() => {
         setFields(emptyIntake()); setErrors({}); setGeneralError(''); setContact(null);
         setCreatedCaseId(null); setContactEditorOpen(false); setContactError('');
+        setDiagnosisId(''); setDiagnosisText(''); setClinicalError('');
+        setClinicalKey(newClinicalKey());
         setCreatedNumber(''); setIdempotencyKey(newIdempotencyKey());
       }}>Weiteren Fall aufnehmen</button></section>;
   }
@@ -609,8 +657,27 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
       </fieldset>
       <fieldset className="intake-group"><legend>Angaben zum Igel</legend>
       <label>Aufnahmegrund
-        <input autoComplete="off" value={fields.intakeReason} onChange={set('intakeReason')} />
+        {clinicalLists.some(i => i.key === 'intake_reason')
+          ? <select value={fields.intakeReason}
+              onChange={e => setFields(f => ({ ...f, intakeReason: e.target.value }))}>
+              <option value="">Bitte wählen (optional)</option>
+              {clinicalLists.filter(i => i.key === 'intake_reason')
+                .map(i => <option key={i.id} value={i.label}>{i.label}</option>)}
+            </select>
+          : <input autoComplete="off" value={fields.intakeReason} onChange={set('intakeReason')} />}
         {fieldError('intakeReason')}</label>
+      <label>Erstdiagnose (optional)
+        <select value={diagnosisId} onChange={e => {
+          setDiagnosisId(e.target.value); setClinicalKey(newClinicalKey());
+        }}>
+          <option value="">Keine Auswahl</option>
+          {clinicalLists.filter(i => i.key === 'diagnosis')
+            .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
+        </select></label>
+      <label className="wide">Erstdiagnose Freitext (optional)
+        <textarea rows={2} maxLength={4000} value={diagnosisText}
+          onChange={e => { setDiagnosisText(e.target.value); setClinicalKey(newClinicalKey()); }} />
+      </label>
       <label>Gewicht (Gramm)
         <input type="number" min="1" inputMode="numeric" value={fields.weightGrams} onChange={set('weightGrams')} />
         {fieldError('weightGrams')}</label>
@@ -663,6 +730,101 @@ function ContactSummary({ contact, busy, error, onEdit, onRemove }: {
         {contact && <button type="button" className="ghost" disabled={busy} onClick={onRemove}>Entfernen</button>}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
+  </section>;
+}
+
+type ClinicalListsResponse = { items: ClinicalListItem[]; canManage: boolean };
+
+function ClinicalListsAdmin({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }) {
+  const [data, setData] = useState<ClinicalListsResponse | null>(null);
+  const [listKey, setListKey] = useState('diagnosis');
+  const [code, setCode] = useState('');
+  const [label, setLabel] = useState('');
+  const [isActive, setIsActive] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  async function load() {
+    setError('');
+    try {
+      const response = await fetch(`api/clinical-lists.php?tenantId=${tenant.id}`);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'Listen konnten nicht geladen werden.');
+      setData(body as ClinicalListsResponse);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Listen konnten nicht geladen werden.');
+    }
+  }
+
+  useEffect(() => { void load(); }, [tenant.id]);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('api/clinical-lists.php', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-HogCare-Request': '1',
+          'X-CSRF-Token': csrfToken,
+        },
+        body: JSON.stringify({
+          tenantId: tenant.id, key: listKey, code: code.trim(), label: label.trim(), isActive,
+        }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'Die Liste konnte nicht gespeichert werden.');
+      setCode('');
+      setLabel('');
+      setNotice('Eintrag gespeichert.');
+      await load();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Die Liste konnte nicht gespeichert werden.');
+    }
+  }
+
+  const labels: Record<string, string> = {
+    intake_reason: 'Aufnahmegründe',
+    diagnosis: 'Diagnosen',
+    finding: 'Befunde',
+  };
+  return <section className="card">
+    <h2>Aufnahmegründe, Diagnosen und Befunde</h2>
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {data && <div>
+      {Object.keys(labels).map(key => <div key={key}>
+        <h3>{labels[key]}</h3>
+        <ul className="rows">
+          {data.items.filter(item => item.key === key).map(item =>
+            <li key={item.id}>
+              <strong>{item.label}</strong>
+              <span>{item.code}{item.isActive ? '' : ' · Deaktiviert'}</span>
+            </li>)}
+        </ul>
+      </div>)}
+      {data.canManage && <form className="intake-form" onSubmit={save}>
+        <label>Liste
+          <select value={listKey} onChange={e => setListKey(e.target.value)}>
+            {Object.entries(labels).map(([key, labelText]) =>
+              <option key={key} value={key}>{labelText}</option>)}
+          </select>
+        </label>
+        <label>Kürzel
+          <input required pattern="[a-z0-9][a-z0-9_-]{0,63}" value={code}
+            onChange={e => setCode(e.target.value)} placeholder="z. B. trauma" />
+        </label>
+        <label>Bezeichnung
+          <input required maxLength={255} value={label}
+            onChange={e => setLabel(e.target.value)} />
+        </label>
+        <label className="check"><input type="checkbox" checked={isActive}
+          onChange={e => setIsActive(e.target.checked)} /> Aktiv</label>
+        <button type="submit">Eintrag speichern</button>
+      </form>}
+    </div>}
   </section>;
 }
 
@@ -1398,7 +1560,8 @@ export default function App() {
         <p>Noch keine Aufgaben für heute. Die Tagesliste entsteht mit der Fallakte.</p></section>}
       {activeView === 'faelle' && <>
         {!labelLinkDenied && can(tenant, 'cases.view_assigned')
-          && <CasesView key={tenant.id} tenant={tenant}
+          && <CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}
+            csrfToken={csrfToken} onCsrfToken={setCsrfToken}
             linkedCaseId={labelTarget?.caseId ?? null}
             onTargetOpened={() => setLabelTarget(null)} />}
         {labelLinkDenied && <section className="card empty" role="alert">
@@ -1419,6 +1582,8 @@ export default function App() {
       {activeView === 'verwaltung' && <>
         {can(tenant, 'members.invite') &&
           <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
+        {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
+          <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
         {tenant.roles.includes('admin')
           ? <StationAdmin tenant={tenant} csrfToken={csrfToken}
               onCsrfToken={setCsrfToken} onChanged={refreshUser} />

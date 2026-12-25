@@ -87,6 +87,13 @@ function hogcare_require_method(string $method): void {
         hogcare_respond(['error' => 'Methode nicht erlaubt.'], 405);
     }
 }
+function hogcare_require_method_any(array $methods): void {
+    $actual = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
+    if (!in_array($actual, $methods, true)) {
+        header('Allow: ' . implode(', ', $methods));
+        hogcare_respond(['error' => 'Methode nicht erlaubt.'], 405);
+    }
+}
 function hogcare_require_json_request(): void {
     // Custom header + JSON content type force a CORS preflight cross-origin,
     // which blocks login CSRF via simple requests.

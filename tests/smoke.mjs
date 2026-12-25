@@ -68,6 +68,28 @@ assert.match(styles,/\.place-form>\*\{min-width:0\}/);
 assert.match(styles,/\.place-form textarea\{width:100%;min-width:0;max-width:100%\}/);
 assert.match(styles,/\.purposes\{[^}]*min-width:0;max-width:100%\}/);
 assert.match(styles,/\.purpose-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
+// #105: Diagnose/Behandlung in Fallakte + Aufnahme, nicht nur Listenverwaltung.
+const clinicalCases=readFileSync('src/features/cases/ClinicalCases.tsx','utf8');
+assert.match(app,/loadClinicalLists/);
+const casesView=readFileSync('src/features/cases/CasesView.tsx','utf8');
+assert.match(casesView,/ClinicalSection/);
+assert.match(casesView,/Boxenetikett/);
+assert.match(app,/Erstdiagnose \(optional\)/);
+assert.match(app,/api\/case-clinical\.php/);
+assert.match(clinicalCases,/Diagnose und Behandlung/);
+assert.match(clinicalCases,/api\/case-clinical\.php/);
+assert.match(clinicalCases,/entryKind === 'void'/);
+assert.match(clinicalCases,/generationRef = useRef\(0\)/);
+assert.match(clinicalCases,/generation !== generationRef\.current/);
+// Naive Berlin-Wandzeit nicht browser-lokal parsen (wie LabView),
+// Korrektur-Buttons nur mit serverseitigem canCorrect.
+assert.match(clinicalCases,/Date\.UTC\(/);
+assert.match(clinicalCases,/timeZone: naive \? 'UTC' : 'Europe\/Berlin'/);
+assert.match(clinicalCases,/entry\.canCorrect/);
+const clinicalLib=readFileSync('public/api/case-clinical-lib.php','utf8');
+// Rechte/Replay erst unter Fallsperre (wie Verlauf/Labor), sonst
+// liefert parallele Uebergabe noch DTO nach Zugriffsentzug.
+assert.match(clinicalLib,/hogcare_case_find\(\$db, \$tenantId, \$caseId, true\);[\s\S]*?\$predicate = hogcare_clinical_case_predicate/);
 console.log('smoke ok');
 
 // Labor ist verdrahtet; Fallauswahl statt numerischer Fall-ID.
