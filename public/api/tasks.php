@@ -31,9 +31,15 @@ try {
         foreach ($page['cases'] as $case) {
             $cursor = null;
             for ($pageNumber = 0; $pageNumber < 100; $pageNumber++) {
-                $state = hogcare_medication_get(
-                    $db, $tenantId, $membership, $case['id'], $window['from'], $window['until'], $cursor
-                );
+                try {
+                    $state = hogcare_medication_get(
+                        $db, $tenantId, $membership, $case['id'], $window['from'], $window['until'], $cursor
+                    );
+                } catch (DomainException) {
+                    // In der Zwischenzeit übergebene oder abgeschlossene Fälle
+                    // gehören nicht mehr in die aktuelle Aufgabenliste.
+                    continue 2;
+                }
                 foreach ($state['due'] as $due) {
                     $task = hogcare_tasks_due_dto($case, $due, $state);
                     if ($task !== null) { $tasks[] = $task; }
@@ -49,9 +55,6 @@ try {
     } while (count($page['cases']) === $pageSize);
 } catch (HogcareCaseAssignmentException $e) {
     hogcare_respond(['error' => $e->getMessage(), 'code' => $e->errorCode], $e->status);
-} catch (DomainException) {
-    // Zuweisungen können sich ändern, während die Fallliste verarbeitet wird.
-    hogcare_respond(['error' => 'Die Tagesliste hat sich geändert. Bitte erneut laden.'], 409);
 } catch (PDOException $e) {
     error_log('hogcare tasks read failed: ' . $e->getCode());
     hogcare_respond(['error' => 'Die Tagesliste konnte nicht geladen werden.'], 500);
