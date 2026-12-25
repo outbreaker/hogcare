@@ -163,10 +163,13 @@ function hogcare_lab_dto(array $row, array $caps, int $membershipId, string $now
 // Fallstatus fuer die submit-Sichtbarkeit; keine Finder-/Personendaten.
 const HOGCARE_LAB_SELECT =
     'SELECT s.*, c.case_number, c.station_id, c.sex, c.age_class,
+            st.name AS station_name, t.name AS tenant_name,
             c.status AS case_status,
             ca.membership_id AS active_assignment_membership_id
      FROM case_samples s
      JOIN cases c ON c.tenant_id = s.tenant_id AND c.id = s.case_id
+     JOIN stations st ON st.tenant_id = c.tenant_id AND st.id = c.station_id
+     JOIN tenants t ON t.id = c.tenant_id
      LEFT JOIN case_assignments ca
        ON ca.tenant_id = s.tenant_id AND ca.case_id = s.case_id
       AND ca.ended_at IS NULL';
@@ -298,6 +301,25 @@ function hogcare_lab_visible_or_404(PDO $db, int $tenantId, int $sampleId, array
         throw new HogcareLabException('Probe nicht gefunden.', 404, 'sample_not_found');
     }
     return $row;
+}
+
+/** Minimal print DTO: no finding, recommendation, rejection, or person data. */
+function hogcare_lab_label_detail(PDO $db, int $tenantId, int $sampleId, array $actor, ?string $now = null): array {
+    $row = hogcare_lab_visible_or_404($db, $tenantId, $sampleId, $actor, hogcare_lab_now($now));
+    if (in_array((string)$row['status'], ['abgelehnt', 'storniert'], true)) {
+        throw new HogcareLabException('Für diese Probe kann kein Etikett erstellt werden.', 409, 'sample_label_unavailable');
+    }
+    $iso = static fn($value): ?string => $value === null ? null : str_replace(' ', 'T', (string)$value);
+    return [
+        'id' => (int)$row['id'],
+        'labelCode' => (string)$row['label_code'],
+        'caseNumber' => (string)$row['case_number'],
+        'sampleTypeLabel' => HOGCARE_LAB_TYPES[(string)$row['sample_type']] ?? (string)$row['sample_type'],
+        'collectedAt' => $iso($row['collected_at']),
+        'receivedAt' => $iso($row['received_at']),
+        'stationName' => (string)$row['station_name'],
+        'tenantName' => (string)$row['tenant_name'],
+    ];
 }
 
 function hogcare_lab_validate_create(array $data, string $now): array {
