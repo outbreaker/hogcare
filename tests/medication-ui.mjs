@@ -105,7 +105,7 @@ try {
   assert.doesNotMatch(source, /setData\(null\)/);
   assert.match(source, /due\.versionId/);
   assert.match(source, /summary\(mode\.version\.data\)/);
-  assert.match(source, /canCorrect/);
+  assert.match(source, /const canCorrect = staff;/);
   assert.match(source, /Person: \{assignee/);
   assert.match(source, /afterDueAt/);
   assert.match(source, /startsAt: next\.kind === 'revise' \? ''/);

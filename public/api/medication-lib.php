@@ -274,7 +274,7 @@ function hogcare_medication_write(PDO $db, int $tenantId, array $actor, int $cas
         $granted = false;
         foreach ($state['grants'] as $grant) if ($grant['personId'] === (int)$actor['id']) $granted = $grant['active'] && $grant['assignmentId'] === (int)($access['assignment']['id'] ?? 0);
         $allowed = in_array($action, ['order','revise','stop'], true) ? $prescriber
-            : (in_array($action, ['grant','revoke'], true) ? $staff : ($staff || ($carer && $granted)));
+            : (in_array($action, ['grant','revoke','correct'], true) ? $staff : ($staff || ($carer && $granted)));
         if (!$allowed) throw new RuntimeException('forbidden');
         $key = $values['idempotencyKey']; unset($values['idempotencyKey']);
         $payload = json_encode($values, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
@@ -322,7 +322,6 @@ function hogcare_medication_write(PDO $db, int $tenantId, array $actor, int $cas
         if ($action === 'correct') {
             foreach ($state['events'] as $candidate) if ($candidate['id'] === $values['eventId'] && $candidate['orderId'] === $order['id']) $event = $candidate;
             if (!$event || $event['void'] || $event['current']['id'] !== $values['eventVersionId']) throw new RuntimeException('stale_version');
-            if (!$staff && ($event['history'][0]['authorMembershipId'] !== (int)$actor['id'] || $event['current']['authorMembershipId'] !== (int)$actor['id'])) throw new RuntimeException('forbidden');
             if ($values['kind'] === 'correction') {
                 $window = hogcare_medication_window($order, $event['versionId']);
                 if (!$window) throw new RuntimeException('stale_version');

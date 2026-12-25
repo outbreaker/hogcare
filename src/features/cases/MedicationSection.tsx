@@ -347,7 +347,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
         const order = data.orders.find(o => o.id === item.orderId);
         const version = order?.history.find(row => row.id === item.versionId);
         const name = version?.data.name ?? 'Medikation';
-        const canCorrect = staff || (!!assignment && item.history[0]?.authorMembershipId === assignment.membershipId && item.current.authorMembershipId === assignment.membershipId);
+        const canCorrect = staff;
         return <li key={item.id}><strong>{name} · fällig {display(item.dueAt)}</strong>
           {' · '}{item.void ? 'Storniert' : statuses[item.current.data.status ?? ''] ?? item.current.data.status}
           <details><summary>Verlauf für {name}, {display(item.dueAt)}</summary><ul>
