@@ -431,3 +431,4 @@ if ($query->fetchAll() !== $rows || (int)$db->query('SELECT COUNT(*) FROM users'
     throw new RuntimeException('Bootstrap-Integrationstest: vorhandener Admin wurde verändert.');
 }
 echo "bootstrap admin integration ok\n";
+require __DIR__ . '/medication-integration.php';
