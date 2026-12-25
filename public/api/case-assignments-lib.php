@@ -110,8 +110,12 @@ function hogcare_case_access(
     }
     $assignment = hogcare_case_active_assignment($db, $tenantId, $caseId);
     $canViewAll = hogcare_cases_roles_can($roles, 'cases.view_all');
+    $canViewAssigned = hogcare_cases_roles_can($roles, 'cases.view_assigned');
     $isAssigned = $assignment !== null && (int)$assignment['membership_id'] === $membershipId;
-    if (!$canViewAll && !$isAssigned) {
+    // Fail-closed: eine aktive Zuweisung allein verleiht keinen Zugriff,
+    // wenn die aktuellen Rollen kein cases.view_* mehr geben (z. B. nach
+    // Rollenentzug bei fortbestehender Zuweisung).
+    if (!$canViewAll && !($canViewAssigned && $isAssigned)) {
         return null;
     }
     $isCarer = in_array('innenpaeppler', $roles, true) || in_array('aussenpaeppler', $roles, true);
@@ -160,6 +164,20 @@ const HOGCARE_CASE_ASSIGNMENT_SELECT =
      LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = a.tenant_id
      JOIN tenant_memberships am ON am.id = a.assigned_by_membership_id AND am.tenant_id = a.tenant_id
      JOIN users au ON au.id = am.user_id';
+
+/** Minimale, ebenfalls serverseitig berechtigte Daten für ein Boxenetikett. */
+function hogcare_case_label_detail(
+    PDO $db, int $tenantId, int $membershipId, array $roles, int $caseId
+): ?array {
+    $access = hogcare_case_access($db, $tenantId, $membershipId, $roles, $caseId);
+    if ($access === null) {
+        return null;
+    }
+    return [
+        'id' => (int)$access['case']['id'],
+        'caseNumber' => (string)$access['case']['case_number'],
+    ];
+}
 
 /** Detail inkl. Historie; Finder nur wenn das Praedikat es erlaubt. */
 function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $roles, int $caseId): ?array {

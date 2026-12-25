@@ -45,6 +45,13 @@ try {
     if ($method === 'GET') {
         $caseId = filter_input(INPUT_GET, 'caseId', FILTER_VALIDATE_INT);
         if (is_int($caseId) && $caseId > 0) {
+            if (filter_input(INPUT_GET, 'label', FILTER_UNSAFE_RAW) === '1') {
+                $label = hogcare_case_label_detail($db, $tenantId, $membershipId, $roles, $caseId);
+                if ($label === null) {
+                    hogcare_respond(['error' => 'Fall nicht gefunden.', 'code' => 'case_not_found'], 404);
+                }
+                hogcare_respond(['case' => $label]);
+            }
             $detail = hogcare_case_detail($db, $tenantId, $membershipId, $roles, $caseId);
             if ($detail === null) {
                 hogcare_respond(['error' => 'Fall nicht gefunden.', 'code' => 'case_not_found'], 404);

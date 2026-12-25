@@ -160,7 +160,11 @@ beschrieben, dann umgesetzt.
   Android/iPhone/Windows. Online zuerst, Offline später, schneller
   Nutzerwechsel mit/ohne PIN später.
 - Boxen-Etikett: Fallnummer, Name, Hinweise, QR-Code zur Akte.
-  Probenetikett vorbereiten.
+  Das Boxenetikett lässt sich aus der Fallübersicht als A4-Druckvorschau
+  mit bis zu acht Exemplaren ausgeben. Name und Hinweise werden dafür
+  temporär eingegeben und nicht gespeichert; der QR-Code enthält nur
+  Fall- und Vereinsreferenz. Beim Öffnen prüft die Fallakte Login und
+  Fallrechte erneut serverseitig. Probenetikett folgt nach dem Laborweg.
 - Vereinsbranding für alle Stationen; Admin richtet Verein, Stationen
   und Branding ein. Produktname HogCare, Titel durch Admin anpassbar,
   HogCare-Basis bleibt erkennbar. Logo darf verwendet werden; Upload und

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import TeamsView from './TeamsView';
 import { LabView } from './features/lab/LabView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
+import CasesView from './features/cases/CasesView';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 
@@ -76,6 +77,13 @@ function inviteTokenFromUrl() {
   const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   return fragment.get('invite')
     || new URLSearchParams(window.location.search).get('invite');
+}
+function caseLinkFromUrl(): { tenantId: number; caseId: number } | null {
+  const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const tenantId = Number(fragment.get('tenant'));
+  const caseId = Number(fragment.get('case'));
+  return Number.isSafeInteger(tenantId) && tenantId > 0
+    && Number.isSafeInteger(caseId) && caseId > 0 ? { tenantId, caseId } : null;
 }
 
 function contactFromApi(value: Partial<ContactPerson> | null | undefined): ContactPerson | null {
@@ -914,6 +922,8 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [view, setView] = useState<View>('uebersicht');
   const [tenantId, setTenantId] = useState<number | null>(null);
+  const [labelTarget, setLabelTarget] = useState(caseLinkFromUrl);
+  const [labelLinkDenied, setLabelLinkDenied] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [inviteToken, setInviteToken] = useState(
     () => inviteTokenFromUrl() ?? storedInvite().token);
@@ -1007,6 +1017,27 @@ export default function App() {
         error instanceof Error ? error.message : 'Einladung konnte nicht geladen werden.'))
       .finally(() => setInviteLoading(false));
   }, [inviteToken]);
+
+  useEffect(() => {
+    if (!user || !labelTarget) return;
+    const targetTenant = user.tenants.find(tenant => tenant.id === labelTarget.tenantId);
+    setLabelLinkDenied(!targetTenant || !can(targetTenant, 'cases.view_assigned'));
+    if (targetTenant) setTenantId(targetTenant.id);
+    setView('faelle');
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (!targetTenant || !can(targetTenant, 'cases.view_assigned')) {
+      setLabelTarget(null);
+    }
+  }, [user, labelTarget]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setLabelLinkDenied(false);
+      setLabelTarget(caseLinkFromUrl());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   useEffect(() => { if (inviteToken) storeInvite(inviteToken, inviteNeedsLogin); },
     [inviteToken, inviteNeedsLogin]);
@@ -1127,6 +1158,8 @@ export default function App() {
       setCsrfToken('');
       setTenantId(null);
       setPassword('');
+      setLabelTarget(null);
+      setLabelLinkDenied(false);
       setView('uebersicht');
     };
     const requestLogout = (token: string) => fetch('api/logout.php', {
@@ -1278,7 +1311,9 @@ export default function App() {
   // Eigene Teams sehen auch Rollen ohne teams.view_own (z. B. Labor als Teammitglied).
   const nav = NAV.filter(item => can(tenant, item.permission)
     || (item.view === 'teams' && tenant.teams.length > 0));
-  const activeView = nav.some(item => item.view === view) ? view : 'uebersicht';
+  const activeView = nav.some(item => item.view === view)
+    || (view === 'faelle' && (labelTarget !== null || labelLinkDenied))
+    ? view : 'uebersicht';
   const station = tenant.stations.find(s => s.isActive !== false) ?? tenant.stations[0];
 
   return <div className="shell">
@@ -1293,7 +1328,9 @@ export default function App() {
         {nav.map(item => <button key={item.view} type="button"
           className={activeView === item.view ? 'nav-item active' : 'nav-item'}
           aria-current={activeView === item.view ? 'page' : undefined}
-          onClick={() => setView(item.view)}>
+          onClick={() => {
+            setLabelTarget(null); setLabelLinkDenied(false); setView(item.view);
+          }}>
           <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
       </nav>
       <div className="sidebar-user">
@@ -1307,7 +1344,10 @@ export default function App() {
           <h1>{NAV.find(item => item.view === activeView)?.label}</h1></div>
         <div className="topbar-actions">
           {user.tenants.length > 1 && <label className="tenant-select">Verein
-            <select value={tenant.id} onChange={e => { setTenantId(Number(e.target.value)); setView('uebersicht'); }}>
+            <select value={tenant.id} onChange={e => {
+              setLabelTarget(null); setLabelLinkDenied(false);
+              setTenantId(Number(e.target.value)); setView('uebersicht');
+            }}>
               {user.tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select></label>}
           <div className="user-menu" ref={userMenuRef}>
@@ -1357,10 +1397,19 @@ export default function App() {
       {activeView === 'tagesliste' && <section className="card empty"><h2>Tagesliste</h2>
         <p>Noch keine Aufgaben für heute. Die Tagesliste entsteht mit der Fallakte.</p></section>}
       {activeView === 'faelle' && <>
-        {can(tenant, 'cases.create')
+        {!labelLinkDenied && can(tenant, 'cases.view_assigned')
+          && <CasesView key={tenant.id} tenant={tenant}
+            linkedCaseId={labelTarget?.caseId ?? null}
+            onTargetOpened={() => setLabelTarget(null)} />}
+        {labelLinkDenied && <section className="card empty" role="alert">
+          <h2>Keine Berechtigung</h2>
+          <p>Sie dürfen diese Fallakte nicht öffnen.</p>
+        </section>}
+        {!labelLinkDenied && (can(tenant, 'cases.create')
           ? <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-          : <section className="card empty"><h2>Fälle</h2>
-            <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>}
+          : !can(tenant, 'cases.view_assigned')
+            && <section className="card empty"><h2>Fälle</h2>
+            <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>)}
       </>}
       {activeView === 'labor' && <LabView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
         canManage={can(tenant, 'samples.manage')} canSubmit={can(tenant, 'samples.submit')} />}
@@ -1392,7 +1441,9 @@ export default function App() {
       {nav.map(item => <button key={item.view} type="button"
         className={`${activeView === item.view ? 'active ' : ''}${item.view === 'schichten' ? 'shift-nav-item' : ''}`}
         aria-current={activeView === item.view ? 'page' : undefined}
-        onClick={() => setView(item.view)}>
+        onClick={() => {
+          setLabelTarget(null); setLabelLinkDenied(false); setView(item.view);
+        }}>
         <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
     </nav>
   </div>;

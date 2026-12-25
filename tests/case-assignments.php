@@ -9,6 +9,10 @@ function expectError(callable $fn, int $status, string $code, string $m): void {
             "$m (got {$e->status}/{$e->errorCode}: {$e->getMessage()})");
     }
 }
+$caseEndpoint = (string)file_get_contents(__DIR__ . '/../public/api/case-assignments.php');
+assertTrue(str_contains($caseEndpoint, "filter_input(INPUT_GET, 'label', FILTER_UNSAFE_RAW) === '1'")
+    && str_contains($caseEndpoint, 'hogcare_case_label_detail(')
+    && str_contains($caseEndpoint, "'code' => 'case_not_found'"), 'label endpoint reuses server access and hides inaccessible cases');
 
 // Migration 014: reservierte Nummer, aktive Zuweisung eindeutig,
 // Abschluss-Konsistenz, Tenant-FKs, additiv.
@@ -91,6 +95,11 @@ $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,
 // Sichtbarkeit vor Zuweisung: Station/Tierarzt/Admin ja, Paeppler/Labor nein, fremd nein.
 assertTrue(hogcare_case_detail($db,1,2,$roles(2),1)['finder']['name'] === 'Demo Finder', 'personal finder');
 assertTrue(hogcare_case_detail($db,1,2,$roles(2),1)['contactPerson']['name'] === 'Demo Kontakt', 'personal contact');
+assertTrue(hogcare_case_label_detail($db,1,2,$roles(2),1) === [
+    'id' => 1, 'caseNumber' => '2026-DEMO-0001',
+], 'label DTO contains only identifiers');
+assertTrue(hogcare_case_label_detail($db,1,5,$roles(5),1) === null, 'labor cannot access a case label');
+assertTrue(hogcare_case_label_detail($db,1,2,$roles(2),3) === null, 'foreign case label hidden');
 assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),1)['finder'])
     && !isset(hogcare_case_detail($db,1,7,$roles(7),1)['contactPerson']), 'tierarzt no finder/contact');
 assertTrue(isset(hogcare_case_detail($db,1,8,$roles(8),1)['finder']), 'admin finder via *');
@@ -114,6 +123,11 @@ assertTrue($detail['phase'] === 'innen' && $detail['finder']['name'] === 'Demo F
     && $detail['contactPerson']['name'] === 'Demo Kontakt', 'assigned carer phase+finder/contact');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 1, 'place reserved');
 assertTrue(count(hogcare_case_list($db,1,3,$roles(3))['cases']) === 1, 'carer list own case');
+// Rollenentzug bei fortbestehender Zuweisung: kein Zugriff mehr, auch
+// nicht auf das minimale Etikett-DTO (fail-closed im Praedikat).
+assertTrue(hogcare_case_detail($db,1,3,['labor'],1) === null, 'demoted assignee detail hidden');
+assertTrue(hogcare_case_label_detail($db,1,3,['labor'],1) === null, 'demoted assignee label hidden');
+assertTrue(hogcare_case_detail($db,1,3,[],1) === null, 'roleless assignee detail hidden');
 assertTrue(hogcare_case_detail($db,1,4,$roles(4),1) === null, 'other carer hidden');
 // Replay identisch, Stale-Expected 409, Paeppler darf nicht zuweisen.
 assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
