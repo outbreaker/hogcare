@@ -82,4 +82,14 @@ check((int)$db->query('SELECT is_active FROM tenant_memberships WHERE id=1')->fe
 $db->exec("CREATE TRIGGER fail_member_audit BEFORE INSERT ON audit_events WHEN NEW.action='member.reactivate' BEGIN SELECT RAISE(ABORT, 'audit failure'); END");
 try { hogcare_members_transition($db, 1, 1, 3, 'reactivate'); check(false, 'audit failure expected'); } catch (PDOException) {}
 check((int)$db->query('SELECT is_active FROM tenant_memberships WHERE id=3')->fetchColumn() === 0, 'audit failure rolls back transition');
+// Legacy-Reaktivierung (aeltere App-Version setzt is_active zurueck)
+// darf ein endgueltiges Offboarding nicht rueckgaengig machen.
+$db->exec("UPDATE tenant_memberships SET is_active = 1 WHERE id = 2");
+$db->exec("INSERT INTO membership_roles VALUES (2,'admin')");
+$db->exec('UPDATE users SET is_active = 1 WHERE id = 2');
+membersError(fn() => hogcare_members_actor($db, 2, 1), 404);
+check(!hogcare_can($db, 2, 1, 'members.manage'), 'offboarded admin has no permission despite legacy reactivation');
+$db->beginTransaction();
+check(hogcare_write_actor($db, 1, 2, 2) === null, 'offboarded writer rejected despite legacy reactivation');
+$db->rollBack();
 echo "members tests ok\n";

@@ -50,7 +50,7 @@ $db->exec('PRAGMA foreign_keys = ON');
 $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
 $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1, UNIQUE(tenant_id, id))');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER)');
-$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE(tenant_id, id))');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT, UNIQUE(tenant_id, id))');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
   intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL,
@@ -76,7 +76,7 @@ $db->exec('CREATE TABLE case_number_counters (tenant_id INTEGER NOT NULL, statio
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
 $db->exec("INSERT INTO stations VALUES (1,1,'demo','Demo-Station','DEMO',1),(2,2,'fremd','Fremde Station','FREMD',1),(3,1,'zweite','Zweite Station','ZWEI',1),(4,1,'inaktiv','Inaktive Station','INAKTIV',0)");
 $db->exec("INSERT INTO users VALUES (1,'a@example.invalid','A',1),(2,'b@example.invalid','B',1)");
-$db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1),(2,1,2,'member',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1,NULL,NULL),(2,1,2,'member',1,NULL,NULL)");
 $db->exec("INSERT INTO membership_roles VALUES (1,'stationspersonal'),(2,'labor')");
 
 $membership = hogcare_cases_membership($db, 1, 1);

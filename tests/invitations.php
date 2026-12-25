@@ -16,7 +16,7 @@ $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_
 $db->exec('PRAGMA foreign_keys = ON');
 $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, password_hash TEXT, display_name TEXT, is_active INTEGER DEFAULT 1)');
-$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER DEFAULT 1, offboard_label TEXT, UNIQUE(tenant_id, user_id))');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER DEFAULT 1, offboard_label TEXT, offboarded_at TEXT, UNIQUE(tenant_id, user_id))');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1)');
 $db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, is_active INTEGER DEFAULT 1)');
@@ -276,4 +276,11 @@ assertTrue((int)$db->query("SELECT COUNT(*) FROM users WHERE LOWER(email) = 'gem
 $mixedRow = $db->query('SELECT email, password_hash, display_name FROM users WHERE id = 1000')->fetch();
 assertTrue($mixedRow['email'] === 'Gemischt@Example.INVALID' && $mixedRow['password_hash'] === $mixedHash && $mixedRow['display_name'] === 'Gemischt', 'bestand gemischt unveraendert');
 
+// Endgueltig verabschiedet + per Legacy-App reaktiviert: Einladung
+// darf keine Rollen zurueckgeben.
+$offboardInvite = hogcare_create_invitation($db, 1, 1, 'bestand@example.invalid', ['admin'], null);
+$db->exec("UPDATE tenant_memberships SET is_active = 1, offboarded_at = CURRENT_TIMESTAMP, offboard_label = 'Ehemaliges Mitglied #$bestandMembership' WHERE id = $bestandMembership");
+expectInviteError(fn() => hogcare_accept_invitation($db, $offboardInvite['token'], '', '', 5, $ip), 409, 'offboarded mitglied keine rollen per einladung', 'membership_offboarded');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM membership_roles WHERE membership_id = $bestandMembership AND role_key = 'admin'")->fetchColumn() === 0, 'keine admin-rolle zurueck');
+$db->exec("UPDATE tenant_memberships SET offboarded_at = NULL, offboard_label = NULL WHERE id = $bestandMembership");
 echo "invitation tests ok\n";

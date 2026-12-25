@@ -46,7 +46,7 @@ $stmt = $db->prepare(
      FROM tenant_memberships m
      JOIN tenants t ON t.id = m.tenant_id
      JOIN users u ON u.id = m.user_id
-     WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+     WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
 );
 $stmt->execute([$userId, $tenantId]);
 $tenant = $stmt->fetch();
@@ -88,7 +88,7 @@ try {
             $memberStmt = $db->prepare(
                 'SELECT m.id, COALESCE(m.offboard_label, u.display_name) AS display_name FROM tenant_memberships m
                  JOIN users u ON u.id = m.user_id
-                 WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
+                 WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1
                  ORDER BY display_name, m.id'
             );
             $memberStmt->execute([$tenantId]);

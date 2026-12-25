@@ -36,6 +36,7 @@ $db->exec('INSERT INTO tenants VALUES (1)');
 $db->exec("INSERT INTO users VALUES (1,'Demo Station'),(2,'Demo Innen'),(3,'Demo Aussen'),(4,'Demo Labor'),(5,'Demo Tierarzt')");
 $db->exec('INSERT INTO tenant_memberships VALUES (1,1,1),(2,1,2),(3,1,3),(4,1,4),(5,1,5)');
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboarded_at TEXT');
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
 $db->exec('ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');

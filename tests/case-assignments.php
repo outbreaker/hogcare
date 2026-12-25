@@ -78,6 +78,7 @@ foreach ($people as [$id,$name,$role]) {
 $db->exec("INSERT INTO users VALUES (6,'multi@example.invalid','Demo multi',1),(9,'fremd@example.invalid','Demo fremd',1),(10,'inaktiv@example.invalid','Demo inaktiv',1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (6,1,6,'member',1),(9,2,9,'member',1),(10,1,10,'member',0)");
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboarded_at TEXT');
 $db->exec("INSERT INTO membership_roles VALUES (6,'labor'),(6,'innenpaeppler'),(9,'innenpaeppler'),(10,'innenpaeppler')");
 $roles = static fn(int $id): array => hogcare_membership_roles($db, $id);
 
@@ -114,6 +115,15 @@ assertTrue(hogcare_case_assignment_candidates($db,1,$roles(3)) === null, 'candid
 $candidates = hogcare_case_assignment_candidates($db,1,$roles(2));
 assertTrue(!in_array(5, array_column($candidates['members'],'membershipId'), true)
     && !in_array(8, array_column($candidates['members'],'membershipId'), true), 'labor/admin not candidates');
+// Endgueltig verabschiedet, aber per Legacy-App wieder aktiv:
+// weder Kandidat noch Zuweisungsziel.
+$db->exec("UPDATE tenant_memberships SET offboarded_at = CURRENT_TIMESTAMP, offboard_label = 'Ehemaliges Mitglied #4' WHERE id = 4");
+$candidates = hogcare_case_assignment_candidates($db,1,$roles(2));
+assertTrue(!in_array(4, array_column($candidates['members'],'membershipId'), true), 'offboarded not candidate despite legacy reactivation');
+expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>2,'membershipId'=>4,'placeId'=>3,'expectedCurrentAssignmentId'=>null]),
+    404,'member_not_found','offboarded not assignment target');
+$db->exec('UPDATE tenant_memberships SET offboarded_at = NULL, offboard_label = NULL WHERE id = 4');
 
 // Zuweisung an Innen mit eigenem Platz: Phase innen, Platz belegt, Finder fuer Zugewiesene.
 $result = hogcare_case_assign($db,1,2,$roles(2),2,[

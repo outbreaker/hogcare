@@ -103,6 +103,7 @@ $db->exec("INSERT INTO users VALUES
 $db->exec("INSERT INTO tenant_memberships VALUES
   (11,1,1,'member',1),(12,1,2,'member',1),(13,1,3,'member',1),(21,2,4,'member',1)");
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboarded_at TEXT');
 $db->exec("INSERT INTO membership_roles VALUES
   (11,'stationsleitung'),(12,'innenpaeppler'),(13,'labor'),(21,'innenpaeppler')");
 $db->exec("INSERT INTO stations VALUES

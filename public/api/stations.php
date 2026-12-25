@@ -41,7 +41,7 @@ $stmt = $db->prepare(
     'SELECT t.id, t.name, m.id AS membership_id FROM tenant_memberships m
      JOIN tenants t ON t.id = m.tenant_id
      JOIN users u ON u.id = m.user_id
-     WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+     WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
 );
 $stmt->execute([$userId, $tenantId]);
 $tenant = $stmt->fetch();

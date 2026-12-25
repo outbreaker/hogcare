@@ -326,7 +326,7 @@ function hogcare_place_assert_owner(PDO $db, int $tenantId, ?int $ownerMembershi
     $stmt = $db->prepare(
         'SELECT COUNT(*) FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1'
+         WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1'
     );
     $stmt->execute([$ownerMembershipId, $tenantId]);
     if ((int)$stmt->fetchColumn() === 0) {

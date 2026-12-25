@@ -112,10 +112,12 @@ function hogcare_write_actor(PDO $db, int $tenantId, int $membershipId, ?int $us
     $stmt = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $lock);
     $stmt->execute([$tenantId]);
     if ($stmt->fetchColumn() === false) { return null; }
-    $stmt = $db->prepare('SELECT id, user_id, is_active FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
+    $stmt = $db->prepare('SELECT id, user_id, is_active, offboarded_at, offboard_label FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
     $stmt->execute([$tenantId, $membershipId]);
     $membership = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$membership || (int)$membership['is_active'] !== 1
+        || ($membership['offboarded_at'] ?? null) !== null
+        || ($membership['offboard_label'] ?? null) !== null
         || ($userId !== null && (int)$membership['user_id'] !== $userId)) { return null; }
     $stmt = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
     $stmt->execute([(int)$membership['user_id']]);
@@ -133,7 +135,7 @@ function hogcare_can(PDO $db, int $userId, int $tenantId, string $permission): b
     $stmt = $db->prepare(
         'SELECT m.id FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
     );
     $stmt->execute([$userId, $tenantId]);
     $membership = $stmt->fetch();

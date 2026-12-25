@@ -48,7 +48,7 @@ function hogcare_invite_actor(PDO $db, int $userId, int $tenantId, bool $forUpda
     $stmt = $db->prepare(
         'SELECT m.id, m.role_key FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1' . $lock
+         WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1' . $lock
     );
     $stmt->execute([$userId, $tenantId]);
     $membership = $stmt->fetch();
@@ -79,7 +79,7 @@ function hogcare_invite_inviter_authorized(PDO $db, int $tenantId, int $inviterM
     $stmt = $db->prepare(
         'SELECT m.role_key FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
-         WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1' . $lock
+         WHERE m.id = ? AND m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1' . $lock
     );
     $stmt->execute([$inviterMembershipId, $tenantId]);
     $membership = $stmt->fetch();
@@ -535,7 +535,7 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
 
         $legacyRole = in_array('admin', $roles, true) ? 'admin' : 'member';
         $membershipStmt = $db->prepare(
-            'SELECT id, role_key, is_active FROM tenant_memberships WHERE tenant_id = ? AND user_id = ? LIMIT 1' . $forUpdate
+            'SELECT id, role_key, is_active, offboarded_at, offboard_label FROM tenant_memberships WHERE tenant_id = ? AND user_id = ? LIMIT 1' . $forUpdate
         );
         $membershipStmt->execute([$tenantId, $userId]);
         $membership = $membershipStmt->fetch();
@@ -543,6 +543,12 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
         $previousRoles = [];
         if ($membership) {
             $membershipId = (int)$membership['id'];
+            if (($membership['offboarded_at'] ?? null) !== null || ($membership['offboard_label'] ?? null) !== null) {
+                // Endgueltig verabschiedet: auch wenn eine aeltere
+                // App-Version is_active zurueckgesetzt hat, darf eine
+                // Einladung keine Rollen mehr vergeben.
+                throw new HogcareInviteException('Diese Mitgliedschaft wurde endgültig verabschiedet.', 409, 'membership_offboarded');
+            }
             if ((int)$membership['is_active'] !== 1) {
                 throw new HogcareInviteException('Diese Mitgliedschaft muss durch die Verwaltung reaktiviert werden.', 409, 'membership_inactive');
             } else {

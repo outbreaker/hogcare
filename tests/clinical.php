@@ -105,6 +105,7 @@ $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id IN
 $db->exec("INSERT INTO users VALUES (11,'Demo Station'),(12,'Demo Paeppler')");
 $db->exec('INSERT INTO tenant_memberships VALUES (1,1,11),(2,1,12)');
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboarded_at TEXT');
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
 $db->exec('ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');

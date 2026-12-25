@@ -104,11 +104,11 @@ if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "role tests ok
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER)');
-$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
 $db->exec("INSERT INTO users VALUES (1,'a@example.invalid','A',1),(2,'b@example.invalid','B',1)");
-$db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1),(2,2,2,'admin',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1,NULL,NULL),(2,2,2,'admin',1,NULL,NULL)");
 $db->exec("INSERT INTO membership_roles VALUES (1,'innenpaeppler'),(1,'labor')");
 assertTrue(hogcare_membership_roles($db, 1) === ['innenpaeppler', 'labor'], 'multi roles loaded');
 assertTrue(hogcare_can($db, 1, 1, 'samples.result'), 'can via second role');
@@ -131,13 +131,13 @@ assertTrue(!hogcare_can($db, 2, 2, 'dashboard.view'), 'revoked admin no dashboar
 
 // Inaktiver Nutzer verliert Rechte sofort, auch als Legacy-Admin (#21).
 $db->exec("INSERT INTO users VALUES (3,'c@example.invalid','C',0)");
-$db->exec("INSERT INTO tenant_memberships VALUES (3,1,3,'admin',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (3,1,3,'admin',1,NULL,NULL)");
 assertTrue(!hogcare_can($db, 3, 1, 'export.run'), 'inactive user no access');
 // Unbekannte Rollen in der DB geben keine Rechte (fail-closed).
 // Isoliert pruefen: eigene Mitgliedschaft nur mit der unbekannten Rolle,
 // sonst verdecken die bekannten Rollen einen Fail-Open (Copilot-Review).
 $db->exec("INSERT INTO users VALUES (4,'d@example.invalid','D',1)");
-$db->exec("INSERT INTO tenant_memberships VALUES (4,1,4,'member',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (4,1,4,'member',1,NULL,NULL)");
 $db->exec("INSERT INTO membership_roles VALUES (4,'gibtsnicht')");
 assertTrue(!hogcare_can($db, 4, 1, 'dashboard.view'), 'unknown db role no dashboard');
 assertTrue(!hogcare_can($db, 4, 1, 'export.run'), 'unknown db role no rights');

@@ -116,6 +116,7 @@ $db->exec("INSERT INTO users VALUES
 $db->exec('INSERT INTO tenant_memberships VALUES
     (11,1,1,1),(12,1,2,1),(13,1,3,1),(14,1,4,1),(15,1,5,1),(16,1,6,0),(17,1,7,1),(21,2,8,1)');
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboarded_at TEXT');
 $db->exec("INSERT INTO membership_roles VALUES
     (11,'stationsleitung'),(12,'stationspersonal'),(13,'stationspersonal'),
     (14,'innenpaeppler'),(15,'stationspersonal'),(16,'stationspersonal'),

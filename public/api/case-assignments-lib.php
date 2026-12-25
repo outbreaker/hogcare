@@ -388,7 +388,7 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
          FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
          JOIN membership_roles r ON r.membership_id = m.id
-         WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
+         WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1
          GROUP BY m.id, m.offboard_label, u.display_name ORDER BY display_name, m.id'
     );
     $stmt->execute([$tenantId]);
@@ -558,7 +558,7 @@ function hogcare_case_assign(
         // Admin allein ist bewusst nicht zuweisbar (Systemrolle).
         $stmt = $db->prepare(
             'SELECT m.id FROM tenant_memberships m JOIN users u ON u.id = m.user_id
-             WHERE m.tenant_id = ? AND m.id = ? AND m.is_active = 1 AND u.is_active = 1 LIMIT 1'
+             WHERE m.tenant_id = ? AND m.id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1 LIMIT 1'
             . hogcare_case_assignment_lock($db)
         );
         $stmt->execute([$tenantId, $targetId]);

@@ -12,7 +12,7 @@ $db = new PDO('sqlite::memory:', null, null, [
 ]);
 $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY)');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER NOT NULL)');
-$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER NOT NULL)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER NOT NULL, offboarded_at TEXT, offboard_label TEXT)');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
 $db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, status TEXT)');
 $db->exec("INSERT INTO cases VALUES (1,1,'aktiv')");
@@ -25,8 +25,8 @@ $db->exec('CREATE TABLE team_members (tenant_id INTEGER, team_id INTEGER, member
 $db->exec("INSERT INTO team_members VALUES (1,1,1,'member')");
 $db->exec('INSERT INTO tenants VALUES (1)');
 $db->exec('INSERT INTO users VALUES (1,1)');
-$db->exec('INSERT INTO tenant_memberships VALUES (1,1,1,1)');
-$db->exec("INSERT INTO membership_roles VALUES (1,'admin'),(1,'aussenpaeppler')");
+$db->exec('INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)');
+$db->exec("INSERT INTO membership_roles VALUES (1,'admin',NULL,NULL),(1,'aussenpaeppler',NULL,NULL)");
 $actor = ['id' => 1, 'membershipId' => 1, 'userId' => 1, 'tenantId' => 1,
     'roles' => ['admin', 'aussenpaeppler'], 'permissions' => ['*']];
 [$historyErrors, $history] = hogcare_history_validate([

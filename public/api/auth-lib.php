@@ -50,7 +50,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
     $stmt = $db->prepare(
         'SELECT t.id, t.slug, t.name, m.id AS membership_id
          FROM tenant_memberships m JOIN tenants t ON t.id = m.tenant_id
-         WHERE m.user_id = ? AND m.is_active = 1 ORDER BY t.name'
+         WHERE m.user_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL ORDER BY t.name'
     );
     $stmt->execute([(int)$user['id']]);
     $tenants = [];

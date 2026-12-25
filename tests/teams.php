@@ -24,6 +24,7 @@ foreach ([1,2,3,4,5,6] as $i) {
 }
 $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1),(2,1,2,'member',1),(3,1,3,'member',1),(4,1,4,'member',1),(5,2,5,'member',1),(6,1,6,'member',1)");
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboarded_at TEXT');
 $db->exec("INSERT INTO membership_roles VALUES (1,'stationsleitung'),(2,'innenpaeppler'),(3,'innenpaeppler'),(4,'aussenpaeppler'),(5,'admin'),(6,'innenpaeppler')");
 
 $leitung = hogcare_teams_actor($db, 1, 1);

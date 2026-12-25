@@ -41,7 +41,7 @@ function hogcare_shift_participant_is_eligible(
         "SELECT 1 FROM tenant_memberships m
          JOIN users u ON u.id = m.user_id
          JOIN membership_roles r ON r.membership_id = m.id
-         WHERE m.tenant_id = ? AND m.id = ? AND m.is_active = 1 AND u.is_active = 1
+         WHERE m.tenant_id = ? AND m.id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1
            AND r.role_key IN ('stationsleitung', 'stationspersonal')
          LIMIT 1" . ($forUpdate ? hogcare_shift_lock($db) : '')
     );
@@ -634,7 +634,7 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
              FROM tenant_memberships m
              JOIN users u ON u.id = m.user_id
              JOIN membership_roles r ON r.membership_id = m.id
-             WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
+             WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1
                AND r.role_key IN ('stationsleitung', 'stationspersonal')
              ORDER BY display_name, m.id"
         );

@@ -69,7 +69,7 @@ try {
     $db->exec('CREATE TABLE tenants (id BIGINT PRIMARY KEY) ENGINE=InnoDB');
     $db->exec('CREATE TABLE users (id BIGINT PRIMARY KEY, is_active BOOLEAN NOT NULL, display_name VARCHAR(100)) ENGINE=InnoDB');
     $db->exec('CREATE TABLE tenant_memberships (id BIGINT PRIMARY KEY, tenant_id BIGINT, user_id BIGINT,
-        is_active BOOLEAN NOT NULL, offboard_label VARCHAR(100)) ENGINE=InnoDB');
+        is_active BOOLEAN NOT NULL, offboard_label VARCHAR(100), offboarded_at DATETIME NULL) ENGINE=InnoDB');
     $db->exec('CREATE TABLE membership_roles (membership_id BIGINT, role_key VARCHAR(50),
         PRIMARY KEY (membership_id, role_key)) ENGINE=InnoDB');
     $db->exec('CREATE TABLE teams (id BIGINT PRIMARY KEY AUTO_INCREMENT, tenant_id BIGINT,
@@ -85,7 +85,7 @@ try {
     ) ENGINE=InnoDB");
     $db->exec('INSERT INTO tenants VALUES (1)');
     $db->exec("INSERT INTO users VALUES (1,1,'Demo Actor')");
-    $db->exec('INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL)');
+    $db->exec('INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)');
     $db->exec("INSERT INTO membership_roles VALUES (1,'admin')");
     $db->exec('INSERT INTO cases VALUES (1,1)');
     $start = static function (string $kind) use ($schema, &$process): array {

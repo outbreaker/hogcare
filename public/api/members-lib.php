@@ -12,7 +12,7 @@ function hogcare_members_lock(PDO $db): string {
 
 function hogcare_members_actor(PDO $db, int $userId, int $tenantId, bool $lock = false): array {
     $stmt = $db->prepare('SELECT id FROM tenant_memberships
-        WHERE tenant_id = ? AND user_id = ? AND is_active = 1'
+        WHERE tenant_id = ? AND user_id = ? AND is_active = 1 AND offboarded_at IS NULL AND offboard_label IS NULL'
         . ($lock ? hogcare_members_lock($db) : ''));
     $stmt->execute([$tenantId, $userId]);
     $id = $stmt->fetchColumn();
@@ -113,7 +113,7 @@ function hogcare_members_transition(PDO $db, int $actorUserId, int $tenantId, in
         if ($active && $action !== 'reactivate' && in_array('admin', $roles, true)) {
             $stmt = $db->prepare("SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
                 JOIN membership_roles r ON r.membership_id = m.id AND r.role_key = 'admin'
-                WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1");
+                WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1");
             $stmt->execute([$tenantId]);
             if ((int)$stmt->fetchColumn() <= 1) { throw new HogcareMembersException('Der letzte aktive Admin kann nicht deaktiviert werden.', 409); }
         }
@@ -149,7 +149,7 @@ function hogcare_members_transition(PDO $db, int $actorUserId, int $tenantId, in
                 hogcare_audit_log($db, $tenantId, $actorUserId, 'member.pseudonymized', 'membership', $membershipId);
             }
             hogcare_revoke_user_sessions($db, (int)$target['user_id']);
-            $remaining = $db->prepare('SELECT id FROM tenant_memberships WHERE user_id = ? AND is_active = 1' . $lock);
+            $remaining = $db->prepare('SELECT id FROM tenant_memberships WHERE user_id = ? AND is_active = 1 AND offboarded_at IS NULL AND offboard_label IS NULL' . $lock);
             $remaining->execute([(int)$target['user_id']]);
             if ($remaining->fetchColumn() === false && (int)$user['is_active'] === 1) {
                 $db->prepare('UPDATE users SET is_active = 0, memberships_disabled = 1 WHERE id = ?')->execute([(int)$target['user_id']]);
