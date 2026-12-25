@@ -349,3 +349,50 @@ function hogcare_start_session(PDO $db, int $userId): string {
     hogcare_set_session_cookie($token, $expires);
     return hogcare_csrf_token($token);
 }
+
+const HOGCARE_PASSWORD_RESET_MINUTES = 60;
+function hogcare_password_reset_expiry(PDO $db): string {
+    return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+        ? "datetime('now', '+" . HOGCARE_PASSWORD_RESET_MINUTES . " minutes')"
+        : 'DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ' . HOGCARE_PASSWORD_RESET_MINUTES . ' MINUTE)';
+}
+function hogcare_create_password_reset(PDO $db, int $userId, string $source, ?int $tenantId = null, ?int $actorId = null): string {
+    $token = hogcare_token();
+    $db->prepare('UPDATE password_resets SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL')->execute([$userId]);
+    $db->prepare('INSERT INTO password_resets (user_id, tenant_id, requested_by_user_id, source, token_hash, expires_at) VALUES (?, ?, ?, ?, ?, ' . hogcare_password_reset_expiry($db) . ')')
+        ->execute([$userId, $tenantId, $actorId, $source, hogcare_token_hash($token)]);
+    hogcare_audit_log($db, $tenantId, $actorId ?? $userId, 'auth.password_reset_requested', 'user', $userId, ['source' => $source]);
+    return $token;
+}
+function hogcare_request_password_reset(PDO $db, string $email, string $ip): ?string {
+    // Gleiche Antwort fuer bekannte/unbekannte Konten; Rate-Limit ueber
+    // getrennte Hashes in login_attempts, ohne E-Mail/IP im Klartext.
+    $attempt = hogcare_reserve_login_attempt($db, hash('sha256', 'reset:' . $email), hash('sha256', 'reset:' . $ip));
+    if ($attempt === null || !hogcare_valid_email($email)) return null;
+    $stmt = $db->prepare('SELECT id FROM users WHERE LOWER(TRIM(email)) = ? AND is_active = 1 LIMIT 1');
+    $stmt->execute([$email]);
+    $id = $stmt->fetchColumn();
+    if ($id === false) return null;
+    $db->beginTransaction();
+    try { $token = hogcare_create_password_reset($db, (int)$id, 'self'); $db->commit(); return $token; }
+    catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+}
+function hogcare_redeem_password_reset(PDO $db, string $token, string $password): bool {
+    if (strlen($password) < 12 || strlen($password) > 1024 || strlen($token) < 20 || strlen($token) > 200) return false;
+    $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $db->beginTransaction();
+    try {
+        $stmt = $db->prepare('SELECT r.id, r.user_id, r.tenant_id, r.source FROM password_resets r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ? AND r.used_at IS NULL AND r.revoked_at IS NULL AND r.expires_at > CURRENT_TIMESTAMP AND u.is_active = 1 LIMIT 1' . $lock);
+        $stmt->execute([hogcare_token_hash($token)]);
+        $row = $stmt->fetch();
+        if (!$row) { $db->rollBack(); return false; }
+        // Erst nach gueltigem Token teuer hashen (Copilot #123).
+        $hash = password_hash($password, PASSWORD_ARGON2ID);
+        $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$hash, (int)$row['user_id']]);
+        $db->prepare('UPDATE password_resets SET used_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([(int)$row['id']]);
+        $db->prepare('UPDATE password_resets SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND id <> ? AND used_at IS NULL AND revoked_at IS NULL')->execute([(int)$row['user_id'], (int)$row['id']]);
+        hogcare_revoke_user_sessions($db, (int)$row['user_id']);
+        hogcare_audit_log($db, $row['tenant_id'] === null ? null : (int)$row['tenant_id'], (int)$row['user_id'], 'auth.password_reset_completed', 'user', (int)$row['user_id'], ['source' => (string)$row['source']]);
+        $db->commit(); return true;
+    } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+}

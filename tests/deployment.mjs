@@ -670,7 +670,7 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
     writeFileSync(join(artifact, 'assets/app.css'), 'css');
     writeFileSync(join(artifact, 'api/health.php'), 'health');
     writeFileSync(join(artifact, 'api/bootstrap.php'), 'bootstrap');
-    for (const file of ['auth-lib.php','permissions-lib.php','login.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php','teams.php','teams-lib.php','stations.php','stations-lib.php','cases.php','cases-lib.php','places.php','places-lib.php','case-assignments.php','case-assignments-lib.php','case-contacts.php','case-contacts-lib.php','case-history.php','case-history-lib.php','lab.php','lab-lib.php','medication.php','medication-lib.php','members.php','members-lib.php','shifts.php','shifts-lib.php']) writeFileSync(join(artifact, 'api', file), 'auth');
+    for (const file of ['auth-lib.php','permissions-lib.php','login.php','password-reset.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php','teams.php','teams-lib.php','stations.php','stations-lib.php','cases.php','cases-lib.php','places.php','places-lib.php','case-assignments.php','case-assignments-lib.php','case-contacts.php','case-contacts-lib.php','case-history.php','case-history-lib.php','lab.php','lab-lib.php','medication.php','medication-lib.php','members.php','members-lib.php','shifts.php','shifts-lib.php']) writeFileSync(join(artifact, 'api', file), 'auth');
     const check = () => spawnSync('bash', [join(process.cwd(), artifactGuard), artifact], {
       encoding: 'utf8',
     });
@@ -692,7 +692,6 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
       }, () => rmSync(join(artifact, 'assets/sub'), { recursive: true })],
       ['api/not-registered.php', () => writeFileSync(join(artifact, 'api/not-registered.php'), 'php'), () => rmSync(join(artifact, 'api/not-registered.php'))],
       ['api/lab-samples.php', () => writeFileSync(join(artifact, 'api/lab-samples.php'), 'php'), () => rmSync(join(artifact, 'api/lab-samples.php'))],
-      ['api/password-reset.php', () => writeFileSync(join(artifact, 'api/password-reset.php'), 'php'), () => rmSync(join(artifact, 'api/password-reset.php'))],
       ['api/documents.php', () => writeFileSync(join(artifact, 'api/documents.php'), 'php'), () => rmSync(join(artifact, 'api/documents.php'))],
       ['api/lab-samples-lib.php', () => writeFileSync(join(artifact, 'api/lab-samples-lib.php'), 'php'), () => rmSync(join(artifact, 'api/lab-samples-lib.php'))],
       ['api/password-reset-lib.php', () => writeFileSync(join(artifact, 'api/password-reset-lib.php'), 'php'), () => rmSync(join(artifact, 'api/password-reset-lib.php'))],
@@ -889,11 +888,10 @@ test('production remote-file check rejects legacy public files and permits only 
     ['', 0],
     ['api/medication.php\napi/medication-lib.php\n', 0],
     ['api/medication-extra.php\n', 1],
-    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\napi/stations.php\napi/stations-lib.php\napi/cases.php\napi/cases-lib.php\napi/places.php\napi/places-lib.php\napi/case-assignments.php\napi/case-assignments-lib.php\napi/case-contacts.php\napi/case-contacts-lib.php\napi/case-history.php\napi/case-history-lib.php\napi/lab.php\napi/lab-lib.php\napi/members.php\napi/members-lib.php\napi/shifts.php\napi/shifts-lib.php\nassets/app.js\nassets/app.css\n', 0],
-    ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],
+    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/password-reset.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\napi/stations.php\napi/stations-lib.php\napi/cases.php\napi/cases-lib.php\napi/places.php\napi/places-lib.php\napi/case-assignments.php\napi/case-assignments-lib.php\napi/case-contacts.php\napi/case-contacts-lib.php\napi/case-history.php\napi/case-history-lib.php\napi/lab.php\napi/lab-lib.php\napi/members.php\napi/members-lib.php\napi/shifts.php\napi/shifts-lib.php\nassets/app.js\nassets/app.css\n', 0],    ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],
     ['api/legacy.php\n', 1],
     ['api/lab-samples.php\n', 1],
-    ['api/password-reset.php\n', 1],
+    ['api/password-reset.php\n', 0],
     ['api/documents.php\n', 1],
     ['api/lab-samples-lib.php\n', 1],
     ['api/password-reset-lib.php\n', 1],

@@ -19,6 +19,10 @@ try {
     $membershipId = is_int($data['membershipId'] ?? null) ? $data['membershipId'] : 0;
     $action = is_string($data['action'] ?? null) ? $data['action'] : '';
     if ($tenantId < 1 || $membershipId < 1) { hogcare_respond(['error' => 'Verein oder Mitglied fehlt.'], 422); }
+    if ($action === 'password_reset_link') {
+        $token = hogcare_members_password_reset_link($db, (int)$session['user']['id'], $tenantId, $membershipId);
+        hogcare_respond(['resetToken' => $token, 'expiresInMinutes' => HOGCARE_PASSWORD_RESET_MINUTES]);
+    }
     hogcare_members_transition($db, (int)$session['user']['id'], $tenantId, $membershipId, $action);
     $actor = hogcare_members_actor($db, (int)$session['user']['id'], $tenantId);
     hogcare_respond(hogcare_members_list($db, $actor));

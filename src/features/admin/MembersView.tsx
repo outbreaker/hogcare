@@ -9,7 +9,7 @@ export type Member = {
   shifts: { id: number; slotId: number; date: string; label: string }[];
 };
 type MembersResponse = { members: Member[] };
-type Action = 'deactivate' | 'reactivate' | 'offboard';
+type Action = 'deactivate' | 'reactivate' | 'offboard' | 'password_reset_link';
 type Selection = { member: Member; action: Action };
 
 const roleLabels: Record<string, string> = {
@@ -20,7 +20,7 @@ const teamRoleLabels: Record<string, string> = {
   leader: 'Teamleitung', deputy: 'Stellvertretung', member: 'Mitglied',
 };
 const actionLabels: Record<Action, string> = {
-  deactivate: 'Deaktivieren', reactivate: 'Reaktivieren', offboard: 'Offboarding durchführen',
+  deactivate: 'Deaktivieren', reactivate: 'Reaktivieren', offboard: 'Offboarding durchführen', password_reset_link: 'Reset-Link erstellen',
 };
 
 function dateLabel(date: string) {
@@ -76,6 +76,8 @@ export function MembersList({ members, viewerId, isAdmin, onAction }: {
           : member.canReactivate && !self && !protectedAdmin &&
             <button type="button" className="ghost"
               onClick={() => onAction(member, 'reactivate')}>Reaktivieren</button>}
+        {member.isActive && <button type="button" className="ghost" disabled={self || protectedAdmin}
+          onClick={() => onAction(member, 'password_reset_link')}>Reset-Link erstellen</button>}
         <button type="button" className="ghost" disabled={!!reason}
           onClick={() => onAction(member, 'offboard')}>Offboarding durchführen</button>
       </div>}
@@ -97,6 +99,7 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [resetLink, setResetLink] = useState('');
   const [selection, setSelection] = useState<Selection | null>(null);
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -158,6 +161,11 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin }: {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Die Änderung konnte nicht gespeichert werden.');
       if (!aliveRef.current) return;
+      if (selection.action === 'password_reset_link') {
+        setResetLink(`${window.location.origin}${window.location.pathname}#reset=${encodeURIComponent(body.resetToken)}`);
+        setSelection(null); setNotice('Reset-Link erstellt. Er gilt 60 Minuten und nur einmal. Bitte sicher an die Person weitergeben.');
+        return;
+      }
       setData(body as MembersResponse);
       setSelection(null);
       setNotice('Die Änderung wurde gespeichert. Bitte prüfen Sie die Übergabe.');
@@ -173,6 +181,7 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin }: {
     <h2>Mitglieder verwalten</h2>
     <p>Deaktivieren sperrt den Zugang vorübergehend. Offboarding ist endgültig und pseudonymisiert die Person in diesem Verein.</p>
     {notice && <p role="status">{notice}</p>}
+    {resetLink && <p className="invite-link"><input readOnly value={resetLink} aria-label="Reset-Link" /></p>}
     {!selection && error && <div role="alert" className="error">{error}
       <p><button type="button" className="ghost" onClick={() => void load()}>Erneut laden</button></p></div>}
     {loading ? <p>Mitglieder werden geladen …</p> : data &&
@@ -189,6 +198,7 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin }: {
         {selection.action === 'offboard' && <p>Das Offboarding ist endgültig: Der Zugang endet,
           die Person wird in diesem Verein pseudonymisiert und Rollen und Teamfunktionen enden.
           Eine Reaktivierung ist nicht möglich.</p>}
+        {selection.action === 'password_reset_link' && <p>Ein einmaliger Link zum Setzen eines neuen Passworts wird erstellt. Bestehende Sitzungen werden beim Einlösen widerrufen.</p>}
         {selection.action === 'reactivate' && <p>Der Zugang zu diesem Verein wird wieder ermöglicht.</p>}
         {selection.action !== 'reactivate' && <p>Fälle, Schichten und Teamfunktionen bitte gesondert übergeben.
           Die Änderung ist auch ohne vorherige Übergabe möglich.</p>}
