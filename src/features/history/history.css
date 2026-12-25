@@ -1,0 +1,11 @@
+.history-view{margin:24px 0;min-width:0}
+.history-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.history-form{display:grid;gap:12px;margin:16px 0;padding:16px;border:1px solid var(--border, #ccc);border-radius:8px}
+.history-form h4,.history-form p{margin:0}
+.history-fields{display:grid;gap:12px;padding:0;border:0;min-width:0}
+.history-form label,.history-view>label{display:grid;gap:4px}
+.history-form input,.history-form select,.history-form textarea,.history-view>label select{width:100%;max-width:100%;min-width:0}
+.history-list{list-style:none;padding:0}
+.history-list li{padding:12px 0;border-bottom:1px solid var(--border, #ccc);overflow-wrap:anywhere}
+.history-list p{margin:4px 0}
+@media print{.history-view{display:none}}
