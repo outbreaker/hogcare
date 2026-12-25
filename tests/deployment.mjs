@@ -79,6 +79,10 @@ for (const jobName of ['deploy-pr']) {
         DB_HOST: 'db.example.invalid',
         DB_DATABASE: 'hogcare',
         DB_USER: 'hogcare-user',
+        HOGCARE_MAIL_FROM: 'noreply@example.invalid',
+        HOGCARE_PUBLIC_URL: 'https://example.invalid',
+        HOGCARE_MAIL_FROM: 'noreply@example.invalid',
+        HOGCARE_PUBLIC_URL: 'https://example.invalid',
         DB_PASSWORD: `quoted'\\$value\nsecond-line`,
       };
       const generated = spawnSync('php', [runtimeConfigGenerator, directory], { env, encoding: 'utf8' });

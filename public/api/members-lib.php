@@ -189,6 +189,13 @@ function hogcare_members_password_reset_link(PDO $db, int $actorUserId, int $ten
             throw new HogcareMembersException('Mitglied nicht gefunden.', 404);
         }
         if ((int)$target['user_id'] === $actorUserId) throw new HogcareMembersException('Für das eigene Konto bitte „Passwort vergessen“ nutzen.', 403);
+        // User-Zeile VOR der Cross-Tenant-Pruefung sperren: Einladungsannahme
+        // sperrt denselben User, bevor sie eine Mitgliedschaft anlegt. So kann
+        // keine neue Mitgliedschaft zwischen Pruefung und Link-Erstellung
+        // committen (Copilot Re-Review #123).
+        $user = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+        $user->execute([(int)$target['user_id']]);
+        if ((int)$user->fetchColumn() !== 1) throw new HogcareMembersException('Das Benutzerkonto ist deaktiviert.', 409);
         // Passwort/Sessions sind global: Reset-Link nur, wenn alle aktiven
         // Mitgliedschaften des Ziels in diesem Verein liegen (Copilot #123).
         $outside = $db->prepare('SELECT id FROM tenant_memberships WHERE user_id = ? AND tenant_id <> ? AND is_active = 1 AND offboarded_at IS NULL AND offboard_label IS NULL' . $lock);
@@ -200,9 +207,6 @@ function hogcare_members_password_reset_link(PDO $db, int $actorUserId, int $ten
         if (in_array('admin', $roles, true) && !in_array('admin', $actor['roles'], true)) {
             throw new HogcareMembersException('Nur ein Admin darf für ein Admin-Konto einen Reset-Link erstellen.', 403);
         }
-        $user = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
-        $user->execute([(int)$target['user_id']]);
-        if ((int)$user->fetchColumn() !== 1) throw new HogcareMembersException('Das Benutzerkonto ist deaktiviert.', 409);
         $token = hogcare_create_password_reset($db, (int)$target['user_id'], 'admin', $tenantId, $actorUserId);
         $db->commit();
         return $token;

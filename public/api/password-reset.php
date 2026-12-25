@@ -14,7 +14,9 @@ if ($action === 'request') {
     if ($token !== null && $from !== null && hogcare_valid_email($from) && $publicUrl !== null) {
         // Nur konfigurierte kanonische URL, nie HTTP_HOST (Copilot #123).
         $parts = parse_url($publicUrl);
-        if (is_array($parts) && in_array($parts['scheme'] ?? '', ['https', 'http'], true)
+        // Reset-Token nur ueber HTTPS versenden; http nur lokal (Copilot #123).
+        $isLocal = in_array(strtolower((string)($parts['host'] ?? '')), ['localhost', '127.0.0.1', '::1'], true);
+        if (is_array($parts) && (($parts['scheme'] ?? '') === 'https' || (($parts['scheme'] ?? '') === 'http' && $isLocal))
             && !empty($parts['host']) && !isset($parts['user']) && !isset($parts['pass'])
             && !isset($parts['query']) && !isset($parts['fragment'])) {
             $url = rtrim($publicUrl, '/') . '/#reset=' . rawurlencode($token);
