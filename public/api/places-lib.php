@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/permissions-lib.php';
 
 /**
  * Plaetze-Grundlage (Issue #32): Innen-/Aussenplaetze mit mehreren
@@ -190,7 +191,7 @@ function hogcare_place_purposes_for(PDO $db, int $tenantId, array $placeIds): ar
 }
 
 const HOGCARE_PLACE_SELECT =
-    'SELECT p.*, s.name AS station_name, u.display_name AS owner_name
+    'SELECT p.*, s.name AS station_name, COALESCE(om.offboard_label, u.display_name) AS owner_name
      FROM places p
      JOIN stations s ON s.id = p.station_id AND s.tenant_id = p.tenant_id
      LEFT JOIN tenant_memberships om
@@ -348,6 +349,16 @@ function hogcare_place_write_purposes(PDO $db, int $tenantId, int $placeId, arra
     }
 }
 
+function hogcare_place_write_actor(PDO $db, int $tenantId, int $membershipId): bool {
+    $actor = hogcare_write_actor($db, $tenantId, $membershipId);
+    $permissions = $actor['permissions'] ?? [];
+    $all = in_array('*', $permissions, true) || in_array('places.manage_all', $permissions, true);
+    if ($actor === null || (!$all && !in_array('places.manage_own', $permissions, true))) {
+        throw new HogcarePlaceException('Sie dürfen keine Plätze pflegen.', 403, 'place_forbidden');
+    }
+    return $all;
+}
+
 function hogcare_place_create(
     PDO $db,
     int $tenantId,
@@ -372,6 +383,10 @@ function hogcare_place_create(
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) { $db->beginTransaction(); }
     try {
+        $canManageAll = hogcare_place_write_actor($db, $tenantId, $viewerMembershipId);
+        if (!$canManageAll && $ownerMembershipId !== $viewerMembershipId) {
+            throw new HogcarePlaceException('Sie können nur eigene Plätze anlegen.', 403, 'place_owner_forbidden');
+        }
         hogcare_place_assert_station($db, $tenantId, $values['stationId']);
         hogcare_place_assert_owner($db, $tenantId, $ownerMembershipId);
         $db->prepare(
@@ -412,6 +427,7 @@ function hogcare_place_update(
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) { $db->beginTransaction(); }
     try {
+        $canManageAll = hogcare_place_write_actor($db, $tenantId, $viewerMembershipId);
         // Ziel zuerst laden und autorisieren: Fremde/nicht vorhandene
         // Plaetze bleiben auch bei ungueltiger Payload 404 statt 422.
         // Zeilensperre: Kapazitaets-/Belegungspruefung und Update sind
@@ -506,6 +522,7 @@ function hogcare_place_deactivate(
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) { $db->beginTransaction(); }
     try {
+        $canManageAll = hogcare_place_write_actor($db, $tenantId, $viewerMembershipId);
         $existing = hogcare_place_find($db, $tenantId, $placeId, true);
         hogcare_place_assert_access($existing, $viewerMembershipId, $canManageAll);
         if ((int)$existing['occupied_count'] > 0) {

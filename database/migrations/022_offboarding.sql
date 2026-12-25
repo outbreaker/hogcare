@@ -1,0 +1,35 @@
+-- Vereinsbezogene Deaktivierung und unwiderrufliches Offboarding.
+-- Jeder DDL-Schritt ist nach einem Teilfehler erneut ausfuehrbar.
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND COLUMN_NAME = 'deactivated_at');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD COLUMN deactivated_at DATETIME NULL', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'memberships_disabled');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE users ADD COLUMN memberships_disabled TINYINT(1) NOT NULL DEFAULT 0', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND COLUMN_NAME = 'deactivated_by_user_id');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD COLUMN deactivated_by_user_id BIGINT UNSIGNED NULL', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND COLUMN_NAME = 'reactivated_at');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD COLUMN reactivated_at DATETIME NULL', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND COLUMN_NAME = 'reactivated_by_user_id');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD COLUMN reactivated_by_user_id BIGINT UNSIGNED NULL', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND COLUMN_NAME = 'offboarded_at');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD COLUMN offboarded_at DATETIME NULL', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND COLUMN_NAME = 'offboarded_by_user_id');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD COLUMN offboarded_by_user_id BIGINT UNSIGNED NULL', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND COLUMN_NAME = 'pseudonymized_at');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD COLUMN pseudonymized_at DATETIME NULL', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND COLUMN_NAME = 'pseudonymized_by_user_id');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD COLUMN pseudonymized_by_user_id BIGINT UNSIGNED NULL', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND COLUMN_NAME = 'offboard_label');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD COLUMN offboard_label VARCHAR(160) NULL', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenant_memberships' AND CONSTRAINT_NAME = 'chk_membership_offboarded');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE tenant_memberships ADD CONSTRAINT chk_membership_offboarded CHECK (offboarded_at IS NULL OR (is_active = 0 AND offboard_label IS NOT NULL))', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql; EXECUTE hogcare_stmt; DEALLOCATE PREPARE hogcare_stmt;

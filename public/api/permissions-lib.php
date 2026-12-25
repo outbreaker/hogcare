@@ -32,7 +32,7 @@ const HOGCARE_PERMISSIONS = [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
         'cases.assign', 'cases.close', 'cases.create', 'finder.view',
         'teams.view', 'teams.manage',
-        'members.invite', 'roles.assign', 'export.run', 'samples.manage',
+        'members.invite', 'members.manage', 'roles.assign', 'export.run', 'samples.manage',
         'places.view_own', 'places.manage_own',
         'places.view_all', 'places.manage_all',
         'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate',
@@ -97,6 +97,35 @@ function hogcare_membership_roles(PDO $db, int $membershipId, bool $forUpdate = 
         array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)),
         static fn(string $role): bool => isset(HOGCARE_ROLES[$role])
     ));
+}
+
+/**
+ * Refresh a write actor under locks held until the caller commits.
+ * Offboarding uses the same tenant -> membership -> user -> roles order.
+ * Never authorize a mutation from the request's earlier role snapshot.
+ */
+function hogcare_write_actor(PDO $db, int $tenantId, int $membershipId, ?int $userId = null): ?array {
+    if (!$db->inTransaction()) {
+        throw new LogicException('write_actor_requires_transaction');
+    }
+    $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $stmt = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $lock);
+    $stmt->execute([$tenantId]);
+    if ($stmt->fetchColumn() === false) { return null; }
+    $stmt = $db->prepare('SELECT id, user_id, is_active FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
+    $stmt->execute([$tenantId, $membershipId]);
+    $membership = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$membership || (int)$membership['is_active'] !== 1
+        || ($userId !== null && (int)$membership['user_id'] !== $userId)) { return null; }
+    $stmt = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+    $stmt->execute([(int)$membership['user_id']]);
+    if ((int)$stmt->fetchColumn() !== 1) { return null; }
+    $roles = hogcare_membership_roles($db, $membershipId, true);
+    return [
+        'id' => $membershipId, 'membershipId' => $membershipId,
+        'userId' => (int)$membership['user_id'], 'tenantId' => $tenantId,
+        'roles' => $roles, 'permissions' => hogcare_permissions_for_roles($roles),
+    ];
 }
 
 /** Serverseitige Rechtepruefung fuer einen Verein. */

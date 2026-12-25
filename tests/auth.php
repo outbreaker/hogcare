@@ -23,6 +23,7 @@ $db->exec('CREATE TABLE team_members (team_id INTEGER, membership_id INTEGER, te
 $db->exec('CREATE TABLE login_attempts (id INTEGER PRIMARY KEY, email_hash TEXT, ip_hash TEXT, success INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
 $db->exec("INSERT INTO users VALUES (1, 'demo@example.invalid', NULL, 'Demo Admin', 1)");
+$db->exec('ALTER TABLE users ADD COLUMN memberships_disabled INTEGER NOT NULL DEFAULT 0');
 $db->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1)");
 $db->exec("INSERT INTO stations VALUES (1, 1, 'demo-station', 'Demo-Station', 'DEMO', 1)");
 $db->exec("INSERT INTO membership_roles VALUES (1, 'admin')");

@@ -131,13 +131,15 @@ function hogcare_clinical_replay_matches(array $existing, array $values, int $ca
 }
 
 function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int $caseId, array $values): array {
-    // Fallzeile zuerst sperren (gleiche Reihenfolge wie Zuweisung/
+    // Nach dem Akteur die Fallzeile sperren (gleiche Reihenfolge wie Zuweisung/
     // Abschluss/Verlauf/Labor), damit eine parallele Uebergabe oder
     // ein Abschluss die Sichtbarkeit nicht nach der Pruefung aendert.
     // Prädikat und Replay werden erst unter der Sperre bewertet.
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) $db->beginTransaction();
     try {
+    $membership = hogcare_write_actor($db, $tenantId, (int)$membership['id'], $membership['userId'] ?? null);
+    if ($membership === null) throw new RuntimeException('clinical_forbidden');
     if (function_exists('hogcare_case_find')) {
         hogcare_case_find($db, $tenantId, $caseId, true);
     }
@@ -243,6 +245,8 @@ function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int 
             if ($ownTransaction) {
                 $db->beginTransaction();
                 try {
+                    $membership = hogcare_write_actor($db, $tenantId, (int)$membership['id'], $membership['userId']);
+                    if ($membership === null) throw new RuntimeException('clinical_forbidden');
                     if (function_exists('hogcare_case_find')) {
                         hogcare_case_find($db, $tenantId, $caseId, true);
                     }
@@ -281,7 +285,7 @@ function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int 
 
 function hogcare_clinical_find(PDO $db, int $tenantId, int $id): array {
     $stmt = $db->prepare(
-        'SELECT e.*, u.display_name AS author_name
+        'SELECT e.*, COALESCE(m.offboard_label, u.display_name) AS author_name
          FROM case_clinical_entries e
          JOIN tenant_memberships m ON m.id = e.author_membership_id AND m.tenant_id = e.tenant_id
          JOIN users u ON u.id = m.user_id
@@ -310,7 +314,7 @@ function hogcare_clinical_list_entries(PDO $db, int $tenantId, array $membership
     $predicate = hogcare_clinical_case_predicate($db, $tenantId, $membership, $caseId);
     if (!$predicate || !$predicate['canRead']) throw new DomainException('case_not_found');
     $stmt = $db->prepare(
-        'SELECT e.*, u.display_name AS author_name
+        'SELECT e.*, COALESCE(m.offboard_label, u.display_name) AS author_name
          FROM case_clinical_entries e
          JOIN tenant_memberships m ON m.id = e.author_membership_id AND m.tenant_id = e.tenant_id
          JOIN users u ON u.id = m.user_id

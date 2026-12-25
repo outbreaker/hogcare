@@ -197,6 +197,9 @@ assertTrue(hogcare_cases_finder($db, 2, (int)$first['case']['id'], ['stationsper
 // mobiles Intake-Layout nach der Basisregel.
 $endpoint = (string)file_get_contents(__DIR__ . '/../public/api/cases.php');
 assertTrue(strpos($endpoint, 'catch (PDOException') < strpos($endpoint, 'catch (RuntimeException'), 'PDOException caught before RuntimeException');
+assertTrue(str_contains($endpoint, "if (\$e->getMessage() === 'cases_forbidden')")
+    && str_contains($endpoint, "hogcare_respond(['error' => 'Sie dürfen keine Fälle aufnehmen.'], 403);"),
+    'transactional actor revocation uses permission response, not conflict');
 assertTrue(str_contains($endpoint, "'idempotency_conflict'")
     && str_contains($endpoint, 'Es wurde kein neuer Fall angelegt.')
     && !str_contains($endpoint, 'legen Sie den Fall bei Bedarf neu an'),

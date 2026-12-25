@@ -59,6 +59,9 @@ try {
     error_log('hogcare cases contact audit failed: ' . $e->getMessage());
     hogcare_respond(['error' => 'Der Fall konnte nicht angelegt werden. Bitte erneut versuchen.'], 500);
 } catch (RuntimeException $e) {
+    if ($e->getMessage() === 'cases_forbidden') {
+        hogcare_respond(['error' => 'Sie dürfen keine Fälle aufnehmen.'], 403);
+    }
     if ($e->getMessage() === 'idempotency_conflict') {
         // Gleicher Key, geaenderte Angaben: nicht still den alten Fall
         // bestaetigen, aber auch keine versehentliche Dublette nahelegen.
@@ -67,6 +70,10 @@ try {
     hogcare_respond(['error' => 'Der Fall konnte nicht angelegt werden. Bitte erneut versuchen.'], 409);
 }
 // Finder-Daten nur mit finder.view laden und ausgeben (Labor: nie).
+$membership = hogcare_cases_membership($db, (int)$session['user']['id'], $tenantId);
+if ($membership === null) {
+    hogcare_respond(['error' => 'Verein oder Station nicht gefunden.'], 404);
+}
 $finder = hogcare_cases_finder($db, $tenantId, (int)$result['case']['id'], $membership['roles']);
 $contact = $finder === null ? null
     : hogcare_case_contact_get($db, $tenantId, (int)$result['case']['id']);

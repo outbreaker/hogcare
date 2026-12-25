@@ -1,5 +1,23 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/permissions-lib.php';
+
+/** Endpoint boundary: station helpers below are transaction-aware primitives. */
+function hogcare_station_write(PDO $db, int $tenantId, int $membershipId, int $userId, callable $write): array {
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, $membershipId, $userId);
+        if ($actor === null || !in_array('admin', $actor['roles'], true)) {
+            throw new HogcareStationException('Stationen verwalten darf nur ein Admin dieses Vereins.', 403, 'stations_admin_required');
+        }
+        $result = $write();
+        $db->commit();
+        return $result;
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
 
 /**
  * Stationen verwalten (Issue #15): listen, anlegen, bearbeiten,

@@ -85,6 +85,11 @@ $db->exec("CREATE TABLE case_history_entries (
 $db->exec('INSERT INTO tenants VALUES (1),(2)');
 $db->exec("INSERT INTO users VALUES (1,'Demo Station'),(2,'Demo Paeppler'),(3,'Demo Labor')");
 $db->exec('INSERT INTO tenant_memberships VALUES (1,1,1),(2,1,2),(3,1,3)');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
+$db->exec('ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+$db->exec("INSERT INTO membership_roles VALUES (1,'stationspersonal'),(2,'innenpaeppler'),(3,'labor')");
 $db->exec('INSERT INTO cases VALUES (1,1),(2,2)');
 
 $station = ['id' => 1, 'userId' => 1, 'roles' => ['stationspersonal']];
@@ -129,6 +134,19 @@ $first = hogcare_history_create($db, 1, $carer, 1, $mk([
     'weightGrams' => 440, 'idempotencyKey' => 'hist-key-1001']), $predicate, $audit);
 assertTrue(!$first['replayed'] && $first['entry']['phase'] === 'innen'
     && $first['entry']['isEffective'], 'first weight with phase snapshot');
+$db->exec("INSERT INTO tenant_memberships (id,tenant_id,user_id) VALUES (4,2,2)");
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Ehemaliges Mitglied #2' WHERE id = 2");
+$db->exec("INSERT INTO case_history_entries
+    (tenant_id,case_id,entry_type,entry_kind,occurred_at,author_membership_id,weight_grams,idempotency_key)
+    VALUES (2,2,'weight','normal','2026-12-24 09:00:00',4,440,'hist-cross-tenant')");
+$tenantOne = hogcare_history_fetch($db, 1, $first['entry']['id']);
+$tenantTwo = hogcare_history_fetch($db, 2, (int)$db->lastInsertId());
+assertTrue($tenantOne['authorMembershipId'] === 2 && $tenantOne['authorDisplayName'] === 'Ehemaliges Mitglied #2'
+    && $tenantTwo['authorMembershipId'] === 4 && $tenantTwo['authorDisplayName'] === 'Demo Paeppler',
+    'history pseudonym is tenant-scoped and preserves author IDs');
+$listed = hogcare_history_list($db, 1, $station, 1, [], $predicate);
+assertTrue($listed[0]['authorDisplayName'] === 'Ehemaliges Mitglied #2', 'history list uses pseudonym');
+$db->exec('UPDATE tenant_memberships SET offboard_label = NULL WHERE id = 2');
 $replay = hogcare_history_create($db, 1, $carer, 1, $mk([
     'entryType' => 'weight', 'occurredAt' => '2026-12-24T09:00',
     'weightGrams' => 440, 'idempotencyKey' => 'hist-key-1001']), $predicate, $audit);
@@ -196,6 +214,8 @@ $page2 = hogcare_history_list($db, 1, $station, 1, [
     'cursorId' => $page1[1]['id']], $predicate);
 assertTrue(count($page1) + count($page2) === count($all), 'cursor pagination complete');
 // Tierarzt allein: nur Beobachtung.
+$db->exec("DELETE FROM membership_roles WHERE membership_id = 1");
+$db->exec("INSERT INTO membership_roles VALUES (1,'tierarzt')");
 try {
     hogcare_history_create($db, 1, $vet, 1, $mk([
         'entryType' => 'weight', 'occurredAt' => '2026-12-24T10:00',
@@ -203,6 +223,7 @@ try {
     assertTrue(false, 'vet-only weight must deny');
 } catch (RuntimeException $e) { assertTrue($e->getMessage() === 'history_forbidden', 'vet observation only'); }
 // Tierarzt+Labor: Labor darf die Beobachtungs-Sperre nicht aushebeln.
+$db->exec("INSERT INTO membership_roles VALUES (1,'labor')");
 try {
     hogcare_history_create($db, 1, ['id' => 1, 'userId' => 1, 'roles' => ['tierarzt', 'labor']], 1, $mk([
         'entryType' => 'weight', 'occurredAt' => '2026-12-24T10:00',
@@ -210,5 +231,14 @@ try {
     assertTrue(false, 'vet+lab weight must deny');
 } catch (RuntimeException $e) { assertTrue($e->getMessage() === 'history_forbidden', 'vet+lab observation only'); }
 // Audit ohne Freitext.
+$before = (int)$db->query('SELECT COUNT(*) FROM case_history_entries')->fetchColumn();
+$db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 2');
+try {
+    hogcare_history_create($db, 1, $carer, 1, $mk([
+        'entryType' => 'weight', 'occurredAt' => '2026-12-24T09:00',
+        'weightGrams' => 440, 'idempotencyKey' => 'hist-key-1001']), $predicate, $audit);
+    assertTrue(false, 'offboarded actor cannot replay with stale membership');
+} catch (RuntimeException $e) { assertTrue($e->getMessage() === 'history_forbidden', 'offboarded replay denied'); }
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_history_entries')->fetchColumn() === $before, 'offboarded history no write');
 assertTrue($auditCalls !== [] && !str_contains(json_encode($auditCalls), 'Demo-Beobachtung'), 'audit no free text');
 echo "history tests ok\n";

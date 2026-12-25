@@ -383,6 +383,12 @@ function hogcare_lab_audit(PDO $db, int $tenantId, array $actor, string $action,
  * gebunden, damit ein bekannter Key keine fremde Probe offenlegt.
  * @return array{sample: array, replayed: bool}
  */
+function hogcare_lab_write_actor(PDO $db, int $tenantId, array $actor): array {
+    $fresh = hogcare_write_actor($db, $tenantId, (int)$actor['membershipId'], $actor['userId'] ?? null);
+    if ($fresh === null) { throw new HogcareLabException('Proben sind für Ihre Rolle nicht verfügbar.', 403, 'samples_forbidden'); }
+    return $fresh;
+}
+
 function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?string $now = null): array {
     $now = hogcare_lab_now($now);
     $caps = hogcare_lab_capabilities($actor['roles']);
@@ -403,7 +409,7 @@ function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
     };
-    $replayOrConflict = static function (array $existing) use ($caps, $actor, $values, $now): array {
+    $replayOrConflict = static function (array $existing) use (&$caps, &$actor, $values, $now): array {
         // Replay gibt das DTO nur heraus, wenn die Probe fuer den
         // Akteur noch sichtbar ist (submit: aktuell zugewiesen +
         // aktiver Fall); sonst generischer 409 ohne Daten.
@@ -416,6 +422,11 @@ function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?
     };
     $db->beginTransaction();
     try {
+        $actor = hogcare_lab_write_actor($db, $tenantId, $actor);
+        $caps = hogcare_lab_capabilities($actor['roles']);
+        if ((!$caps['manage'] && !$caps['submit']) || (!$caps['manage'] && $values['targetKind'] !== 'station')) {
+            throw new HogcareLabException('Sie dürfen keine Proben anlegen.', 403, 'samples_forbidden');
+        }
         // Sperrreihenfolge wie Zuweisung/Abschluss (#97): erst die
         // Fallzeile sperren, dann Replay-Sichtbarkeit und
         // A-Praedikat auswerten. So kann eine parallele Uebergabe
@@ -478,6 +489,11 @@ function hogcare_lab_create(PDO $db, int $tenantId, array $actor, array $data, ?
             // Fallsperre gelesen und in Sichtbarkeit bewertet.
             $db->beginTransaction();
             try {
+                $actor = hogcare_lab_write_actor($db, $tenantId, $actor);
+                $caps = hogcare_lab_capabilities($actor['roles']);
+                if ((!$caps['manage'] && !$caps['submit']) || (!$caps['manage'] && $values['targetKind'] !== 'station')) {
+                    throw new HogcareLabException('Sie dürfen keine Proben anlegen.', 403, 'samples_forbidden');
+                }
                 $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
                 $stmt = $db->prepare('SELECT id FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
                 $stmt->execute([$tenantId, $values['caseId']]);
@@ -513,6 +529,11 @@ function hogcare_lab_transition(PDO $db, int $tenantId, array $actor, int $sampl
     }
     $db->beginTransaction();
     try {
+        $actor = hogcare_lab_write_actor($db, $tenantId, $actor);
+        $caps = hogcare_lab_capabilities($actor['roles']);
+        if (!hogcare_lab_any_capability($caps)) {
+            throw new HogcareLabException('Proben sind für Ihre Rolle nicht verfügbar.', 403, 'samples_forbidden');
+        }
         // Serialisierung mit Zuweisung/Abschluss: Erst die Fallzeile
         // sperren (gleiche Reihenfolge wie case-assignments-lib.php),
         // dann die Probe; Sichtbarkeit (aktive Zuweisung/Fallstatus)

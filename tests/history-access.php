@@ -35,6 +35,11 @@ $db->exec("CREATE TABLE case_history_entries (
 $db->exec('INSERT INTO tenants VALUES (1)');
 $db->exec("INSERT INTO users VALUES (1,'Demo Station'),(2,'Demo Innen'),(3,'Demo Aussen'),(4,'Demo Labor'),(5,'Demo Tierarzt')");
 $db->exec('INSERT INTO tenant_memberships VALUES (1,1,1),(2,1,2),(3,1,3),(4,1,4),(5,1,5)');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
+$db->exec('ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+$db->exec("INSERT INTO membership_roles VALUES (1,'stationspersonal'),(2,'innenpaeppler'),(3,'aussenpaeppler'),(4,'labor'),(5,'tierarzt')");
 $db->exec("INSERT INTO cases VALUES (1,1,'aktiv'),(2,1,'abgeschlossen')");
 $db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
 

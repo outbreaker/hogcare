@@ -1,0 +1,178 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/auth-lib.php';
+
+final class HogcareMembersException extends RuntimeException {
+    public function __construct(string $message, public readonly int $status) { parent::__construct($message); }
+}
+
+function hogcare_members_lock(PDO $db): string {
+    return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+}
+
+function hogcare_members_actor(PDO $db, int $userId, int $tenantId, bool $lock = false): array {
+    $stmt = $db->prepare('SELECT id FROM tenant_memberships
+        WHERE tenant_id = ? AND user_id = ? AND is_active = 1'
+        . ($lock ? hogcare_members_lock($db) : ''));
+    $stmt->execute([$tenantId, $userId]);
+    $id = $stmt->fetchColumn();
+    if ($id === false) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
+    $user = $db->prepare('SELECT id FROM users WHERE id = ? AND is_active = 1'
+        . ($lock ? hogcare_members_lock($db) : ''));
+    $user->execute([$userId]);
+    if ($user->fetchColumn() === false) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
+    $roles = hogcare_membership_roles($db, (int)$id, $lock);
+    if (!in_array('admin', $roles, true) && !in_array('stationsleitung', $roles, true)) {
+        throw new HogcareMembersException('Dafür fehlt die Berechtigung.', 403);
+    }
+    return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id, 'roles' => $roles];
+}
+
+function hogcare_members_list(PDO $db, array $actor): array {
+    $tenantId = $actor['tenantId'];
+    $stmt = $db->prepare('SELECT m.id, m.user_id, m.is_active, m.offboarded_at, m.offboard_label, u.display_name, u.email,
+        u.is_active AS user_active, u.memberships_disabled
+        FROM tenant_memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? ORDER BY m.id');
+    $stmt->execute([$tenantId]);
+    $members = [];
+    $teams = $db->prepare('SELECT t.id, t.name, tm.team_role FROM team_members tm
+        JOIN teams t ON t.id = tm.team_id AND t.tenant_id = tm.tenant_id
+        WHERE tm.tenant_id = ? AND tm.membership_id = ? ORDER BY t.name');
+    $cases = $db->prepare("SELECT c.id, c.case_number FROM case_assignments a
+        JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
+        WHERE a.tenant_id = ? AND a.membership_id = ? AND a.ended_at IS NULL AND c.status = 'aktiv' ORDER BY c.id");
+    $shifts = $db->prepare('SELECT p.id, s.id AS slot_id, s.shift_date, s.label FROM shift_participations p
+        JOIN shift_slots s ON s.id = p.slot_id AND s.tenant_id = p.tenant_id
+        WHERE p.tenant_id = ? AND p.membership_id = ? AND p.ended_at IS NULL
+          AND s.is_active = 1 AND (s.shift_date > CURRENT_DATE
+              OR (s.shift_date = CURRENT_DATE AND s.starts_at > CURRENT_TIME))
+        ORDER BY s.shift_date, s.id');
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $id = (int)$row['id'];
+        $teams->execute([$tenantId, $id]);
+        $memberTeams = array_map(static fn(array $v): array => [
+            'id' => (int)$v['id'], 'name' => (string)$v['name'], 'teamRole' => (string)$v['team_role'],
+        ], $teams->fetchAll(PDO::FETCH_ASSOC));
+        $cases->execute([$tenantId, $id]);
+        $memberCases = array_map(static fn(array $v): array => [
+            'id' => (int)$v['id'], 'caseNumber' => (string)$v['case_number'],
+        ], $cases->fetchAll(PDO::FETCH_ASSOC));
+        $shifts->execute([$tenantId, $id]);
+        $memberShifts = array_map(static fn(array $v): array => [
+            'id' => (int)$v['id'], 'slotId' => (int)$v['slot_id'], 'date' => (string)$v['shift_date'], 'label' => (string)$v['label'],
+        ], $shifts->fetchAll(PDO::FETCH_ASSOC));
+        $roles = hogcare_membership_roles($db, $id);
+        $members[] = [
+            'id' => $id, 'userId' => $row['offboard_label'] === null ? (int)$row['user_id'] : null,
+            'displayName' => (string)($row['offboard_label'] ?? $row['display_name']),
+            'email' => $row['offboard_label'] === null ? (string)$row['email'] : null,
+            'isActive' => (int)$row['is_active'] === 1,
+            'isOffboarded' => $row['offboarded_at'] !== null,
+            'canReactivate' => (int)$row['is_active'] !== 1 && $row['offboarded_at'] === null
+                && ((int)$row['user_active'] === 1 || (int)$row['memberships_disabled'] === 1)
+                && (int)$row['user_id'] !== $actor['userId']
+                && (!in_array('admin', $roles, true) || in_array('admin', $actor['roles'], true)),
+            'roles' => $roles,
+            'teams' => $memberTeams, 'cases' => $memberCases, 'shifts' => $memberShifts,
+        ];
+    }
+    return ['members' => $members];
+}
+
+function hogcare_members_transition(PDO $db, int $actorUserId, int $tenantId, int $membershipId, string $action): void {
+    if (!in_array($action, ['deactivate', 'reactivate', 'offboard'], true)) {
+        throw new HogcareMembersException('Ungültige Aktion.', 422);
+    }
+    $lock = hogcare_members_lock($db);
+    $db->beginTransaction();
+    try {
+        // The tenant lock serializes invitations and all last-admin checks.
+        $tenant = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $lock);
+        $tenant->execute([$tenantId]);
+        if (!$tenant->fetchColumn()) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
+        $actor = hogcare_members_actor($db, $actorUserId, $tenantId, true);
+        $targetStmt = $db->prepare('SELECT id, user_id, is_active, offboarded_at
+            FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
+        $targetStmt->execute([$tenantId, $membershipId]);
+        $target = $targetStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$target) { throw new HogcareMembersException('Mitglied nicht gefunden.', 404); }
+        // Session creation takes this same lock before inserting.
+        $userStmt = $db->prepare('SELECT email, is_active, memberships_disabled FROM users WHERE id = ?' . $lock);
+        $userStmt->execute([(int)$target['user_id']]);
+        $user = $userStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$user) { throw new HogcareMembersException('Mitglied nicht gefunden.', 404); }
+        $roles = hogcare_membership_roles($db, $membershipId, true);
+        if (in_array('admin', $roles, true) && !in_array('admin', $actor['roles'], true)) {
+            throw new HogcareMembersException('Nur ein Admin darf ein Admin-Konto verwalten.', 403);
+        }
+        $active = (int)$target['is_active'] === 1;
+        $offboarded = $target['offboarded_at'] !== null;
+        if ($offboarded && $action !== 'offboard') {
+            throw new HogcareMembersException('Dieses Mitglied wurde endgültig verabschiedet.', 409);
+        }
+        if ($active && $action !== 'reactivate' && in_array('admin', $roles, true)) {
+            $stmt = $db->prepare("SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
+                JOIN membership_roles r ON r.membership_id = m.id AND r.role_key = 'admin'
+                WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1");
+            $stmt->execute([$tenantId]);
+            if ((int)$stmt->fetchColumn() <= 1) { throw new HogcareMembersException('Der letzte aktive Admin kann nicht deaktiviert werden.', 409); }
+        }
+        if ((int)$target['user_id'] === $actorUserId) { throw new HogcareMembersException('Eigene Mitgliedschaft kann nicht geändert werden.', 403); }
+        if (($action === 'offboard' && $offboarded) || ($action === 'deactivate' && !$active) || ($action === 'reactivate' && $active)) {
+            $db->commit();
+            return;
+        }
+        if ($action === 'reactivate' && (int)$user['is_active'] !== 1 && (int)$user['memberships_disabled'] !== 1) {
+            throw new HogcareMembersException('Das Benutzerkonto ist deaktiviert.', 409);
+        }
+        if ($action === 'reactivate') {
+            // Inactive memberships may have received new links; none may
+            // become effective merely because the membership is restored.
+            $db->prepare('UPDATE invitations SET revoked_at = CURRENT_TIMESTAMP WHERE tenant_id = ?
+                AND LOWER(TRIM(email)) = ? AND accepted_at IS NULL AND revoked_at IS NULL')
+                ->execute([$tenantId, hogcare_normalize_email((string)$user['email'])]);
+            $db->prepare('UPDATE tenant_memberships SET is_active = 1, reactivated_at = CURRENT_TIMESTAMP, reactivated_by_user_id = ? WHERE id = ? AND tenant_id = ?')
+                ->execute([$actorUserId, $membershipId, $tenantId]);
+            if ((int)$user['memberships_disabled'] === 1) {
+                $db->prepare('UPDATE users SET is_active = 1, memberships_disabled = 0 WHERE id = ?')->execute([(int)$target['user_id']]);
+            }
+        } else {
+            if ($active) {
+                $db->prepare('UPDATE tenant_memberships SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP, deactivated_by_user_id = ? WHERE id = ? AND tenant_id = ?')
+                    ->execute([$actorUserId, $membershipId, $tenantId]);
+            }
+            if ($action === 'offboard') {
+                $db->prepare('UPDATE tenant_memberships SET offboarded_at = CURRENT_TIMESTAMP, offboarded_by_user_id = ?,
+                    pseudonymized_at = CURRENT_TIMESTAMP, pseudonymized_by_user_id = ?, offboard_label = ?, role_key = ? WHERE id = ? AND tenant_id = ?')
+                    ->execute([$actorUserId, $actorUserId, 'Ehemaliges Mitglied #' . $membershipId, 'member', $membershipId, $tenantId]);
+                $db->prepare('DELETE FROM membership_roles WHERE membership_id = ?')->execute([$membershipId]);
+                hogcare_audit_log($db, $tenantId, $actorUserId, 'member.pseudonymized', 'membership', $membershipId);
+            }
+            hogcare_revoke_user_sessions($db, (int)$target['user_id']);
+            $remaining = $db->prepare('SELECT id FROM tenant_memberships WHERE user_id = ? AND is_active = 1' . $lock);
+            $remaining->execute([(int)$target['user_id']]);
+            if ($remaining->fetchColumn() === false && (int)$user['is_active'] === 1) {
+                $db->prepare('UPDATE users SET is_active = 0, memberships_disabled = 1 WHERE id = ?')->execute([(int)$target['user_id']]);
+            }
+            $db->prepare('UPDATE invitations SET revoked_at = CURRENT_TIMESTAMP WHERE tenant_id = ?
+                AND LOWER(TRIM(email)) = ? AND accepted_at IS NULL AND revoked_at IS NULL')
+                ->execute([$tenantId, hogcare_normalize_email((string)$user['email'])]);
+            $pending = hogcare_members_list($db, $actor);
+            foreach ($pending['members'] as $member) {
+                if ($member['id'] !== $membershipId) { continue; }
+                foreach (['cases' => 'case', 'shifts' => 'shift_participation', 'teams' => 'team'] as $key => $type) {
+                    foreach ($member[$key] as $entry) {
+                        hogcare_audit_log($db, $tenantId, $actorUserId, 'member.handover_pending', $type, $entry['id'], ['membership_id' => $membershipId]);
+                    }
+                }
+                break;
+            }
+        }
+        hogcare_audit_log($db, $tenantId, $actorUserId, 'member.' . $action, 'membership', $membershipId,
+            ['previous_roles' => $roles]);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}

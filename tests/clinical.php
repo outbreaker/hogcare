@@ -104,6 +104,11 @@ $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, display_name TEXT NOT NUL
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL)');
 $db->exec("INSERT INTO users VALUES (11,'Demo Station'),(12,'Demo Paeppler')");
 $db->exec('INSERT INTO tenant_memberships VALUES (1,1,11),(2,1,12)');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
+$db->exec('ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+$db->exec("INSERT INTO membership_roles VALUES (1,'stationspersonal'),(2,'innenpaeppler')");
 $db->exec('CREATE TABLE case_clinical_entries (
  id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, case_id INTEGER NOT NULL,
  entry_type TEXT NOT NULL, entry_kind TEXT NOT NULL DEFAULT \'normal\',
@@ -123,6 +128,19 @@ $mk = static fn(array $over): array => array_merge([
 ], $over);
 $stationEntry = hogcare_clinical_create($db, 1, $station, 5, $mk([]))['entry'];
 assertClinical($stationEntry['authorMembershipId'] === 1, 'station entry created');
+$db->exec("INSERT INTO tenant_memberships (id,tenant_id,user_id) VALUES (3,2,11)");
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Ehemaliges Mitglied #1' WHERE id = 1");
+$db->exec("INSERT INTO case_clinical_entries (tenant_id,case_id,entry_type,entry_kind,occurred_at,author_membership_id,idempotency_key)
+    VALUES (2,5,'treatment','normal','2026-12-24 10:00:00',3,'clinical-cross-tenant')");
+$otherId = (int)$db->lastInsertId();
+$local = hogcare_clinical_find($db, 1, $stationEntry['id']);
+$other = hogcare_clinical_find($db, 2, $otherId);
+assertClinical($local['authorName'] === 'Ehemaliges Mitglied #1' && $local['authorMembershipId'] === 1
+    && $other['authorName'] === 'Demo Station' && $other['authorMembershipId'] === 3,
+    'clinical pseudonym is tenant-scoped and preserves author IDs');
+$clinicalList = hogcare_clinical_list_entries($db, 1, $station, 5);
+assertClinical($clinicalList[0]['authorName'] === 'Ehemaliges Mitglied #1', 'clinical list uses pseudonym');
+$db->exec('UPDATE tenant_memberships SET offboard_label = NULL WHERE id = 1');
 // Fremde Wiederverwendung desselben Keys = Konflikt, kein Replay-DTO.
 $threw = false;
 try { hogcare_clinical_create($db, 1, $carer, 5, $mk([])); }

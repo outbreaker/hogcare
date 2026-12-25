@@ -77,6 +77,7 @@ foreach ($people as [$id,$name,$role]) {
 }
 $db->exec("INSERT INTO users VALUES (6,'multi@example.invalid','Demo multi',1),(9,'fremd@example.invalid','Demo fremd',1),(10,'inaktiv@example.invalid','Demo inaktiv',1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (6,1,6,'member',1),(9,2,9,'member',1),(10,1,10,'member',0)");
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
 $db->exec("INSERT INTO membership_roles VALUES (6,'labor'),(6,'innenpaeppler'),(9,'innenpaeppler'),(10,'innenpaeppler')");
 $roles = static fn(int $id): array => hogcare_membership_roles($db, $id);
 
@@ -121,6 +122,18 @@ $a1 = $result['assignmentId'];
 $detail = hogcare_case_detail($db,1,3,$roles(3),1);
 assertTrue($detail['phase'] === 'innen' && $detail['finder']['name'] === 'Demo Finder'
     && $detail['contactPerson']['name'] === 'Demo Kontakt', 'assigned carer phase+finder/contact');
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Ehemaliges Mitglied #3' WHERE id = 3");
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Ehemaliges Mitglied #2' WHERE id = 2");
+$detail = hogcare_case_detail($db,1,2,$roles(2),1);
+assertTrue($detail['history'][0]['membershipId'] === 3
+    && $detail['history'][0]['memberName'] === 'Ehemaliges Mitglied #3'
+    && $detail['history'][0]['assignedByName'] === 'Ehemaliges Mitglied #2',
+    'assignment names pseudonymized without changing membership IDs');
+assertTrue(count(hogcare_case_list($db,1,2,$roles(2),['search'=>'Demo innen'])['cases']) === 0,
+    'offboarded real name is not searchable');
+assertTrue(count(hogcare_case_list($db,1,2,$roles(2),['search'=>'Ehemaliges Mitglied #3'])['cases']) === 1,
+    'pseudonym is searchable');
+$db->exec('UPDATE tenant_memberships SET offboard_label = NULL WHERE id IN (2,3)');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 1, 'place reserved');
 assertTrue(count(hogcare_case_list($db,1,3,$roles(3))['cases']) === 1, 'carer list own case');
 // Rollenentzug bei fortbestehender Zuweisung: kein Zugriff mehr, auch

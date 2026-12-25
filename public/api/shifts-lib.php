@@ -198,6 +198,13 @@ function hogcare_shift_assert_open(array $slot, bool $requireActiveStation = tru
     }
 }
 
+function hogcare_shift_write_actor(PDO $db, int $tenantId, int $membershipId, int $userId, string $permission): void {
+    $actor = hogcare_write_actor($db, $tenantId, $membershipId, $userId);
+    if ($actor === null || !hogcare_shift_roles_can($actor['roles'], $permission)) {
+        throw new HogcareShiftException('Dafür fehlt die Berechtigung.', 403, 'shift_forbidden');
+    }
+}
+
 function hogcare_shift_create(
     PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, array $data
 ): array {
@@ -205,6 +212,7 @@ function hogcare_shift_create(
     hogcare_shift_assert_not_past($slot);
     $db->beginTransaction();
     try {
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.manage');
         if (!hogcare_shift_station_exists($db, $tenantId, $slot['stationId'], true, true)) {
             throw new HogcareShiftException('Station nicht gefunden.', 404, 'station_not_found');
         }
@@ -243,6 +251,7 @@ function hogcare_shift_update(
     }
     $db->beginTransaction();
     try {
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.manage');
         $existing = hogcare_shift_slot($db, $tenantId, $id, true);
         if ($existing === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -292,6 +301,7 @@ function hogcare_shift_deactivate(
     $reason = hogcare_shift_validate_reason($data['reason'] ?? null);
     $db->beginTransaction();
     try {
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.manage');
         $slot = hogcare_shift_slot($db, $tenantId, $id, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -317,6 +327,7 @@ function hogcare_shift_join(
 ): array {
     $db->beginTransaction();
     try {
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.participate');
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -364,6 +375,7 @@ function hogcare_shift_leave(
     $reason = hogcare_shift_validate_reason($data['reason'] ?? null);
     $db->beginTransaction();
     try {
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.participate');
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -405,6 +417,7 @@ function hogcare_shift_assign(
     }
     $db->beginTransaction();
     try {
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign');
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -453,6 +466,7 @@ function hogcare_shift_remove(
     $reason = hogcare_shift_validate_reason($data['reason'] ?? null);
     $db->beginTransaction();
     try {
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign');
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -494,6 +508,7 @@ function hogcare_shift_substitute(
     $reason = hogcare_shift_validate_reason($data['reason'] ?? 'vertretung');
     $db->beginTransaction();
     try {
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign');
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -563,13 +578,13 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $peopleBySlot = [];
     $participants = $db->prepare(
-        'SELECT p.slot_id, p.membership_id, u.display_name
+        'SELECT p.slot_id, p.membership_id, COALESCE(m.offboard_label, u.display_name) AS display_name
          FROM shift_participations p
          JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.id = p.membership_id
          JOIN users u ON u.id = m.user_id
          JOIN shift_slots s ON s.tenant_id = p.tenant_id AND s.id = p.slot_id
          WHERE p.tenant_id = ? AND p.ended_at IS NULL AND s.shift_date >= ?
-         ORDER BY p.slot_id, u.display_name, p.id'
+         ORDER BY p.slot_id, display_name, p.id'
     );
     $participants->execute([$tenantId, $fromDate]);
     foreach ($participants->fetchAll(PDO::FETCH_ASSOC) as $person) {
@@ -615,13 +630,13 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
     $result = ['slots' => $slots];
     if (hogcare_shift_roles_can($roles, 'shifts.assign')) {
         $members = $db->prepare(
-            "SELECT DISTINCT m.id AS membership_id, u.display_name
+            "SELECT DISTINCT m.id AS membership_id, COALESCE(m.offboard_label, u.display_name) AS display_name
              FROM tenant_memberships m
              JOIN users u ON u.id = m.user_id
              JOIN membership_roles r ON r.membership_id = m.id
              WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
                AND r.role_key IN ('stationsleitung', 'stationspersonal')
-             ORDER BY u.display_name, m.id"
+             ORDER BY display_name, m.id"
         );
         $members->execute([$tenantId]);
         $result['members'] = array_map(static fn(array $person): array => [

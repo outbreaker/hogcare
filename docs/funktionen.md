@@ -43,8 +43,16 @@ beschrieben, dann umgesetzt.
   aber die Zuweisungsgrenze bleibt: Päpplerinnen/Päppler sehen nur
   zugeteilte Fälle. Ob nur Stationsleitung oder auch Stationspersonal
   zuweisen darf, ist konfigurierbar.
-- Offboarding: sofort kein Zugriff; Name bleibt konfigurierbar X Jahre
-  in Akten sichtbar.
+- Mitgliederverwaltung: Deaktivieren entzieht sofort den Vereinszugriff;
+  Name, E-Mail, Rollen und Teams bleiben für eine ausdrückliche
+  Reaktivierung erhalten. Vollständiges Offboarding ist eine separate,
+  endgültige Aktion: Die Anzeige im Verein wird pseudonymisiert;
+  historische Einträge bleiben über die Mitgliedschaft lesbar.
+  Aktive Fälle und Schichten sowie Teamfunktionen müssen gesondert
+  übergeben werden. Aufbewahrungsfristen bleiben in Issue #38 offen.
+  Ältere App-Versionen auf derselben Datenbank kennen das Pseudonym
+  nicht und dürfen nach vollständigem Offboarding keinen Zugriff auf
+  diese Datenbank behalten.
 
 ## Aufnahme und Fallakte
 

@@ -86,6 +86,9 @@ $db->exec("INSERT INTO case_assignments (tenant_id,case_id,membership_id,phase,a
   VALUES (1,101,13,'innen',11),(1,103,13,'innen',11)");
 $db->exec("INSERT INTO case_finder_details VALUES (1,101,'Geheim Finder','Geheim Ort','geheim@example.invalid','Geheim Ueberbringer')");
 $personal = ['userId' => 1, 'membershipId' => 11, 'roles' => ['stationspersonal']];
+$db->exec("INSERT INTO membership_roles VALUES (11,'stationspersonal'),(12,'labor'),(13,'innenpaeppler'),
+    (14,'tierarzt'),(15,'labor'),(15,'stationspersonal'),(16,'stationsleitung'),
+    (17,'innenpaeppler'),(18,'labor'),(18,'innenpaeppler'),(21,'stationspersonal')");
 $labor = ['userId' => 2, 'membershipId' => 12, 'roles' => ['labor']];
 $innen = ['userId' => 3, 'membershipId' => 13, 'roles' => ['innenpaeppler']];
 $tierarzt = ['userId' => 4, 'membershipId' => 14, 'roles' => ['tierarzt']];

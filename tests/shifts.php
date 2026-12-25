@@ -115,6 +115,7 @@ $db->exec("INSERT INTO users VALUES
     (7,'Verwaltung',1),(8,'Personal Fremdverein',1)");
 $db->exec('INSERT INTO tenant_memberships VALUES
     (11,1,1,1),(12,1,2,1),(13,1,3,1),(14,1,4,1),(15,1,5,1),(16,1,6,0),(17,1,7,1),(21,2,8,1)');
+$db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
 $db->exec("INSERT INTO membership_roles VALUES
     (11,'stationsleitung'),(12,'stationspersonal'),(13,'stationspersonal'),
     (14,'innenpaeppler'),(15,'stationspersonal'),(16,'stationspersonal'),
@@ -199,6 +200,13 @@ assertTrue($managed['canManage'] && $managed['canAssign'] && count($managed['mem
 $capacitySlot = $create(['capacity' => 2])['slotId'];
 hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $capacitySlot, 'membershipId' => 12]);
 hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $capacitySlot, 'membershipId' => 13]);
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Z Ehemaliges Mitglied #12' WHERE id = 12");
+$maskedSlots = hogcare_shift_list($db, 1, 11, $leadRoles)['slots'];
+$maskedSlot = array_values(array_filter($maskedSlots, static fn($s) => $s['id'] === $capacitySlot))[0];
+assertTrue(array_column($maskedSlot['participants'], 'membershipId') === [13, 12]
+    && $maskedSlot['participants'][1]['displayName'] === 'Z Ehemaliges Mitglied #12',
+    'shift participants use pseudonym for display and sorting');
+$db->exec('UPDATE tenant_memberships SET offboard_label = NULL WHERE id = 12');
 assertShiftError(
     fn() => hogcare_shift_update($db, 1, 11, 1, [
         'slotId' => $capacitySlot, 'stationId' => 1, 'date' => $future,

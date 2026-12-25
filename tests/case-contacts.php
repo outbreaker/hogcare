@@ -40,6 +40,8 @@ $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER NOT NUL
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER,
     is_active INTEGER NOT NULL)');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+$db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY)');
+$db->exec('INSERT INTO tenants VALUES (1),(2)');
 $db->exec('CREATE TABLE case_assignments (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL,
     case_id INTEGER NOT NULL, membership_id INTEGER NOT NULL, ended_at TEXT)');
 $db->exec('CREATE TABLE case_contact_details (

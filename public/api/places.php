@@ -86,10 +86,10 @@ try {
             // Personenliste nur fuer die Stationsleitung, damit sie
             // Plaetze fuer andere anlegen/anpassen kann.
             $memberStmt = $db->prepare(
-                'SELECT m.id, u.display_name FROM tenant_memberships m
+                'SELECT m.id, COALESCE(m.offboard_label, u.display_name) AS display_name FROM tenant_memberships m
                  JOIN users u ON u.id = m.user_id
                  WHERE m.tenant_id = ? AND m.is_active = 1 AND u.is_active = 1
-                 ORDER BY u.display_name'
+                 ORDER BY display_name, m.id'
             );
             $memberStmt->execute([$tenantId]);
             $members = array_map(static fn(array $row): array => [
