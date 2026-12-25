@@ -1752,8 +1752,14 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
           <strong>{invitation.email}</strong>
           <span>{invitation.roleLabels.join(', ')}
             {invitation.teamName ? ` · Team ${invitation.teamName}` : ''}</span>
-          <span>Erstellt {formatDate(invitation.createdAt)} ·
-            gültig bis {formatDate(invitation.expiresAt)}</span>
+          <span>Erstellt {formatDate(invitation.createdAt)} ·{' '}
+            {invitation.status === 'accepted' && invitation.acceptedAt
+              ? `angenommen am ${formatDate(invitation.acceptedAt)}`
+              : invitation.status === 'revoked' && invitation.revokedAt
+                ? `widerrufen am ${formatDate(invitation.revokedAt)}`
+                : invitation.status === 'expired'
+                  ? `abgelaufen am ${formatDate(invitation.expiresAt)}`
+                  : `gültig bis ${formatDate(invitation.expiresAt)}`}</span>
         </div>
         <span className={`badge badge-${invitation.status}`}>{STATUS_LABELS[invitation.status]}</span>
         {invitation.status === 'open' && (confirmRevokeId === invitation.id
