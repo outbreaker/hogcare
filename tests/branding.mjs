@@ -34,6 +34,12 @@ assert.match(branding, /\/hogcare\/i\.test\(productName\)/);
 assert.match(branding, /\/hogcare\/i\.test\(title\)/);
 assert.match(app, /login-logo-fallback/);
 assert.match(branding, /--brand-primary/);
+// Kontrast-Gate: Palette nur bei lesbaren Textpaaren (WCAG 4.5:1 bzw.
+// Fokus-Ring 3:1), sonst Demo-Palette – kein Weiß auf Weiß per Fork-Farbe.
+assert.match(branding, /function readableColors/);
+assert.match(branding, /\['#ffffff', colors\.primary, 4\.5\]/);
+assert.match(branding, /\[colors\.dark, colors\.accent, 4\.5\]/);
+assert.match(branding, /readableColors\(parsedColors\) \? parsedColors : \{ \.\.\.DEFAULT_BRANDING\.colors \}/);
 
 // Theme: CSS-Variablen kommen aus dem Branding, Demo-Farben als Fallback.
 const styles = readFileSync('src/styles.css', 'utf8');

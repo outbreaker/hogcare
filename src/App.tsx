@@ -468,8 +468,13 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
         setCreatedNumber(''); setIdempotencyKey(newIdempotencyKey());
       }}>Weiteren Fall aufnehmen</button></section>;
   }
-  return <section className="card"><h2>Fall aufnehmen</h2>
+  return <section className="card intake-card"><div className="section-heading">
+    <div><p className="eyebrow">Neue Aufnahme</p><h2>Fall aufnehmen</h2>
+      <p>Beginnen Sie mit den Angaben zur Aufnahme. Weitere Informationen können Sie ergänzen, soweit sie bekannt sind.</p></div>
+    <span className="badge">* Pflichtangaben</span>
+  </div>
     <form className="intake-form" onSubmit={submit}>
+      <fieldset className="intake-group"><legend>Aufnahme und Fund</legend>
       <label>Station *
         <select required value={stationId ?? ''} onChange={e => setStationId(Number(e.target.value))}>
           {activeStations.map(s => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
@@ -489,6 +494,8 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
       <label>Überbringer (falls abweichend)
         <input autoComplete="off" value={fields.deliveredBy} onChange={set('deliveredBy')} />
         {fieldError('deliveredBy')}</label>
+      </fieldset>
+      <fieldset className="intake-group"><legend>Angaben zum Igel</legend>
       <label>Aufnahmegrund
         <input autoComplete="off" value={fields.intakeReason} onChange={set('intakeReason')} />
         {fieldError('intakeReason')}</label>
@@ -503,6 +510,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
         <textarea rows={3} value={fields.condition} onChange={set('condition')} />{fieldError('condition')}</label>
       <label className="wide">Freitext
         <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
+      </fieldset>
       {generalError && <p className="error wide" role="alert">{generalError}</p>}
       <button type="submit" disabled={submitting}>
         {submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'}</button>
@@ -1092,7 +1100,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <main className="login-main">
+    return <main className="login-main login-screen">
       <header>
         {logoFailed
           ? <span className="brand-mark login-logo-fallback" aria-hidden="true">🦔</span>
@@ -1100,12 +1108,9 @@ export default function App() {
               onError={() => setLogoFailed(true)} />}
         <p className="eyebrow">{branding.productName}</p><h1>{branding.clubName}</h1><p>{branding.tagline}</p>
       </header>
-      <section aria-live="polite">
-        <h2>Systemstatus</h2>
-        {health ? <p className="ok">Bereit: {health.app} für {health.tenant} ({health.status})</p> : healthError ? <p className="error">{healthError}</p> : <p>Prüfe Verbindung …</p>}
-      </section>
-      <section aria-live="polite">
+      <section className="login-form-card" aria-live="polite">
         <h2>Anmelden</h2>
+        <p>Willkommen zurück. Melden Sie sich mit Ihrem Konto an.</p>
         {authLoading ? <p>Prüfe Sitzung …</p> : <form onSubmit={login}>
           <label>E-Mail<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
           <label>Passwort<input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
@@ -1120,6 +1125,10 @@ export default function App() {
           <button type="button" onClick={logout} disabled={submitting}>
             {submitting ? 'Abmeldung läuft …' : 'Abmelden'}</button>
         </>}
+      </section>
+      <section className="login-status" aria-live="polite">
+        <h2>Systemstatus</h2>
+        {health ? <p className="ok">Bereit: {health.app} für {health.tenant} ({health.status})</p> : healthError ? <p className="error">{healthError}</p> : <p>Prüfe Verbindung …</p>}
       </section>
     </main>;
   }
@@ -1182,6 +1191,13 @@ export default function App() {
       </header>
       {authError && <p className="error" role="alert">{authError}</p>}
       {activeView === 'uebersicht' && <>
+        <section className="overview-welcome">
+          <div><p className="eyebrow">Ihr Arbeitsbereich</p>
+            <h2>Willkommen, {user.displayName}</h2>
+            <p>Hier finden Sie Ihren Überblick für {station?.name ?? tenant.name}.</p></div>
+          {can(tenant, 'cases.create') && nav.some(item => item.view === 'faelle') &&
+            <button type="button" onClick={() => setView('faelle')}>Fall aufnehmen</button>}
+        </section>
         <div className="cards">
           <section className="card"><h2>Station</h2>
             <p className="big">{station?.name ?? 'Keine Station'}</p>
@@ -1196,8 +1212,6 @@ export default function App() {
             <p className="big">{health ? 'Bereit' : 'Prüfe …'}</p>
             <p>{health ? `${health.app} für ${health.tenant} (${health.status})` : healthError || 'Verbindung wird geprüft.'}</p></section>
         </div>
-        <section className="card"><h2>Nächste Schritte</h2>
-          <ul><li>Fallaufnahme mit Finder und Fundort</li><li>Tagesliste und Aufgaben</li><li>Fallakte mit Verlauf, Gewicht und Fütterung</li></ul></section>
       </>}
       {activeView === 'tagesliste' && <section className="card empty"><h2>Tagesliste</h2>
         <p>Noch keine Aufgaben für heute. Die Tagesliste entsteht mit der Fallakte.</p></section>}

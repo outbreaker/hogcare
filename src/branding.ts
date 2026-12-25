@@ -29,6 +29,52 @@ function text(value: unknown, fallback: string, max: number): string {
   return clean || fallback;
 }
 
+// Kontrast nach WCAG 2.x (relative Luminanz), damit eine Fork-Palette
+// keinen unlesbaren Text erzeugt (z. B. Weiß auf primary #ffffff).
+function luminance(hex: string): number {
+  const channel = (index: number) => {
+    const value = parseInt(hex.slice(index, index + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+function contrast(first: string, second: string): number {
+  const [lighter, darker] = [luminance(first), luminance(second)]
+    .sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+// Entspricht color-mix(in srgb, first weight%, second) in styles.css.
+function mix(first: string, second: string, weight: number): string {
+  const channel = (index: number) => Math.round(
+    parseInt(first.slice(index, index + 2), 16) * weight
+    + parseInt(second.slice(index, index + 2), 16) * (1 - weight),
+  ).toString(16).padStart(2, '0');
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
+// Alle Farbpaare, die styles.css fuer Text (4.5:1) bzw. den Fokus-Ring
+// (3:1, Nicht-Text) tatsaechlich kombiniert, inkl. abgeleiteter Mischungen.
+function readableColors(colors: BrandingColors): boolean {
+  const pairs: Array<[string, string, number]> = [
+    ['#ffffff', colors.primary, 4.5],
+    ['#ffffff', colors.dark, 4.5],
+    // Sidebar: Nebentext opacity .85, Nav-Hover rgba(255,255,255,.12).
+    [mix('#ffffff', colors.dark, 0.85), colors.dark, 4.5],
+    ['#ffffff', mix('#ffffff', colors.dark, 0.12), 4.5],
+    [colors.dark, colors.background, 4.5],
+    [colors.primary, colors.background, 4.5],
+    [colors.dark, colors.accent, 4.5],
+    [colors.dark, colors.border, 4.5],
+    [mix(colors.accent, '#ffffff', 0.25), colors.primary, 4.5],
+    [colors.dark, mix(colors.border, '#ffffff', 0.35), 4.5],
+    [mix(colors.accent, '#000000', 0.68), colors.background, 3],
+    [mix(colors.accent, '#000000', 0.68), '#ffffff', 3],
+  ];
+  return pairs.every(([first, second, minimum]) => contrast(first, second) >= minimum);
+}
+
 export function normalizeBranding(input: unknown): Branding {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const colors = (raw.colors && typeof raw.colors === 'object' ? raw.colors : {}) as Record<string, unknown>;
@@ -41,16 +87,19 @@ export function normalizeBranding(input: unknown): Branding {
   // HogCare fallen auf die Demo-Werte zurueck statt die Marke zu ersetzen.
   const productName = text(raw.productName, DEFAULT_BRANDING.productName, 40);
   const title = text(raw.title, DEFAULT_BRANDING.title, 120);
+  const parsedColors: BrandingColors = {
+    primary: color('primary'), dark: color('dark'), accent: color('accent'),
+    border: color('border'), background: color('background'),
+  };
   return {
     clubName: text(raw.clubName, DEFAULT_BRANDING.clubName, 80),
     productName: /hogcare/i.test(productName) ? productName : DEFAULT_BRANDING.productName,
     title: /hogcare/i.test(title) ? title : DEFAULT_BRANDING.title,
     tagline: text(raw.tagline, DEFAULT_BRANDING.tagline, 200),
     logo,
-    colors: {
-      primary: color('primary'), dark: color('dark'), accent: color('accent'),
-      border: color('border'), background: color('background'),
-    },
+    // Palette nur als Ganzes uebernehmen, wenn alle Textpaare lesbar
+    // bleiben; sonst Demo-Palette statt einzelner unlesbarer Flaechen.
+    colors: readableColors(parsedColors) ? parsedColors : { ...DEFAULT_BRANDING.colors },
   };
 }
 

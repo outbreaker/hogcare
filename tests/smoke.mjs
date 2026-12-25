@@ -19,10 +19,19 @@ assert.match(app,/requestLogout\(fresh\.csrfToken\)/);
 const styles=readFileSync('src/styles.css','utf8');
 assert.match(styles,/\.user-dropdown\{/);
 assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
-// Bottom-Nav: lange Labels („Verwaltung“) dürfen nicht über die aktive
-// Hervorhebung ragen – Button darf schrumpfen, Schrift skaliert mit Viewport.
-assert.match(styles,/\.bottom-nav button\{flex:1 1 0;min-width:0;/);
-assert.match(styles,/font-size:clamp\(\.45rem,2\.3vw,\.72rem\);letter-spacing:-\.02em;white-space:nowrap;overflow:hidden/);
+// Bottom-Nav: lesbare Labels und ausreichend große Ziele auch mit Labor (sieben Einträge).
+assert.match(styles,/\.bottom-nav\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+assert.match(styles,/\.bottom-nav button\{min-width:0;min-height:56px;/);
+assert.match(styles,/padding:18px 16px calc\(164px \+ env\(safe-area-inset-bottom\)\)/);
+// Neue UI-Farben aus Branding-Variablen ableiten, nicht hart codieren (Fork-Farben).
+assert.match(styles,/outline:3px solid color-mix\(in srgb,var\(--lime\) 68%,black\)/);
+assert.doesNotMatch(styles,/#48694b|#6a910f|#e4f2c8|#edf4e5/);
+assert.match(styles,/\.sidebar button:focus-visible,\.bottom-nav button:focus-visible,\.overview-welcome button:focus-visible\{outline-color:#fff\}/);
+assert.match(app,/can\(tenant, 'cases\.create'\) && nav\.some\(item => item\.view === 'faelle'\)/);
+assert.match(app,/<fieldset className="intake-group"><legend>Aufnahme und Fund<\/legend>/);
+assert.match(app,/<fieldset className="intake-group"><legend>Angaben zum Igel<\/legend>/);
+// Legend spannt beide Grid-Spalten, sonst verschiebt sie die ersten Felder.
+assert.match(styles,/\.intake-group legend\{grid-column:1\/-1;/);
 // Einladung: Token überlebt Reload per sessionStorage, nicht in der URL.
 assert.match(app,/sessionStorage\.getItem\(INVITE_STORAGE_KEY\)/);
 assert.match(app,/storeInvite\(inviteToken, inviteNeedsLogin\)/);
