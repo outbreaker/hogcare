@@ -81,6 +81,11 @@ assert.match(clinicalCases,/api\/case-clinical\.php/);
 assert.match(clinicalCases,/entryKind === 'void'/);
 assert.match(clinicalCases,/generationRef = useRef\(0\)/);
 assert.match(clinicalCases,/generation !== generationRef\.current/);
+// Naive Berlin-Wandzeit nicht browser-lokal parsen (wie LabView),
+// Korrektur-Buttons nur mit serverseitigem canCorrect.
+assert.match(clinicalCases,/Date\.UTC\(/);
+assert.match(clinicalCases,/timeZone: naive \? 'UTC' : 'Europe\/Berlin'/);
+assert.match(clinicalCases,/entry\.canCorrect/);
 const clinicalLib=readFileSync('public/api/case-clinical-lib.php','utf8');
 // Rechte/Replay erst unter Fallsperre (wie Verlauf/Labor), sonst
 // liefert parallele Uebergabe noch DTO nach Zugriffsentzug.

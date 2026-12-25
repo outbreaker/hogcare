@@ -52,7 +52,8 @@ function hogcare_clinical_membership(PDO $db, int $userId, int $tenantId): ?arra
     $row = $stmt->fetch();
     if (!$row) return null;
     require_once __DIR__ . '/permissions-lib.php';
-    return ['id' => (int)$row['id'], 'roles' => hogcare_membership_roles($db, (int)$row['id'])];
+    return ['id' => (int)$row['id'], 'userId' => $userId,
+        'roles' => hogcare_membership_roles($db, (int)$row['id'])];
 }
 
 function hogcare_clinical_can_manage(array $roles): bool {

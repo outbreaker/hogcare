@@ -94,22 +94,32 @@ function hogcare_clinical_case_predicate(PDO $db, int $tenantId, array $membersh
     if (!is_array($access)) return null;
     $active = (($access['case']['status'] ?? 'aktiv') === 'aktiv');
     $writer = array_intersect($roles, ['admin','stationsleitung','stationspersonal','tierarzt']) !== [];
+    $station = array_intersect($roles, ['admin','stationsleitung','stationspersonal']) !== [];
     $labor = in_array('labor', $roles, true) && array_intersect($roles, ['admin','stationsleitung','stationspersonal','tierarzt','innenpaeppler','aussenpaeppler']) === [];
+    $canWrite = $active && !$labor && ($writer || !empty($access['isAssigned']));
     return [
         'case' => $access['case'],
         'assignment' => $access['assignment'],
         'canRead' => !$labor,
         // Wie im Verlauf (#24): zugeteilte Paeppler dokumentieren ihren
         // Fall selbst, Station/Tierarzt schreiben immer.
-        'canWrite' => $active && !$labor && ($writer || !empty($access['isAssigned'])),
+        'canWrite' => $canWrite,
+        // Fremde Historie korrigiert nur die Station; Paeppler und
+        // Tierarzt korrigieren/stornieren nur eigene Eintraege.
+        'canCorrectOwn' => $canWrite,
+        'canCorrectAny' => $active && !$labor && $station,
         'phase' => $access['assignment']['phase'] ?? ($writer ? 'station' : null),
     ];
 }
 
-function hogcare_clinical_replay_matches(array $existing, array $values, int $caseId): bool {
+function hogcare_clinical_replay_matches(array $existing, array $values, int $caseId, int $membershipId): bool {
     $occurredMatches = $values['entryKind'] === 'void'
         || str_replace('T', ' ', (string)$existing['occurred_at']) === str_replace('T', ' ', (string)$values['occurredAt']);
-    return (int)$existing['case_id'] === $caseId
+    // Idempotency-Key ist je Verein eindeutig, das Replay aber an den
+    // Autor gebunden: Fremde Wiederverwendung ist ein Konflikt und
+    // liefert nie den Eintrag einer anderen Person zurueck.
+    return (int)$existing['author_membership_id'] === $membershipId
+        && (int)$existing['case_id'] === $caseId
         && (string)$existing['entry_type'] === $values['entryType']
         && (string)$existing['entry_kind'] === $values['entryKind']
         && $occurredMatches
@@ -136,8 +146,8 @@ function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int 
     if (!$predicate['canWrite']) throw new RuntimeException('clinical_forbidden');
     $findReplay = static function () use ($db, $tenantId, $values) {
         $replay = $db->prepare(
-            'SELECT id, case_id, entry_type, entry_kind, occurred_at, list_item_id, list_key, free_text,
-                    corrects_entry_id, correction_reason
+            'SELECT id, case_id, entry_type, entry_kind, occurred_at, author_membership_id,
+                    list_item_id, list_key, free_text, corrects_entry_id, correction_reason
              FROM case_clinical_entries
              WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1'
         );
@@ -146,7 +156,7 @@ function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int 
     };
     $existing = $findReplay();
     if ($existing !== false) {
-        if (!hogcare_clinical_replay_matches($existing, $values, $caseId)) {
+        if (!hogcare_clinical_replay_matches($existing, $values, $caseId, (int)$membership['id'])) {
             throw new RuntimeException('clinical_idempotency_conflict');
         }
         $entry = hogcare_clinical_find($db, $tenantId, (int)$existing['id']);
@@ -156,7 +166,8 @@ function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int 
     $targetRow = null;
     if ($values['correctsEntryId'] !== null) {
         $target = $db->prepare(
-            'SELECT id, case_id, entry_type, list_item_id, occurred_at FROM case_clinical_entries
+            'SELECT id, case_id, entry_type, entry_kind, list_item_id, occurred_at, author_membership_id
+             FROM case_clinical_entries
              WHERE tenant_id = ? AND id = ? LIMIT 1'
         );
         $target->execute([$tenantId, $values['correctsEntryId']]);
@@ -164,6 +175,11 @@ function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int 
         if (!$targetRow
             || (int)$targetRow['case_id'] !== $caseId
             || (string)$targetRow['entry_type'] !== $values['entryType']) throw new RuntimeException('clinical_conflict');
+        if ((string)$targetRow['entry_kind'] === 'void') throw new RuntimeException('clinical_conflict');
+        $isAuthor = (int)$targetRow['author_membership_id'] === (int)$membership['id'];
+        if (!$predicate['canCorrectAny'] && !($predicate['canCorrectOwn'] && $isAuthor)) {
+            throw new RuntimeException('clinical_forbidden');
+        }
         $head = $db->prepare('SELECT id FROM case_clinical_entries WHERE tenant_id = ? AND corrects_entry_id = ? LIMIT 1');
         $head->execute([$tenantId, $values['correctsEntryId']]);
         if ($head->fetchColumn() !== false) throw new RuntimeException('clinical_conflict');
@@ -205,6 +221,15 @@ function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int 
             $values['idempotencyKey'],
         ]);
         $id = (int)$db->lastInsertId();
+        // Audit in derselben Transaktion wie der Eintrag, nur
+        // Codes/IDs, keine Freitexte (wie case-history-lib.php).
+        if (function_exists('hogcare_audit_log')) {
+            hogcare_audit_log($db, $tenantId,
+                isset($membership['userId']) ? (int)$membership['userId'] : null,
+                'case_clinical.' . $values['entryKind'], 'case_clinical_entry', $id,
+                ['type' => $values['entryType'], 'case_id' => $caseId,
+                 'corrects_id' => $values['correctsEntryId']]);
+        }
         $entry = hogcare_clinical_find($db, $tenantId, $id);
         if ($ownTransaction) $db->commit();
         return ['entry' => $entry, 'replayed' => false];
@@ -239,7 +264,7 @@ function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int 
                     ? hogcare_clinical_find($db, $tenantId, (int)$raced['id']) : null;
             }
             if ($raced !== false) {
-                if (!hogcare_clinical_replay_matches($raced, $values, $caseId)) {
+                if (!hogcare_clinical_replay_matches($raced, $values, $caseId, (int)$membership['id'])) {
                     throw new RuntimeException('clinical_idempotency_conflict');
                 }
                 return ['entry' => $racedEntry, 'replayed' => true];
@@ -277,6 +302,7 @@ function hogcare_clinical_find(PDO $db, int $tenantId, int $id): array {
         'freeText' => $row['free_text'] === null ? null : (string)$row['free_text'],
         'correctsEntryId' => $row['corrects_entry_id'] === null ? null : (int)$row['corrects_entry_id'],
         'correctionReason' => $row['correction_reason'] === null ? null : (string)$row['correction_reason'],
+        'canCorrect' => false,
     ];
 }
 
@@ -307,6 +333,9 @@ function hogcare_clinical_list_entries(PDO $db, int $tenantId, array $membership
             'freeText' => $row['free_text'] === null ? null : (string)$row['free_text'],
             'correctsEntryId' => $row['corrects_entry_id'] === null ? null : (int)$row['corrects_entry_id'],
             'correctionReason' => $row['correction_reason'] === null ? null : (string)$row['correction_reason'],
+            'canCorrect' => $predicate['canCorrectAny']
+                || ($predicate['canCorrectOwn']
+                    && (int)$row['author_membership_id'] === (int)$membership['id']),
         ];
     }
     return $entries;

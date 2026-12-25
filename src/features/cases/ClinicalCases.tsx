@@ -8,7 +8,8 @@ export type ClinicalListsResponse = { items: ClinicalListItem[]; canManage: bool
 
 export type ClinicalEntry = {
   id: number; entryType: string; entryKind: string; occurredAt: string;
-  recordedAt: string; authorName: string; phase: string | null;
+  recordedAt: string; authorMembershipId: number; authorName: string;
+  phase: string | null; canCorrect: boolean;
   listItemId: number | null; listKey: string | null; listLabel: string | null;
   freeText: string | null; correctsEntryId: number | null;
   correctionReason: string | null;
@@ -34,9 +35,34 @@ export function nowLocalInput(): string {
 }
 
 function formatDateTime(value: string): string {
-  const date = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('de-DE', {
-    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  // Die API liefert naive Europe/Berlin-Wandzeiten ohne Offset. Diese
+  // Komponenten duerfen nicht als Browser-lokale Zeit geparst werden,
+  // sonst verschiebt ein Geraet ausserhalb Deutschlands die Anzeige.
+  // Date.UTC + UTC-Formatierung erhaelt die Wandzeit exakt (wie
+  // LabView). Werte mit Offset/Z werden als Zeitpunkt in Berlin
+  // dargestellt.
+  const naive = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
+  const date = naive
+    ? new Date(Date.UTC(
+      Number(naive[1]), Number(naive[2]) - 1, Number(naive[3]),
+      Number(naive[4]), Number(naive[5]), Number(naive[6] ?? 0),
+    ))
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  // Ungueltige Komponenten wie 2026-02-31 wuerde Date.UTC
+  // normalisieren; dann lieber den Rohwert zeigen.
+  if (naive && (
+    date.getUTCFullYear() !== Number(naive[1])
+    || date.getUTCMonth() !== Number(naive[2]) - 1
+    || date.getUTCDate() !== Number(naive[3])
+    || date.getUTCHours() !== Number(naive[4])
+    || date.getUTCMinutes() !== Number(naive[5])
+    || date.getUTCSeconds() !== Number(naive[6] ?? 0)
+  )) return value;
+  return date.toLocaleString('de-DE', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+    timeZone: naive ? 'UTC' : 'Europe/Berlin',
   });
 }
 
@@ -212,7 +238,7 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
                 {entry.freeText ? <><br />{entry.freeText}</> : null}
                 {entry.correctionReason ? <><br />Grund: {entry.correctionReason}</> : null}
               </span>
-              {canWrite && isHead && entry.entryKind !== 'void' && <span>
+              {canWrite && entry.canCorrect && isHead && entry.entryKind !== 'void' && <span>
                 <button type="button" onClick={() => startCorrection(entry, 'correction')}>Korrigieren</button>
                 {' '}
                 <button type="button" onClick={() => startCorrection(entry, 'void')}>Stornieren</button>

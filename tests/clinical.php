@@ -1,6 +1,20 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../public/api/bootstrap.php';
 require_once __DIR__ . '/../public/api/case-clinical-lib.php';
+
+// Test-Stubs fuer das Fallzugriffs-Praedikat (echte Implementierung:
+// case-assignments-lib.php). Mitgliedschaft 2 ist dem Fall zugeteilt.
+function hogcare_case_find(PDO $db, int $tenantId, int $caseId, bool $lock = false): ?array {
+    return ['id' => $caseId, 'status' => 'aktiv'];
+}
+function hogcare_case_access(PDO $db, int $tenantId, int $membershipId, array $roles, int $caseId): ?array {
+    return [
+        'case' => ['id' => $caseId, 'status' => 'aktiv'],
+        'assignment' => ['membership_id' => 2, 'phase' => 'innen'],
+        'isAssigned' => $membershipId === 2,
+    ];
+}
 
 function assertClinical(bool $condition, string $message): void {
     if (!$condition) { fwrite(STDERR, "FAIL: $message\n"); exit(1); }
@@ -78,4 +92,92 @@ hogcare_clinical_seed_defaults($db, 2);
 $seeded = hogcare_clinical_list($db, 2, null, true);
 assertClinical(count($seeded) === count(HOGCARE_CLINICAL_DEFAULTS), 'new tenant receives defaults exactly once');
 assertClinical(hogcare_clinical_list($db, 1, 'diagnosis', true) !== [], 'existing tenant untouched by seed');
+
+// --- Copilot-Funde 2026-12-25: Fremdkorrektur, Audit, Replay-Autor ---
+$db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, display_name TEXT NOT NULL)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL)');
+$db->exec("INSERT INTO users VALUES (11,'Demo Station'),(12,'Demo Paeppler')");
+$db->exec('INSERT INTO tenant_memberships VALUES (1,1,11),(2,1,12)');
+$db->exec('CREATE TABLE case_clinical_entries (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, case_id INTEGER NOT NULL,
+ entry_type TEXT NOT NULL, entry_kind TEXT NOT NULL DEFAULT \'normal\',
+ occurred_at TEXT NOT NULL, recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ author_membership_id INTEGER NOT NULL, phase_snapshot TEXT,
+ list_item_id INTEGER, list_key TEXT, list_label_snapshot TEXT, free_text TEXT,
+ corrects_entry_id INTEGER, correction_reason TEXT, idempotency_key TEXT NOT NULL,
+ UNIQUE(tenant_id, idempotency_key), UNIQUE(tenant_id, corrects_entry_id))');
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+$station = ['id' => 1, 'userId' => 11, 'roles' => ['stationspersonal']];
+$carer = ['id' => 2, 'userId' => 12, 'roles' => ['innenpaeppler']];
+$mk = static fn(array $over): array => array_merge([
+    'entryType' => 'treatment', 'entryKind' => 'normal',
+    'occurredAt' => '2026-12-24 10:00:00', 'listItemId' => null, 'listKey' => null,
+    'freeText' => 'Demo-Behandlung', 'correctsEntryId' => null,
+    'correctionReason' => null, 'idempotencyKey' => 'clinical-test-key-1',
+], $over);
+$stationEntry = hogcare_clinical_create($db, 1, $station, 5, $mk([]))['entry'];
+assertClinical($stationEntry['authorMembershipId'] === 1, 'station entry created');
+// Fremde Wiederverwendung desselben Keys = Konflikt, kein Replay-DTO.
+$threw = false;
+try { hogcare_clinical_create($db, 1, $carer, 5, $mk([])); }
+catch (RuntimeException $e) { $threw = $e->getMessage() === 'clinical_idempotency_conflict'; }
+assertClinical($threw, 'foreign replay is conflict, not replay');
+// Eigenes Replay bleibt Replay.
+$replay = hogcare_clinical_create($db, 1, $station, 5, $mk([]));
+assertClinical($replay['replayed'] === true && $replay['entry']['id'] === $stationEntry['id'], 'own replay');
+// Zugeteilter Paeppler darf fremden Eintrag nicht korrigieren/stornieren.
+foreach (['correction', 'void'] as $kind) {
+    $threw = false;
+    try {
+        hogcare_clinical_create($db, 1, $carer, 5, $mk([
+            'entryKind' => $kind, 'correctsEntryId' => $stationEntry['id'],
+            'correctionReason' => 'Fremd', 'idempotencyKey' => 'clinical-test-' . $kind,
+            'freeText' => $kind === 'void' ? null : 'Fremd-Korrektur',
+        ]));
+    } catch (RuntimeException $e) { $threw = $e->getMessage() === 'clinical_forbidden'; }
+    assertClinical($threw, "carer cannot $kind foreign entry");
+}
+// Eigener Eintrag: anlegen + selbst korrigieren geht.
+$own = hogcare_clinical_create($db, 1, $carer, 5, $mk([
+    'freeText' => 'Eigene Kontrolle', 'entryType' => 'control',
+    'idempotencyKey' => 'clinical-test-own',
+]))['entry'];
+$ownFix = hogcare_clinical_create($db, 1, $carer, 5, $mk([
+    'entryType' => 'control', 'entryKind' => 'correction',
+    'correctsEntryId' => $own['id'], 'correctionReason' => 'Tippfehler',
+    'freeText' => 'Eigene Kontrolle korrigiert', 'idempotencyKey' => 'clinical-test-own-fix',
+]))['entry'];
+assertClinical($ownFix['correctsEntryId'] === $own['id'], 'carer corrects own entry');
+// Station darf fremden Eintrag stornieren, Storno selbst aber nicht.
+$void = hogcare_clinical_create($db, 1, $station, 5, $mk([
+    'entryType' => 'control', 'entryKind' => 'void', 'freeText' => null,
+    'correctsEntryId' => $ownFix['id'], 'correctionReason' => 'Fehleintrag',
+    'idempotencyKey' => 'clinical-test-void',
+]))['entry'];
+$threw = false;
+try {
+    hogcare_clinical_create($db, 1, $station, 5, $mk([
+        'entryType' => 'control', 'entryKind' => 'void', 'freeText' => null,
+        'correctsEntryId' => $void['id'], 'correctionReason' => 'Doppelt',
+        'idempotencyKey' => 'clinical-test-void-void',
+    ]));
+} catch (RuntimeException $e) { $threw = $e->getMessage() === 'clinical_conflict'; }
+assertClinical($threw, 'void of void rejected');
+// Audit: je erfolgreichem Schreiben ein Event, ohne Freitext.
+$auditRows = $db->query('SELECT action, actor_user_id, metadata FROM audit_events ORDER BY id')
+    ->fetchAll(PDO::FETCH_ASSOC);
+assertClinical(count($auditRows) === 4, 'audit event per clinical write');
+assertClinical($auditRows[0]['action'] === 'case_clinical.normal'
+    && (int)$auditRows[0]['actor_user_id'] === 11, 'audit actor/action');
+assertClinical(!str_contains((string)$auditRows[0]['metadata'], 'Demo-Behandlung'), 'audit without free text');
+// canCorrect in der Liste spiegelt die Backend-Regel.
+$carerList = hogcare_clinical_list_entries($db, 1, $carer, 5);
+$byId = [];
+foreach ($carerList as $row) $byId[$row['id']] = $row;
+assertClinical($byId[$stationEntry['id']]['canCorrect'] === false, 'carer cannot correct station entry (DTO)');
+assertClinical($byId[$own['id']]['canCorrect'] === true, 'carer can correct own entry (DTO)');
+$stationList = hogcare_clinical_list_entries($db, 1, $station, 5);
+assertClinical(array_reduce($stationList, static fn($c, $r) => $c && $r['canCorrect'], true),
+    'station can correct any entry (DTO)');
+
 echo "clinical tests ok\n";
