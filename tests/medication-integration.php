@@ -55,7 +55,8 @@ try {
         $insert->execute([$tenantId, $caseId, $authorId, 'unknown', '{}', $key . '-invalid', gmdate('Y-m-d\TH:i:s\Z')]);
         throw new RuntimeException('invalid action unexpectedly succeeded');
     } catch (PDOException $e) {
-        medicationIntegrationAssert(($e->errorInfo[0] ?? $e->getCode()) === '23000', 'action constraint rejected invalid value');
+        // MySQL meldet CHECK-Verletzungen als HY000/3819, nicht 23000.
+        medicationIntegrationAssert((int)($e->errorInfo[1] ?? 0) === 3819, 'action constraint rejected invalid value: ' . json_encode($e->errorInfo));
     }
 } finally {
     if ($db->inTransaction()) $db->rollBack();
