@@ -51,10 +51,6 @@ try {
                     hogcare_respond(['error' => 'Die Tagesliste enthält zu viele Fälligkeiten. Bitte öffnen Sie die Fallakte.'], 422);
                 }
             }
-            $latestAccess = hogcare_case_access(
-                $db, $tenantId, $membership['id'], $membership['roles'], $case['id']
-            );
-            if (!hogcare_tasks_case_is_active($latestAccess)) { continue; }
             $tasks = array_merge($tasks, $caseTasks);
         }
         $offset += count($page['cases']);
@@ -65,6 +61,24 @@ try {
     error_log('hogcare tasks read failed: ' . $e->getCode());
     hogcare_respond(['error' => 'Die Tagesliste konnte nicht geladen werden.'], 500);
 }
+
+$currentMembership = hogcare_cases_membership($db, (int)$session['user']['id'], $tenantId);
+if ($currentMembership === null) {
+    hogcare_respond(['error' => 'Verein nicht gefunden.', 'code' => 'tenant_not_found'], 404);
+}
+$visibleCases = [];
+foreach ($tasks as $task) {
+    if (!array_key_exists($task['caseId'], $visibleCases)) {
+        $access = hogcare_case_access(
+            $db, $tenantId, $currentMembership['id'], $currentMembership['roles'], $task['caseId']
+        );
+        $visibleCases[$task['caseId']] = hogcare_tasks_case_is_active($access);
+    }
+}
+$tasks = array_values(array_filter(
+    $tasks,
+    static fn(array $task): bool => $visibleCases[$task['caseId']] ?? false
+));
 
 usort($tasks, static fn(array $a, array $b): int =>
     [$a['dueAt'], $a['caseId'], $a['orderId'], $a['versionId']]
