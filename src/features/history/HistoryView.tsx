@@ -166,7 +166,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     try {
       const body = JSON.stringify({ ...payload, idempotencyKey: pending.current.key });
       const send = (token: string) => fetch('api/case-history.php', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
         body,
       });
       let response = await send(csrfToken);

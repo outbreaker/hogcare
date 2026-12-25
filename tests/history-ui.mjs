@@ -40,6 +40,7 @@ try {
   assert.match(component, /correctionReason = draft\.correctionReason/);
   assert.match(component, /generation !== request\.current/);
   assert.match(component, /X-CSRF-Token/);
+  assert.match(component, /'X-HogCare-Request': '1'/);
   assert.match(component, /send\(fresh\.csrfToken\)/);
   assert.match(component, /form\.kind !== 'void'\) payload\.occurredAt/);
   assert.match(component, /disabled=\{saving \|\| uncertain\}/);
