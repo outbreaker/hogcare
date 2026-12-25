@@ -61,9 +61,16 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
   .content{padding:18px 16px calc(164px + env(safe-area-inset-bottom))}
   .login-main{padding:16px}
   .bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;position:fixed;left:0;right:0;bottom:0;background:var(--green);padding:8px 6px calc(8px + env(safe-area-inset-bottom));z-index:10}
-  .bottom-nav button{min-width:0;min-height:56px;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;gap:2px;padding:6px 2px;font-size:.75rem;line-height:1.15;overflow-wrap:anywhere}
-  .bottom-nav button span{font-size:1.15rem}
+  .bottom-nav.has-more{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .bottom-nav button{min-width:44px;min-height:56px;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;align-content:center;gap:2px;padding:6px 2px;font-size:clamp(.65rem,2.8vw,.75rem);line-height:1.15;white-space:normal;overflow-wrap:normal;hyphens:none}
+  .bottom-nav button span{font-size:1.15rem;line-height:1}
   .bottom-nav button.active{background:var(--lime);color:var(--dark)}
+  .bottom-nav button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+  .mobile-nav-more-menu{position:absolute;right:8px;bottom:calc(100% + 8px);display:grid;gap:4px;width:min(240px,calc(100vw - 16px));max-height:min(60dvh,480px);overflow-y:auto;padding:8px;background:#fff;border:1px solid var(--sage);border-radius:16px;box-shadow:0 8px 24px rgba(47,61,47,.2)}
+  .mobile-nav-more-menu[hidden]{display:none}
+  .bottom-nav .mobile-nav-more-menu button{grid-template-columns:24px minmax(0,1fr);justify-items:start;gap:10px;padding:8px 12px;color:var(--dark);text-align:left;font-size:.95rem;overflow-wrap:normal}
+  .bottom-nav .mobile-nav-more-menu button.active{background:var(--lime);color:var(--dark)}
+  .bottom-nav .mobile-nav-more-menu button:focus-visible{outline-color:var(--green)}
 }
 .field-error{color:#8b1e1e;font-size:.9rem}.case-number{font-size:2.2rem;overflow-wrap:anywhere}
 .role-checks{border:1px solid var(--sage);border-radius:10px;display:grid;gap:8px;padding:12px;margin:0}

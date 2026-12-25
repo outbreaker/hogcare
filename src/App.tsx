@@ -11,6 +11,7 @@ import {
 import HistoryView from './features/history/HistoryView';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
+import { MobileNavigation } from './MobileNavigation';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -1646,15 +1647,10 @@ export default function App() {
           Die Berechtigungsmatrix wird serverseitig geprüft.</p></section>
       </>}
     </div>
-    <nav className="bottom-nav" aria-label="Hauptnavigation mobil">
-      {nav.map(item => <button key={item.view} type="button"
-        className={`${activeView === item.view ? 'active ' : ''}${item.view === 'schichten' ? 'shift-nav-item' : ''}`}
-        aria-current={activeView === item.view ? 'page' : undefined}
-        onClick={() => {
-          setLabelTarget(null); setLabelLinkDenied(false); setView(item.view);
-        }}>
-        <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
-    </nav>
+    <MobileNavigation items={nav} activeView={activeView} onNavigate={nextView => {
+      setLabelTarget(null); setLabelLinkDenied(false); setView(nextView as View);
+      setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+    }} />
   </div>;
 }
 
