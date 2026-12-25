@@ -25,3 +25,46 @@
   .cases-contact-fields .wide{grid-column:auto}
   .cases-contact-form .cases-contact-actions{display:grid;grid-template-columns:1fr}
 }
+/* Boxenetiketten mit QR-Code (Issue #36). */
+.cases-view{display:grid;gap:16px}
+.cases-view>h2,.cases-label-section h3{margin:0}
+.cases-view>label{max-width:520px}
+.cases-list li{align-items:center;flex-wrap:wrap}
+.cases-list li>div{display:grid;gap:4px;overflow-wrap:anywhere}
+.cases-list li>div span{font-size:.9rem;color:#5a6b5a}
+.cases-detail{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;margin:0}
+.cases-detail dt{font-size:.82rem;color:#5a6b5a}
+.cases-detail dd{margin:2px 0 0;overflow-wrap:anywhere}
+.cases-label-section{border-top:1px solid var(--sage);padding-top:18px;display:grid;gap:14px}
+.cases-label-section>p{margin:0}
+.cases-label-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:14px}
+.cases-label-fields>*{min-width:0}
+.cases-label-fields input,.cases-label-fields textarea,.cases-label-fields select{width:100%;min-width:0}
+.cases-label-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:720px}
+.cases-print-label{aspect-ratio:1.5;border:1px solid #555;background:#fff;color:#111;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;overflow:hidden}
+.cases-print-details{display:grid;align-content:center;gap:5px;min-width:0;overflow:hidden}
+.cases-print-details strong{font-size:1.2rem;overflow-wrap:anywhere}
+.cases-label-name{font-size:1.05rem;font-weight:700;overflow-wrap:anywhere}
+.cases-label-hints{font-size:.82rem;line-height:1.15;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.cases-label-qr,.cases-label-qr-placeholder{width:90px;height:90px;flex:none}
+.cases-label-qr-placeholder{display:grid;place-items:center;text-align:center;font-size:.75rem}
+@media(max-width:640px){.cases-label-preview{grid-template-columns:1fr}.cases-list li>button{width:100%}}
+@media print{
+  @page{size:A4;margin:8mm}
+  /* Nur mit sichtbarer Etikettenvorschau auf Etiketten reduzieren;
+     sonst bleibt der normale Browserdruck anderer Bereiche erhalten. */
+  .shell:has(.cases-label-preview){display:block!important;min-height:0!important}
+  .shell:has(.cases-label-preview)>*{display:none!important}
+  .shell:has(.cases-label-preview)>.content{display:block!important;position:absolute;left:0;top:0;width:100%;max-width:none;margin:0;padding:0}
+  .shell:has(.cases-label-preview) .content>*{display:none!important}
+  .shell:has(.cases-label-preview) .content>.cases-print-root{display:block!important;margin:0;padding:0;border:0}
+  .cases-print-root>*{display:none!important}
+  .cases-print-root>.cases-label-section{display:grid!important;position:static;width:100%;border:0;padding:0}
+  .cases-label-section>*:not(.cases-label-preview){display:none!important}
+  .cases-label-preview{display:grid;grid-template-columns:repeat(2,94mm);gap:3mm;max-width:none}
+  .cases-print-label{width:94mm;height:62mm;aspect-ratio:auto;padding:4mm;break-inside:avoid;border:1px solid #333}
+  .cases-print-details strong{font-size:14pt}
+  .cases-label-name{font-size:12pt}
+  .cases-label-hints{font-size:9pt}
+  .cases-label-qr,.cases-label-qr-placeholder{width:25mm;height:25mm}
+}
