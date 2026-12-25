@@ -1,0 +1,64 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/case-assignments-lib.php';
+require_once __DIR__ . '/medication-lib.php';
+require_once __DIR__ . '/tasks-lib.php';
+
+hogcare_require_method('GET');
+$db = hogcare_db();
+$session = hogcare_require_auth($db);
+$tenantId = filter_input(INPUT_GET, 'tenantId', FILTER_VALIDATE_INT);
+if (!is_int($tenantId) || $tenantId < 1) {
+    hogcare_respond(['error' => 'Bitte einen Verein auswählen.', 'code' => 'tenant_invalid'], 422);
+}
+$membership = hogcare_cases_membership($db, (int)$session['user']['id'], $tenantId);
+if ($membership === null) {
+    hogcare_respond(['error' => 'Verein nicht gefunden.', 'code' => 'tenant_not_found'], 404);
+}
+
+$window = hogcare_tasks_today_window();
+$tasks = [];
+$offset = 0;
+$pageSize = 200;
+try {
+    do {
+        $page = hogcare_case_list($db, $tenantId, $membership['id'], $membership['roles'], [
+            'status' => 'aktiv',
+            'limit' => $pageSize,
+            'offset' => $offset,
+        ]);
+        foreach ($page['cases'] as $case) {
+            $cursor = null;
+            for ($pageNumber = 0; $pageNumber < 100; $pageNumber++) {
+                $state = hogcare_medication_get(
+                    $db, $tenantId, $membership, $case['id'], $window['from'], $window['until'], $cursor
+                );
+                foreach ($state['due'] as $due) {
+                    $task = hogcare_tasks_due_dto($case, $due, $state);
+                    if ($task !== null) { $tasks[] = $task; }
+                }
+                $cursor = $state['dueWindow']['nextCursor'];
+                if (!$state['dueWindow']['truncated'] || $cursor === null) { break; }
+                if ($pageNumber === 99) {
+                    hogcare_respond(['error' => 'Die Tagesliste enthält zu viele Fälligkeiten. Bitte öffnen Sie die Fallakte.'], 422);
+                }
+            }
+        }
+        $offset += count($page['cases']);
+    } while (count($page['cases']) === $pageSize);
+} catch (HogcareCaseAssignmentException $e) {
+    hogcare_respond(['error' => $e->getMessage(), 'code' => $e->errorCode], $e->status);
+} catch (DomainException) {
+    // Zuweisungen können sich ändern, während die Fallliste verarbeitet wird.
+    hogcare_respond(['error' => 'Die Tagesliste hat sich geändert. Bitte erneut laden.'], 409);
+} catch (PDOException $e) {
+    error_log('hogcare tasks read failed: ' . $e->getCode());
+    hogcare_respond(['error' => 'Die Tagesliste konnte nicht geladen werden.'], 500);
+}
+
+usort($tasks, static fn(array $a, array $b): int =>
+    [$a['dueAt'], $a['caseId'], $a['orderId'], $a['versionId']]
+    <=> [$b['dueAt'], $b['caseId'], $b['orderId'], $b['versionId']]
+);
+hogcare_respond(['date' => $window['date'], 'tasks' => $tasks]);
