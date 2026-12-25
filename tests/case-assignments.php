@@ -111,6 +111,16 @@ assertTrue(hogcare_case_detail($db,1,2,$roles(2),3) === null, 'foreign case hidd
 expectError(fn() => hogcare_case_list($db,1,5,$roles(5)), 403, 'cases_forbidden', 'labor list 403');
 assertTrue(count(hogcare_case_list($db,1,3,$roles(3))['cases']) === 0, 'carer list empty before assignment');
 assertTrue(hogcare_case_list($db,1,1,$roles(1))['summary']['unassignedActive'] === 2, 'summary unassigned');
+$firstCursorPage = hogcare_case_list($db,1,1,$roles(1),['limit'=>1]);
+$secondCursorPage = hogcare_case_list($db,1,1,$roles(1),[
+    'limit'=>1,'cursorIntakeAt'=>$firstCursorPage['cases'][0]['intakeAt'],
+    'cursorCaseId'=>$firstCursorPage['cases'][0]['id'],
+]);
+assertTrue(count($secondCursorPage['cases']) === 1
+    && $secondCursorPage['cases'][0]['id'] !== $firstCursorPage['cases'][0]['id'], 'keyset list pagination');
+expectError(fn() => hogcare_case_list($db,1,1,$roles(1),[
+    'limit'=>1,'cursorIntakeAt'=>$firstCursorPage['cases'][0]['intakeAt'],
+]), 422, 'cursor_invalid', 'incomplete keyset cursor rejected');
 assertTrue(hogcare_case_assignment_candidates($db,1,$roles(3)) === null, 'candidates station only');
 $candidates = hogcare_case_assignment_candidates($db,1,$roles(2));
 assertTrue(!in_array(5, array_column($candidates['members'],'membershipId'), true)

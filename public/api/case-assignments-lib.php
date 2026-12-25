@@ -259,7 +259,8 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
  * Labor/Tierarzt ohne view_all bzw. Zuweisung bekommen 403 ohne Daten
  * (Tierarzt hat view_all und sieht die Liste ohne Finder).
  * Filter: status, stationId, assignment (mine|unassigned|assigned),
- * search (Fallnummer/Aufnahmegrund/Person/Platz), limit/offset.
+ * search (Fallnummer/Aufnahmegrund/Person/Platz), limit/offset oder
+ * cursorIntakeAt/cursorCaseId fuer stabile absteigende Keyset-Seiten.
  */
 function hogcare_case_list(
     PDO $db, int $tenantId, int $membershipId, array $roles, array $filters = []
@@ -299,6 +300,23 @@ function hogcare_case_list(
         $where[] = 'a.id IS NOT NULL';
     } elseif ($assignmentFilter !== null && $assignmentFilter !== '') {
         throw new HogcareCaseAssignmentException('Ungültiger Zuweisungsfilter.', 422, 'assignment_invalid');
+    }
+    $cursorAt = $filters['cursorIntakeAt'] ?? null;
+    $cursorCaseId = $filters['cursorCaseId'] ?? null;
+    if (($cursorAt === null) !== ($cursorCaseId === null)) {
+        throw new HogcareCaseAssignmentException('Ungültiger Seitenzeiger.', 422, 'cursor_invalid');
+    }
+    if ($cursorAt !== null) {
+        $cursorDate = is_string($cursorAt)
+            ? DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s', $cursorAt, new DateTimeZone('UTC')) : false;
+        $cursorErrors = DateTimeImmutable::getLastErrors();
+        if (!$cursorDate || ($cursorErrors !== false && ($cursorErrors['warning_count'] || $cursorErrors['error_count']))
+            || $cursorDate->format('Y-m-d\TH:i:s') !== $cursorAt || !is_int($cursorCaseId) || $cursorCaseId < 1) {
+            throw new HogcareCaseAssignmentException('Ungültiger Seitenzeiger.', 422, 'cursor_invalid');
+        }
+        $cursorDatabaseTime = str_replace('T', ' ', $cursorAt);
+        $where[] = '(c.intake_at < ? OR (c.intake_at = ? AND c.id < ?))';
+        array_push($params, $cursorDatabaseTime, $cursorDatabaseTime, $cursorCaseId);
     }
     $search = isset($filters['search']) && is_string($filters['search'])
         ? trim($filters['search']) : '';

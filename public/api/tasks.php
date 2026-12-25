@@ -19,15 +19,19 @@ if ($membership === null) {
 
 $window = hogcare_tasks_today_window();
 $tasks = [];
-$offset = 0;
 $pageSize = 200;
+$caseCursor = null;
 try {
     do {
-        $page = hogcare_case_list($db, $tenantId, $membership['id'], $membership['roles'], [
+        $filters = [
             'status' => 'aktiv',
             'limit' => $pageSize,
-            'offset' => $offset,
-        ]);
+        ];
+        if ($caseCursor !== null) {
+            $filters['cursorIntakeAt'] = $caseCursor['intakeAt'];
+            $filters['cursorCaseId'] = $caseCursor['caseId'];
+        }
+        $page = hogcare_case_list($db, $tenantId, $membership['id'], $membership['roles'], $filters);
         foreach ($page['cases'] as $case) {
             $caseTasks = [];
             $cursor = null;
@@ -53,7 +57,10 @@ try {
             }
             $tasks = array_merge($tasks, $caseTasks);
         }
-        $offset += count($page['cases']);
+        if (count($page['cases']) === $pageSize) {
+            $lastCase = $page['cases'][array_key_last($page['cases'])];
+            $caseCursor = ['intakeAt'=>$lastCase['intakeAt'], 'caseId'=>$lastCase['id']];
+        }
     } while (count($page['cases']) === $pageSize);
 } catch (HogcareCaseAssignmentException $e) {
     hogcare_respond(['error' => $e->getMessage(), 'code' => $e->errorCode], $e->status);
@@ -62,20 +69,25 @@ try {
     hogcare_respond(['error' => 'Die Tagesliste konnte nicht geladen werden.'], 500);
 }
 
-$currentMembership = hogcare_cases_membership($db, (int)$session['user']['id'], $tenantId);
-if ($currentMembership === null) {
-    hogcare_respond(['error' => 'Verein nicht gefunden.', 'code' => 'tenant_not_found'], 404);
-}
 $visibleCases = [];
-foreach ($tasks as $task) {
-    if (!array_key_exists($task['caseId'], $visibleCases)) {
-        try {
-            $access = hogcare_medication_access($db, $tenantId, $currentMembership, $task['caseId']);
-            $visibleCases[$task['caseId']] = hogcare_tasks_case_is_active($access);
-        } catch (DomainException) {
-            $visibleCases[$task['caseId']] = false;
+try {
+    $currentMembership = hogcare_cases_membership($db, (int)$session['user']['id'], $tenantId);
+    if ($currentMembership === null) {
+        hogcare_respond(['error' => 'Verein nicht gefunden.', 'code' => 'tenant_not_found'], 404);
+    }
+    foreach ($tasks as $task) {
+        if (!array_key_exists($task['caseId'], $visibleCases)) {
+            try {
+                $access = hogcare_medication_access($db, $tenantId, $currentMembership, $task['caseId']);
+                $visibleCases[$task['caseId']] = hogcare_tasks_case_is_active($access);
+            } catch (DomainException) {
+                $visibleCases[$task['caseId']] = false;
+            }
         }
     }
+} catch (PDOException $e) {
+    error_log('hogcare tasks access recheck failed: ' . $e->getCode());
+    hogcare_respond(['error' => 'Die Tagesliste konnte nicht geladen werden.'], 500);
 }
 $tasks = array_values(array_filter(
     $tasks,
