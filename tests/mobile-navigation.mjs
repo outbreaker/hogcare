@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
@@ -34,6 +35,11 @@ try {
   assert.doesNotMatch(fourItems, />Mehr<\/button>/);
   assert.equal((fourItems.match(/aria-current="page"/g) ?? []).length, 1);
   assert.match(fourItems, /aria-current="page"[^>]*><span aria-hidden="true">🧪<\/span>Labor<\/button>/);
+  // Vereinswechsel: geänderte Bereichsliste setzt den Offen-Zustand zurück,
+  // damit „Mehr“ nicht ohne Nutzeraktion wieder offen erscheint.
+  const source = readFileSync('src/MobileNavigation.tsx', 'utf8');
+  assert.match(source, /itemsSignature !== previousItemsSignature/);
+  assert.match(source, /setMoreOpen\(false\);\s*\}/);
   console.log('mobile navigation tests ok');
 } finally {
   await server.close();

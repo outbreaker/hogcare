@@ -13,6 +13,14 @@ const MORE_MENU_ID = 'mobile-nav-more-menu';
 
 export function MobileNavigation({ items, activeView, onNavigate }: Props) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const itemsSignature = items.map(item => item.view).join('\u0000');
+  const [previousItemsSignature, setPreviousItemsSignature] = useState(itemsSignature);
+  if (itemsSignature !== previousItemsSignature) {
+    // Vereinswechsel kann die sichtbaren Bereiche ändern: „Mehr“ darf dann
+    // nicht mit altem Offen-Zustand wieder erscheinen.
+    setPreviousItemsSignature(itemsSignature);
+    setMoreOpen(false);
+  }
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const firstMoreItemRef = useRef<HTMLButtonElement>(null);
   const primaryItems = items.slice(0, PRIMARY_ITEM_COUNT);
