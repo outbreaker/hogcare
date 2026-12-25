@@ -348,9 +348,8 @@ function hogcare_medication_write(PDO $db, int $tenantId, array $actor, int $cas
                         if ($otherOrder['id'] !== $other['orderId']) continue;
                         $otherWindow = hogcare_medication_window($otherOrder, $other['versionId']);
                         if (!$otherWindow || $normalize($otherWindow['version']['data']['name']) !== $name) continue;
-                        if ($otherOrder['id'] !== $order['id'] && ($otherWindow['start'] >= $window['limit'] || $window['start'] >= $otherWindow['limit'])) continue;
                         $otherAt = strtotime($other['current']['data']['administeredAt']);
-                        $interval = ($otherAt <= $at ? $otherWindow['version']['data']['intervalMinutes'] : $window['version']['data']['intervalMinutes']) * 60;
+                        $interval = max($otherWindow['version']['data']['intervalMinutes'], $window['version']['data']['intervalMinutes']) * 60;
                         if (abs($otherAt - $at) < $interval) $warnings[] = [
                             'code'=>'near_administration', 'eventId'=>$other['current']['id'],
                             'medication'=>$otherWindow['version']['data']['name'], 'dueAt'=>$other['dueAt'],
@@ -361,7 +360,7 @@ function hogcare_medication_write(PDO $db, int $tenantId, array $actor, int $cas
             }
             $warningIds = array_column($warnings, 'eventId');
             sort($warningIds, SORT_NUMERIC);
-            if ($warningIds !== ($values['warningEventIds'] ?? [])) throw new HogcareMedicationWarning($warnings);
+            if ($warningIds !== [] && $warningIds !== ($values['warningEventIds'] ?? [])) throw new HogcareMedicationWarning($warnings);
         }
         $stmt = $db->prepare('INSERT INTO case_medication_records (tenant_id, case_id, author_membership_id, action, order_id, target_id, payload, warnings, idempotency_key, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $stmt->execute([$tenantId, $caseId, (int)$actor['id'], $action, $values['orderId'] ?? null, $values['versionId'] ?? $values['eventId'] ?? $values['assignmentId'] ?? null, $payload, json_encode($warnings, JSON_THROW_ON_ERROR), $key, gmdate('Y-m-d\TH:i:s\Z', $timestamp)]);

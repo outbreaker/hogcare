@@ -28,9 +28,9 @@ try {
   assert.equal(medicationReasonRequired('correction', 'gegeben'), true);
   const schedule = { name: 'Testpräparat', dosage: '1,2', unit: 'ml', application: 'oral',
     intervalMinutes: 60, startsAt: '2020-01-01T00:00:00Z', endsAt: '2020-01-02T00:00:00Z', reason: 'Test',
-    weightGramsContext: null };
-  const record = { id: 1, action: 'order', data: schedule, authorName: 'Demo', recordedAt: '2019-12-31T23:00:00Z' };
-  const original = { id: 3, action: 'event', authorName: 'Demo', recordedAt: '2020-01-01T00:01:00Z',
+    weightGramsContext: 850 };
+  const record = { id: 1, action: 'order', data: schedule, authorName: 'Demo', authorMembershipId: 9, recordedAt: '2019-12-31T23:00:00Z' };
+  const original = { id: 3, action: 'event', authorName: 'Demo', authorMembershipId: 9, recordedAt: '2020-01-01T00:01:00Z',
     data: { ...schedule, status: 'gegeben', administeredAt: '2020-01-01T00:00:00Z' } };
   const voided = { ...original, id: 4, action: 'correct', data: { ...original.data, kind: 'void', reason: 'Test' } };
   const data = { orders: [{ id: 1, versionId: 1, stopped: true, data: schedule, history: [record] }],
@@ -50,6 +50,7 @@ try {
   assert.match(open, /Storniert/);
   assert.doesNotMatch(open, /aria-label="Testpräparat, .* stornieren"/);
   assert.match(open, /Freigabe erteilen/);
+  assert.match(open, /Kontextgewicht 850 g/);
   const closed = render('abgeschlossen');
   assert.match(closed, /nur lesbar/);
   assert.doesNotMatch(closed, />Dokumentieren<\/button>|>Freigabe erteilen<\/button>|>Medikation anordnen<\/button>/);
@@ -103,6 +104,9 @@ try {
   assert.match(source, /disabled=\{saving \|\| !!pending\}/);
   assert.doesNotMatch(source, /setData\(null\)/);
   assert.match(source, /due\.versionId/);
+  assert.match(source, /summary\(mode\.version\.data\)/);
+  assert.match(source, /canCorrect/);
+  assert.match(source, /Person: \{assignee/);
   assert.match(source, /afterDueAt/);
   assert.match(source, /startsAt: next\.kind === 'revise' \? ''/);
   console.log('medication UI tests ok');

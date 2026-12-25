@@ -5,7 +5,7 @@ type Data = {
   startsAt: string; endsAt: string; reason: string; weightGramsContext: number | null;
   status?: string; administeredAt?: string; kind?: string;
 };
-type RecordRow = { id: number; action: string; data: Data; authorName: string; recordedAt: string };
+type RecordRow = { id: number; action: string; data: Data; authorName: string; authorMembershipId: number; recordedAt: string };
 type Order = { id: number; versionId: number; stopped: boolean; nextDueAt: string | null; data: Data; history: RecordRow[] };
 type DoseEvent = { id: number; orderId: number; versionId: number; dueAt: string; current: RecordRow; history: RecordRow[]; void: boolean };
 type Due = { orderId: number; versionId: number; dueAt: string; eventId: number | null };
@@ -17,7 +17,7 @@ type Props = { tenantId: number; caseId: number; roles: string[]; csrfToken: str
   assignment: { membershipId: number; memberName: string | null } | null;
   initialData?: ResponseData };
 type Mode = { kind: 'order' | 'revise' | 'stop' | 'grant' | 'revoke' | 'event' | 'correction' | 'void';
-  order?: Order; due?: Due; event?: DoseEvent };
+  order?: Order; due?: Due; event?: DoseEvent; version?: RecordRow };
 type Warning = { eventId: number; medication: string; dueAt: string; administeredAt: string; status: string };
 type Pending = { payload: Record<string, unknown>; warnings: Warning[]; uncertain: boolean };
 
@@ -104,7 +104,7 @@ function initialWindow() {
     until: `${new Date(midnight + 86400000).toISOString().slice(0, 10)}T00:00` };
 }
 function summary(data: Data) {
-  return `${data.name} · ${data.dosage} ${data.unit} · ${data.application} · alle ${data.intervalMinutes} Minuten`;
+  return `${data.name} · ${data.dosage} ${data.unit} · ${data.application} · alle ${data.intervalMinutes} Minuten${data.weightGramsContext ? ` · Kontextgewicht ${data.weightGramsContext} g` : ''}`;
 }
 function currentVersion(order: Order, now: number) {
   if (order.history.some(row => row.action === 'stop' && new Date(row.recordedAt).getTime() <= now)) return null;
@@ -338,14 +338,16 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
           <span>{name} · {display(due.dueAt)}{due.eventId ? ' · dokumentiert' : ' · offen'}</span>
           {writable && canDocument && !due.eventId && new Date(due.dueAt).getTime() <= Date.now() && order &&
             <button type="button" disabled={!!mode} aria-label={`${name}, fällig ${display(due.dueAt)}, dokumentieren`}
-              onClick={() => open({ kind: 'event', order, due })}>Dokumentieren</button>}
+              onClick={() => open({ kind: 'event', order, due, version })}>Dokumentieren</button>}
         </li>;
       })}</ul>
       <h4>Gaben und Verlauf</h4>
       {data.events.length === 0 && <p>Keine Gaben dokumentiert.</p>}
       <ul className="cases-medication-list">{data.events.map(item => {
         const order = data.orders.find(o => o.id === item.orderId);
-        const name = order?.history.find(row => row.id === item.versionId)?.data.name ?? 'Medikation';
+        const version = order?.history.find(row => row.id === item.versionId);
+        const name = version?.data.name ?? 'Medikation';
+        const canCorrect = staff || (!!assignment && item.history[0]?.authorMembershipId === assignment.membershipId && item.current.authorMembershipId === assignment.membershipId);
         return <li key={item.id}><strong>{name} · fällig {display(item.dueAt)}</strong>
           {' · '}{item.void ? 'Storniert' : statuses[item.current.data.status ?? ''] ?? item.current.data.status}
           <details><summary>Verlauf für {name}, {display(item.dueAt)}</summary><ul>
@@ -354,11 +356,11 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
               {row.data.administeredAt && ` · ${display(row.data.administeredAt)}`}
               {` · ${row.authorName} · ${display(row.recordedAt)}`}
               {row.data.reason && ` · Grund: ${row.data.reason}`}</li>)}</ul></details>
-          {writable && canDocument && !item.void && order && <div className="cases-medication-actions">
+          {writable && canDocument && canCorrect && !item.void && order && <div className="cases-medication-actions">
             <button type="button" disabled={!!mode} aria-label={`${name}, ${display(item.dueAt)} korrigieren`}
-              onClick={() => open({ kind: 'correction', order, event: item })}>Korrigieren</button>
+              onClick={() => open({ kind: 'correction', order, event: item, version })}>Korrigieren</button>
             <button type="button" disabled={!!mode} aria-label={`${name}, ${display(item.dueAt)} stornieren`}
-              onClick={() => open({ kind: 'void', order, event: item })}>Stornieren</button></div>}
+              onClick={() => open({ kind: 'void', order, event: item, version })}>Stornieren</button></div>}
         </li>;
       })}</ul>
     </>}
@@ -367,7 +369,8 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       <h4 ref={heading} tabIndex={-1}>{({ order: 'Medikation anordnen', revise: 'Anordnung ändern', stop: 'Anordnung absetzen',
         grant: 'Freigabe erteilen', revoke: 'Freigabe entziehen', event: 'Gabe dokumentieren',
         correction: 'Gabe korrigieren', void: 'Gabe stornieren' })[mode.kind]}</h4>
-      {mode.order && <p>{mode.order.data.name}{mode.due && ` · fällig ${display(mode.due.dueAt)}`}</p>}
+      {mode.version ? <p>{summary(mode.version.data)} · fällig {display(mode.due?.dueAt ?? mode.event?.dueAt ?? '')}</p> : mode.order && <p>{mode.order.data.name}</p>}
+      {(mode.kind === 'grant' || mode.kind === 'revoke') && <p>Person: {assignee?.displayName || assignment?.memberName || 'Zugewiesene Person'}</p>}
       <fieldset disabled={saving || !!pending} className="cases-medication-fields">
       {(mode.kind === 'order' || mode.kind === 'revise') && <>
         {mode.kind === 'revise' && <p>Letzte Version: {mode.order && summary(mode.order.data)}

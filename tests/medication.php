@@ -248,7 +248,7 @@ medAssert($newVersion !== $vetOrder, 'separate version identity');
 $oldFuture = array_replace($staffEvent, ['idempotencyKey'=>'wrong-version-01','dueAt'=>gmdate('Y-m-d\TH:i:s\Z', $tick + 240)]);
 medThrows(fn() => $write($staff, $oldFuture), RuntimeException::class, 'invalid_due');
 $tick += 60;
-$oldMissed = array_replace($event, ['idempotencyKey'=>'old-version-missed','orderId'=>$vetOrder,'versionId'=>$vetOrder,'dueAt'=>gmdate('Y-m-d\TH:i:s\Z', $now + 120),'administeredAt'=>gmdate('Y-m-d\TH:i:s\Z', $tick),'status'=>'vergessen','reason'=>'Nachgetragen']);
+$oldMissed = array_replace($event, ['idempotencyKey'=>'old-version-missed','orderId'=>$vetOrder,'versionId'=>$vetOrder,'dueAt'=>gmdate('Y-m-d\TH:i:s\Z', $now + 120),'administeredAt'=>gmdate('Y-m-d\TH:i:s\Z', $tick),'status'=>'vergessen','reason'=>'Nachgetragen','warningEventIds'=>[9999]]);
 medAssert($write($staff, $oldMissed)['result']['id'] > 0, 'old schedule stays active until future revision');
 $correction = ['action'=>'correct','idempotencyKey'=>'med-correct-0001','orderId'=>$order,'eventId'=>$first,'eventVersionId'=>$first,'kind'=>'void','reason'=>'Fehler'];
 $void = $write($carer, $correction)['result']['id'];
