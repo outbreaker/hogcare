@@ -32,7 +32,8 @@ $db->exec("INSERT INTO case_contact_details VALUES (1,1,'Demo A',NULL,NULL,'demo
 $actor = hogcare_retention_actor($db, 1, 1);
 $dry = hogcare_retention_dry_run($db, $actor, '2026-01-01');
 assertTrue($dry['retentionYears'] === 2, 'default 2');
-assertTrue($dry['eligibleGroupCount'] === 2 && $dry['eligibleCaseCount'] === 3, 'nur starke Identitaet unioniert');
+assertTrue($dry['eligibleGroupCount'] === 1 && $dry['eligibleCaseCount'] === 2, 'name-only singleton nie loeschfaehig');
+assertTrue($dry['blockedAmbiguousGroupCount'] === 1, 'name-only blockiert');
 assertTrue($dry['ambiguousNameGroupCount'] === 2, 'name-only mehrdeutig');
 assertTrue($dry['blockedOpenGroupCount'] === 1, 'offene akte blockiert');
 assertTrue(!str_contains(json_encode($dry), 'example.org'), 'dry-run ohne PII');

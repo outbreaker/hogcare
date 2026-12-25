@@ -124,21 +124,24 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
     }
     $groups = [];
     foreach ($cases as $i => $case) { $groups[$find($i)][] = $case; }
-    $eligible = []; $blockedOpen = 0; $blockedFrist = 0; $ambiguousName = 0;
+    $eligible = []; $blockedOpen = 0; $blockedFrist = 0; $ambiguousName = 0; $blockedAmbiguous = 0;
     foreach ($groups as $group) {
+        $ambiguous = false;
         foreach ($group as $case) {
             if (hogcare_retention_keys($case) === []
-                && (hogcare_retention_norm($case['finder_name'] ?? null) !== '' || hogcare_retention_norm($case['name'] ?? null) !== '')) { $ambiguousName++; break; }
+                && (hogcare_retention_norm($case['finder_name'] ?? null) !== '' || hogcare_retention_norm($case['name'] ?? null) !== '')) { $ambiguous = true; $ambiguousName++; break; }
         }
         $open = false; $expired = true;
         foreach ($group as $case) {
             if (($case['status'] ?? '') !== 'abgeschlossen') { $open = true; }
             if (!hogcare_retention_case_expired($case, $years, $today)) { $expired = false; }
         }
-        if (!$open && $expired) {
+        // Name-only bleibt manuell/mehrdeutig und ist nie loeschfaehig,
+        // auch nicht als Singleton (Copilot Re-Review #120).
+        if (!$open && $expired && !$ambiguous) {
             $eligible[] = ['caseNumbers' => array_map(static fn($c) => (string)$c['case_number'], $group),
                 'caseCount' => count($group)];
-        } elseif ($open) { $blockedOpen++; } else { $blockedFrist++; }
+        } elseif ($open) { $blockedOpen++; } elseif ($expired && $ambiguous) { $blockedAmbiguous++; } else { $blockedFrist++; }
     }
     return [
         'retentionYears' => $years,
@@ -151,6 +154,7 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
         'blockedOpenGroupCount' => $blockedOpen,
         'blockedRetentionGroupCount' => $blockedFrist,
         'ambiguousNameGroupCount' => $ambiguousName,
+        'blockedAmbiguousGroupCount' => $blockedAmbiguous,
         'eligible' => $eligible,
     ];
 }
