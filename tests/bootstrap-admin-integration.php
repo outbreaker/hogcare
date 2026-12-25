@@ -32,18 +32,69 @@ $demoCounts = [
     'place_purposes' => "SELECT COUNT(*) FROM place_purposes pp JOIN tenants t ON t.id = pp.tenant_id WHERE t.slug = 'demo-ev'",
     'cases' => "SELECT COUNT(*) FROM cases c JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key LIKE 'demo-case-%'",
     'finder_details' => "SELECT COUNT(*) FROM case_finder_details f JOIN cases c ON c.id = f.case_id JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key LIKE 'demo-case-%'",
+    'assignments' => "SELECT COUNT(*) FROM case_assignments a JOIN cases c ON c.id = a.case_id JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key LIKE 'demo-case-%' AND a.ended_at IS NULL",
+    'history' => "SELECT COUNT(*) FROM case_history_entries h JOIN tenants t ON t.id = h.tenant_id WHERE t.slug = 'demo-ev' AND h.idempotency_key LIKE 'demo-history-%'",
+    'samples' => "SELECT COUNT(*) FROM case_samples s JOIN tenants t ON t.id = s.tenant_id WHERE t.slug = 'demo-ev' AND s.idempotency_key LIKE 'demo-sample-%'",
+    'contacts' => "SELECT COUNT(*) FROM case_contact_details d JOIN cases c ON c.id = d.case_id JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key LIKE 'demo-case-%'",
+    'shifts' => "SELECT COUNT(*) FROM shift_slots s JOIN tenants t ON t.id = s.tenant_id WHERE t.slug = 'demo-ev' AND s.label = 'Demo-Schicht'",
+    'clinical' => "SELECT COUNT(*) FROM case_clinical_entries e JOIN tenants t ON t.id = e.tenant_id WHERE t.slug = 'demo-ev' AND e.idempotency_key LIKE 'demo-clinical-%'",
 ];
 $expectedDemoCounts = [
     'users' => 8, 'users_with_password' => 0, 'all_users' => 8,
     'stations' => 2, 'memberships' => 7, 'roles' => 9,
     'admin_roles' => 0, 'teams' => 2, 'team_members' => 5,
     'places' => 3, 'place_purposes' => 5, 'cases' => 3, 'finder_details' => 3,
+    'assignments' => 3, 'history' => 3, 'samples' => 3, 'contacts' => 1, 'shifts' => 1, 'clinical' => 3,
 ];
 foreach ($demoCounts as $key => $sql) {
     if ((int)$db->query($sql)->fetchColumn() !== $expectedDemoCounts[$key]) {
         fwrite(STDERR, "Demo-Seed ist nicht idempotent oder unvollständig: $key\n");
         exit(1);
     }
+}
+
+// Fachliche Zuordnung und Belegung, nicht nur Zeilenzahlen pruefen.
+$assignments = $db->query(
+    "SELECT c.idempotency_key, a.phase, u.email, p.name, p.occupied_count, p.capacity,
+       (SELECT COUNT(*) FROM case_assignments x WHERE x.tenant_id = p.tenant_id AND x.place_id = p.id AND x.ended_at IS NULL) AS actual
+     FROM case_assignments a JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
+     JOIN tenants t ON t.id = c.tenant_id JOIN places p ON p.id = a.place_id AND p.tenant_id = a.tenant_id
+     JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = a.tenant_id JOIN users u ON u.id = m.user_id
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key LIKE 'demo-case-%' AND a.ended_at IS NULL
+     ORDER BY c.idempotency_key"
+)->fetchAll();
+$expectedAssignments = [
+    ['demo-case-9901', 'station', 'demo-station@example.invalid', 'Demo-Platz Station'],
+    ['demo-case-9902', 'innen', 'demo-innen@example.invalid', 'Demo-Platz Innenpflege'],
+    ['demo-case-9903', 'aussen', 'demo-aussen@example.invalid', 'Demo-Platz Aussenpflege'],
+];
+foreach ($assignments as $i => $row) {
+    if (array_slice(array_values($row), 0, 4) !== $expectedAssignments[$i]
+        || (int)$row['occupied_count'] !== (int)$row['actual']
+        || (int)$row['actual'] > (int)$row['capacity']) {
+        throw new RuntimeException('Demo-Seed: Zuweisung oder Platzbelegung falsch.');
+    }
+}
+$sampleRows = $db->query(
+    "SELECT s.*, c.case_number, c.station_id, c.sex, c.age_class FROM case_samples s
+     JOIN cases c ON c.id = s.case_id AND c.tenant_id = s.tenant_id
+     JOIN tenants t ON t.id = s.tenant_id WHERE t.slug = 'demo-ev'
+     AND s.idempotency_key LIKE 'demo-sample-%' ORDER BY s.idempotency_key"
+)->fetchAll();
+if (array_column($sampleRows, 'status') !== ['erstellt', 'angenommen', 'befundet']
+    || array_column($sampleRows, 'case_number') !== ['2026-DEMO-9901', '2026-DEMO-9902', '2026-DEMO2-9903']
+    || $sampleRows[2]['lab_visible_until'] !== '2026-01-22 10:00:00') {
+    throw new RuntimeException('Demo-Seed: Proben unvollständig oder falsch zugeordnet.');
+}
+require_once __DIR__ . '/../public/api/lab-lib.php';
+if (hogcare_lab_visible_until($sampleRows[2]['finding_at']) !== $sampleRows[2]['lab_visible_until']
+    || !hogcare_lab_row_visible_to_lab($sampleRows[2], '2026-01-22 09:59:59')
+    || hogcare_lab_row_visible_to_lab($sampleRows[2], '2026-01-22 10:00:00')) {
+    throw new RuntimeException('Demo-Seed: Labor-Sichtfenster falsch.');
+}
+$dto = hogcare_lab_dto($sampleRows[0], hogcare_lab_capabilities(['labor']), 0, '2026-01-06 00:00:00');
+if (preg_match('/finder|contact|kontakt|fundort/i', implode(' ', array_keys($dto)))) {
+    throw new RuntimeException('Demo-Seed: Labor-DTO enthält Finder-/Kontaktdaten.');
 }
 
 // Zeilen statt nur Summen: exakte Zuordnung Slug/Name/Code, Person/Rolle
@@ -147,6 +198,35 @@ if ($finderMutation->rowCount() !== 1) {
     fwrite(STDERR, "Demo-Seed: Finder-Mutation für Reset-Test fehlgeschlagen.\n");
     exit(1);
 }
+// Eine fremde aktive Zuweisung und ein kollidierender Proben-Key
+// duerfen beim erneuten Seed nicht ueberschrieben werden.
+$db->exec(
+    "UPDATE case_assignments a JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
+     JOIN tenants t ON t.id = c.tenant_id
+     JOIN users u ON u.email = 'demo-leitung@example.invalid'
+     JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+     SET a.membership_id = m.id, a.handover_note = 'Fremde Test-Zuweisung'
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901' AND a.ended_at IS NULL"
+);
+$db->exec(
+    "UPDATE case_samples s JOIN tenants t ON t.id = s.tenant_id
+     JOIN cases c ON c.tenant_id = t.id AND c.idempotency_key = 'demo-case-9902'
+     SET s.case_id = c.id WHERE t.slug = 'demo-ev' AND s.idempotency_key = 'demo-sample-9901'"
+);
+$db->exec(
+    "UPDATE case_assignments a JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
+     JOIN tenants t ON t.id = a.tenant_id
+     SET a.ended_at = CURRENT_TIMESTAMP, a.ended_by_membership_id = a.assigned_by_membership_id, a.end_reason = 'entzug'
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9902' AND a.ended_at IS NULL"
+);
+$db->exec(
+    "DELETE d FROM case_contact_details d JOIN cases c ON c.id = d.case_id AND c.tenant_id = d.tenant_id
+     JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901'"
+);
+$db->exec(
+    "UPDATE cases c JOIN tenants t ON t.id = c.tenant_id SET c.contact_payload_state = 2
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901'"
+);
 $seedFile = fopen(__DIR__ . '/../database/seed-demo.sql', 'r');
 if ($seedFile === false) {
     fwrite(STDERR, "Demo-Seed: Seed-Datei nicht lesbar.\n");
@@ -173,6 +253,62 @@ if ($seedExitCode !== 0 || $seedStdout !== '' || $seedStderr !== '') {
     fwrite(STDERR, "Demo-Seed: erneuter Seed-Lauf fehlgeschlagen.\n");
     exit(1);
 }
+$collision = $db->query(
+    "SELECT u.email, a.handover_note FROM case_assignments a
+     JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
+     JOIN tenants t ON t.id = a.tenant_id JOIN tenant_memberships m ON m.id = a.membership_id
+     JOIN users u ON u.id = m.user_id
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901' AND a.ended_at IS NULL"
+)->fetch();
+$sampleCollision = $db->query(
+    "SELECT c.idempotency_key FROM case_samples s JOIN cases c ON c.id = s.case_id AND c.tenant_id = s.tenant_id
+     JOIN tenants t ON t.id = s.tenant_id WHERE t.slug = 'demo-ev' AND s.idempotency_key = 'demo-sample-9901'"
+)->fetchColumn();
+if ($collision !== ['email' => 'demo-leitung@example.invalid', 'handover_note' => 'Fremde Test-Zuweisung']
+    || $sampleCollision !== 'demo-case-9902') {
+    throw new RuntimeException('Demo-Seed: fremde Zuweisung oder kollidierende Probe verändert.');
+}
+if ((int)$db->query(
+    "SELECT COUNT(*) FROM case_assignments a JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
+     JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9902' AND a.ended_at IS NULL"
+)->fetchColumn() !== 0 || (int)$db->query(
+    "SELECT COUNT(*) FROM case_contact_details d JOIN cases c ON c.id = d.case_id AND c.tenant_id = d.tenant_id
+     JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901'"
+)->fetchColumn() !== 0) {
+    throw new RuntimeException('Demo-Seed: beendete Zuweisung oder gelöschter Kontakt wiederhergestellt.');
+}
+// Nur in dieser isolierten CI-Datenbank die Testmutation zuruecknehmen.
+$db->exec(
+    "UPDATE case_assignments a JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
+     JOIN tenants t ON t.id = a.tenant_id JOIN users u ON u.email = 'demo-station@example.invalid'
+     JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = u.id
+     SET a.membership_id = m.id, a.handover_note = 'Fiktive Demo-Zuweisung'
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901' AND a.ended_at IS NULL"
+);
+$db->exec(
+    "UPDATE case_samples s JOIN tenants t ON t.id = s.tenant_id
+     JOIN cases c ON c.tenant_id = t.id AND c.idempotency_key = 'demo-case-9901'
+     SET s.case_id = c.id WHERE t.slug = 'demo-ev' AND s.idempotency_key = 'demo-sample-9901'"
+);
+$db->exec(
+    "UPDATE case_assignments a JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
+     JOIN tenants t ON t.id = a.tenant_id
+     SET a.ended_at = NULL, a.ended_by_membership_id = NULL, a.end_reason = NULL
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9902'"
+);
+$db->exec(
+    "UPDATE cases c JOIN tenants t ON t.id = c.tenant_id SET c.contact_payload_state = 0
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901'"
+);
+$db->exec(
+    "INSERT INTO case_contact_details (tenant_id, case_id, name, city, relationship, note)
+     SELECT c.tenant_id, c.id, 'Demo Kontaktperson', 'Demo-Ort', 'Demo-Kontakt', 'Fiktive Kontaktdaten'
+     FROM cases c JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9901'"
+);
+$db->exec(
+    "UPDATE places p JOIN tenants t ON t.id = p.tenant_id SET p.occupied_count = 1
+     WHERE t.slug = 'demo-ev' AND p.name = 'Demo-Platz Innenpflege'"
+);
 $offboarding = $db->prepare(
     "SELECT u.is_active, m.is_active AS membership_active, sess.revoked_at
      FROM users u
@@ -209,6 +345,29 @@ foreach ($demoCounts as $key => $sql) {
         exit(1);
     }
 }
+
+// Kollidierende globale Konten vor allen Seed-Aenderungen ablehnen.
+$db->exec("UPDATE users SET password_hash = 'not-a-password-hash', display_name = 'Fremder Test' WHERE email = 'demo-innen@example.invalid'");
+$seedFile = fopen(__DIR__ . '/../database/seed-demo.sql', 'r');
+$seedProcess = proc_open(
+    ['mysql', '-h127.0.0.1', '-u' . getenv('DB_USER'), 'hogcare_demo'],
+    [$seedFile, ['pipe', 'w'], ['pipe', 'w']], $seedPipes, __DIR__ . '/..',
+    array_merge(getenv(), ['MYSQL_PWD' => getenv('DB_PASSWORD')])
+);
+if (!is_resource($seedProcess)) {
+    throw new RuntimeException('Demo-Seed: Kollisionstest konnte nicht starten.');
+}
+stream_get_contents($seedPipes[1]);
+stream_get_contents($seedPipes[2]);
+fclose($seedPipes[1]);
+fclose($seedPipes[2]);
+$collisionExit = proc_close($seedProcess);
+fclose($seedFile);
+$userCollision = $db->query("SELECT password_hash, display_name FROM users WHERE email = 'demo-innen@example.invalid'")->fetch();
+if ($collisionExit === 0 || $userCollision !== ['password_hash' => 'not-a-password-hash', 'display_name' => 'Fremder Test']) {
+    throw new RuntimeException('Demo-Seed: Benutzerkollision nicht sicher abgelehnt.');
+}
+$db->exec("UPDATE users SET password_hash = NULL, display_name = 'Demo Innenpflege' WHERE email = 'demo-innen@example.invalid'");
 
 $email = 'bootstrap-ci@example.invalid';
 $password = 'bootstrap-ci-test-password';

@@ -16,7 +16,7 @@ selbst.
 | #16 Rollen | Matrix serverseitig, Mehrfachrollen, fail-closed, Negativ-Matrix-Tests | Aktiver Rollenkontext bewusst vertagt (Pilot: Rollenvereinigung), `roles.assign` hat noch keinen Endpoint |
 | #17 Teams | CRUD, Leader/Deputy, Mitglieder | Entfernen bei aktiven Faellen erst mit Zuweisung (Strang A) pruefbar |
 | #21 Offboarding | `hogcare_deactivate_user` widerruft Sessions atomar, inaktive Nutzer/Mitgliedschaften haben keine Rechte | Kein Endpoint/UI, keine Mitgliederliste, Name-X-Jahre nicht konfigurierbar |
-| #12 Demo-Daten | Verein, 2 Stationen, 6 Fachrollen, Teams | Dieser PR: Mehrfachrolle, inaktive Person, Plaetze/Zwecke, 3 Faelle mit Finder-Daten. Zuweisungen/Laborproben erst nach Strang A/C |
+| #12 Demo-Daten | Verein, 2 Stationen, Fachrollen, Teams, Plaetze und Faelle | Seed ergaenzt Zuweisungen, Verlauf, Proben, Kontakt, Diagnose/Behandlung und eine Schicht |
 | #4 Repo-Regeln | CODEOWNERS nur fuer Workflows, main geschuetzt (API: `protected: true`) | Ruleset-Details, Templates, Dependabot/CodeQL nur owner-sichtbar |
 | #11 Deploy/Rollback | Main-Deploy + Preview + Cleanup laufen, Migrationen idempotent | Rollback-Probe nie geuebt, Storage-Schutzprobe offen |
 | #13 Project/Wiki | `has_projects`/`has_wiki` an, Anleitung in `docs/koordination.md` | Ob Project/Wiki inhaltlich existieren, ist per API nicht belegt |
@@ -30,9 +30,8 @@ ohne Passwort (`password_hash` NULL, kein Login moeglich).
 
 1. **Dieser PR (#12):** Seed-Erweiterung + statischer Test in
    `npm test` + diese Doku.
-2. **Nach Strang A (#12 Rest):** Demo-Zuweisungen in `seed-demo.sql`
-   ergaenzen, sobald die Zuweisungstabelle steht; `occupied_count`
-   dann ehrlich mitfuehren. Gleiches fuer Laborproben nach Strang C.
+2. **#12 Rest:** Vorschau und Rollen-Zugaenge gesondert pruefen
+   (Testaccounts #108). Diagnose-Demodaten sind seit #105 enthalten.
 3. **#21/#15-17 Rest, eigener PR:** Mitglieder-/Offboarding-Backend in
    neuen Dateien `public/api/members-lib.php` + `members.php` +
    `tests/members.php`. Vorher Entscheidung noetig (siehe unten),
@@ -93,6 +92,47 @@ Nicht in PROD proben. Reihenfolge:
    repariert.
 5. Storage-Schutzprobe: Testdatei im Storage ablegen und per direkter
    URL ohne Login abrufen; muss 403/404 sein, sonst #11 offen lassen.
+
+## Demo-Seed ausfuehren und zuruecksetzen
+
+Nur CI/DEV, nie PROD: zuerst alle Migrationen bis mindestens 019
+anwenden, danach `mysql ... < database/seed-demo.sql` seriell ausfuehren.
+Der Seed wird **nicht** automatisch beim Vorschau-Deploy ausgefuehrt.
+Auf der gemeinsamen Test-DB nur nach Freigabe und ohne gleichzeitige
+Schreibzugriffe ausfuehren. Keine echten Daten eintragen. Demo-Personen
+werden ohne Passwort angelegt. Bei vorhandenen Demo-Adressen mit
+Passwort oder abweichendem Namen bricht der Seed vor Aenderungen ab;
+die Kollision muss separat geklaert werden. Der Seed erzeugt keinen
+Login und keinen Admin. Die
+Vorschau benoetigt daher separat autorisierte Testzugaenge.
+
+Drei Faelle haben je eine aktive Zuweisung und die Belegung wird aus
+allen aktiven Zuweisungen des jeweiligen Demo-Platzes berechnet.
+Existiert bereits eine Zuweisung (auch eine beendete), ist der Fall inaktiv,
+der Platz voll oder die vollstaendige Demo-Identitaet veraendert,
+wird die Demo-Zuweisung nicht erzwungen. Kollidierende Fall-,
+Verlaufs- oder Proben-Schluessel werden nicht ueberschrieben: nach
+dem Lauf die drei Fallnummern, Zuweisungen, Verlaufsschluessel
+`demo-history-*`, klinische Schluessel `demo-clinical-*` und Proben `DEMO-PROBE-*` samt Fallzuordnung pruefen.
+Fehlende oder abweichende Eintraege sind ein Diagnosehinweis, kein
+Anlass fremde Zeilen zu loeschen oder zu veraendern. Eine bereits
+bestehende Ueberbelegung fuehrt beim Abgleich zu einem Fehler und muss
+separat geklaert werden.
+
+Die befundete Probe hat ein festes Datum und ist nach dem 22.01.2026
+fuer reines Labor nicht mehr sichtbar; offene Proben bleiben sichtbar.
+Die Demo-Schicht liegt beim ersten Seed sieben Tage in der Zukunft,
+wird aber beim erneuten Lauf nicht verschoben. So bleiben Wiederholungen
+stabil, sind jedoch kein Ersatz fuer aktuelle Test-Szenarien.
+
+Erneutes Seeden ergaenzt fehlende Daten, ist aber **kein vollstaendiger
+Reset**: insbesondere geaenderte Plaetze, Faelle, Kontakte, Schichten,
+Zuweisungen und Proben werden nicht allgemein zurueckgesetzt.
+Verlauf und Audit sind append-only. Fuer einen vollstaendigen Reset
+eine isolierte Testdatenbank neu aufsetzen oder einen passenden
+Snapshot wiederherstellen. In der gemeinsamen Datenbank niemals
+ohne ausdrueckliche Freigabe Daten entfernen, Trigger deaktivieren
+oder einen Snapshot einspielen.
 6. Ergebnis mit Datum/Commit in #11 kommentieren.
 
 ### #13 Project und Wiki
@@ -115,4 +155,4 @@ Nicht in PROD proben. Reihenfolge:
   Seed-Kopf, Bootstrap-Admin nach Seed pruefen.
 - Verworfen nach Pruefung: „keine FK-Pruefung im SQL“ (FKs stehen in
   Migration 009/011), „GREATEST bricht bei parallelen Seeds“ (monoton,
-  nur die Seq-Luecke 9904 ist Folge und dokumentiert).
+  nur die Seq-Luecke 9903 ist Folge und dokumentiert).
