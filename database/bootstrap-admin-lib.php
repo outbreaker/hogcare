@@ -43,6 +43,15 @@ function hogcare_bootstrap_admin(PDO $pdo, string $tenantSlug, string $email, st
                 throw new RuntimeException('Demo station conflict');
             }
         }
+        // Klinische Default-Listen (#27) auch fuer nach Migration 019
+        // angelegte Vereine idempotent sichern.
+        $clinicalLib = __DIR__ . '/../public/api/clinical-lists-lib.php';
+        if (is_file($clinicalLib)) {
+            require_once $clinicalLib;
+            if (function_exists('hogcare_clinical_seed_defaults')) {
+                hogcare_clinical_seed_defaults($pdo, (int)$tenantId);
+            }
+        }
         $admin = $pdo->prepare(
             "SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
              LEFT JOIN membership_roles mr

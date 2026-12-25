@@ -62,6 +62,7 @@ foreach ($files as $file) {
             $appendOnlyTables = [
                 'audit_events' => 'trg_audit_events',
                 'case_history_entries' => 'trg_case_history',
+                'case_clinical_entries' => 'trg_case_clinical',
             ];
             // Returns true only when both append-only triggers are
             // verified present on every existing append-only table

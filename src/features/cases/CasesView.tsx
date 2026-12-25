@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
+import { ClinicalSection } from './ClinicalCases';
 import './cases.css';
 
 type CaseSummary = {
@@ -31,6 +32,7 @@ type CaseDetail = {
   stationName: string | null;
   assignment: { memberName: string | null; placeName: string | null;
     phaseLabel: string } | null;
+  isAssignedToMe: boolean;
 };
 type Tenant = { id: number };
 
@@ -39,8 +41,11 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('de-DE');
 }
 
-export default function CasesView({ tenant, linkedCaseId, onTargetOpened }: {
-  tenant: Tenant; linkedCaseId: number | null; onTargetOpened: () => void;
+export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
+  linkedCaseId, onTargetOpened }: {
+  tenant: Tenant; roles: string[]; csrfToken: string;
+  onCsrfToken: (token: string) => void;
+  linkedCaseId: number | null; onTargetOpened: () => void;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(linkedCaseId);
@@ -174,6 +179,10 @@ export default function CasesView({ tenant, linkedCaseId, onTargetOpened }: {
           {detail.condition && <div><dt>Zustand</dt><dd>{detail.condition}</dd></div>}
           {detail.notes && <div><dt>Notizen</dt><dd>{detail.notes}</dd></div>}
         </dl>
+        <ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+          caseId={detail.id} status={detail.status}
+          isAssignedToMe={detail.isAssignedToMe} />
         <h3>Boxenetikett</h3>
         <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Hinweise
           werden nicht gespeichert.</p>

@@ -59,6 +59,12 @@ beschrieben, dann umgesetzt.
   offen und folgen in eigenen Schritten.
 - Aufnahmegründe/Diagnosen/Befunde als erweiterbare Auswahllisten mit
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
+- Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
+  mandantenbezogen. Deaktivierte Einträge bleiben historisch erhalten.
+- Diagnose, Befund, Behandlung, Wundversorgung und Kontrolle erscheinen als
+  append-only Verlaufseinträge in der Fallakte (Fallliste → Fallakte öffnen).
+  Korrekturen und Storno sind neue Einträge mit Grund; bei der Aufnahme kann
+  direkt eine Erstdiagnose aus der Liste und/oder als Freitext erfasst werden.
 - Fotos jederzeit mit Beschreibung und Zeitstempel; Dokumente wie
   Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
