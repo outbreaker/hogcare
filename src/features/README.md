@@ -11,6 +11,7 @@ hierher verschoben.
 | `history/` | B | Verlauf und Tagespflege |
 | `lab/` | C | Proben und Laborbefunde |
 | `admin/` | D | Plattform, Demo, Verwaltung |
+| `shifts/` | E | Schichtkalender und Vertretung |
 
 Konventionen:
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import TeamsView from './TeamsView';
 import { LabView } from './features/lab/LabView';
+import ShiftCalendar from './features/shifts/ShiftCalendar';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 
 type Health = { status: string; app: string; tenant: string };
@@ -44,7 +45,7 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'labor' | 'plaetze' | 'teams' | 'verwaltung';
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'verwaltung';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'care.document' },
@@ -52,6 +53,7 @@ const NAV: { view: View; label: string; icon: string; permission?: string }[] = 
   { view: 'labor', label: 'Labor', icon: '🧪', permission: 'samples.view_pending' },
   { view: 'plaetze', label: 'Plätze', icon: '▦', permission: 'places.view_own' },
   { view: 'teams', label: 'Teams', icon: '👥', permission: 'teams.view_own' },
+  { view: 'schichten', label: 'Schichten', icon: '🗓', permission: 'shifts.view' },
   { view: 'verwaltung', label: 'Verwaltung', icon: '⚙', permission: 'stations.view' },
 ];
 
@@ -1225,6 +1227,7 @@ export default function App() {
         canManage={can(tenant, 'samples.manage')} canSubmit={can(tenant, 'samples.submit')} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
+      {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'verwaltung' && <>
         {can(tenant, 'members.invite') &&
           <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
@@ -1248,7 +1251,7 @@ export default function App() {
     </div>
     <nav className="bottom-nav" aria-label="Hauptnavigation mobil">
       {nav.map(item => <button key={item.view} type="button"
-        className={activeView === item.view ? 'active' : ''}
+        className={`${activeView === item.view ? 'active ' : ''}${item.view === 'schichten' ? 'shift-nav-item' : ''}`}
         aria-current={activeView === item.view ? 'page' : undefined}
         onClick={() => setView(item.view)}>
         <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}

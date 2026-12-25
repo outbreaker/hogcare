@@ -51,6 +51,12 @@ assertTrue(str_contains($m012, 'information_schema.COLUMNS') && str_contains($m0
 $m013 = file_get_contents(__DIR__ . '/../database/migrations/013_station_code_case_unique.sql');
 assertTrue(str_contains($m013, 'GENERATED ALWAYS AS (UPPER(code)) STORED') && str_contains($m013, 'UNIQUE KEY uq_station_tenant_code_upper (tenant_id, code_upper)'), '013 case-insensitive code unique');
 assertTrue(str_contains($m013, 'information_schema.COLUMNS') && str_contains($m013, 'information_schema.STATISTICS'), '013 guarded rerunnable');
+$m018 = file_get_contents(__DIR__ . '/../database/migrations/018_shift_calendar.sql');
+assertTrue(str_contains($m018, 'CREATE TABLE IF NOT EXISTS shift_slots') && str_contains($m018, 'CREATE TABLE IF NOT EXISTS shift_participations'), '018 rerunnable shift tables');
+assertTrue(str_contains($m018, 'FOREIGN KEY (tenant_id, station_id)') && str_contains($m018, 'FOREIGN KEY (tenant_id, membership_id)'), '018 tenant-bound references');
+assertTrue(str_contains($m018, 'uq_shift_participation_active') && str_contains($m018, 'active_membership_id'), '018 duplicate active participation guard');
+assertTrue(str_contains($m018, 'ended_at') && !str_contains($m018, 'DROP TABLE'), '018 keeps participation history additive');
+assertTrue(str_contains($m018, 'uq_station_tenant_id') && str_contains($m018, 'information_schema.STATISTICS'), '018 guarded station parent key');
 // 011: Plaetze additiv/idempotent, zusammengesetzte Tenant-FKs,
 // Ueberbuchungs-CHECK, Nummer 011 gegen Kollision mit offenen PRs.
 $m011 = file_get_contents(__DIR__ . '/../database/migrations/011_places.sql');

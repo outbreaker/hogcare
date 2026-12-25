@@ -143,6 +143,7 @@ Dateien anzufassen, gilt ab Welle 0 (freigegeben von outbreaker):
 | B Verlauf/Tagespflege | `src/features/history/` | `015` | `case-history.php`, `case-history-lib.php` (PR #95) |
 | C Labor/Proben | `src/features/lab/` | `016` | `lab.php`, `lab-lib.php` (PR #96) |
 | D Plattform/Demo/M0 | `src/features/admin/` | keine (`017` frei) | keine in PR #94; geplant `members.php`, `members-lib.php` (Offboarding) |
+| E Schichtkalender | `src/features/shifts/` | `018` | `shifts.php`, `shifts-lib.php` |
 
 Arbeitsdefaults (Demo e.V. als Beispielverein):
 

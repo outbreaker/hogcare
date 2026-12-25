@@ -35,12 +35,14 @@ const HOGCARE_PERMISSIONS = [
         'members.invite', 'roles.assign', 'export.run', 'samples.manage',
         'places.view_own', 'places.manage_own',
         'places.view_all', 'places.manage_all',
+        'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate',
     ],
     'stationspersonal' => [
         'dashboard.view', 'stations.view', 'cases.view_all', 'cases.assign',
         'cases.close', 'cases.create', 'finder.view', 'teams.view',
         'medication.order', 'tasks.assign',
         'samples.manage', 'places.view_own', 'places.manage_own',
+        'shifts.view', 'shifts.participate',
     ],
     'innenpaeppler' => [
         'dashboard.view', 'cases.view_assigned', 'care.document',
