@@ -7,6 +7,7 @@ require_once __DIR__ . '/lab-lib.php';
  * Labor/Proben (Issues #19, #30).
  * GET  ?tenantId=&limit=&cursor=  sichtbare Proben (finderfreies DTO,
  *       offene zuerst, stabiler Keyset-Cursor statt stillem Abschneiden)
+ * GET  ?tenantId=&sampleId=&label=1  minimales, serverseitig berechtigtes Etikett-DTO
  * POST {action:create, tenantId, caseId, targetKind, sampleType,
  *       collectedAt?, idempotencyKey}
  * POST {action:receive|finding|reject|cancel, tenantId, sampleId, ...}
@@ -57,6 +58,15 @@ $actor = [
 
 try {
     if ($method === 'GET') {
+        if (filter_input(INPUT_GET, 'label', FILTER_UNSAFE_RAW) === '1') {
+            $sampleId = filter_input(INPUT_GET, 'sampleId', FILTER_VALIDATE_INT);
+            if (!is_int($sampleId) || $sampleId < 1) {
+                hogcare_respond(['error' => 'Probe nicht gefunden.', 'code' => 'sample_not_found'], 404);
+            }
+            hogcare_respond([
+                'sample' => hogcare_lab_label_detail($db, $tenantId, $sampleId, $actor),
+            ]);
+        }
         $limit = filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT);
         $cursor = filter_input(INPUT_GET, 'cursor');
         if ($limit === false || ($cursor !== null && !is_string($cursor))) {

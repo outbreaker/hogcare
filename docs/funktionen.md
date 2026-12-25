@@ -173,7 +173,12 @@ beschrieben, dann umgesetzt.
   mit bis zu acht Exemplaren ausgeben. Name und Hinweise werden dafür
   temporär eingegeben und nicht gespeichert; der QR-Code enthält nur
   Fall- und Vereinsreferenz. Beim Öffnen prüft die Fallakte Login und
-  Fallrechte erneut serverseitig. Probenetikett folgt nach dem Laborweg.
+  Fallrechte erneut serverseitig. Das Probenetikett wird aus der
+  Laboransicht als Druckvorschau erzeugt und enthält Probenkennung,
+  Fallnummer, Probenart, vorhandene Entnahme-/Annahmezeit sowie Station
+  und Verein. Sein QR-Code enthält nur die Proben- und Vereinsreferenz;
+  Finder-, Kontakt- und Befunddaten werden nicht eingebettet und der
+  Zugriff wird beim Öffnen serverseitig erneut geprüft.
 - Vereinsbranding für alle Stationen; Admin richtet Verein, Stationen
   und Branding ein. Produktname HogCare, Titel durch Admin anpassbar,
   HogCare-Basis bleibt erkennbar. Logo darf verwendet werden; Upload und

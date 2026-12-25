@@ -163,6 +163,34 @@ assertLabError(fn() => hogcare_lab_create($db, 1, $personal, [
 // Labor-Sicht: nur Ziel Labor, DTO ohne Finder/Personen (strukturell).
 $laborList = hogcare_lab_list($db, 1, $labor, $now);
 assertTrue(count($laborList) === 1 && $laborList[0]['targetKind'] === 'labor', 'labor nur labor-proben');
+$label = hogcare_lab_label_detail($db, 1, $created['sample']['id'], $labor, $now);
+assertTrue($label['labelCode'] === '2026-DEMO-0001-KOT-01'
+    && $label['caseNumber'] === '2026-DEMO-0001'
+    && $label['sampleTypeLabel'] === 'Kot'
+    && $label['stationName'] === 'Demo-Station' && $label['tenantName'] === 'Demo e.V.',
+    'labor darf minimales etikett mit stations- und vereinsname lesen');
+$labelJson = json_encode($label);
+foreach (['Geheim', 'finder', 'finding', 'recommendation', 'rejection', 'contact'] as $needle) {
+    assertTrue(!str_contains($labelJson, $needle), "etikett dto ohne $needle");
+}
+assertTrue($label['collectedAt'] === '2026-12-24T08:30:00' && $label['receivedAt'] === null,
+    'etikett-datum optional und finderfrei');
+assertLabError(fn() => hogcare_lab_label_detail($db, 1, $stationProbe['id'], $labor, $now),
+    404, 'sample_not_found', 'labor etikett fuer stationsprobe 404');
+assertLabError(fn() => hogcare_lab_label_detail($db, 2, $created['sample']['id'], $fremd, $now),
+    404, 'sample_not_found', 'fremde probe etikett 404');
+assertLabError(fn() => hogcare_lab_label_detail($db, 1, $created['sample']['id'], $tierarzt, $now),
+    404, 'sample_not_found', 'unberechtigte probe etikett 404');
+$longLabelCode = str_repeat('P', 96);
+$stmt = $db->prepare('UPDATE case_samples SET label_code = ? WHERE tenant_id = 1 AND id = ?');
+$stmt->execute([$longLabelCode, $created['sample']['id']]);
+assertTrue(hogcare_lab_label_detail($db, 1, $created['sample']['id'], $labor, $now)['labelCode'] === $longLabelCode,
+    'lange probenkennung bleibt vollstaendig im etikett dto');
+$db->exec("UPDATE case_samples SET label_code = '2026-DEMO-0001-KOT-01' WHERE id = " . (int)$created['sample']['id']);
+$labEndpoint = (string)file_get_contents(__DIR__ . '/../public/api/lab.php');
+assertTrue(str_contains($labEndpoint, "filter_input(INPUT_GET, 'label', FILTER_UNSAFE_RAW) === '1'")
+    && str_contains($labEndpoint, 'hogcare_lab_label_detail($db, $tenantId, $sampleId, $actor)'),
+    'etikett endpoint uses authorized minimal dto');
 $dtoJson = json_encode($laborList[0]);
 foreach (['Geheim', 'finder', 'findLocation', 'Demo Personal', 'submittedBy'] as $needle) {
     assertTrue(!str_contains($dtoJson, $needle), "labor dto ohne $needle");
@@ -215,6 +243,8 @@ assertLabError(fn() => hogcare_lab_reject($db, 1, $labor, $probe2['id'], ['reaso
     422, 'reason_invalid', 'ablehnung ohne grund 422');
 $rejected = hogcare_lab_reject($db, 1, $labor, $probe2['id'], ['reason' => 'Probe ausgelaufen (fiktiv).'], $now);
 assertTrue($rejected['status'] === 'abgelehnt' && $rejected['labVisibleUntil'] === '2027-01-07T10:00:00', 'abgelehnt fenster');
+assertLabError(fn() => hogcare_lab_label_detail($db, 1, $probe2['id'], $labor, $now),
+    409, 'sample_label_unavailable', 'abgelehnte probe kein etikett');
 
 // Ziel Station: Annahme+Befund durch Personal, Labor sieht sie nie.
 hogcare_lab_receive($db, 1, $personal, $stationProbe['id'], $now);
@@ -232,6 +262,8 @@ assertLabError(fn() => hogcare_lab_cancel($db, 2, $fremd, $probe3['id'], $now),
     404, 'sample_not_found', 'cross-tenant storno 404');
 $cancelled = hogcare_lab_cancel($db, 1, $personal, $probe3['id'], $now);
 assertTrue($cancelled['status'] === 'storniert', 'storno personal');
+assertLabError(fn() => hogcare_lab_label_detail($db, 1, $probe3['id'], $personal, $now),
+    409, 'sample_label_unavailable', 'stornierte probe kein etikett');
 assertTrue(!in_array($probe3['id'], array_column(hogcare_lab_list($db, 1, $labor, $now), 'id'), true),
     'storniert fuer labor unsichtbar');
 

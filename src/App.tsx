@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import TeamsView from './TeamsView';
 import { LabView } from './features/lab/LabView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
@@ -89,6 +89,13 @@ function caseLinkFromUrl(): { tenantId: number; caseId: number } | null {
   const caseId = Number(fragment.get('case'));
   return Number.isSafeInteger(tenantId) && tenantId > 0
     && Number.isSafeInteger(caseId) && caseId > 0 ? { tenantId, caseId } : null;
+}
+function sampleLinkFromUrl(): { tenantId: number; sampleId: number } | null {
+  const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const tenantId = Number(fragment.get('tenant'));
+  const sampleId = Number(fragment.get('sample'));
+  return Number.isSafeInteger(tenantId) && tenantId > 0
+    && Number.isSafeInteger(sampleId) && sampleId > 0 ? { tenantId, sampleId } : null;
 }
 
 function contactFromApi(value: Partial<ContactPerson> | null | undefined): ContactPerson | null {
@@ -1089,6 +1096,8 @@ export default function App() {
   const [tenantId, setTenantId] = useState<number | null>(null);
   const [labelTarget, setLabelTarget] = useState(caseLinkFromUrl);
   const [labelLinkDenied, setLabelLinkDenied] = useState(false);
+  const [sampleLabelTarget, setSampleLabelTarget] = useState(sampleLinkFromUrl);
+  const [sampleLabelLinkDenied, setSampleLabelLinkDenied] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [inviteToken, setInviteToken] = useState(
     () => inviteTokenFromUrl() ?? storedInvite().token);
@@ -1105,6 +1114,7 @@ export default function App() {
   const [logoFailed, setLogoFailed] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
+  const clearSampleLabelTarget = useCallback(() => setSampleLabelTarget(null), []);
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -1196,9 +1206,23 @@ export default function App() {
   }, [user, labelTarget]);
 
   useEffect(() => {
+    if (!user || !sampleLabelTarget) return;
+    const targetTenant = user.tenants.find(tenant => tenant.id === sampleLabelTarget.tenantId);
+    setSampleLabelLinkDenied(!targetTenant || !can(targetTenant, 'samples.view_pending'));
+    if (targetTenant) setTenantId(targetTenant.id);
+    setView('labor');
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (!targetTenant || !can(targetTenant, 'samples.view_pending')) {
+      setSampleLabelTarget(null);
+    }
+  }, [user, sampleLabelTarget]);
+
+  useEffect(() => {
     const onHashChange = () => {
       setLabelLinkDenied(false);
       setLabelTarget(caseLinkFromUrl());
+      setSampleLabelLinkDenied(false);
+      setSampleLabelTarget(sampleLinkFromUrl());
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -1478,6 +1502,7 @@ export default function App() {
     || (item.view === 'teams' && tenant.teams.length > 0));
   const activeView = nav.some(item => item.view === view)
     || (view === 'faelle' && (labelTarget !== null || labelLinkDenied))
+    || (view === 'labor' && (sampleLabelTarget !== null || sampleLabelLinkDenied))
     ? view : 'uebersicht';
   const station = tenant.stations.find(s => s.isActive !== false) ?? tenant.stations[0];
 
@@ -1495,6 +1520,7 @@ export default function App() {
           aria-current={activeView === item.view ? 'page' : undefined}
           onClick={() => {
             setLabelTarget(null); setLabelLinkDenied(false); setView(item.view);
+            setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
           }}>
           <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
       </nav>
@@ -1511,6 +1537,7 @@ export default function App() {
           {user.tenants.length > 1 && <label className="tenant-select">Verein
             <select value={tenant.id} onChange={e => {
               setLabelTarget(null); setLabelLinkDenied(false);
+              setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
               setTenantId(Number(e.target.value)); setView('uebersicht');
             }}>
               {user.tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -1580,8 +1607,15 @@ export default function App() {
             && <section className="card empty"><h2>Fälle</h2>
             <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>)}
       </>}
-      {activeView === 'labor' && <LabView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
-        canManage={can(tenant, 'samples.manage')} canSubmit={can(tenant, 'samples.submit')} />}
+      {activeView === 'labor' && sampleLabelLinkDenied
+        ? <section className="card empty" role="alert">
+          <h2>Keine Berechtigung</h2>
+          <p>Sie dürfen diese Probe nicht öffnen.</p>
+        </section>
+        : activeView === 'labor' && <LabView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
+          canManage={can(tenant, 'samples.manage')} canSubmit={can(tenant, 'samples.submit')}
+          linkedSampleId={sampleLabelTarget?.tenantId === tenant.id ? sampleLabelTarget.sampleId : null}
+          onTargetOpened={clearSampleLabelTarget} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} />}

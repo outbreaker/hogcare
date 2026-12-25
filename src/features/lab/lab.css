@@ -1,0 +1,35 @@
+.lab-view{display:grid;gap:16px}
+.lab-label-section{display:grid;gap:14px;border-top:1px solid var(--sage);padding-top:18px}
+.lab-label-section>p{margin:0}
+.lab-label-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.lab-label-heading h2{margin:0}
+.lab-label-count{display:grid;gap:6px;max-width:220px}
+.lab-label-count select{width:100%}
+.lab-label-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:720px}
+.lab-print-label{aspect-ratio:1.5;border:1px solid #555;background:#fff;color:#111;padding:12px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0}
+.lab-print-details{display:grid;align-content:start;gap:4px;flex:1;min-width:0;font-size:.8rem;line-height:1.15}
+.lab-print-details strong{font-size:1.05rem;overflow-wrap:anywhere}
+.lab-print-details span{overflow-wrap:anywhere}
+.lab-label-qr,.lab-label-qr-placeholder{width:90px;height:90px;flex:none}
+.lab-label-qr-placeholder{display:grid;place-items:center;text-align:center;font-size:.75rem}
+@media(max-width:640px){
+  .lab-label-heading{align-items:flex-start;flex-direction:column}
+  .lab-label-preview{grid-template-columns:1fr}
+  .lab-print-label{min-height:145px}
+}
+@media print{
+  @page{size:A4;margin:8mm}
+  .shell:has(.lab-label-preview){display:block!important;min-height:0!important}
+  .shell:has(.lab-label-preview)>*{display:none!important}
+  .shell:has(.lab-label-preview)>.content{display:block!important;position:absolute;left:0;top:0;width:100%;max-width:none;margin:0;padding:0}
+  .shell:has(.lab-label-preview) .content>*{display:none!important}
+  .shell:has(.lab-label-preview) .content>.lab-print-root{display:block!important;margin:0;padding:0;border:0}
+  .lab-print-root>*{display:none!important}
+  .lab-print-root>.lab-label-section{display:grid!important;position:static;width:100%;border:0;padding:0}
+  .lab-label-section>*:not(.lab-label-preview){display:none!important}
+  .lab-label-preview{display:grid;grid-template-columns:repeat(2,94mm);gap:3mm;max-width:none}
+  .lab-print-label{width:94mm;min-height:62mm;height:auto;aspect-ratio:auto;padding:3mm;break-inside:avoid;border:1px solid #333}
+  .lab-print-details{font-size:7pt;line-height:1.05}
+  .lab-print-details strong{font-size:10pt}
+  .lab-label-qr,.lab-label-qr-placeholder{width:20mm;height:20mm}
+}

@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
+import { buildSampleQrUrl } from './sample-label-url.js';
+import './lab.css';
 
 /**
  * Labor/Proben (Issues #19, #30), Strang C.
@@ -54,6 +57,17 @@ type LabResponse = {
   sampleTypes: { key: string; label: string }[];
 };
 
+type SampleLabel = {
+  id: number;
+  labelCode: string;
+  caseNumber: string;
+  sampleTypeLabel: string;
+  collectedAt: string | null;
+  receivedAt: string | null;
+  stationName: string;
+  tenantName: string;
+};
+
 function newIdempotencyKey(): string {
   // Wie App.tsx: crypto.randomUUID fehlt in unsicheren Kontexten
   // (z. B. LAN-Test per HTTP); Fallback statt App-Absturz.
@@ -97,11 +111,13 @@ function formatDateTime(value: string | null): string {
   });
 }
 
-export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
+export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampleId, onTargetOpened }: {
   tenantId: number;
   csrfToken: string;
   canManage: boolean;
   canSubmit: boolean;
+  linkedSampleId: number | null;
+  onTargetOpened: () => void;
 }) {
   const canCreate = canManage || canSubmit;
   const [data, setData] = useState<LabResponse | null>(null);
@@ -123,6 +139,12 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
   const [rejectFor, setRejectFor] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [cancelFor, setCancelFor] = useState<number | null>(null);
+  const [labelFor, setLabelFor] = useState<number | null>(null);
+  const [label, setLabel] = useState<SampleLabel | null>(null);
+  const [labelQr, setLabelQr] = useState('');
+  const [labelQrError, setLabelQrError] = useState('');
+  const [labelError, setLabelError] = useState('');
+  const [labelCopies, setLabelCopies] = useState('1');
   // Idempotency-Key bleibt ueber einen fehlgeschlagenen Versuch hinweg
   // stabil (Retry = Replay statt Doppel-Probe); erst Erfolg oder eine
   // Aenderung der Anlage-Felder erzeugt einen neuen Key.
@@ -134,6 +156,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
   const savingTokenRef = useRef(0);
   const saveSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const labelSeqRef = useRef(0);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
   async function fetchPage(cursor: string | null): Promise<LabResponse> {
@@ -238,20 +261,73 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit }: {
     }
   }
 
+  async function showLabel(sampleId: number) {
+    const seq = ++labelSeqRef.current;
+    setLabelFor(sampleId);
+    setLabel(null);
+    setLabelQr('');
+    setLabelQrError('');
+    setLabelError('');
+    setLabelCopies('1');
+    try {
+      const params = new URLSearchParams({
+        tenantId: String(tenantId), sampleId: String(sampleId), label: '1',
+      });
+      const response = await fetch(`api/lab.php?${params.toString()}`);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'Probe nicht gefunden oder keine Berechtigung.');
+      if (seq === labelSeqRef.current) setLabel(body.sample as SampleLabel);
+    } catch (requestError) {
+      if (seq === labelSeqRef.current) {
+        setLabelError(requestError instanceof Error
+          ? requestError.message : 'Etikett konnte nicht geladen werden.');
+      }
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    setLabelQr('');
+    setLabelQrError('');
+    if (!label) return () => { cancelled = true; };
+    try {
+      const labelQrUrl = buildSampleQrUrl(label.id, tenantId, window.location.href);
+      QRCode.toDataURL(labelQrUrl, { errorCorrectionLevel: 'M', margin: 1, width: 240 })
+        .then(image => { if (!cancelled) setLabelQr(image); })
+        .catch(() => {
+          if (!cancelled) setLabelQrError('Der QR-Code konnte nicht erstellt werden.');
+        });
+    } catch {
+      setLabelQrError('Der QR-Code konnte nicht erstellt werden.');
+    }
+    return () => { cancelled = true; };
+  }, [label, tenantId]);
+
   useEffect(() => {
     const generation = ++generationRef.current;
     setData(null);
     setCases([]); setCaseId(''); setCaseSearch('');
     setTargetKind(canManage ? 'labor' : 'station');
     setFindingFor(null); setRejectFor(null); setCancelFor(null);
+    labelSeqRef.current += 1;
+    setLabelFor(null); setLabel(null); setLabelQr(''); setLabelQrError(''); setLabelError('');
     setFinding(''); setRecommendation(''); setRejectReason('');
     setError(''); setNotice(''); setSaving(false);
     savingTokenRef.current = 0;
     renewCreateKey();
     void load(generation);
     void loadCases(generation);
-    return () => { generationRef.current += 1; };
+    return () => {
+      generationRef.current += 1;
+      labelSeqRef.current += 1;
+    };
   }, [tenantId, canManage, canSubmit]);
+
+  useEffect(() => {
+    if (linkedSampleId === null) return;
+    void showLabel(linkedSampleId);
+    onTargetOpened();
+  }, [linkedSampleId, onTargetOpened]);
 
   async function post(payload: Record<string, unknown>, success: string): Promise<Record<string, any> | null> {
     if (savingTokenRef.current !== 0) return null;
@@ -319,7 +395,7 @@ if (generation !== generationRef.current) return null;
   if (loading && !data) return <section className="card"><p>Proben werden geladen …</p></section>;
 
   return (
-    <section>
+    <section className="lab-view lab-print-root">
       <h2>Labor und Proben</h2>
       <p className="muted">
         Ausstehende Proben mit Ziel Station oder Labor. Nach einem Befund bleibt die Probe
@@ -449,6 +525,11 @@ if (generation !== generationRef.current) return null;
                   Stornieren
                 </button>
               )}
+              {!['abgelehnt', 'storniert'].includes(sample.status) && (
+                <button type="button" className="ghost" onClick={() => void showLabel(sample.id)}>
+                  Etikett drucken
+                </button>
+              )}
             </div>
 
             {cancelFor === sample.id && (
@@ -509,6 +590,55 @@ if (generation !== generationRef.current) return null;
             Es gibt weitere (ältere) Proben; offene Proben stehen immer oben.
           </span>
         </p>
+      )}
+      {labelFor !== null && (
+        <section className="lab-label-section" aria-live="polite">
+          <div className="lab-label-heading">
+            <h2>Probenetikett – Druckvorschau</h2>
+            <button type="button" className="ghost"
+              onClick={() => {
+                labelSeqRef.current += 1;
+                setLabelFor(null); setLabel(null); setLabelQrError('');
+              }}>
+              Vorschau schließen
+            </button>
+          </div>
+          <p className="muted">
+            Das Etikett enthält nur Proben- und Fallangaben. Der QR-Code verweist auf die Probe;
+            Finder-, Kontakt- und Befunddaten werden nicht eingebettet.
+          </p>
+          {labelError && <p className="error" role="alert">{labelError}</p>}
+          {!label && !labelError && <p role="status">Etikett wird berechtigt geladen …</p>}
+          {label && <>
+            <label className="lab-label-count">Anzahl Etiketten
+              <select value={labelCopies} onChange={event => setLabelCopies(event.target.value)}>
+                {Array.from({ length: 8 }, (_, index) => String(index + 1))
+                  .map(count => <option key={count} value={count}>{count}</option>)}
+              </select>
+            </label>
+            <div className="lab-label-preview" aria-label="Druckvorschau Probenetikett">
+              {Array.from({ length: Number(labelCopies) }, (_, index) => (
+                <article className="lab-print-label" key={index}>
+                  <div className="lab-print-details">
+                    <strong>{label.labelCode}</strong>
+                    <span>{label.caseNumber}</span>
+                    <span>{label.sampleTypeLabel}</span>
+                    <span>Station: {label.stationName}</span>
+                    <span>{label.tenantName}</span>
+                    {label.collectedAt && <span>Entnommen: {formatDateTime(label.collectedAt)}</span>}
+                    {label.receivedAt && <span>Angenommen: {formatDateTime(label.receivedAt)}</span>}
+                  </div>
+                  {labelQr
+                    ? <img className="lab-label-qr" src={labelQr} alt="QR-Code als Probenreferenz" />
+                    : <span className="lab-label-qr-placeholder" role={labelQrError ? 'alert' : 'status'}>
+                      {labelQrError || 'QR-Code wird erstellt …'}
+                    </span>}
+                </article>
+              ))}
+            </div>
+            <button type="button" disabled={!labelQr} onClick={() => window.print()}>Drucken</button>
+          </>}
+        </section>
       )}
     </section>
   );
