@@ -13,8 +13,15 @@ assertTrue(!hogcare_role_can('stationspersonal', 'stations.admin'), 'personal no
 assertTrue(hogcare_role_can('admin', 'stations.view'), 'admin stations.view');
 assertTrue(hogcare_role_can('stationsleitung', 'stations.view'), 'leitung stations.view read-only');
 assertTrue(hogcare_role_can('stationspersonal', 'stations.view'), 'personal stations.view read-only');
-assertTrue(!hogcare_role_can('stationsleitung', 'medication.order'), 'leitung no medication order');
+assertTrue(hogcare_role_can('stationsleitung', 'medication.order'), 'leitung medication');
+assertTrue(!hogcare_role_can('stationsleitung', 'tasks.assign'), 'leitung no tasks');
+assertTrue(hogcare_role_can('stationspersonal', 'tasks.assign'), 'personal tasks');
 assertTrue(hogcare_role_can('stationspersonal', 'medication.order'), 'personal medication');
+assertTrue(hogcare_role_can('tierarzt', 'medication.order'), 'tierarzt medication');
+foreach (['innenpaeppler', 'aussenpaeppler', 'labor'] as $role) {
+    assertTrue(!hogcare_role_can($role, 'medication.order'), "$role no medication order");
+    assertTrue(!hogcare_role_can($role, 'tasks.assign'), "$role no tasks");
+}
 assertTrue(hogcare_role_can('innenpaeppler', 'cases.view_assigned'), 'innen assigned');
 assertTrue(!hogcare_role_can('innenpaeppler', 'cases.view_all'), 'innen no all cases');
 assertTrue(!hogcare_role_can('aussenpaeppler', 'cases.assign'), 'aussen no assign');
@@ -60,6 +67,7 @@ $expectedGrants = [
     'stationsleitung' => ['dashboard.view','stations.view','stations.manage',
         'cases.view_all','cases.assign','cases.close','cases.create','finder.view',
         'teams.view','teams.manage','members.invite','members.manage','roles.assign','export.run','samples.manage',
+        'medication.order',
         'places.view_own','places.manage_own','places.view_all','places.manage_all',
         'shifts.view','shifts.manage','shifts.assign','shifts.participate'],
     'stationspersonal' => ['dashboard.view','stations.view','cases.view_all',

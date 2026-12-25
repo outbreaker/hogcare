@@ -33,6 +33,7 @@ const HOGCARE_PERMISSIONS = [
         'cases.assign', 'cases.close', 'cases.create', 'finder.view',
         'teams.view', 'teams.manage',
         'members.invite', 'members.manage', 'roles.assign', 'export.run', 'samples.manage',
+        'medication.order',
         'places.view_own', 'places.manage_own',
         'places.view_all', 'places.manage_all',
         'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate',

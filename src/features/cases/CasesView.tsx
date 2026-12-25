@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
 import { ClinicalSection } from './ClinicalCases';
+import { MedicationSection } from './MedicationSection';
 import './cases.css';
 
 type CaseSummary = {
@@ -30,7 +31,7 @@ type CaseDetail = {
   condition: string | null;
   notes: string | null;
   stationName: string | null;
-  assignment: { memberName: string | null; placeName: string | null;
+  assignment: { membershipId: number; memberName: string | null; placeName: string | null;
     phaseLabel: string } | null;
   isAssignedToMe: boolean;
 };
@@ -184,6 +185,10 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           caseId={detail.id} status={detail.status}
           isAssignedToMe={detail.isAssignedToMe} />
+        <MedicationSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          caseId={detail.id} roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+          status={detail.status} isAssignedToMe={detail.isAssignedToMe}
+          assignment={detail.assignment} />
         {detail.id === selectedId && renderHistory(detail.id, detail.status === 'abgeschlossen')}
         <h3>Boxenetikett</h3>
         <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Hinweise

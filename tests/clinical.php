@@ -56,7 +56,7 @@ assertClinical(str_contains($migration, 'CREATE TABLE IF NOT EXISTS case_clinica
 assertClinical(str_contains($migration, 'trg_case_clinical_no_update') && str_contains($migration, 'trg_case_clinical_no_delete'), 'append-only triggers exist');
 $runner = (string)file_get_contents(__DIR__ . '/../database/migrate.php');
 assertClinical(str_contains($runner, "'case_clinical_entries' => 'trg_case_clinical'"), 'runner restores clinical triggers after failed migration');
-assertClinical(str_contains($runner, 'case_clinical_entries may be mutable')
+assertClinical(str_contains($runner, 'case_clinical_entries and/or case_medication_records may be mutable')
     && str_contains($runner, 'CREATE TRIGGER trg_case_clinical_no_update BEFORE UPDATE ON case_clinical_entries')
     && str_contains($runner, 'CREATE TRIGGER trg_case_clinical_no_delete BEFORE DELETE ON case_clinical_entries'),
     'fail-closed remediation names clinical table and both triggers');
