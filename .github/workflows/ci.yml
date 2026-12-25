@@ -44,6 +44,7 @@ jobs:
           mysql -h127.0.0.1 -uroot -proot hogcare_demo < database/seed-demo.sql
           mysql -h127.0.0.1 -uroot -proot hogcare_demo < database/seed-demo.sql
           php tests/bootstrap-admin-integration.php
+          php tests/shifts-integration.php
           php -S 127.0.0.1:8080 -t public >/tmp/hogcare-php-server.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT

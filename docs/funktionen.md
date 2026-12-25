@@ -132,10 +132,27 @@ beschrieben, dann umgesetzt.
 
 ## Schichtkalender und Vertretung
 
-- Mehrere Personen je Schicht; Selbst-Eintrag wenn Platz frei oder
-  Zuteilung durch Stationspersonal/Stationsleitung.
-- Plätze je Tag konfiguriert die Stationsleitung. Vertretung und
-  kurzfristige Übernahme werden protokolliert.
+- Admin und Stationsleitung richten je Station und Tag Schichten mit
+  Bezeichnung, Start-/Endzeit (Berliner Ortszeit) und Kapazität ein.
+  Kapazität kann nicht unter die Zahl der aktiven Einträge sinken.
+  Neu angelegte oder geänderte Schichten dürfen nicht bereits beendet
+  sein; der Server prüft das gegen die Berliner Ortszeit.
+- Aktive Stationsleitung und aktives Stationspersonal können sich in eine
+  aktive, noch nicht beendete Schicht mit freien Plätzen selbst ein- und austragen.
+  Admin und Stationsleitung dürfen berechtigte Personen zuteilen, entfernen
+  und Vertretungen eintragen. Andere Rollen benötigen zusätzlich eine
+  Stationsrolle.
+- Doppelte Einträge und Überbelegung werden auch bei parallelen Anfragen
+  verhindert. Beendete oder deaktivierte Schichten lassen keine Änderungen
+  an Teilnahmen zu; laufende Schichten bleiben für Vertretungen offen.
+- Schichtänderungen, Einträge, Abmeldungen, Zuteilungen, Entfernungen und
+  Vertretungen werden mit Autor und Zeitpunkt im Audit-Log protokolliert.
+  Beendete Teilnahmen bleiben als Historie erhalten; optionale Gründe sind
+  vordefinierte Kategorien.
+- Der Schichtplan ist als Tagesliste mobil nutzbar und zeigt Schichten ab
+  14 Tage zurück plus alle künftigen Slots. Rollen und aktive
+  Mitgliedschaften werden serverseitig geprüft; fremde Vereine und Stationen
+  bleiben verborgen.
 
 ## Geräte, Etiketten, Branding
 

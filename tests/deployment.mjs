@@ -376,13 +376,14 @@ test('preview forwards optional bootstrap secrets to the reusable workflow', () 
   assert.match(previewWorkflow, /^    environment: dev$/m);
 });
 
-test('CI runs bootstrap integration against the migrated and seeded MySQL service', () => {
+test('CI runs database integrations against the migrated and seeded MySQL service', () => {
   const migration = workflow.match(/^      - name: Migrate demo database twice\n([\s\S]*?)(?=^  build-pr:)/m)?.[1];
   assert.ok(migration, 'Missing CI migration step');
   assert.match(migration, /DB_HOST: 127\.0\.0\.1/);
   assert.match(migration, /DB_DATABASE: hogcare_demo/);
   assert.ok(migration.indexOf('database/seed-demo.sql') < migration.indexOf('php tests/bootstrap-admin-integration.php'));
   assert.ok(migration.includes('php tests/bootstrap-admin-integration.php'));
+  assert.ok(migration.includes('php tests/shifts-integration.php'));
 });
 
 test('main deployment remains available in prod behind its toggle and preserves remote files', () => {
@@ -669,7 +670,7 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
     writeFileSync(join(artifact, 'assets/app.css'), 'css');
     writeFileSync(join(artifact, 'api/health.php'), 'health');
     writeFileSync(join(artifact, 'api/bootstrap.php'), 'bootstrap');
-    for (const file of ['auth-lib.php','permissions-lib.php','login.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php','teams.php','teams-lib.php','stations.php','stations-lib.php','cases.php','cases-lib.php','places.php','places-lib.php','case-assignments.php','case-assignments-lib.php','case-history.php','case-history-lib.php','lab.php','lab-lib.php','members.php','members-lib.php']) writeFileSync(join(artifact, 'api', file), 'auth');
+    for (const file of ['auth-lib.php','permissions-lib.php','login.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php','teams.php','teams-lib.php','stations.php','stations-lib.php','cases.php','cases-lib.php','places.php','places-lib.php','case-assignments.php','case-assignments-lib.php','case-history.php','case-history-lib.php','lab.php','lab-lib.php','members.php','members-lib.php','shifts.php','shifts-lib.php']) writeFileSync(join(artifact, 'api', file), 'auth');
     const check = () => spawnSync('bash', [join(process.cwd(), artifactGuard), artifact], {
       encoding: 'utf8',
     });
@@ -886,7 +887,7 @@ esac
 test('production remote-file check rejects legacy public files and permits only app paths', () => {
   for (const [entries, expectedStatus] of [
     ['', 0],
-    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\napi/stations.php\napi/stations-lib.php\napi/cases.php\napi/cases-lib.php\napi/places.php\napi/places-lib.php\napi/case-assignments.php\napi/case-assignments-lib.php\napi/case-history.php\napi/case-history-lib.php\napi/lab.php\napi/lab-lib.php\napi/members.php\napi/members-lib.php\nassets/app.js\nassets/app.css\n', 0],
+    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\napi/stations.php\napi/stations-lib.php\napi/cases.php\napi/cases-lib.php\napi/places.php\napi/places-lib.php\napi/case-assignments.php\napi/case-assignments-lib.php\napi/case-history.php\napi/case-history-lib.php\napi/lab.php\napi/lab-lib.php\napi/members.php\napi/members-lib.php\napi/shifts.php\napi/shifts-lib.php\nassets/app.js\nassets/app.css\n', 0],
     ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],
     ['api/legacy.php\n', 1],
     ['api/lab-samples.php\n', 1],

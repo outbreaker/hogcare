@@ -1,0 +1,41 @@
+.shifts-page{display:grid;gap:18px}
+.shifts-page>.card{margin:0}
+.shifts-page .card h2{margin-top:0}
+.shifts-form{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:16px}
+.shifts-wide{grid-column:1/-1}
+.shifts-form-actions,.shifts-actions{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.shifts-form-actions button,.shifts-actions button{min-height:44px}
+.shifts-day>h2{font-size:1.15rem;margin:16px 0 10px;text-transform:capitalize}
+.shifts-list{display:grid;gap:12px}
+.shifts-card{margin:0;min-width:0}
+.shifts-card-heading{display:flex;align-items:start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.shifts-card-heading h3{margin:0;font-size:1.2rem}
+.shifts-card-heading p{margin:5px 0;color:#465846}
+.shifts-card h4{font-size:.95rem;margin:18px 0 8px}
+.shifts-people{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.shifts-people li{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--sage);padding:6px 0;overflow-wrap:anywhere}
+.shifts-small-action{padding:5px 10px;font-size:.85rem}
+.shifts-actions{margin-top:14px}
+.shifts-inline-label{display:flex;align-items:center;flex-direction:row;gap:8px;flex-wrap:wrap}
+.shifts-inline-label select{min-width:180px}
+.shifts-substitute{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:10px}
+.shifts-manage-actions{border-top:1px solid var(--sage);padding-top:12px}
+.shifts-full{background:#f3e2e2}
+.shifts-state,.shifts-empty{color:#5b665b}
+.shifts-notice{margin:0}
+.shifts-dialog-backdrop{position:fixed;inset:0;z-index:40;background:rgba(25,35,25,.55);display:grid;place-items:center;padding:16px}
+.shifts-dialog{width:min(440px,100%);background:#fff;border:1px solid var(--sage);border-radius:16px;padding:22px;box-shadow:0 18px 54px rgba(0,0,0,.25)}
+.shifts-dialog h2{margin-top:0}
+.shifts-dialog .shifts-actions{justify-content:flex-end}
+@media(max-width:640px){
+  .shifts-form{grid-template-columns:1fr}
+  .shifts-wide{grid-column:auto}
+  .shifts-form-actions{display:grid}
+  .shifts-form-actions button{width:100%}
+  .shifts-card-heading{display:grid}
+  .shifts-inline-label{align-items:stretch;flex-direction:column;width:100%}
+  .shifts-inline-label select{width:100%;min-width:0}
+  .shifts-substitute>.ghost,.shifts-actions>button{flex:1 1 100%;width:100%}
+  .shifts-people li{align-items:flex-start}
+  .bottom-nav .shift-nav-item{font-size:clamp(.42rem,1.9vw,.6rem);white-space:normal;line-height:1.1}
+}
