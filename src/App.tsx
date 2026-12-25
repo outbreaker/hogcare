@@ -58,7 +58,7 @@ type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
 type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'verwaltung';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
-  { view: 'tagesliste', label: 'Tagesliste', icon: '☑' },
+  { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'cases.view_assigned' },
   { view: 'faelle', label: 'Fälle', icon: '🦔', permission: 'cases.view_assigned' },
   { view: 'labor', label: 'Labor', icon: '🧪', permission: 'samples.view_pending' },
   { view: 'plaetze', label: 'Plätze', icon: '▦', permission: 'places.view_own' },
@@ -1502,7 +1502,6 @@ export default function App() {
   const tenant = user.tenants.find(t => t.id === tenantId) ?? user.tenants[0];
   // Eigene Teams sehen auch Rollen ohne teams.view_own (z. B. Labor als Teammitglied).
   const nav = NAV.filter(item => can(tenant, item.permission)
-    || (item.view === 'tagesliste' && (can(tenant, 'care.document') || can(tenant, 'cases.view_all')))
     || (item.view === 'teams' && tenant.teams.length > 0));
   const activeView = nav.some(item => item.view === view)
     || (view === 'faelle' && (labelTarget !== null || labelLinkDenied))

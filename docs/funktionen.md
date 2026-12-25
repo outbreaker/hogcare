@@ -93,9 +93,10 @@ beschrieben, dann umgesetzt.
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
 - Fütterungspläne durch Stationspersonal, Standardpläne und individuelle
   Pläne möglich.
-- Tagesliste rollenabhängig aus Templates; eigene Aufgaben möglich;
-  Beispiele Füttern, Wiegen, Säubern. Aufgabenliste beim Öffnen reicht
-  zunächst, Erinnerungen später.
+- Die Tagesliste zeigt derzeit heutige Medikationsfälligkeiten aus der
+  Medikations-API für Fälle, die die angemeldete Rolle sehen darf. Weitere
+  Aufgaben und rollenabhängige Templates sind nicht Teil dieser Umsetzung.
+  Erinnerungen bleiben später.
 
 ## Medikation und Behandlung
 
@@ -120,7 +121,9 @@ beschrieben, dann umgesetzt.
   ist ein Grund erforderlich. Eine Warnung bei zeitlich nahen Gaben muss
   ausdrücklich bestätigt werden. Abgeschlossene Fälle sind nur lesbar.
   Fälligkeiten kommen aus der API und sind über einen Zeitraum auswählbar;
-  sie sind keine Aufgaben oder Tagesliste. Anzeige und Eingabe verwenden
+  die Tagesliste zeigt die Fälligkeiten des lokalen Kalendertags und berechnet
+  keine eigenen Termine. Dokumentation und Korrektur bleiben Ereignisse in
+  diesem append-only Verlauf. Anzeige und Eingabe verwenden
   Europe/Berlin mit Minutenpräzision; bei der Zeitumstellung doppelte
   Uhrzeiten erfordern die Auswahl von Sommer- oder Winterzeit, nicht
   existierende Uhrzeiten werden abgelehnt. Die Speicherung erfolgt in UTC.

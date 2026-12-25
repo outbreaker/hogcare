@@ -5,6 +5,8 @@ type Task = {
   caseId: number;
   caseNumber: string;
   stationName: string;
+  orderId: number;
+  versionId: number;
   dueAt: string;
   medication: { name: string; dosage: string; unit: string; application: string };
   event: { status: string; administeredAt: string } | null;
@@ -17,12 +19,18 @@ const statusLabels: Record<string, string> = {
   abgelehnt: 'Abgelehnt',
 };
 
-function displayTime(value: string) {
+export function displayTime(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? 'Ungültige Uhrzeit'
     : new Intl.DateTimeFormat('de-DE', {
       hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin', timeZoneName: 'short',
     }).format(date);
+}
+
+export function displayDosage(value: string) {
+  const dosage = Number(value);
+  return Number.isFinite(dosage)
+    ? new Intl.NumberFormat('de-DE', { maximumFractionDigits: 6 }).format(dosage) : value;
 }
 
 export function TaskList({ tenantId, onOpenCase }: {
@@ -40,7 +48,6 @@ export function TaskList({ tenantId, onOpenCase }: {
   useEffect(() => {
     const current = ++generation.current;
     let cancelled = false;
-    setLoading(true);
     setError('');
     fetch(`api/tasks.php?tenantId=${tenantId}`)
       .then(async response => {
@@ -64,7 +71,14 @@ export function TaskList({ tenantId, onOpenCase }: {
       .finally(() => {
         if (!cancelled && generation.current === current) setLoading(false);
       });
-    return () => { cancelled = true; };
+    const refresh = () => setAttempt(value => value + 1);
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
   }, [tenantId, attempt]);
 
   const currentTenant = loadedTenant === tenantId;
@@ -74,15 +88,15 @@ export function TaskList({ tenantId, onOpenCase }: {
       : error ? <div role="alert"><p className="error">{error}</p>
         <button type="button" onClick={() => setAttempt(value => value + 1)}>Erneut laden</button></div>
         : <>
-          <p className="tasks-date">{date ? new Date(`${date}T12:00:00`).toLocaleDateString('de-DE', {
+          <p className="tasks-date">{date ? new Intl.DateTimeFormat('de-DE', {
             weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin',
-          }) : 'Heute'}</p>
+          }).format(new Date(`${date}T12:00:00Z`)) : 'Heute'}</p>
           {tasks.length === 0 ? <p>Heute sind keine Medikationsfälligkeiten vorhanden.</p>
-            : <ul className="tasks-list">{tasks.map((task, index) => <li
-              key={`${task.caseId}:${task.dueAt}:${index}`}>
+            : <ul className="tasks-list">{tasks.map(task => <li
+              key={`${task.caseId}:${task.orderId}:${task.versionId}:${task.dueAt}`}>
               <div>
                 <strong>{task.medication.name}</strong>
-                <span>{task.medication.dosage} {task.medication.unit} · {task.medication.application}</span>
+                <span>{displayDosage(task.medication.dosage)} {task.medication.unit} · {task.medication.application}</span>
                 <span>{displayTime(task.dueAt)} · {task.caseNumber} · {task.stationName}</span>
                 {task.event && <span className="tasks-completed">
                   {statusLabels[task.event.status] ?? task.event.status} · dokumentiert um {displayTime(task.event.administeredAt)}
