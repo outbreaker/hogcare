@@ -92,6 +92,8 @@ $payload = hogcare_user_payload($db, $user);
 assertTrue($payload['tenants'][0]['roles'] === ['innenpaeppler'], 'rolle in payload');
 assertTrue($payload['tenants'][0]['teams'][0]['name'] === 'Demo-Team', 'team in payload');
 assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE event_type='invite.accepted'")->fetchColumn() === 1, 'audit invite.accepted');
+$accepted = array_values(array_filter(hogcare_list_invitations($db, 1, 1), fn(array $i): bool => $i['id'] === $invite2['id']))[0];
+assertTrue($accepted['status'] === 'accepted' && $accepted['acceptedAt'] !== null, 'liste zeigt annahme');
 expectInviteError(fn() => hogcare_accept_invitation($db, $invite2['token'], 'Nochmal', 'sicheres-passwort-2', null, $ip), 400, 'einmalig', 'invite_invalid');
 expectInviteError(fn() => hogcare_revoke_invitation($db, 1, 1, (int)$invite2['id']), 409, 'angenommen nicht widerrufbar');
 
@@ -114,6 +116,9 @@ expectInviteError(fn() => hogcare_accept_invitation($db, $otherInvite['token'], 
 
 // Widerruf und Ablauf.
 hogcare_revoke_invitation($db, 1, 1, (int)$otherInvite['id']);
+$revoked = array_values(array_filter(hogcare_list_invitations($db, 1, 1), fn(array $i): bool => $i['id'] === $otherInvite['id']))[0];
+assertTrue($revoked['status'] === 'revoked' && $revoked['revokedAt'] !== null, 'liste zeigt widerruf');
+assertTrue(strtotime($revoked['expiresAt'] . ' UTC') === strtotime($otherInvite['expiresAt']), 'widerruf veraendert ablaufdatum nicht');
 assertTrue(hogcare_invitation_preview($db, $otherInvite['token']) === null, 'widerrufen keine preview');
 expectInviteError(fn() => hogcare_accept_invitation($db, $otherInvite['token'], 'Frisch', 'sicheres-passwort-3', null, $ip), 400, 'widerrufen nicht annehmbar', 'invite_invalid');
 expectInviteError(fn() => hogcare_revoke_invitation($db, 1, 1, (int)$otherInvite['id']), 409, 'doppelter widerruf');

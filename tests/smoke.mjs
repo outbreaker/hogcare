@@ -40,6 +40,10 @@ assert.match(app,/storeInvite\('', false\)/);
 assert.match(app,/bitte kopieren Sie ihn jetzt und geben Sie ihn weiter\.<\/strong>\{' '\}/);
 assert.match(app,/data\.code === 'invite_invalid'/);
 assert.match(app,/Einladung abbrechen und zur Anmeldung/);
+assert.match(app,/invitation\.status === 'accepted' && invitation\.acceptedAt[\s\S]*angenommen am \$\{formatDate\(invitation\.acceptedAt\)\}/);
+assert.match(app,/invitation\.status === 'revoked' && invitation\.revokedAt[\s\S]*widerrufen am \$\{formatDate\(invitation\.revokedAt\)\}/);
+assert.match(app,/invitation\.status === 'expired'[\s\S]*abgelaufen am \$\{formatDate\(invitation\.expiresAt\)\}/);
+assert.match(app,/gültig bis \$\{formatDate\(invitation\.expiresAt\)\}/);
 // E-Mail-Abgleich normalisiert wie Backend (Bestand mit Grossschreibung).
 assert.match(app,/function normalizeEmail\(email: string\)/);
 assert.match(app,/sameEmail\(sessionEmail, invitePreview\.email\)/);
