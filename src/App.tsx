@@ -3,6 +3,7 @@ import TeamsView from './TeamsView';
 import { LabView } from './features/lab/LabView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
+import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -75,6 +76,14 @@ function inviteTokenFromUrl() {
   const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   return fragment.get('invite')
     || new URLSearchParams(window.location.search).get('invite');
+}
+
+function contactFromApi(value: Partial<ContactPerson> | null | undefined): ContactPerson | null {
+  if (!value) return null;
+  const blank = emptyContactPerson();
+  return Object.fromEntries(Object.keys(blank).map(key => [
+    key, value[key as keyof ContactPerson] ?? '',
+  ])) as ContactPerson;
 }
 
 // Einladungs-Token überlebt einen Reload (z. B. mobil versehentlich),
@@ -409,6 +418,13 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
   const [generalError, setGeneralError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [createdNumber, setCreatedNumber] = useState('');
+  const [createdCaseId, setCreatedCaseId] = useState<number | null>(null);
+  const [contact, setContact] = useState<ContactPerson | null>(null);
+  const [contactEditorOpen, setContactEditorOpen] = useState(false);
+  const [contactErrors, setContactErrors] = useState<Record<string, string>>({});
+  const [contactSaving, setContactSaving] = useState(false);
+  const [contactError, setContactError] = useState('');
+  const contactTriggerRef = useRef<HTMLButtonElement>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   const set = (key: keyof IntakeFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setFields(f => ({ ...f, [key]: e.target.value }));
@@ -423,6 +439,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
       tenantId: tenant.id, stationId, idempotencyKey,
       intakeAt: fields.intakeAt, finderName: fields.finderName, findLocation: fields.findLocation,
       finderContact: fields.finderContact || undefined, deliveredBy: fields.deliveredBy || undefined,
+      contact: contact || undefined,
       intakeReason: fields.intakeReason || undefined,
       weightGrams: fields.weightGrams === '' ? undefined : Number(fields.weightGrams),
       sex: fields.sex || undefined, ageClass: fields.ageClass || undefined,
@@ -446,16 +463,94 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
         }
       }
       if (!response.ok) {
-        if (data.fields) setErrors(Object.fromEntries(
-          Object.entries(data.fields).filter(([, v]) => typeof v === 'string')) as Record<string, string>);
+        if (data.fields) {
+          const fieldErrors = Object.fromEntries(
+            Object.entries(data.fields).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+          setErrors(fieldErrors);
+          const contactFieldErrors = Object.fromEntries(
+            Object.entries(fieldErrors)
+              .filter(([key]) => key.startsWith('contact.'))
+              .map(([key, message]) => [key.slice('contact.'.length), message]));
+          if (Object.keys(contactFieldErrors).length > 0) {
+            setContactErrors(contactFieldErrors);
+            setContactEditorOpen(true);
+          }
+        }
         throw new Error(data.error || 'Aufnahme fehlgeschlagen. Bitte erneut versuchen.');
       }
+      const caseId = Number(data.case?.id);
+      if (!Number.isSafeInteger(caseId) || caseId < 1) {
+        throw new Error('Der Fall wurde gespeichert, aber die Kontaktperson kann nicht geladen werden. Bitte laden Sie die Seite neu.');
+      }
       setCreatedNumber(data.case?.caseNumber ?? '');
+      setCreatedCaseId(caseId);
+      setContact(contactFromApi(data.case?.contactPerson));
     } catch (error) {
       setGeneralError(error instanceof Error ? error.message : 'Aufnahme fehlgeschlagen. Bitte erneut versuchen.');
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function persistContact(value: ContactPerson | null) {
+    if (createdCaseId === null) {
+      setContact(value);
+      return;
+    }
+    setContactSaving(true);
+    setContactError('');
+    const method = value === null ? 'DELETE' : 'PUT';
+    const url = method === 'DELETE'
+      ? `api/case-contacts.php?tenantId=${tenant.id}&caseId=${createdCaseId}` : 'api/case-contacts.php';
+    const request = (token: string) => fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+      ...(value === null ? {} : { body: JSON.stringify({
+        tenantId: tenant.id, caseId: createdCaseId, contact: value,
+      }) }),
+    });
+    try {
+      let response = await request(csrfToken);
+      let data = await response.json().catch(() => ({}));
+      if (response.status === 403 && data.code === 'csrf_invalid') {
+        const me = await fetch('api/me.php');
+        const fresh = me.ok ? await me.json().catch(() => null) as AuthResponse | null : null;
+        if (fresh?.csrfToken) {
+          onCsrfToken(fresh.csrfToken);
+          response = await request(fresh.csrfToken);
+          data = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) {
+        const error = new Error(data.error || 'Kontaktperson konnte nicht gespeichert werden.') as Error & {
+          fieldErrors?: Record<string, string>;
+        };
+        if (data.fields && typeof data.fields === 'object') {
+          const fieldErrors: Record<string, string> = {};
+          for (const [key, message] of Object.entries(data.fields)) {
+            if (key.startsWith('contact.') && typeof message === 'string') {
+              fieldErrors[key.slice('contact.'.length)] = message;
+            }
+          }
+          error.fieldErrors = fieldErrors;
+        }
+        throw error;
+      }
+      setContact(contactFromApi(data.contactPerson));
+    } finally {
+      setContactSaving(false);
+    }
+  }
+
+  function openContactEditor(event?: React.MouseEvent<HTMLButtonElement>) {
+    if (event) contactTriggerRef.current = event.currentTarget;
+    setContactErrors({});
+    setContactEditorOpen(true);
+  }
+
+  function closeContactEditor() {
+    setContactEditorOpen(false);
+    window.requestAnimationFrame(() => contactTriggerRef.current?.focus());
   }
 
   if (activeStations.length === 0) {
@@ -465,8 +560,15 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
   if (createdNumber) {
     return <section className="card" aria-live="polite"><h2>Fall aufgenommen</h2>
       <p>Fallnummer</p><p className="big case-number">{createdNumber}</p>
+      <ContactSummary contact={contact} busy={contactSaving} error={contactError}
+        onEdit={openContactEditor}
+        onRemove={() => { void persistContact(null).catch(error =>
+          setContactError(error instanceof Error ? error.message : 'Kontaktperson konnte nicht entfernt werden.')); }} />
+      <ContactEditor open={contactEditorOpen} initialValue={contact} externalErrors={contactErrors}
+        onCancel={closeContactEditor} onSave={persistContact} />
       <button type="button" onClick={() => {
-        setFields(emptyIntake()); setErrors({}); setGeneralError('');
+        setFields(emptyIntake()); setErrors({}); setGeneralError(''); setContact(null);
+        setCreatedCaseId(null); setContactEditorOpen(false); setContactError('');
         setCreatedNumber(''); setIdempotencyKey(newIdempotencyKey());
       }}>Weiteren Fall aufnehmen</button></section>;
   }
@@ -513,10 +615,47 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
       <label className="wide">Freitext
         <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
       </fieldset>
+      <section className="cases-contact-summary wide" aria-label="Kontaktperson">
+        <div><strong>{contact ? 'Kontaktperson vorgemerkt' : 'Keine Kontaktperson angegeben'}</strong>
+          {contact && <ContactDetails contact={contact} />}</div>
+        <div className="cases-contact-actions">
+          <button ref={contactTriggerRef} type="button" className="ghost" onClick={openContactEditor}>
+            {contact ? 'Bearbeiten' : 'Kontaktperson hinzufügen'}</button>
+          {contact && <button type="button" className="ghost" onClick={() => setContact(null)}>Entfernen</button>}
+        </div>
+      </section>
       {generalError && <p className="error wide" role="alert">{generalError}</p>}
       <button type="submit" disabled={submitting}>
         {submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'}</button>
-    </form></section>;
+    </form>
+    <ContactEditor open={contactEditorOpen} initialValue={contact} externalErrors={contactErrors}
+        onCancel={closeContactEditor} onSave={persistContact} />
+  </section>;
+}
+
+function ContactDetails({ contact }: { contact: ContactPerson }) {
+  return <ul className="cases-contact-details">
+    {[contact.name, contact.relationship, contact.street, [contact.postalCode, contact.city].filter(Boolean).join(' '),
+        contact.phone, contact.mobile, contact.email, contact.note].filter(Boolean).map((value, index) =>
+        <li key={`${index}-${value}`}>{value}</li>)}
+  </ul>;
+}
+
+function ContactSummary({ contact, busy, error, onEdit, onRemove }: {
+  contact: ContactPerson | null; busy: boolean; error: string;
+  onEdit: () => void; onRemove: () => void;
+}) {
+  return <section className="cases-contact-summary" aria-label="Kontaktperson">
+    <div><strong>Kontaktperson</strong>
+        {contact ? <ContactDetails contact={contact} /> : <p>Keine Kontaktperson gespeichert.</p>}
+    </div>
+    <div className="cases-contact-actions">
+        <button type="button" className="ghost" disabled={busy} onClick={onEdit}>
+          {contact ? 'Bearbeiten' : 'Hinzufügen'}</button>
+        {contact && <button type="button" className="ghost" disabled={busy} onClick={onRemove}>Entfernen</button>}
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+  </section>;
 }
 
 type ManagedStation = { id: number; slug: string; name: string; code: string; isActive: boolean };
