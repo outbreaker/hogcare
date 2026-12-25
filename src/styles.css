@@ -155,7 +155,7 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .sidebar{background:var(--dark)}
 .brand{padding:4px 4px 16px;border-bottom:1px solid rgba(255,255,255,.2)}
 .brand div,.content{min-width:0;overflow-wrap:anywhere}
-.nav-item.active{box-shadow:inset 4px 0 0 #fff}
+/* Aktiver Sidebar-Eintrag: Lime-Flaeche genuegt, keine weisse Inset-Kante (#109). */
 .content{max-width:1320px;padding:32px clamp(20px,4vw,48px)}
 .topbar{align-items:center;border-bottom:1px solid var(--sage);padding-bottom:24px}
 .topbar h1{line-height:1.15}
