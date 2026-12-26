@@ -24,17 +24,17 @@ function hogcare_retention_phone(?string $v): string {
 /** Starke Schluessel nur aus validierten, dedizierten Feldern.
  * finder_contact ist Freitext: nur eine vollstaendige E-Mail zaehlt,
  * Ziffernfolgen daraus sind kein Telefonnachweis (Copilot #120). */
-function hogcare_retention_keys(array $row): array {
+function hogcare_retention_keys(array $row, string $type = 'contact'): array {
     $keys = [];
     $finder = hogcare_retention_norm($row['finder_contact'] ?? null);
-    if (filter_var($finder, FILTER_VALIDATE_EMAIL)) { $keys[] = 'mail:' . $finder; }
+    if (filter_var($finder, FILTER_VALIDATE_EMAIL)) { $keys[] = $type . ':mail:' . $finder; }
     $email = hogcare_retention_norm($row['email'] ?? null);
-    if (filter_var($email, FILTER_VALIDATE_EMAIL)) { $keys[] = 'mail:' . $email; }
+    if (filter_var($email, FILTER_VALIDATE_EMAIL)) { $keys[] = $type . ':mail:' . $email; }
     foreach (['phone', 'mobile'] as $f) {
         $raw = trim((string)($row[$f] ?? ''));
         $digits = hogcare_retention_phone($raw);
         if (preg_match('/^\+?[0-9][0-9 ()\/-]*$/', $raw) && strlen($digits) >= 6 && strlen($digits) <= 15) {
-            $keys[] = 'tel:' . $digits;
+            $keys[] = $type . ':tel:' . $digits;
         }
     }
     return array_values(array_unique($keys));
@@ -46,7 +46,7 @@ function hogcare_retention_nodes(array $case): array {
     $finder = ['finder_name' => $case['finder_name'] ?? null, 'finder_contact' => $case['finder_contact'] ?? null,
         'find_location' => $case['find_location'] ?? null, 'delivered_by' => $case['delivered_by'] ?? null];
     if (array_filter($finder, static fn($v) => hogcare_retention_norm($v) !== '')) {
-        $nodes[] = ['case' => $case, 'keys' => hogcare_retention_keys(['finder_contact' => $finder['finder_contact']])];
+        $nodes[] = ['case' => $case, 'keys' => hogcare_retention_keys(['finder_contact' => $finder['finder_contact']], 'finder')];
     }
     $contact = [];
     foreach (['name','street','postal_code','city','phone','mobile','email','relationship','note'] as $f) { $contact[$f] = $case[$f] ?? null; }
