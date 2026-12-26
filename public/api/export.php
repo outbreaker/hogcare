@@ -20,17 +20,19 @@ try {
         }
     }
     $actor = hogcare_export_actor($db, (int)$session['user']['id'], $tenantId, $includeFinder);
-    $export = hogcare_export_cases_csv($db, $actor, [
+    hogcare_export_cases_csv($db, $actor, [
         'stationId' => $stationId,
         'from' => $_GET['from'] ?? null,
         'to' => $_GET['to'] ?? null,
         'includeFinder' => $includeFinder,
-    ]);
-    http_response_code(200);
-    header('Content-Type: text/csv; charset=utf-8');
-    header('Content-Disposition: attachment; filename="' . $export['filename'] . '"');
-    header('Cache-Control: no-store');
-    echo $export['csv'];
+    ], static function (string $csv): void {
+        // Läuft unter den Berechtigungssperren (siehe export-lib).
+        http_response_code(200);
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="hogcare-faelle.csv"');
+        header('Cache-Control: no-store');
+        echo $csv;
+    });
 } catch (HogcareExportException $e) {
     hogcare_respond(['error' => $e->getMessage()], $e->status);
 } catch (Throwable $e) {

@@ -46,7 +46,8 @@ $db->exec("INSERT INTO cases VALUES
   (2,1,10,'2026-01-01 00:00:00','2026-DEMO-1','=HYPERLINK(\"x\")',450,'männlich','juvenil','abgeschlossen','auswilderung','2026-02-01 10:00:00'),
   (3,1,10,'2026-01-31 23:59:59','2026-DEMO-2','Grund; mit \"Zitat\"',NULL,NULL,NULL,'aktiv',NULL,NULL),
   (4,1,10,'2026-02-01 00:00:00','2026-DEMO-3','Nach Zeitraum',500,NULL,NULL,'aktiv',NULL,NULL),
-  (5,2,20,'2026-01-15 12:00:00','2026-FREMD-1','Fremder Fall',600,NULL,NULL,'aktiv',NULL,NULL)");
+  (5,2,20,'2026-01-15 12:00:00','2026-FREMD-1','Fremder Fall',600,NULL,NULL,'aktiv',NULL,NULL),
+  (6,1,10,'2026-01-20 12:00:00','2026-DEMO-4','Demo',400,NULL,NULL,'abgeschlossen','tierarzt','2026-01-21 10:00:00')");
 $db->exec("INSERT INTO case_finder_details VALUES (1,2,'Demo Finder','Demo-Ort','demo@example.invalid','Demo Ueberbringer')");
 
 $leitung = hogcare_export_actor($db, 1, 1);
@@ -61,7 +62,7 @@ assertTrue(!str_contains($empty['csv'], 'Finder'), 'standard ohne finder-spalte'
 
 // Zeitraumfilter inklusiv/exklusiv + Injection + Quoting im echten Export.
 $jan = hogcare_export_cases_csv($db, $leitung, ['from' => '2026-01-01', 'to' => '2026-01-31']);
-assertTrue($jan['rowCount'] === 2, 'januar zwei faelle');
+assertTrue($jan['rowCount'] === 3, 'januar drei faelle');
 assertTrue(str_contains($jan['csv'], '2026-DEMO-1') && str_contains($jan['csv'], '2026-DEMO-2'), 'grenzfaelle enthalten');
 assertTrue(!str_contains($jan['csv'], '2025-DEMO-1') && !str_contains($jan['csv'], '2026-DEMO-3'), 'ausserhalb ausgeschlossen');
 assertTrue(!str_contains($jan['csv'], '2026-FREMD-1'), 'fremder verein nicht enthalten');
@@ -70,6 +71,7 @@ assertTrue(str_contains($jan['csv'], '"Grund; mit ""Zitat"""'), 'quoting im expo
 assertTrue(str_contains($jan['csv'], ';450;'), 'gewicht numerisch im export');
 assertTrue(str_contains($jan['csv'], '"01.01.2026 00:00"'), 'deutsches datum');
 assertTrue(str_contains($jan['csv'], '"Auswilderung"'), 'abschlussart deutsch');
+assertTrue(str_contains($jan['csv'], '"Übergabe an Tierarzt"'), 'tierarzt zentrale beschriftung');
 assertTrue(!str_contains($jan['csv'], 'Demo Finder'), 'standard ohne finder-pii');
 
 // Ungültiger Zeitraum / fremde Station.
@@ -92,7 +94,7 @@ $audit = $db->query("SELECT action, entity_type, entity_id, metadata FROM audit_
 assertTrue(count($audit) === 3, 'drei audit-eintraege');
 assertTrue($audit[2]['action'] === 'export.cases_csv' && $audit[2]['entity_type'] === 'tenant', 'audit aktion');
 $meta = json_decode($audit[2]['metadata'], true);
-assertTrue($meta === ['row_count' => 2, 'status' => 'with_finder'], 'audit metadaten allowlist');
+assertTrue($meta === ['row_count' => 3, 'status' => 'with_finder'], 'audit metadaten allowlist');
 assertTrue(!str_contains($audit[2]['metadata'], 'Demo'), 'audit ohne pii');
 assertTrue(json_decode($audit[0]['metadata'], true)['status'] === 'standard', 'audit standard');
 
@@ -114,6 +116,14 @@ assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events")->fetchColumn() =
 // Admin darf exportieren inkl. Finder.
 $admin = hogcare_export_actor($db, 4, 1, true);
 assertTrue($admin['canExport'] && $admin['canFinder'], 'admin rechte');
+
+// Auslieferung läuft unter Sperren (offene Transaktion im Callback).
+$delivered = null; $inTx = false;
+hogcare_export_cases_csv($db, $leitung, ['stationId' => 10, 'includeFinder' => true], static function (string $csv) use ($db, &$delivered, &$inTx): void {
+    $delivered = $csv; $inTx = $db->inTransaction();
+});
+assertTrue($inTx && is_string($delivered) && str_contains($delivered, 'Demo Finder'), 'auslieferung unter sperren');
+assertTrue(!$db->inTransaction(), 'transaktion nach auslieferung geschlossen');
 
 // Audit schlägt fehl -> kein Export (fail closed).
 $db->exec("DROP TABLE audit_events");

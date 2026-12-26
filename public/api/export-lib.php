@@ -90,7 +90,20 @@ function hogcare_export_datetime(mixed $value): string {
  * from/to (?string, Europe/Berlin-Daten, beide inklusiv, Filter auf die
  * lokale Aufnahme-Wandzeit `cases.intake_at`), includeFinder (bool).
  */
-function hogcare_export_cases_csv(PDO $db, array $actor, array $options = []): array {
+function hogcare_export_assert_fresh(PDO $db, array $actor, bool $includeFinder): void {
+    $fresh = hogcare_write_actor($db, (int)$actor['tenantId'], (int)$actor['membershipId'], (int)$actor['userId']);
+    $canExport = false;
+    $canFinder = false;
+    foreach (($fresh['roles'] ?? []) as $role) {
+        $canExport = $canExport || hogcare_role_can($role, 'export.run');
+        $canFinder = $canFinder || hogcare_role_can($role, 'finder.view');
+    }
+    if ($fresh === null || !$canExport || ($includeFinder && !$canFinder)) {
+        throw new HogcareExportException('Dafür fehlt die Berechtigung.', 403);
+    }
+}
+
+function hogcare_export_cases_csv(PDO $db, array $actor, array $options = [], ?callable $deliver = null): array {
     $tenantId = (int)($actor['tenantId'] ?? 0);
     $includeFinder = (bool)($options['includeFinder'] ?? false);
     if (empty($actor['canExport'])) { throw new HogcareExportException('Dafür fehlt die Berechtigung.', 403); }
@@ -148,7 +161,7 @@ function hogcare_export_cases_csv(PDO $db, array $actor, array $options = []): a
     $closureLabels = [
         'auswilderung' => 'Auswilderung', 'euthanasie' => 'Euthanasie',
         'rueckgabe_finder' => 'Rückgabe an Finder', 'tod' => 'Tod',
-        'tierarzt' => 'Tierarzt', 'verlegung' => 'Verlegung',
+        'tierarzt' => 'Übergabe an Tierarzt', 'verlegung' => 'Verlegung',
     ];
     $header = ['Fallnummer', 'Station', 'Aufnahme', 'Status', 'Abschlussart', 'Abschluss',
         'Aufnahmegrund', 'Gewicht (g)', 'Geschlecht', 'Altersklasse'];
@@ -183,16 +196,7 @@ function hogcare_export_cases_csv(PDO $db, array $actor, array $options = []): a
     // fehl, fliegt die Ausnahme und es gibt keinen Export.
     $db->beginTransaction();
     try {
-        $fresh = hogcare_write_actor($db, $tenantId, (int)$actor['membershipId'], (int)$actor['userId']);
-        $canExport = false;
-        $canFinder = false;
-        foreach (($fresh['roles'] ?? []) as $role) {
-            $canExport = $canExport || hogcare_role_can($role, 'export.run');
-            $canFinder = $canFinder || hogcare_role_can($role, 'finder.view');
-        }
-        if ($fresh === null || !$canExport || ($includeFinder && !$canFinder)) {
-            throw new HogcareExportException('Dafür fehlt die Berechtigung.', 403);
-        }
+        hogcare_export_assert_fresh($db, $actor, $includeFinder);
         $auditMetadata = [
             'row_count' => count($rows),
             'status' => $includeFinder ? 'with_finder' : 'standard',
@@ -203,6 +207,22 @@ function hogcare_export_cases_csv(PDO $db, array $actor, array $options = []): a
     } catch (Throwable $e) {
         if ($db->inTransaction()) { $db->rollBack(); }
         throw $e;
+    }
+
+    // Auslieferung unter erneuten Sperren: Rollenentzug/Offboarding
+    // serialisiert gegen dieselben Zeilen (write_actor-Sperren), kann
+    // also nicht zwischen Fresh-Check und Ausgabe durchrutschen.
+    // Audit ist bereits committet (fail closed vor Auslieferung).
+    if ($deliver !== null) {
+        $db->beginTransaction();
+        try {
+            hogcare_export_assert_fresh($db, $actor, $includeFinder);
+            $deliver($csv);
+            $db->commit();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) { $db->rollBack(); }
+            throw $e;
+        }
     }
 
     return ['csv' => $csv, 'rowCount' => count($rows), 'filename' => 'hogcare-faelle.csv'];
