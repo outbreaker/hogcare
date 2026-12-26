@@ -38,7 +38,22 @@ export type LabSample = {
   canFinding: boolean;
   canReject: boolean;
   canCancel: boolean;
+  visibilityReasons: ('station' | 'labor' | 'eigene_einreichung')[];
 };
+
+const VISIBILITY_LABELS: Record<string, string> = {
+  station: 'Station (alle Proben des Vereins)',
+  labor: 'Labor (ausstehende Probe oder 14-Tage-Lesefenster)',
+  eigene_einreichung: 'eigene Einreichung zum zugewiesenen Fall',
+};
+
+/** Erklaert Zusatzrollen-Kontext, ohne Finder-Daten oder neue Rechte. */
+export function visibilityHint(sample: Pick<LabSample, 'visibilityReasons'>): string {
+  const labels = (sample.visibilityReasons ?? [])
+    .map(reason => VISIBILITY_LABELS[reason])
+    .filter(Boolean);
+  return labels.length ? `Sichtbar als: ${labels.join(' · ')}` : '';
+}
 
 type CaseOption = {
   id: number;
@@ -499,6 +514,7 @@ if (generation !== generationRef.current) return null;
             {sample.labVisibleUntil && (
               <p className="muted">Für das Labor lesbar bis {formatDateTime(sample.labVisibleUntil)}.</p>
             )}
+            {visibilityHint(sample) && <p className="muted">{visibilityHint(sample)}</p>}
 
             <div className="place-actions">
               {sample.canReceive && (

@@ -198,6 +198,29 @@ $dtoJson = json_encode($laborList[0]);
 foreach (['Geheim', 'finder', 'findLocation', 'Demo Personal', 'submittedBy'] as $needle) {
     assertTrue(!str_contains($dtoJson, $needle), "labor dto ohne $needle");
 }
+// DTO-Feld-Snapshot (#19): exakte finderfreie Feldliste einfrieren.
+// Neue Felder nur mit Datenschutz-Review; Reihenfolge ist Teil des
+// Snapshots, damit Erweiterungen bewusst auffallen.
+$dtoFields = ['id', 'labelCode', 'caseId', 'caseNumber', 'stationId', 'sex', 'ageClass',
+    'targetKind', 'targetLabel', 'sampleType', 'sampleTypeLabel', 'status', 'statusLabel',
+    'collectedAt', 'createdAt', 'receivedAt', 'findingAt', 'finding', 'recommendation',
+    'rejectedAt', 'rejectionReason', 'labVisibleUntil',
+    'canReceive', 'canFinding', 'canReject', 'canCancel', 'visibilityReasons'];
+assertTrue(array_keys($laborList[0]) === $dtoFields, 'dto snapshot labor');
+assertTrue(array_keys(hogcare_lab_list($db, 1, $personal, $now)[0]) === $dtoFields, 'dto snapshot personal');
+assertTrue(array_keys(hogcare_lab_list($db, 1, $innen, $now)[0]) === $dtoFields, 'dto snapshot paeppler');
+assertTrue(array_keys($label) === ['id', 'labelCode', 'caseNumber', 'sampleTypeLabel',
+    'collectedAt', 'receivedAt', 'stationName', 'tenantName'], 'etikett dto snapshot');
+// Sichtbarkeits-Gruende je Rolle/Zusatzrolle (nur Codes, finderfrei).
+assertTrue($laborList[0]['visibilityReasons'] === ['labor'], 'grund labor');
+$personalById = array_column(hogcare_lab_list($db, 1, $personal, $now), null, 'id');
+assertTrue($personalById[$created['sample']['id']]['visibilityReasons'] === ['station'], 'grund station');
+$unionById = array_column(hogcare_lab_list($db, 1, $laborPersonal, $now), null, 'id');
+assertTrue($unionById[$created['sample']['id']]['visibilityReasons'] === ['station', 'labor'], 'grund union station+labor');
+assertTrue($unionById[$stationProbe['id']]['visibilityReasons'] === ['station'], 'grund union stationsprobe nur station');
+$innenById = array_column(hogcare_lab_list($db, 1, $innen, $now), null, 'id');
+assertTrue($innenById[$innenProbe['id']]['visibilityReasons'] === ['eigene_einreichung'], 'grund eigene einreichung');
+
 assertTrue(count(hogcare_lab_list($db, 1, $personal, $now)) === 3, 'personal alle proben');
 assertTrue(count(hogcare_lab_list($db, 1, $laborPersonal, $now)) === 3, 'union labor+personal alle');
 assertTrue(count(hogcare_lab_list($db, 1, $innen, $now)) === 1, 'innen nur eigene probe');
@@ -206,6 +229,7 @@ assertTrue(count(hogcare_lab_list($db, 1, $innen, $now)) === 1, 'innen nur eigen
 $dualList = hogcare_lab_list($db, 1, $laborInnen, $now);
 assertTrue(count($dualList) === 1 && $dualList[0]['targetKind'] === 'labor' && $dualList[0]['canReceive'],
     'labor+paeppler unzugewiesen labor-queue');
+assertTrue($dualList[0]['visibilityReasons'] === ['labor'], 'grund labor+paeppler labor-queue');
 assertLabError(fn() => hogcare_lab_list($db, 1, $tierarzt, $now), 403, 'samples_forbidden', 'tierarzt keine proben');
 assertTrue(hogcare_lab_list($db, 2, $fremd, $now) === [], 'fremder verein leer');
 
@@ -232,8 +256,18 @@ assertLabError(fn() => hogcare_lab_finding($db, 1, $labor, $sampleId, ['finding'
     409, 'sample_status_conflict', 'befund nicht ueberschreibbar');
 assertLabError(fn() => hogcare_lab_cancel($db, 1, $personal, $sampleId, $now),
     409, 'sample_status_conflict', 'befundet kein storno');
-assertTrue(count(hogcare_lab_list($db, 1, $labor, '2027-01-07 11:59:59')) === 1, 'labor liest im fenster');
-assertTrue(hogcare_lab_list($db, 1, $labor, '2027-01-07 12:00:00') === [], 'labor fenster ende exklusiv');
+// 14-Tage-Grenze exakt (Befund 2026-12-24 12:00 Berlin-Wandzeit,
+// visible_until 2027-01-07 12:00:00): kurz vor sichtbar, exakt an
+// der Grenze und danach unsichtbar/404 (Fensterende exklusiv).
+assertTrue(count(hogcare_lab_list($db, 1, $labor, '2027-01-07 11:59:59')) === 1, 'befund kurz vor grenze sichtbar');
+assertTrue(hogcare_lab_label_detail($db, 1, $sampleId, $labor, '2027-01-07 11:59:59')['id'] === $sampleId,
+    'befund detail kurz vor grenze');
+assertTrue(hogcare_lab_list($db, 1, $labor, '2027-01-07 12:00:00') === [], 'befund exakt an grenze unsichtbar');
+assertLabError(fn() => hogcare_lab_label_detail($db, 1, $sampleId, $labor, '2027-01-07 12:00:00'),
+    404, 'sample_not_found', 'befund detail exakt an grenze 404');
+assertTrue(hogcare_lab_list($db, 1, $labor, '2027-01-07 12:00:01') === [], 'befund nach grenze unsichtbar');
+assertLabError(fn() => hogcare_lab_receive($db, 1, $labor, $sampleId, '2027-01-07 12:00:01'),
+    404, 'sample_not_found', 'befund transition nach grenze 404');
 assertTrue(hogcare_lab_list($db, 1, $labor, '2027-01-08 12:00:00') === [], 'labor nach 14 tagen kein zugriff');
 assertTrue(count(hogcare_lab_list($db, 1, $personal, '2027-01-08 12:00:00')) === 3, 'personal sieht weiter alles');
 
@@ -248,6 +282,17 @@ $rejected = hogcare_lab_reject($db, 1, $labor, $probe2['id'], ['reason' => 'Prob
 assertTrue($rejected['status'] === 'abgelehnt' && $rejected['labVisibleUntil'] === '2027-01-07T10:00:00', 'abgelehnt fenster');
 assertLabError(fn() => hogcare_lab_label_detail($db, 1, $probe2['id'], $labor, $now),
     409, 'sample_label_unavailable', 'abgelehnte probe kein etikett');
+// 14-Tage-Grenze exakt (Ablehnung 2026-12-24 10:00, visible_until
+// 2027-01-07 10:00:00): kurz vor sichtbar, an/nach Grenze weg.
+$laborIdsAt = fn(string $at): array => array_column(hogcare_lab_list($db, 1, $labor, $at), 'id');
+assertTrue(in_array($probe2['id'], $laborIdsAt('2027-01-07 09:59:59'), true), 'ablehnung kurz vor grenze sichtbar');
+assertTrue(!in_array($probe2['id'], $laborIdsAt('2027-01-07 10:00:00'), true), 'ablehnung exakt an grenze unsichtbar');
+assertTrue(!in_array($probe2['id'], $laborIdsAt('2027-01-07 10:00:01'), true), 'ablehnung nach grenze unsichtbar');
+assertLabError(fn() => hogcare_lab_receive($db, 1, $labor, $probe2['id'], '2027-01-07 10:00:01'),
+    404, 'sample_not_found', 'ablehnung transition nach grenze 404');
+// DST/Wandzeit: +14 Kalendertage ueber die Maerz-Umstellung bleibt
+// gleiche Uhrzeit (Europe/Berlin), keine 336-Stunden-Rechnung.
+assertTrue(hogcare_lab_visible_until('2027-03-20 10:00:00') === '2027-04-03 10:00:00', '14 tage dst wandzeit');
 
 // Ziel Station: Annahme+Befund durch Personal, Labor sieht sie nie.
 hogcare_lab_receive($db, 1, $personal, $stationProbe['id'], $now);

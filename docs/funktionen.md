@@ -175,6 +175,11 @@ beschrieben, dann umgesetzt.
 - Labor trägt Probenannahme, Urin-/Kot-/Haut-/Blutbefunde, Parasiten,
   Fotos, PDFs und Empfehlungen ein; Befunde können auch vom
   Stationspersonal kommen.
+- Labor sieht nur Proben mit Ziel Labor (ausstehend, nach Befund/
+  Ablehnung noch 14 Tage lesend, danach unsichtbar) und nie Finder-
+  Personendaten; das DTO ist für alle Rollen finderfrei. Die Ansicht
+  zeigt je Probe den Sichtbarkeits-Grund (Station, Labor oder eigene
+  Einreichung), damit Zusatzrollen nachvollziehbar sind.
 - Aufgaben wie „erneute Kotprobe“ vergibt Stationspersonal; Päppler
   bestätigen Erledigung; nächster Schritt „Probe verschicken“ an
   Stationspersonal, danach Ergebnis durch Labor oder Stationspersonal.
