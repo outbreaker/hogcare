@@ -123,6 +123,7 @@ function hogcare_audit_sanitize_metadata(array $metadata, int $depth = 0): array
     // NULL nur unter *_count/*_id oder Allowlist-Schluesseln,
     // verschachtelt nur Rollenlisten aus Codes.
     $codeKeys = ['status', 'reason', 'role', 'source', 'channel', 'result', 'outcome', 'method', 'scope', 'kind', 'type'];
+    $numericKeys = ['retention_years', 'previous_retention_years'];
     $clean = [];
     foreach ($metadata as $key => $value) {
         if (count($clean) >= 20) { break; }
@@ -132,7 +133,7 @@ function hogcare_audit_sanitize_metadata(array $metadata, int $depth = 0): array
                 $clean[$key] = $value;
             }
         } elseif (is_bool($value) || is_int($value) || (is_float($value) && is_finite($value)) || $value === null) {
-            if (in_array($key, $codeKeys, true) || preg_match('/(^|_)(count|id)$/', $key)) {
+            if (in_array($key, $codeKeys, true) || in_array($key, $numericKeys, true) || preg_match('/(^|_)(count|id)$/', $key)) {
                 $clean[$key] = $value;
             }
         } elseif (is_array($value) && $depth === 0 && in_array($key, ['roles', 'previous_roles'], true)) {

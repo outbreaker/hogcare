@@ -18,9 +18,7 @@ while IFS= read -r entry || [[ -n "$entry" ]]; do
   esac
 
   case "$relative" in
-    index.html|hogcare-config.php|api/health.php|api/bootstrap.php|api/auth-lib.php|api/permissions-lib.php|api/login.php|api/logout.php|api/me.php|api/invitations.php|api/invitations-lib.php|api/invitation-accept.php|api/teams.php|api/teams-lib.php|api/stations.php|api/stations-lib.php|api/cases.php|api/cases-lib.php|api/places.php|api/places-lib.php|api/case-assignments.php|api/case-assignments-lib.php|api/case-contacts.php|api/case-contacts-lib.php|api/case-history.php|api/case-history-lib.php|api/case-clinical.php|api/case-clinical-lib.php|api/clinical-lists.php|api/clinical-lists-lib.php|api/lab.php|api/lab-lib.php|api/medication.php|api/medication-lib.php|api/tasks.php|api/tasks-lib.php|api/members.php|api/members-lib.php|api/shifts.php|api/shifts-lib.php) ;;
-    assets/*.js|assets/*.css)
-      [[ "$relative" != assets/*/* ]] || {
+    index.html|hogcare-config.php|api/health.php|api/bootstrap.php|api/auth-lib.php|api/permissions-lib.php|api/login.php|api/password-reset.php|api/logout.php|api/me.php|api/invitations.php|api/invitations-lib.php|api/invitation-accept.php|api/teams.php|api/teams-lib.php|api/stations.php|api/stations-lib.php|api/cases.php|api/cases-lib.php|api/places.php|api/places-lib.php|api/case-assignments.php|api/case-assignments-lib.php|api/case-contacts.php|api/case-contacts-lib.php|api/case-history.php|api/case-history-lib.php|api/case-clinical.php|api/case-clinical-lib.php|api/clinical-lists.php|api/clinical-lists-lib.php|api/lab.php|api/lab-lib.php|api/medication.php|api/medication-lib.php|api/tasks.php|api/tasks-lib.php|api/members.php|api/members-lib.php|api/retention.php|api/retention-lib.php|api/shifts.php|api/shifts-lib.php) ;;    assets/*.js|assets/*.css)      [[ "$relative" != assets/*/* ]] || {
         echo "Prod-Document-Root enthält nicht freigegebene Dateien; Deploy abgebrochen." >&2
         exit 1
       }
