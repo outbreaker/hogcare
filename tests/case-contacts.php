@@ -138,12 +138,15 @@ assertTrue($removed === null && (int)$db->query('SELECT COUNT(*) FROM case_conta
 assertTrue((int)$db->query('SELECT contact_payload_state FROM cases WHERE id=1')->fetchColumn() === 2,
     'contact removal clears fingerprint and keeps a non-PII replay tombstone');
 try {
-    hogcare_case_contact_save($db, 1, 2, ['stationspersonal'], 20, 2, $contact);
-    assertTrue(false, 'audit must be available before storing contact');
+    // Audit-Fehler simulieren: Kontakt darf ohne Audit nicht stehen
+    // bleiben (gleiche Transaktion, Rollback).
+    hogcare_case_contact_save($db, 1, 2, ['stationspersonal'], 20, 2, $contact, null,
+        static function (): void { throw new LogicException('contact_audit_unavailable'); });
+    assertTrue(false, 'audit must succeed before storing contact');
 } catch (LogicException $error) {
     assertTrue($error->getMessage() === 'contact_audit_unavailable'
         && (int)$db->query('SELECT COUNT(*) FROM case_contact_details WHERE case_id=2')->fetchColumn() === 0,
-        'missing audit rolls back contact');
+        'audit failure rolls back contact');
 }
 $auditRows = $db->query('SELECT action, metadata FROM audit_events ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
 assertTrue(array_column($auditRows, 'action') === [
