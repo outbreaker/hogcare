@@ -1146,6 +1146,7 @@ export default function App() {
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
   const userSettingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsHeadingRef = useRef<HTMLHeadingElement>(null);
   const clearSampleLabelTarget = useCallback(() => setSampleLabelTarget(null), []);
 
   useEffect(() => {
@@ -1166,6 +1167,12 @@ export default function App() {
       document.removeEventListener('keydown', close);
     };
   }, [userMenuOpen]);
+
+  useEffect(() => {
+    // Beim Wechsel aus dem Dialog auf die Einstellungsseite Fokus nicht auf
+    // dem unmountenden Button verlieren, sondern zur Ueberschrift bewegen.
+    if (view === 'einstellungen') settingsHeadingRef.current?.focus();
+  }, [view]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1803,7 +1810,7 @@ export default function App() {
       </header>
       {authError && <p className="error" role="alert">{authError}</p>}
       {activeView === 'einstellungen' && <section className="card user-settings">
-        <h2>Meine Einstellungen</h2>
+        <h2 ref={settingsHeadingRef} tabIndex={-1}>Meine Einstellungen</h2>
         <p>{user.displayName} · {user.email}</p>
         <p>{tenant.name} · {tenant.roleLabels.join(', ') || 'Mitglied'}</p>
         <MobileNavOrderEditor items={mobileNav}

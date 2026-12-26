@@ -20,6 +20,9 @@ assert.doesNotMatch(app,/user-dropdown[\s\S]{0,600}<MobileNavOrderEditor/);
 // Dialog-Fokus: beim Oeffnen in den Dialog, Escape zurueck zum Ausloeser.
 assert.match(app,/userSettingsButtonRef\.current\?\.focus\(\)/);
 assert.match(app,/ref=\{userSettingsButtonRef\}/);
+// Fokus nach Auswahl von „Einstellungen“ auf die Seitenueberschrift bewegen.
+assert.match(app,/settingsHeadingRef\.current\?\.focus\(\)/);
+assert.match(app,/<h2 ref=\{settingsHeadingRef\} tabIndex=\{-1\}>Meine Einstellungen<\/h2>/);
 // Logout idempotent: 401 = Sitzung bereits weg, kein UI-Fehler bis Reload.
 assert.match(app,/response\.ok \|\| response\.status === 401/);
 // Veraltetes CSRF-Token: frisches Token per me.php holen und einmal retryen.
