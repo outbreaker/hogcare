@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/permissions-lib.php';
 
 /**
@@ -171,6 +172,8 @@ function hogcare_teams_create(PDO $db, array $actor, mixed $name): int {
         $db->prepare('INSERT INTO teams (tenant_id, name, is_active) VALUES (?, ?, 1)')
             ->execute([$actor['tenantId'], $name]);
         $id = (int)$db->lastInsertId();
+        hogcare_audit_log($db, (int)$actor['tenantId'], (int)$actor['userId'],
+            'team.created', 'team', $id, ['team_id' => $id]);
         if ($ownTransaction) { $db->commit(); }
         return $id;
     } catch (Throwable $e) {
@@ -199,6 +202,8 @@ function hogcare_teams_rename(PDO $db, array $actor, int $teamId, mixed $name): 
         hogcare_teams_load($db, $actor, $teamId, true);
         $db->prepare('UPDATE teams SET name = ? WHERE id = ? AND tenant_id = ?')
             ->execute([$name, $teamId, $actor['tenantId']]);
+        hogcare_audit_log($db, (int)$actor['tenantId'], (int)$actor['userId'],
+            'team.renamed', 'team', $teamId, ['team_id' => $teamId]);
         if ($ownTransaction) { $db->commit(); }
     } catch (Throwable $e) {
         if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
@@ -227,6 +232,9 @@ function hogcare_teams_set_active(PDO $db, array $actor, int $teamId, bool $acti
         hogcare_teams_load($db, $actor, $teamId, true);
         $db->prepare('UPDATE teams SET is_active = ? WHERE id = ? AND tenant_id = ?')
             ->execute([$active ? 1 : 0, $teamId, $actor['tenantId']]);
+        hogcare_audit_log($db, (int)$actor['tenantId'], (int)$actor['userId'],
+            $active ? 'team.activated' : 'team.deactivated', 'team', $teamId,
+            ['team_id' => $teamId, 'status' => $active ? 'active' : 'inactive']);
         if ($ownTransaction) { $db->commit(); }
     } catch (Throwable $e) {
         if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
@@ -319,6 +327,16 @@ function hogcare_teams_member_change(PDO $db, array $actor, int $teamId, int $me
         } else {
             throw new HogcareTeamsException('Ungültige Aktion.', 422);
         }
+        // Nur IDs und Teamrolle (Code), keine Namen.
+        hogcare_audit_log($db, (int)$actor['tenantId'], (int)$actor['userId'],
+            match ($action) {
+                'add' => 'team.member_added',
+                'setRole' => 'team.member_role_changed',
+                default => 'team.member_removed',
+            },
+            'team', $teamId,
+            ['team_id' => $teamId, 'membership_id' => $membershipId,
+             'role' => $newRole ?? $currentRole]);
         if ($ownTransaction) { $db->commit(); }
     } catch (Throwable $e) {
         if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }

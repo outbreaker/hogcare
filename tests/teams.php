@@ -17,6 +17,7 @@ $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id IN
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, name TEXT, is_active INTEGER DEFAULT 1, UNIQUE (tenant_id, name))');
 $db->exec('CREATE TABLE team_members (tenant_id INTEGER, team_id INTEGER, membership_id INTEGER, team_role TEXT, PRIMARY KEY (team_id, membership_id))');
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
 // 1 Leitung, 2 Paeppler (wird Leiter), 3 Paeppler (Stellvertreter), 4 Paeppler, 5 fremder Verein, 6 inaktiv
 foreach ([1,2,3,4,5,6] as $i) {

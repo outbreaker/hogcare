@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/permissions-lib.php';
 
 /**
@@ -359,6 +360,14 @@ function hogcare_place_write_actor(PDO $db, int $tenantId, int $membershipId): b
     return $all;
 }
 
+/** Actor-User-ID zur Mitgliedschaft fuer das Audit-Log (nur ID). */
+function hogcare_place_actor_user_id(PDO $db, int $tenantId, int $membershipId): ?int {
+    $stmt = $db->prepare('SELECT user_id FROM tenant_memberships WHERE tenant_id = ? AND id = ?');
+    $stmt->execute([$tenantId, $membershipId]);
+    $userId = $stmt->fetchColumn();
+    return $userId === false ? null : (int)$userId;
+}
+
 function hogcare_place_create(
     PDO $db,
     int $tenantId,
@@ -407,6 +416,12 @@ function hogcare_place_create(
         ]);
         $placeId = (int)$db->lastInsertId();
         hogcare_place_write_purposes($db, $tenantId, $placeId, $values['purposes']);
+        // Nur IDs und Innen/Aussen-Code, kein Platzname/Notizen.
+        hogcare_audit_log($db, $tenantId,
+            hogcare_place_actor_user_id($db, $tenantId, $viewerMembershipId),
+            'place.created', 'place', $placeId,
+            ['place_id' => $placeId, 'station_id' => $values['stationId'],
+             'owner_membership_id' => $ownerMembershipId, 'kind' => $values['locationKind']]);
         $place = hogcare_place_get($db, $tenantId, $placeId, $viewerMembershipId, $canManageAll);
         if ($ownTransaction) { $db->commit(); }
         return $place;
@@ -502,6 +517,12 @@ function hogcare_place_update(
             $tenantId,
         ]);
         hogcare_place_write_purposes($db, $tenantId, $placeId, $values['purposes']);
+        hogcare_audit_log($db, $tenantId,
+            hogcare_place_actor_user_id($db, $tenantId, $viewerMembershipId),
+            'place.updated', 'place', $placeId,
+            ['place_id' => $placeId, 'station_id' => $values['stationId'],
+             'owner_membership_id' => $ownerMembershipId, 'kind' => $values['locationKind'],
+             'status' => $values['isActive'] ? 'active' : 'inactive']);
         $place = hogcare_place_get($db, $tenantId, $placeId, $viewerMembershipId, $canManageAll);
         if ($ownTransaction) { $db->commit(); }
         return $place;
@@ -536,6 +557,11 @@ function hogcare_place_deactivate(
             'UPDATE places SET is_active = 0, updated_at = CURRENT_TIMESTAMP
              WHERE id = ? AND tenant_id = ?'
         )->execute([$placeId, $tenantId]);
+        hogcare_audit_log($db, $tenantId,
+            hogcare_place_actor_user_id($db, $tenantId, $viewerMembershipId),
+            'place.deactivated', 'place', $placeId,
+            ['place_id' => $placeId, 'station_id' => (int)$existing['station_id'],
+             'status' => 'inactive']);
         $place = hogcare_place_get($db, $tenantId, $placeId, $viewerMembershipId, $canManageAll);
         if ($ownTransaction) { $db->commit(); }
         return $place;

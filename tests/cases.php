@@ -136,8 +136,9 @@ assertTrue((int)$db->query('SELECT contact_payload_state FROM cases WHERE id=' .
     'intake with contact stores fingerprint state');
 assertTrue(is_string($db->query('SELECT intake_payload_hash FROM case_contact_details WHERE case_id='
     . (int)$otherStation['case']['id'])->fetchColumn()), 'contact fingerprint stays in the contact PII table');
-assertTrue(count($contactAudit) === 1 && $contactAudit[0][3] === 'case.contact.created'
-    && !str_contains(json_encode($contactAudit), 'kontakt@example.invalid'), 'contact create audit omits PII');
+assertTrue(count($contactAudit) === 2 && $contactAudit[0][3] === 'case.created'
+    && $contactAudit[1][3] === 'case.contact.created'
+    && !str_contains(json_encode($contactAudit), 'kontakt@example.invalid'), 'case+contact create audit omits PII');
 assertTrue(hogcare_cases_create($db, 1, 1, 3, $otherStationPayload)['replayed'],
     'contact included in intake idempotency replay');
 try {
