@@ -3,6 +3,7 @@ import TeamsView from './TeamsView';
 import { LabView } from './features/lab/LabView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
 import MembersView from './features/admin/MembersView';
+import RetentionView from './features/admin/RetentionView';
 import CasesView from './features/cases/CasesView';
 import {
   loadClinicalLists, newClinicalKey, postJson,
@@ -1172,6 +1173,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!resetToken) return;
+    // Reset-Token sofort aus dem Fragment entfernen (Adressleiste/
+    // Browser-Historie); er lebt nur noch im React-State dieses Tabs.
+    window.history.replaceState(null, '',
+      window.location.pathname + window.location.search);
+  }, [resetToken]);
+
+  useEffect(() => {
     if (!inviteToken) return;
     // Token sofort aus der URL entfernen (Fragment bzw. Alt-Query,
     // Browser-Historie/Referer); er lebt nur noch im
@@ -1656,6 +1665,8 @@ export default function App() {
             viewerId={user.id} isAdmin={tenant.roles.includes('admin')} />}
         {can(tenant, 'members.invite') &&
           <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
+        {can(tenant, 'privacy.retention') &&
+          <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken} />}
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
           <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
         {tenant.roles.includes('admin')
