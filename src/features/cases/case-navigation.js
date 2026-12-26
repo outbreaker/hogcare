@@ -1,0 +1,66 @@
+// Navigation Fallliste/Tagesliste <-> Fallakte (Issue #130).
+// Reine Logik ohne DOM, damit sie in tests/case-navigation.mjs
+// direkt geprüft werden kann. Die Fallakte ist eine eigene Ansicht;
+// das Rückkehrziel (Fallliste oder Tagesliste) wird beim Öffnen
+// festgehalten und im Browser-History-State mitgeführt, damit
+// Browser-Zurück/Vorwärts dieselbe Ansicht wiederherstellt.
+
+export const CASE_RETURN_VIEWS = ['faelle', 'tagesliste'];
+
+export function caseReturnLabel(returnTo) {
+  return returnTo === 'tagesliste' ? 'Zurück zur Tagesliste' : 'Zurück zur Fallliste';
+}
+
+/** History-State validieren; alles andere ist kein Fallakten-State. */
+export function parseCaseHistoryState(state) {
+  const target = state && typeof state === 'object' ? state.hogcareCase : null;
+  if (!target || typeof target !== 'object') return null;
+  const { tenantId, caseId } = target;
+  if (!Number.isInteger(tenantId) || tenantId < 1) return null;
+  if (!Number.isInteger(caseId) || caseId < 1) return null;
+  if (!CASE_RETURN_VIEWS.includes(target.returnTo)) return null;
+  return { tenantId, caseId, returnTo: target.returnTo };
+}
+
+export function caseHistoryState(tenantId, caseId, returnTo) {
+  return { hogcareCase: { tenantId, caseId, returnTo } };
+}
+
+/**
+ * popstate auswerten: State mit Fall -> Akte öffnen (Vorwärts),
+ * State ohne Fall bei offener Akte -> zum Rückkehrziel schließen
+ * (Zurück), sonst nichts tun.
+ */
+export function resolveCasePopState(state, currentTarget, currentTenantId) {
+  const target = parseCaseHistoryState(state);
+  // State eines anderen Vereins (z. B. nach Vereinswechsel per
+  // Browser-Vorwärts erreicht) niemals öffnen: die Fall-ID gilt nur
+  // innerhalb ihres Vereins.
+  if (target && target.tenantId !== currentTenantId) return { action: 'none' };
+  if (target) return { action: 'open', target };
+  if (currentTarget) return { action: 'close', returnTo: currentTarget.returnTo };
+  return { action: 'none' };
+}
+
+/**
+ * Scroll-Wiederherstellung nach Rückkehr aus der Fallakte: erst
+ * scrollen, wenn das Dokument hoch genug für die Zielposition ist
+ * (Tagesliste lädt asynchron), höchstens ~3 s warten.
+ */
+export const SCROLL_RESTORE_TIMEOUT_MS = 3000;
+export function scrollRestoreStep({ savedY, documentHeight, viewportHeight, elapsedMs }) {
+  if (documentHeight - viewportHeight >= savedY - 2) return 'scroll';
+  return elapsedMs >= SCROLL_RESTORE_TIMEOUT_MS ? 'give-up' : 'wait';
+}
+
+/**
+ * Beim Wiederöffnen per Browser-Vorwärts (popstate) die aktuelle
+ * Scrollposition der Ausgangsansicht sichern, damit das nächste
+ * Zurück dorthin zurückführt statt an den Seitenanfang. Ist die
+ * Akte schon offen (Vorwärts zwischen zwei Akten), bleibt die
+ * früher gesicherte Position maßgeblich.
+ */
+export function scrollToSaveOnPopOpen(currentTarget, target, scrollY) {
+  if (currentTarget || !target) return null;
+  return { view: target.returnTo, y: scrollY };
+}
