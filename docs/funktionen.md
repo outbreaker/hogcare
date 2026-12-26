@@ -81,7 +81,8 @@ beschrieben, dann umgesetzt.
   Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
   Abschluss Pflicht. Abschlussarten: Auswilderung, Euthanasie, zurück
-  an Finder, Tod, Tierarzt, Verlegung. Die Phase (z. B. auf Station
+  an Finder, Tod, Verlegung. Tierarzt ist keine Abschlussart, sondern
+  eine aktive Phase über die Zuweisung. Die Phase (z. B. auf Station
   oder bei Päpplerin/Päppler) folgt aus der aktuellen Zuweisung und
   wird nicht doppelt gepflegt; Weiterpflege/Winterschlaf sind Phasen.
 - Boxen aktuell mit Namen beschriftet; Boxen-/Raum-/Gehegenummern und

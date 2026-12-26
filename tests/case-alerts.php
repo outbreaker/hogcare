@@ -171,6 +171,25 @@ assertTrue((int)$active['membership_id'] === 2 && (int)$active['place_id'] === 1
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id = 1')->fetchColumn() === 1, 'box belegt');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id = 3')->fetchColumn() === 0, 'alter platz frei');
 expectAlertError(fn() => hogcare_case_alerts_for_case($db, 1, $member(3), 1), 404, 'case_not_found', 'ehemalige person kein fallzugriff');
+// Idempotenz-Retry nach Uebergabe: Melder replayt eigene Meldung
+// statt 404, obwohl er den Fall nicht mehr sehen darf.
+$retry = hogcare_case_alert_create($db, 1, $member(3), 1,
+    ['category' => 'verschlechterung', 'note' => 'Demo-Notiz geheim', 'idempotencyKey' => 'alert-test-1']);
+assertTrue($retry['replayed'] === true && $retry['alert']['id'] === $alertId,
+    'idempotenz replay nach uebergabe');
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(3), 1,
+    ['category' => 'verletzt', 'note' => null, 'idempotencyKey' => 'alert-test-1']),
+    409, 'idempotency_conflict', 'eigener key andere angaben nach uebergabe konflikt');
+// Fremde Membership mit gleichem Key lernt nichts: ohne Fallzugriff
+// 404, mit Staff-Zugriff nur generischer Konflikt ohne Meldungsdaten.
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(4), 1,
+    ['category' => 'verschlechterung', 'note' => 'Demo-Notiz geheim', 'idempotencyKey' => 'alert-test-1']),
+    404, 'case_not_found', 'fremder key ohne fallzugriff 404 kein leak');
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(2), 1,
+    ['category' => 'verschlechterung', 'note' => 'Demo-Notiz geheim', 'idempotencyKey' => 'alert-test-1']),
+    409, 'idempotency_conflict', 'fremder key staff generischer konflikt kein leak');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_alerts')->fetchColumn() === 1,
+    'retry/fremder key keine zweite meldung');
 // Rueckmeldung bleibt fuer Melder ueber eigene Liste sichtbar.
 $own = hogcare_case_alerts_overview($db, 1, $member(3))['alerts'];
 assertTrue(count($own) === 1 && $own[0]['decision'] === 'rueckkehr'

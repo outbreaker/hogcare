@@ -37,13 +37,20 @@ const HOGCARE_CASE_PHASES = [
     // Abschlussart: Der Fall bleibt aktiv und kehrt danach zurueck.
     'tierarzt' => 'Tierarzt',
 ];
+// Schreibpfad: nur diese Abschlussarten sind neu waehlbar. Tierarzt
+// ist ausschliesslich aktive Zuweisungsphase (Issue #34), keine
+// Abschlussart; hogcare_case_close() lehnt 'tierarzt' ab.
 const HOGCARE_CASE_CLOSURE_TYPES = [
     'auswilderung' => 'Auswilderung',
     'euthanasie' => 'Euthanasie',
     'rueckgabe_finder' => 'Rückgabe an Finder',
     'tod' => 'Tod',
-    'tierarzt' => 'Übergabe an Tierarzt',
     'verlegung' => 'Verlegung',
+];
+// Nur lesbar: historische Altwerte (vor #34 als Abschlussart
+// gespeichert) bleiben beschriftet, sind aber nicht neu waehlbar.
+const HOGCARE_CASE_CLOSURE_LABELS = HOGCARE_CASE_CLOSURE_TYPES + [
+    'tierarzt' => 'Übergabe an Tierarzt',
 ];
 const HOGCARE_CASE_ASSIGNABLE_ROLES = [
     'stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler',
@@ -211,7 +218,7 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
         'status' => (string)($case['status'] ?? 'aktiv'),
         'closureType' => ($case['closure_type'] ?? null) === null ? null : (string)$case['closure_type'],
         'closureLabel' => isset($case['closure_type']) && $case['closure_type'] !== null
-            ? (HOGCARE_CASE_CLOSURE_TYPES[(string)$case['closure_type']] ?? (string)$case['closure_type']) : null,
+            ? (HOGCARE_CASE_CLOSURE_LABELS[(string)$case['closure_type']] ?? (string)$case['closure_type']) : null,
         'closedAt' => ($case['closed_at'] ?? null) === null ? null
             : str_replace(' ', 'T', (string)$case['closed_at']),
         'closureNote' => ($case['closure_note'] ?? null) === null ? null : (string)$case['closure_note'],

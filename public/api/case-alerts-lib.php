@@ -227,6 +227,33 @@ function hogcare_case_alert_create(
             throw new HogcareCaseAlertException('Fall nicht gefunden.', 404, 'case_not_found');
         }
         $assignment = hogcare_case_active_assignment($db, $tenantId, $caseId, true);
+        // Idempotenz-Lookup VOR der Sichtbarkeitspruefung, aber nur
+        // fuer denselben Melder: Geht die Antwort verloren und wird
+        // der Fall vor dem Retry uebergeben (oder abgeschlossen),
+        // replayt der Melder seine eigene Meldung statt 404. Fremde
+        // Memberships erfahren nichts: Ihr Key laeuft unten in die
+        // normale Sichtbarkeitspruefung (404) bzw. beim Insert in
+        // den generischen Unique-Konflikt (409 ohne Meldungsdaten).
+        $stmt = $db->prepare(
+            'SELECT * FROM case_alerts WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1'
+            . hogcare_case_assignment_lock($db)
+        );
+        $stmt->execute([$tenantId, $key]);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($existing && (int)$existing['reporter_membership_id'] === (int)$membership['id']) {
+            $same = (int)$existing['case_id'] === $caseId
+                && (string)$existing['category'] === $category
+                && ($existing['note'] === null ? null : (string)$existing['note']) === $note;
+            if (!$same) {
+                throw new HogcareCaseAlertException(
+                    'Diese Meldung wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.',
+                    409, 'idempotency_conflict'
+                );
+            }
+            $alert = hogcare_case_alert_fetch($db, $tenantId, (int)$existing['id']);
+            $db->commit();
+            return ['alert' => hogcare_case_alert_dto($alert), 'replayed' => true];
+        }
         $staff = hogcare_case_alert_is_staff($roles);
         $isAssigned = $assignment !== null
             && (int)$assignment['membership_id'] === (int)$membership['id'];
@@ -240,29 +267,6 @@ function hogcare_case_alert_create(
             throw new HogcareCaseAlertException(
                 'Sie dürfen für diesen Fall keine Auffälligkeit melden.', 403, 'alert_forbidden'
             );
-        }
-        // Replay vor der Abgeschlossen-Pruefung: Ein Retry nach
-        // Fallabschluss liefert die bestehende Meldung, keine neue.
-        $stmt = $db->prepare(
-            'SELECT * FROM case_alerts WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1'
-            . hogcare_case_assignment_lock($db)
-        );
-        $stmt->execute([$tenantId, $key]);
-        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($existing) {
-            $same = (int)$existing['case_id'] === $caseId
-                && (int)$existing['reporter_membership_id'] === (int)$membership['id']
-                && (string)$existing['category'] === $category
-                && ($existing['note'] === null ? null : (string)$existing['note']) === $note;
-            if (!$same) {
-                throw new HogcareCaseAlertException(
-                    'Diese Meldung wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.',
-                    409, 'idempotency_conflict'
-                );
-            }
-            $alert = hogcare_case_alert_fetch($db, $tenantId, (int)$existing['id']);
-            $db->commit();
-            return ['alert' => hogcare_case_alert_dto($alert), 'replayed' => true];
         }
         if (($case['status'] ?? 'aktiv') !== 'aktiv') {
             throw new HogcareCaseAlertException(
