@@ -52,3 +52,15 @@ export function scrollRestoreStep({ savedY, documentHeight, viewportHeight, elap
   if (documentHeight - viewportHeight >= savedY - 2) return 'scroll';
   return elapsedMs >= SCROLL_RESTORE_TIMEOUT_MS ? 'give-up' : 'wait';
 }
+
+/**
+ * Beim Wiederöffnen per Browser-Vorwärts (popstate) die aktuelle
+ * Scrollposition der Ausgangsansicht sichern, damit das nächste
+ * Zurück dorthin zurückführt statt an den Seitenanfang. Ist die
+ * Akte schon offen (Vorwärts zwischen zwei Akten), bleibt die
+ * früher gesicherte Position maßgeblich.
+ */
+export function scrollToSaveOnPopOpen(currentTarget, target, scrollY) {
+  if (currentTarget || !target) return null;
+  return { view: target.returnTo, y: scrollY };
+}

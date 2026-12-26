@@ -14,3 +14,6 @@ export const SCROLL_RESTORE_TIMEOUT_MS: number;
 export function scrollRestoreStep(input: {
   savedY: number; documentHeight: number; viewportHeight: number; elapsedMs: number;
 }): 'scroll' | 'wait' | 'give-up';
+export function scrollToSaveOnPopOpen(
+  currentTarget: CaseTarget | null, target: CaseTarget, scrollY: number):
+  { view: CaseReturnView; y: number } | null;

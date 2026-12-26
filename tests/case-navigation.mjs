@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import {
   caseHistoryState, caseReturnLabel, parseCaseHistoryState, resolveCasePopState,
-  scrollRestoreStep, SCROLL_RESTORE_TIMEOUT_MS,
+  scrollRestoreStep, scrollToSaveOnPopOpen, SCROLL_RESTORE_TIMEOUT_MS,
 } from '../src/features/cases/case-navigation.js';
 
 // Rückkehrziel bestimmt Beschriftung und Zielansicht (Issue #130).
@@ -42,6 +42,20 @@ assert.deepEqual(
   { action: 'none' });
 assert.deepEqual(resolveCasePopState(caseHistoryState(3, 7, 'faelle'), null, null), { action: 'none' });
 
+// Vorwärts-Wiederöffnen sichert die Listen-Scrollposition fürs
+// nächste Zurück; bei schon offener Akte bleibt die alte Sicherung.
+assert.deepEqual(
+  scrollToSaveOnPopOpen(null, { tenantId: 3, caseId: 7, returnTo: 'faelle' }, 640),
+  { view: 'faelle', y: 640 });
+assert.deepEqual(
+  scrollToSaveOnPopOpen(null, { tenantId: 3, caseId: 7, returnTo: 'tagesliste' }, 0),
+  { view: 'tagesliste', y: 0 });
+assert.equal(
+  scrollToSaveOnPopOpen({ tenantId: 3, caseId: 5, returnTo: 'faelle' },
+    { tenantId: 3, caseId: 7, returnTo: 'faelle' }, 640),
+  null);
+assert.equal(scrollToSaveOnPopOpen(null, null, 640), null);
+
 // Scroll-Wiederherstellung wartet auf Dokumenthöhe, max. ~3 s.
 assert.equal(SCROLL_RESTORE_TIMEOUT_MS, 3000);
 assert.equal(scrollRestoreStep(
@@ -74,7 +88,17 @@ assert.doesNotMatch(app, /activeView === 'faelle' && !labelLinkDenied && \(can\(
 // Scroll-Abbruch bei Nutzer-Scrollen und Leeren bei Nav-Wechsel.
 assert.match(app, /addEventListener\('wheel', onUserScroll/);
 assert.match(app, /addEventListener\('touchmove', onUserScroll/);
-assert.match(app, /caseScrollRef\.current = null;\s*window\.scrollTo\(0, 0\);/);
+assert.match(app, /leaveCaseViaNavigation\(\);\s*window\.scrollTo\(0, 0\);/);
+// 1: popstate-Open sichert Scrollposition vor dem Öffnen.
+assert.match(app, /scrollToSaveOnPopOpen\(\s*caseTargetRef\.current, result\.target, window\.scrollY\)/);
+assert.match(app, /if \(savedScroll\) caseScrollRef\.current = savedScroll;/);
+// 2: Etikett-Link konsumiert den Hash-Eintrag vor dem Push, damit
+// Browser-Zurück das Fragment nicht wiederherstellt.
+assert.match(app, /window\.history\.replaceState\(null, '',\s*window\.location\.pathname \+ window\.location\.search\);\s*openCase\(labelTarget\.tenantId, labelTarget\.caseId, 'faelle'\);/);
+// 3: Hauptnavigation/Vereinswechsel konsumiert den gepushten
+// History-Eintrag, damit Vorwärts die Akte nicht erneut öffnet.
+assert.match(app, /const leaveCaseViaNavigation = useCallback\(\(\) => \{[\s\S]*?if \(casePushedRef\.current\) \{\s*window\.history\.replaceState\(null, '',/);
+assert.equal((app.match(/leaveCaseViaNavigation\(\);/g) ?? []).length, 3);
 // Liste lädt bei Rückkehr aus der Akte still neu.
 assert.match(cases, /previousDetailRef\.current !== null && detailCaseId === null/);
 assert.match(cases, /const silent = listReload > 0;/);

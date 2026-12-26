@@ -15,7 +15,7 @@ import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation } from './MobileNavigation';
 import {
-  caseHistoryState, resolveCasePopState, scrollRestoreStep,
+  caseHistoryState, resolveCasePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
   type CaseReturnView, type CaseTarget,
 } from './features/cases/case-navigation.js';
 
@@ -1242,10 +1242,25 @@ export default function App() {
     if (casePushedRef.current) { window.history.back(); return; }
     if (caseTargetRef.current) closeCaseTo(caseTargetRef.current.returnTo);
   }, [closeCaseTo]);
+  const leaveCaseViaNavigation = useCallback(() => {
+    // Hauptnavigation/Vereinswechsel weg von der offenen Akte: den
+    // gepushten History-Eintrag konsumieren, sonst öffnet
+    // Browser-Vorwärts die Akte erneut.
+    if (casePushedRef.current) {
+      window.history.replaceState(null, '',
+        window.location.pathname + window.location.search);
+    }
+    setCaseTarget(null);
+    casePushedRef.current = false;
+    caseScrollRef.current = null;
+  }, []);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
       const result = resolveCasePopState(event.state, caseTargetRef.current, tenantIdRef.current);
       if (result.action === 'open') {
+        const savedScroll = scrollToSaveOnPopOpen(
+          caseTargetRef.current, result.target, window.scrollY);
+        if (savedScroll) caseScrollRef.current = savedScroll;
         setCaseTarget(result.target);
         setView('fallakte');
         casePushedRef.current = true;
@@ -1313,8 +1328,12 @@ export default function App() {
     setLabelLinkDenied(!targetTenant || !can(targetTenant, 'cases.view_assigned'));
     if (targetTenant) setTenantId(targetTenant.id);
     if (targetTenant && can(targetTenant, 'cases.view_assigned')) {
-      // openCase pusht den Fallakten-State und entfernt das Fragment;
-      // ein replaceState danach wuerde den State wieder loeschen.
+      // Hash-Eintrag (#tenant=…&case=…) zuerst per replaceState
+      // konsumieren, sonst stellt Browser-Zurück das Fragment wieder
+      // her und hashchange öffnet den Fall erneut. openCase pusht
+      // danach den Fallakten-State ohne Fragment.
+      window.history.replaceState(null, '',
+        window.location.pathname + window.location.search);
       openCase(labelTarget.tenantId, labelTarget.caseId, 'faelle');
       setLabelTarget(null);
     } else {
@@ -1666,7 +1685,7 @@ export default function App() {
           aria-current={navView === item.view ? 'page' : undefined}
           onClick={() => {
             setLabelTarget(null); setLabelLinkDenied(false); setView(item.view);
-            setCaseTarget(null); casePushedRef.current = false; caseScrollRef.current = null;
+            leaveCaseViaNavigation();
             window.scrollTo(0, 0);
             setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
           }}>
@@ -1685,7 +1704,7 @@ export default function App() {
           {user.tenants.length > 1 && <label className="tenant-select">Verein
             <select value={tenant.id} onChange={e => {
               setLabelTarget(null); setLabelLinkDenied(false);
-              setCaseTarget(null); casePushedRef.current = false; caseScrollRef.current = null;
+              leaveCaseViaNavigation();
               setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
               setTenantId(Number(e.target.value)); setView('uebersicht');
             }}>
@@ -1802,7 +1821,7 @@ export default function App() {
     </div>
     <MobileNavigation items={nav} activeView={navView} onNavigate={nextView => {
       setLabelTarget(null); setLabelLinkDenied(false); setView(nextView as View);
-      setCaseTarget(null); casePushedRef.current = false; caseScrollRef.current = null;
+      leaveCaseViaNavigation();
       window.scrollTo(0, 0);
       setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
     }} />

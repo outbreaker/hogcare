@@ -260,6 +260,17 @@ beschrieben, dann umgesetzt.
 - Statistiken Pflicht: Aufnahmen pro Monat/Jahr, Verweildauer,
   Auswilderungsquote, Todesursachen, Diagnosen Häufigkeit/Zeit, Kosten,
   ehrenamtliche Stunden, Operationen, Medikamente.
+- Statistik-API (Grundlage, Issue #39, noch keine UI):
+  `GET api/statistics.php?tenantId=&stationId=&from=&to=` liefert
+  Aggregate je Verein/Station/Zeitraum (Europe/Berlin, beide Daten
+  inklusiv): Aufnahmen je Monat/Station, Abschlüsse/Auswilderungsquote,
+  Verweildauer abgeschlossener Fälle, wirksame Diagnosen (nur
+  Katalog-Label, kein Freitext) und wirksame Medikations-Gaben.
+  Nur Stationsleitung/Stationspersonal (Admin über `*`), Labor und
+  Päppler erhalten 403, fremde Vereine/Stationen 404, keine
+  Finder-Personendaten. Kosten werden noch nicht erfasst und als
+  `not_captured` mit `value: null` ausgewiesen, nie als 0; nicht
+  berechenbare Werte sind ebenfalls `null`. Beispielverein: Demo e.V.
 - Exporte Pflicht: PDF-Fallakte, CSV/Excel, Jahresbericht, Förderantrag,
   Behördenmeldung nach gesetzlichen Vorgaben. Vollständiger Datenexport
   später, Import später.
