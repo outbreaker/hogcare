@@ -14,7 +14,7 @@ if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "auth tests ok
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, display_name TEXT, is_active INTEGER)');
-$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT, mobile_nav_order TEXT)');
 $db->exec('CREATE TABLE auth_sessions (id INTEGER PRIMARY KEY, user_id INTEGER, token_hash TEXT, csrf_hash TEXT, expires_at TEXT, revoked_at TEXT, last_seen_at TEXT)');
 $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
@@ -24,7 +24,7 @@ $db->exec('CREATE TABLE login_attempts (id INTEGER PRIMARY KEY, email_hash TEXT,
 $db->exec("INSERT INTO tenants VALUES (1, 'demo-ev', 'Demo e.V.')");
 $db->exec("INSERT INTO users VALUES (1, 'demo@example.invalid', NULL, 'Demo Admin', 1)");
 $db->exec('ALTER TABLE users ADD COLUMN memberships_disabled INTEGER NOT NULL DEFAULT 0');
-$db->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1,NULL,NULL)");
+$db->exec("INSERT INTO tenant_memberships VALUES (1, 1, 1, 'admin', 1,NULL,NULL,NULL)");
 $db->exec("INSERT INTO stations VALUES (1, 1, 'demo-station', 'Demo-Station', 'DEMO', 1)");
 $db->exec("INSERT INTO membership_roles VALUES (1, 'admin')");
 $db->exec("INSERT INTO teams VALUES (1, 1, 'Demo-Team', 1)");

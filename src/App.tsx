@@ -14,7 +14,7 @@ import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
-import { MobileNavigation } from './MobileNavigation';
+import { MobileNavigation, MobileNavOrderEditor, orderMobileNavItems } from './MobileNavigation';
 import {
   caseHistoryState, resolveCasePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
   type CaseReturnView, type CaseTarget,
@@ -28,6 +28,7 @@ type Tenant = {
   id: number; slug: string; name: string; role: string;
   roles: string[]; roleLabels: string[]; permissions: string[];
   stations: Station[]; teams: Team[]; inviteTeams: InviteTeam[];
+  mobileNavOrder?: string[] | null;
 };
 type Invitation = {
   id: number; email: string | null; roles: string[]; roleLabels: string[];
@@ -1122,6 +1123,9 @@ export default function App() {
   const [sampleLabelTarget, setSampleLabelTarget] = useState(sampleLinkFromUrl);
   const [sampleLabelLinkDenied, setSampleLabelLinkDenied] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [navOrderSaving, setNavOrderSaving] = useState(false);
+  const [navOrderNotice, setNavOrderNotice] = useState('');
+  const [navOrderError, setNavOrderError] = useState('');
   const [resetToken, setResetToken] = useState(resetTokenFromUrl);
   const [resetPassword, setResetPassword] = useState('');
   const [resetPassword2, setResetPassword2] = useState('');
@@ -1674,6 +1678,49 @@ export default function App() {
   // Eigene Teams sehen auch Rollen ohne teams.view_own (z. B. Labor als Teammitglied).
   const nav = NAV.filter(item => can(tenant, item.permission)
     || (item.view === 'teams' && tenant.teams.length > 0));
+  // Nur mobile Navigation persoenlich sortiert (#121); Sidebar bleibt Standard.
+  const mobileNav = orderMobileNavItems(nav, tenant.mobileNavOrder);
+  async function saveMobileNavOrder(nextOrder: string[] | null) {
+    if (navOrderSaving) return;
+    const targetTenantId = tenant.id;
+    const previousOrder = tenant.mobileNavOrder ?? null;
+    const applyOrder = (order: string[] | null) => setUser(current => current ? {
+      ...current,
+      tenants: current.tenants.map(t => t.id === targetTenantId ? { ...t, mobileNavOrder: order } : t),
+    } : current);
+    applyOrder(nextOrder);
+    setNavOrderSaving(true);
+    setNavOrderNotice('');
+    setNavOrderError('');
+    try {
+      const response = await fetch('api/me.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({ tenantId: targetTenantId, order: nextOrder }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Die Reihenfolge konnte nicht gespeichert werden.');
+      applyOrder(Array.isArray(data.mobileNavOrder) ? data.mobileNavOrder : null);
+      if (tenantIdRef.current === targetTenantId) {
+        setNavOrderNotice(nextOrder === null ? 'Standardreihenfolge wiederhergestellt.' : 'Reihenfolge gespeichert.');
+      }
+    } catch (saveError) {
+      applyOrder(previousOrder);
+      if (tenantIdRef.current === targetTenantId) {
+        setNavOrderError(saveError instanceof Error ? saveError.message : 'Die Reihenfolge konnte nicht gespeichert werden.');
+      }
+    } finally {
+      setNavOrderSaving(false);
+    }
+  }
+  function moveMobileNavItem(view: string, direction: -1 | 1) {
+    const views = mobileNav.map(item => item.view as string);
+    const index = views.indexOf(view);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= views.length) return;
+    [views[index], views[target]] = [views[target], views[index]];
+    void saveMobileNavOrder(views);
+  }
   const activeView = nav.some(item => item.view === view)
     || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
     || (view === 'faelle' && (labelTarget !== null || labelLinkDenied))
@@ -1718,6 +1765,7 @@ export default function App() {
               setLabelTarget(null); setLabelLinkDenied(false);
               leaveCaseViaNavigation();
               setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+              setNavOrderNotice(''); setNavOrderError('');
               setTenantId(Number(e.target.value)); setView('uebersicht');
             }}>
               {user.tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -1734,7 +1782,10 @@ export default function App() {
                 <span>{user.email}</span>
                 <span>{tenant.roleLabels.join(', ') || 'Mitglied'}</span>
               </div>
-              {/* Spätere User-Funktionen hier ergänzen: Profil, Meine Plätze, Einstellungen. */}
+              <MobileNavOrderEditor items={mobileNav}
+                hasCustomOrder={Boolean(tenant.mobileNavOrder?.length)}
+                saving={navOrderSaving} notice={navOrderNotice} error={navOrderError}
+                onMove={moveMobileNavItem} onReset={() => void saveMobileNavOrder(null)} />
               <button type="button" role="menuitem" onClick={logout} disabled={submitting}>
                 {submitting ? 'Abmeldung läuft …' : 'Abmelden'}
               </button>
@@ -1844,7 +1895,7 @@ export default function App() {
           Die Berechtigungsmatrix wird serverseitig geprüft.</p></section>
       </>}
     </div>
-    <MobileNavigation items={nav} activeView={navView} onNavigate={nextView => {
+    <MobileNavigation items={mobileNav} activeView={navView} onNavigate={nextView => {
       setLabelTarget(null); setLabelLinkDenied(false); setView(nextView as View);
       leaveCaseViaNavigation();
       window.scrollTo(0, 0);

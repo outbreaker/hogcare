@@ -9,6 +9,61 @@ type Props = {
 };
 
 const PRIMARY_ITEM_COUNT = 4;
+
+/**
+ * Berechtigte Bereiche in persoenlicher Reihenfolge (#121): gespeicherte
+ * Schluessel zuerst (unbekannte/nicht berechtigte werden ignoriert),
+ * fehlende/neue Bereiche in Standardreihenfolge angehaengt. Die
+ * Berechtigungsfilterung passiert vorher in App; hier wird nie ein
+ * Bereich sichtbar, der nicht in items steht.
+ */
+export function orderMobileNavItems<T extends MobileNavItem>(items: T[], order: string[] | null | undefined): T[] {
+  if (!order || order.length === 0) return items;
+  const byView = new Map(items.map(item => [item.view, item]));
+  const ranked: T[] = [];
+  for (const view of order) {
+    const item = byView.get(view);
+    if (item && !ranked.includes(item)) ranked.push(item);
+  }
+  return [...ranked, ...items.filter(item => !ranked.includes(item))];
+}
+
+type EditorProps = {
+  items: MobileNavItem[];
+  hasCustomOrder: boolean;
+  saving: boolean;
+  notice: string;
+  error: string;
+  onMove: (view: string, direction: -1 | 1) => void;
+  onReset: () => void;
+};
+
+/** Sortier-Editor im Kontomenue: ohne Drag-Zwang, tastaturtauglich. */
+export function MobileNavOrderEditor({ items, hasCustomOrder, saving, notice, error, onMove, onReset }: EditorProps) {
+  return <div className="mobile-nav-order">
+    <p className="mobile-nav-order-title">Mobile Menüleiste sortieren</p>
+    <p className="mobile-nav-order-hint">Die ersten vier Bereiche stehen unten, alle weiteren unter „Mehr“.</p>
+    <ol className="mobile-nav-order-list">
+      {items.map((item, index) => <li key={item.view}>
+        <span className="mobile-nav-order-label">
+          <span aria-hidden="true">{item.icon}</span> {item.label}
+          <small>{index < PRIMARY_ITEM_COUNT ? 'Unten' : 'Mehr'}</small>
+        </span>
+        <span className="mobile-nav-order-actions">
+          <button type="button" disabled={saving || index === 0}
+            aria-label={`${item.label} nach oben`} onClick={() => onMove(item.view, -1)}>↑</button>
+          <button type="button" disabled={saving || index === items.length - 1}
+            aria-label={`${item.label} nach unten`} onClick={() => onMove(item.view, 1)}>↓</button>
+        </span>
+      </li>)}
+    </ol>
+    <button type="button" className="mobile-nav-order-reset" disabled={saving || !hasCustomOrder} onClick={onReset}>
+      Standardreihenfolge wiederherstellen</button>
+    {saving && <p role="status">Reihenfolge wird gespeichert …</p>}
+    {!saving && notice && <p className="ok" role="status">{notice}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+  </div>;
+}
 const MORE_MENU_ID = 'mobile-nav-more-menu';
 
 export function MobileNavigation({ items, activeView, onNavigate }: Props) {
