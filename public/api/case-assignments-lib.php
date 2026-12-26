@@ -345,7 +345,9 @@ function hogcare_case_list(
                    s.name AS station_name, s.code AS station_code,
                    a.id AS assignment_id, a.membership_id, a.place_id, a.phase,
                    COALESCE(m.offboard_label, u.display_name) AS member_name, p.name AS place_name,
-                   p.capacity AS place_capacity, p.occupied_count AS place_occupied
+                   p.capacity AS place_capacity, p.occupied_count AS place_occupied,
+                   d.decline_reason AS decline_reason, d.ended_at AS decline_ended_at,
+                   COALESCE(dm.offboard_label, du.display_name) AS decline_member_name
             FROM cases c
             JOIN stations s ON s.id = c.station_id AND s.tenant_id = c.tenant_id
             LEFT JOIN case_assignments a
@@ -353,6 +355,13 @@ function hogcare_case_list(
             LEFT JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = c.tenant_id
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id
+            LEFT JOIN case_assignments d
+              ON d.end_reason = 'ablehnung'
+             AND d.id = (SELECT MAX(d2.id) FROM case_assignments d2
+                         WHERE d2.tenant_id = c.tenant_id AND d2.case_id = c.id
+                           AND d2.ended_at IS NOT NULL)
+            LEFT JOIN tenant_memberships dm ON dm.id = d.membership_id AND dm.tenant_id = c.tenant_id
+            LEFT JOIN users du ON du.id = dm.user_id
             WHERE ' . implode(' AND ', $where)
             // Eine Zeile mehr laden, damit nextCursor nur gesetzt wird,
             // wenn es wirklich eine weitere Seite gibt.
@@ -380,6 +389,17 @@ function hogcare_case_list(
             'memberName' => $row['member_name'] === null ? null : (string)$row['member_name'],
             'placeId' => $row['place_id'] === null ? null : (int)$row['place_id'],
             'placeName' => $row['place_name'] === null ? null : (string)$row['place_name'],
+            // Ablehnungs-Rueckmeldung nur fuer die Station
+            // (cases.assign) und nur solange unzugeordnet.
+            'lastDecline' => $row['assignment_id'] === null
+                && ($row['decline_ended_at'] ?? null) !== null
+                && hogcare_cases_roles_can($roles, 'cases.assign') ? [
+                    'memberName' => $row['decline_member_name'] === null
+                        ? null : (string)$row['decline_member_name'],
+                    'reason' => $row['decline_reason'] === null
+                        ? null : (string)$row['decline_reason'],
+                    'endedAt' => str_replace(' ', 'T', (string)$row['decline_ended_at']),
+                ] : null,
         ];
     }
     // Kennzahlen nur fuer view_all (Stationsleitung/-personal/Admin/

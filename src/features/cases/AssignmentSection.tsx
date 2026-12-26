@@ -1,0 +1,232 @@
+import { useEffect, useState } from 'react';
+
+export type Assignment = {
+  id: number; membershipId: number; memberName: string | null;
+  placeId: number | null; placeName: string | null;
+  phase: string; phaseLabel: string;
+  assignedByName: string | null; assignedAt: string;
+  handoverNote: string | null; endedAt: string | null;
+  endReason: string | null; declineReason: string | null; isActive: boolean;
+};
+export type Candidates = {
+  members: { membershipId: number; displayName: string; roles: string[] }[];
+  places: { id: number; name: string; stationId: number;
+    ownerMembershipId: number | null; locationKind: string;
+    capacity: number; occupied: number; free: number }[];
+} | null;
+
+const PHASE_LABELS: Record<string, string> = {
+  station: 'Station', innen: 'Innenpflege', aussen: 'Außenpflege', tierarzt: 'Tierarzt',
+};
+const END_LABELS: Record<string, string> = {
+  uebergabe: 'Übergabe', ablehnung: 'Abgelehnt', entzug: 'Zuweisung entzogen',
+  abschluss: 'Fall abgeschlossen',
+};
+
+// Phasen, die zu den Rollen einer Person passen (wie Backend).
+export function phaseGroups(roles: string[]): string[] {
+  const groups: string[] = [];
+  if (roles.includes('stationsleitung') || roles.includes('stationspersonal')) groups.push('station');
+  if (roles.includes('innenpaeppler')) groups.push('innen');
+  if (roles.includes('aussenpaeppler')) groups.push('aussen');
+  if (roles.includes('tierarzt')) groups.push('tierarzt');
+  return groups;
+}
+
+// Nur Plätze der Fall-Station, die der Zielperson gehören oder
+// Stationsplätze sind; Tierarzt-Phase ist ohne Platz.
+export function eligiblePlaces(candidates: Candidates, stationId: number,
+  membershipId: number | null, roles: string[]) {
+  if (!candidates || membershipId === null) return [];
+  if (phaseGroups(roles).length === 1 && phaseGroups(roles)[0] === 'tierarzt') return [];
+  return candidates.places.filter(place => place.stationId === stationId
+    && (place.ownerMembershipId === null || place.ownerMembershipId === membershipId));
+}
+
+function formatDateTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value
+    : date.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function AssignmentSection({ tenantId, caseId, stationId, status, assignment,
+  history, candidates, canAssign, isAssignedToMe, csrfToken, onCsrfToken, onChanged }: {
+  tenantId: number; caseId: number; stationId: number;
+  status: 'aktiv' | 'abgeschlossen'; assignment: Assignment | null;
+  history: Assignment[]; candidates: Candidates; canAssign: boolean;
+  isAssignedToMe: boolean; csrfToken: string;
+  onCsrfToken: (token: string) => void; onChanged: () => void;
+}) {
+  const [memberId, setMemberId] = useState('');
+  const [placeId, setPlaceId] = useState('');
+  const [phase, setPhase] = useState('');
+  const [handoverNote, setHandoverNote] = useState('');
+  const [declineReason, setDeclineReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  // Formular auf aktuelle Zuweisung vorbelegen, wenn sie sich ändert.
+  useEffect(() => {
+    setMemberId(assignment ? String(assignment.membershipId) : '');
+    setPlaceId(assignment?.placeId ? String(assignment.placeId) : '');
+    setPhase('');
+    setHandoverNote('');
+    setDeclineReason('');
+  }, [assignment?.id]);
+
+  const member = candidates?.members.find(item => String(item.membershipId) === memberId);
+  const groups = member ? phaseGroups(member.roles) : [];
+  const places = eligiblePlaces(candidates, stationId,
+    memberId ? Number(memberId) : null, member?.roles ?? []);
+  // Aktueller Platz kann voll sein und fehlt dann in den Kandidaten.
+  const currentPlaceMissing = assignment?.placeId
+    && !places.some(place => place.id === assignment.placeId)
+    && String(assignment.membershipId) === memberId;
+
+  async function post(payload: Record<string, unknown>, success: string) {
+    setBusy(true); setError(''); setNotice('');
+    const request = (token: string) => fetch('api/case-assignments.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1',
+        'X-CSRF-Token': token },
+      body: JSON.stringify({ tenantId, caseId, ...payload }),
+    });
+    try {
+      let response = await request(csrfToken);
+      let body = await response.json().catch(() => ({}));
+      if (response.status === 403 && body.code === 'csrf_invalid') {
+        const me = await fetch('api/me.php');
+        const fresh = await me.json().catch(() => ({}));
+        if (me.ok && fresh.csrfToken) {
+          onCsrfToken(fresh.csrfToken);
+          response = await request(fresh.csrfToken);
+          body = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) {
+        throw new Error(body.error || 'Die Aktion konnte nicht ausgeführt werden.');
+      }
+      setNotice(success);
+      onChanged();
+    } catch (postError) {
+      setError(postError instanceof Error ? postError.message
+        : 'Die Aktion konnte nicht ausgeführt werden.');
+      // Bei Konflikt (409) frischen Stand laden, nichts still überschreiben.
+      if (postError instanceof Error && postError.message.includes('inzwischen geändert')) {
+        onChanged();
+      }
+    } finally { setBusy(false); }
+  }
+
+  const closed = status === 'abgeschlossen';
+  return <section className="cases-assignment" aria-label="Zuweisung">
+    <h3>Zuweisung</h3>
+    {assignment
+      ? <p><strong>{assignment.memberName ?? 'Verantwortliche Person'}</strong>
+          {' · '}{assignment.phaseLabel}
+          {assignment.placeName ? ` · ${assignment.placeName}` : ''}
+          {isAssignedToMe ? ' · Ihnen zugewiesen' : ''}
+          <br /><span className="muted">Seit {formatDateTime(assignment.assignedAt)}
+          {assignment.assignedByName ? `, zugewiesen von ${assignment.assignedByName}` : ''}</span>
+          {assignment.handoverNote && <><br />Übergabe-Info: {assignment.handoverNote}</>}
+        </p>
+      : <p>Nicht zugewiesen{closed ? ' (Fall abgeschlossen)' : ' – wartet auf Zuweisung durch die Station'}.</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+
+    {!closed && canAssign && candidates && <form className="cases-assignment-form"
+      onSubmit={event => {
+        event.preventDefault();
+        if (!memberId) { setError('Bitte eine Person auswählen.'); return; }
+        if (!placeId && groups.length > 1 && !phase) {
+          setError('Bitte die Phase auswählen (die Person hat mehrere Rollen).'); return;
+        }
+        void post({
+          action: 'assign', membershipId: Number(memberId),
+          placeId: placeId ? Number(placeId) : null,
+          ...(!placeId && phase ? { phase } : {}),
+          expectedCurrentAssignmentId: assignment?.id ?? null,
+          handoverNote: handoverNote.trim() || null,
+        }, 'Zuweisung gespeichert und sofort wirksam.');
+      }}>
+      <div className="cases-assignment-fields">
+        <label>Verantwortliche Person
+          <select required value={memberId} disabled={busy}
+            onChange={event => { setMemberId(event.target.value); setPlaceId(''); setPhase(''); }}>
+            <option value="">Bitte auswählen</option>
+            {candidates.members.map(item =>
+              <option key={item.membershipId} value={item.membershipId}>{item.displayName}</option>)}
+          </select></label>
+        <label>Platz (optional)
+          <select value={placeId} disabled={busy || !memberId}
+            onChange={event => setPlaceId(event.target.value)}>
+            <option value="">Kein Platz</option>
+            {currentPlaceMissing && assignment?.placeId &&
+              <option value={assignment.placeId}>{assignment.placeName} (aktuell)</option>}
+            {places.map(place =>
+              <option key={place.id} value={place.id}>
+                {place.name} ({place.free} frei von {place.capacity})</option>)}
+          </select></label>
+        {!placeId && groups.length > 1 && <label>Phase
+          <select required value={phase} disabled={busy}
+            onChange={event => setPhase(event.target.value)}>
+            <option value="">Bitte auswählen</option>
+            {groups.map(group =>
+              <option key={group} value={group}>{PHASE_LABELS[group]}</option>)}
+          </select></label>}
+        <label className="wide">Übergabe-Info (optional)
+          <textarea rows={2} maxLength={2000} value={handoverNote} disabled={busy}
+            onChange={event => setHandoverNote(event.target.value)}
+            placeholder="Wichtige Infos für die verantwortliche Person" /></label>
+      </div>
+      {candidates.members.length === 0 &&
+        <p className="muted">Keine zuweisbaren Personen vorhanden.</p>}
+      <div className="cases-assignment-actions">
+        <button type="submit" disabled={busy || !memberId}>
+          {assignment ? 'Übergabe speichern' : 'Zuweisen'}</button>
+        {assignment && <button type="button" className="ghost" disabled={busy}
+          onClick={() => void post({ action: 'unassign',
+            expectedCurrentAssignmentId: assignment.id },
+            'Zuweisung entzogen. Der Fall ist wieder unzugeordnet.')}>
+          Zuweisung entziehen</button>}
+      </div>
+    </form>}
+    {!closed && canAssign && !candidates &&
+      <p className="muted">Zuweisungs-Kandidaten konnten nicht geladen werden.</p>}
+
+    {!closed && isAssignedToMe && assignment && <form className="cases-assignment-form"
+      onSubmit={event => {
+        event.preventDefault();
+        if (!declineReason.trim()) {
+          setError('Ablehnungsgrund ist ein Pflichtfeld.'); return;
+        }
+        void post({ action: 'decline', expectedCurrentAssignmentId: assignment.id,
+          reason: declineReason.trim() },
+          'Ablehnung an die Station gemeldet. Der Fall bleibt erhalten und ist wieder unzugeordnet.');
+      }}>
+      <label>Zuweisung ablehnen – Grund (Pflichtfeld, geht an die Station)
+        <textarea required rows={2} maxLength={1000} value={declineReason} disabled={busy}
+          onChange={event => setDeclineReason(event.target.value)} /></label>
+      <div className="cases-assignment-actions">
+        <button type="submit" className="ghost" disabled={busy}>Ablehnen</button>
+      </div>
+    </form>}
+
+    {history.length > 0 && <>
+      <h4>Zuweisungs-Historie</h4>
+      <ul className="cases-assignment-history">
+        {[...history].reverse().map(entry => <li key={entry.id}>
+          <strong>{entry.memberName ?? 'Verantwortliche Person'}</strong>
+          {' · '}{entry.phaseLabel}
+          {entry.placeName ? ` · ${entry.placeName}` : ''}
+          {' · '}{formatDateTime(entry.assignedAt)}
+          {entry.isActive ? ' · aktiv'
+            : ` · ${END_LABELS[entry.endReason ?? ''] ?? 'Beendet'}`}
+          {entry.handoverNote && <><br />Übergabe-Info: {entry.handoverNote}</>}
+          {entry.declineReason && <><br />Ablehnungsgrund: {entry.declineReason}</>}
+        </li>)}
+      </ul>
+    </>}
+  </section>;
+}

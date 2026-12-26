@@ -284,7 +284,17 @@ assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=3')->fetc
 $detail = hogcare_case_detail($db,1,1,$roles(1),1);
 assertTrue($detail['assignment'] === null && $detail['history'][1]['endReason'] === 'ablehnung'
     && $detail['history'][1]['declineReason'] === 'Demo Grund', 'decline history, case kept');
-assertTrue(hogcare_case_list($db,1,1,$roles(1),['assignment'=>'unassigned'])['cases'] !== [], 'unassigned filter');
+$declinedList = hogcare_case_list($db,1,1,$roles(1),['assignment'=>'unassigned'])['cases'];
+assertTrue($declinedList !== [], 'unassigned filter');
+// Ablehnungs-Rueckmeldung in der Liste nur fuer die Station.
+$declinedRow = array_values(array_filter($declinedList, static fn($row) => $row['id'] === 1))[0];
+assertTrue(($declinedRow['lastDecline']['reason'] ?? null) === 'Demo Grund'
+    && ($declinedRow['lastDecline']['memberName'] ?? null) !== null,
+    'station sees decline feedback in list');
+$tierarztRow = array_values(array_filter(
+    hogcare_case_list($db,1,7,$roles(7))['cases'],
+    static fn($row) => $row['id'] === 1))[0];
+assertTrue($tierarztRow['lastDecline'] === null, 'tierarzt does not see decline feedback');
 // Dieselbe Person erneut zugewiesen: Retry der alten Ablehnung ist
 // veraltet (409), kein Replay, neue Zuweisung bleibt aktiv.
 $result = hogcare_case_assign($db,1,2,$roles(2),2,[

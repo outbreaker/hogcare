@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+
+const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
+try {
+  const { AssignmentSection, phaseGroups, eligiblePlaces } =
+    await server.ssrLoadModule('/src/features/cases/AssignmentSection.tsx');
+  assert.deepEqual(phaseGroups(['stationspersonal']), ['station']);
+  assert.deepEqual(phaseGroups(['innenpaeppler', 'tierarzt']), ['innen', 'tierarzt']);
+  assert.deepEqual(phaseGroups(['labor']), []);
+  const candidates = {
+    members: [{ membershipId: 3, displayName: 'Demo Innen', roles: ['innenpaeppler'] }],
+    places: [
+      { id: 1, name: 'Box', stationId: 1, ownerMembershipId: null, locationKind: 'innen', capacity: 2, occupied: 1, free: 1 },
+      { id: 2, name: 'Fremd', stationId: 1, ownerMembershipId: 4, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
+      { id: 3, name: 'Andere Station', stationId: 2, ownerMembershipId: null, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
+    ],
+  };
+  assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['innenpaeppler']).map(p => p.id), [1]);
+  assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['tierarzt']), [], 'Tierarzt ohne Platz');
+
+  const base = { tenantId: 1, caseId: 2, stationId: 1, status: 'aktiv',
+    candidates, csrfToken: 'test', onCsrfToken: () => {}, onChanged: () => {} };
+  const assignment = { id: 9, membershipId: 3, memberName: 'Demo Innen', placeId: 1,
+    placeName: 'Box', phase: 'innen', phaseLabel: 'Innenpflege', assignedByName: 'Demo Leitung',
+    assignedAt: '2026-12-26T09:05:00', handoverNote: 'Demo Info', endedAt: null,
+    endReason: null, declineReason: null, isActive: true };
+  const station = renderToStaticMarkup(React.createElement(AssignmentSection, {
+    ...base, assignment, history: [assignment], canAssign: true, isAssignedToMe: false,
+  }));
+  assert.match(station, /Zuweisung/);
+  assert.match(station, /Demo Innen/);
+  assert.match(station, /Übergabe-Info: Demo Info/);
+  assert.match(station, /Übergabe speichern/);
+  assert.match(station, /Zuweisung entziehen/);
+  assert.match(station, /Zuweisungs-Historie/);
+
+  const mine = renderToStaticMarkup(React.createElement(AssignmentSection, {
+    ...base, assignment, history: [assignment], canAssign: false, isAssignedToMe: true,
+    candidates: null,
+  }));
+  assert.match(mine, /Ihnen zugewiesen/);
+  assert.match(mine, /Zuweisung ablehnen/);
+  assert.doesNotMatch(mine, /Übergabe speichern/);
+
+  const unassigned = renderToStaticMarkup(React.createElement(AssignmentSection, {
+    ...base, assignment: null, canAssign: true, isAssignedToMe: false,
+    history: [{ ...assignment, isActive: false, endReason: 'ablehnung',
+      declineReason: 'Demo Grund', endedAt: '2026-12-26T10:00:00' }],
+  }));
+  assert.match(unassigned, /Nicht zugewiesen/);
+  assert.match(unassigned, /Ablehnungsgrund: Demo Grund/);
+  assert.match(unassigned, />Zuweisen</);
+
+  const closed = renderToStaticMarkup(React.createElement(AssignmentSection, {
+    ...base, status: 'abgeschlossen', assignment: null, history: [],
+    canAssign: true, isAssignedToMe: false,
+  }));
+  assert.doesNotMatch(closed, />Zuweisen</);
+
+  const component = readFileSync('src/features/cases/AssignmentSection.tsx', 'utf8');
+  const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
+  assert.match(cases, /<AssignmentSection/);
+  assert.match(cases, /lastDecline/);
+  assert.match(component, /expectedCurrentAssignmentId/);
+  assert.match(component, /X-CSRF-Token/);
+  assert.match(component, /csrf_invalid/);
+  assert.doesNotMatch(component, /confirm\(/);
+  assert.doesNotMatch(component, /finder/i);
+} finally {
+  await server.close();
+}
+console.log('case assignment ui tests ok');

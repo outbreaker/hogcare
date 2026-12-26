@@ -203,7 +203,16 @@ beschrieben, dann umgesetzt.
   Person), Labor erhält keine Platzdaten. Die freie Zahl ist immer
   Kapazität minus Belegung; Belegung wird transaktionssicher gezählt
   (keine Überbuchung, auch nicht parallel), Deaktivieren statt Löschen.
-  Die eigentliche Zuweisung von Fällen zu Plätzen folgt mit #33.
+  Die Zuweisung von Fällen zu Personen und Plätzen erfolgt in der
+  Fallakte (#33): Stationsleitung/-personal wählen verantwortliche
+  Person, optional einen freien Platz der Station und eine
+  Übergabe-Info; die Zuweisung ist sofort wirksam, Übergabe und
+  Entzug sind möglich. Die zugewiesene Person kann mit Pflicht-Grund
+  ablehnen; der Fall wird unzugeordnet, der Platz frei, und die
+  Ablehnung ist für die Station in Fallliste und Zuweisungs-Historie
+  der Fallakte sichtbar (kein Mail-/Push-Versand). Parallele
+  Änderungen werden per Versionsprüfung mit Konfliktmeldung
+  abgefangen statt still überschrieben.
 
 ## Schichtkalender und Vertretung
 
