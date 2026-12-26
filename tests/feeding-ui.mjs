@@ -36,13 +36,19 @@ try {
   assert.match(render(['innenpaeppler']), /Fütterungsplan/);
   assert.match(render(['stationspersonal'], true), /nur lesbar/);
   const overview = renderToStaticMarkup(React.createElement(FeedingOverview, {
-    tenantId: 1, onOpenCase: () => {},
+    tenantId: 1, returnReloadCounter: 0, onOpenCase: () => {},
   }));
   assert.match(overview, /Fütterungspläne und Gewichte/);
 
   const component = readFileSync('src/features/feeding/FeedingPlan.tsx', 'utf8');
   const app = readFileSync('src/App.tsx', 'utf8');
   assert.match(app, /FeedingOverview/);
+  // Copilot: Übersicht erhält den Rückkehr-Reload der Tagesliste,
+  // sonst bleiben Plan/Gewicht nach Akten-Rückkehr veraltet.
+  assert.match(app, /<FeedingOverview key=\{tenant\.id\} tenantId=\{tenant\.id\}\s*returnReloadCounter=\{taskListReturnReload\}/);
+  assert.match(component, /returnReloadCounter: number;/);
+  assert.match(component, /\}, \[tenantId, attempt, returnReloadCounter\]\);/);
+  assert.match(component, /if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
   assert.match(app, /<FeedingPlan/);
   assert.match(component, /X-CSRF-Token/);
   assert.doesNotMatch(component, /confirm\(/);

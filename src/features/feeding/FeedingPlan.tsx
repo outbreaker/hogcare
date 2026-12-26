@@ -287,25 +287,31 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
 }
 
 /** Übersicht für die Tagesliste: Plan + letztes Gewicht je Fall. */
-export function FeedingOverview({ tenantId, onOpenCase }: {
-  tenantId: number; onOpenCase: (caseId: number) => void;
+export function FeedingOverview({ tenantId, returnReloadCounter, onOpenCase }: {
+  tenantId: number;
+  returnReloadCounter: number;
+  onOpenCase: (caseId: number) => void;
 }) {
   const [cases, setCases] = useState<OverviewCase[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const loadedTenantRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     setError('');
+    // Stiller Reload bei Rückkehr aus der Fallakte: kein sichtbarer
+    // Ladezustand, wenn die Übersicht für diesen Verein bereits
+    // geladen ist; der Stand bleibt bis zum Ergebnis stehen.
+    if (loadedTenantRef.current !== tenantId) setLoading(true);
     fetch(`api/feeding-plan.php?tenantId=${tenantId}`)
       .then(async response => {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error || 'Die Fütterungsübersicht konnte nicht geladen werden.');
         return body as { cases: OverviewCase[] };
       })
-      .then(result => { if (!cancelled) setCases(result.cases ?? []); })
+      .then(result => { if (!cancelled) { loadedTenantRef.current = tenantId; setCases(result.cases ?? []); } })
       .catch(loadError => {
         if (!cancelled) {
           setError(loadError instanceof Error
@@ -314,7 +320,7 @@ export function FeedingOverview({ tenantId, onOpenCase }: {
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [tenantId, attempt]);
+  }, [tenantId, attempt, returnReloadCounter]);
 
   return <section className="card feeding-overview" aria-label="Fütterungspläne und Gewichte">
     <h2>Fütterungspläne und Gewichte</h2>

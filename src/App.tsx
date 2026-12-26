@@ -1110,7 +1110,8 @@ export default function App() {
   // Scrollposition der Ausgangsansicht (Fallliste oder Tagesliste).
   const [caseTarget, setCaseTarget] = useState<CaseTarget | null>(null);
   // Erhöht sich bei jeder Rückkehr aus der Fallakte zur Tagesliste,
-  // damit die gemountet bleibende TaskList still neu lädt.
+  // damit die gemountet bleibende Tagesliste inkl. Fütterungs-
+  // übersicht still neu lädt.
   const [taskListReturnReload, setTaskListReturnReload] = useState(0);
   const caseScrollRef = useRef<{ view: CaseReturnView; y: number } | null>(null);
   const casePushedRef = useRef(false);
@@ -1772,6 +1773,7 @@ export default function App() {
             returnReloadCounter={taskListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
           <FeedingOverview key={tenant.id} tenantId={tenant.id}
+            returnReloadCounter={taskListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
         </div>}
       {(activeView === 'faelle' || activeView === 'fallakte') && <>
