@@ -13,8 +13,9 @@ try {
   assert.equal(medicationInstant('2026-03-01T12:34'), '2026-03-01T11:34:00Z');
   assert.equal(medicationInstant('2026-07-01T12:34'), '2026-07-01T10:34:00Z');
   assert.throws(() => medicationInstant('2026-03-29T02:30'), /Zeitumstellung/);
-  assert.equal(medicationInstant('2026-03-29T02:30', '', true), '2026-03-29T01:00:00Z');
-  assert.equal(medicationInstant('2026-03-29T02:30', '', true), '2026-03-29T01:00:00Z');
+  const shiftedStart = medicationInstant('2026-03-29T02:30', '', true);
+  assert.equal(shiftedStart, '2026-03-29T01:00:00Z');
+  assert.equal(medicationInstant('2026-03-29T02:30', '', true), shiftedStart);
   assert.equal(medicationInstant('2026-03-29T03:00', '', true), '2026-03-29T01:00:00Z');
   assert.throws(() => medicationInstant('2026-10-25T02:30'), /zweimal/);
   assert.equal(medicationInstant('2026-10-25T02:30', '120'), '2026-10-25T00:30:00Z');
@@ -57,6 +58,7 @@ try {
   assert.match(open, /Kontextgewicht 850 g/);
   const closed = render('abgeschlossen');
   assert.match(closed, /nur lesbar/);
+  assert.doesNotMatch(closed, /· offen|Nächste Fälligkeit:|>Fälligkeiten</);
   assert.doesNotMatch(closed, />Dokumentieren<\/button>|>Freigabe erteilen<\/button>|>Medikation anordnen<\/button>/);
 
   const now = Date.now();
@@ -115,6 +117,8 @@ try {
   assert.match(source, /afterDueAt/);
   assert.match(source, /startsAt: next\.kind === 'revise' \? ''/);
   assert.match(source, /medicationInstant\(form\.startsAt, startsOffset, true\)/);
+  assert.match(source, /startsAt: medicationInstant\(form\.startsAt, offsets\.startsAt, true\)/);
+  assert.match(source, /endsAt: medicationInstant\(form\.endsAt, offsets\.endsAt, true\)/);
   console.log('medication UI tests ok');
 } finally {
   await server.close();

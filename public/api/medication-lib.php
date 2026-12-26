@@ -246,6 +246,13 @@ function hogcare_medication_state(array $rows, ?DateTimeImmutable $now = null, ?
 function hogcare_medication_get(PDO $db, int $tenantId, array $actor, int $caseId, ?string $from = null, ?string $until = null, ?array $cursor = null): array {
     $access = hogcare_medication_access($db, $tenantId, $actor, $caseId);
     $state = hogcare_medication_state(hogcare_medication_rows($db, $tenantId, $caseId), null, $from, $until, $cursor);
+    if (($access['case']['status'] ?? '') !== 'aktiv') {
+        foreach ($state['orders'] as &$order) $order['nextDueAt'] = null;
+        unset($order);
+        $state['due'] = [];
+        $state['dueWindow']['truncated'] = false;
+        $state['dueWindow']['nextCursor'] = null;
+    }
     $state['eligibleAssignee'] = null;
     $staff = array_intersect($actor['roles'], ['admin','stationsleitung','stationspersonal']) !== [];
     if ($access['assignment'] !== null && ($staff || $access['isAssigned'])) {

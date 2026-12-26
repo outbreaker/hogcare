@@ -312,7 +312,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
         return <li key={order.id}>
         <strong>{summary(active?.row.data ?? order.data)}</strong> · {active ? 'Aktuell wirksam' : order.stopped ? 'Abgesetzt' : 'Zurzeit nicht wirksam'}
         {active && <p>Wirksam {display(active.row.data.startsAt)} bis {display(new Date(active.effectiveEndsAt).toISOString())}</p>}
-        {active && order.nextDueAt && <p>Nächste Fälligkeit: {display(order.nextDueAt)}</p>}
+        {writable && active && order.nextDueAt && <p>Nächste Fälligkeit: {display(order.nextDueAt)}</p>}
         {!order.stopped && active?.row.id !== order.versionId && <p>Zuletzt angeordnete Version: {summary(order.data)} ·
           Beginn {display(order.data.startsAt)} · Ende {display(order.data.endsAt)}</p>}
         <details><summary>Versionsverlauf für {order.data.name}</summary>
@@ -335,8 +335,8 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
         {data.grants.flatMap(item => item.history.map(row =>
           <li key={row.id}>Person {item.personId} · {row.action === 'grant' ? 'Freigabe erteilt' : 'Freigabe entzogen'}
             {' · '}{row.authorName} · {display(row.recordedAt)} · Grund: {row.data.reason}</li>))}</ul></details>}
-      <h4>Fälligkeiten</h4>
-      <form className="cases-medication-window" onSubmit={e => { e.preventDefault(); setAutomaticWindow(false);
+      {writable && <h4>Fälligkeiten</h4>}
+      {writable && <form className="cases-medication-window" onSubmit={e => { e.preventDefault(); setAutomaticWindow(false);
         setWindowRange(windowInput); setRangeOffsets({ from: offsets.from, until: offsets.until }); }}>
         <p>Zeitraum bis zu 14 Tage; bei der Zeitumstellung kann eine Stunde hinzukommen.</p>
         <label>Zeitraum von<input type="datetime-local" required value={windowInput.from}
@@ -348,10 +348,10 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
         <OffsetChoice label="Zeitraum bis" value={offsets.until}
           onChange={value => setOffsets({ ...offsets, until: value })} />
         <button type="submit">Zeitraum laden</button>
-      </form>
-      {data.dueWindow.truncated && <p role="alert">Nicht alle Fälligkeiten geladen. Bitte Zeitraum verkürzen.</p>}
-      {data.due.filter(due => due.eventId || !data.orders.find(item => item.id === due.orderId)?.stopped).length === 0 && <p>Keine Fälligkeiten im gewählten Zeitraum.</p>}
-      <ul className="cases-medication-list">{data.due.filter(due => due.eventId || !data.orders.find(item => item.id === due.orderId)?.stopped).map(due => {
+      </form>}
+      {writable && data.dueWindow.truncated && <p role="alert">Nicht alle Fälligkeiten geladen. Bitte Zeitraum verkürzen.</p>}
+      {writable && data.due.filter(due => due.eventId || !data.orders.find(item => item.id === due.orderId)?.stopped).length === 0 && <p>Keine Fälligkeiten im gewählten Zeitraum.</p>}
+      {writable && <ul className="cases-medication-list">{data.due.filter(due => due.eventId || !data.orders.find(item => item.id === due.orderId)?.stopped).map(due => {
         const order = data.orders.find(item => item.id === due.orderId);
         const version = order?.history.find(item => item.id === due.versionId);
         const name = version?.data.name ?? 'Medikation';
@@ -361,7 +361,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
             <button type="button" disabled={!!mode} aria-label={`${name}, fällig ${display(due.dueAt)}, dokumentieren`}
               onClick={() => open({ kind: 'event', order, due, version })}>Dokumentieren</button>}
         </li>;
-      })}</ul>
+      })}</ul>}
       <h4>Gaben und Verlauf</h4>
       {data.events.length === 0 && <p>Keine Gaben dokumentiert.</p>}
       <ul className="cases-medication-list">{data.events.map(item => {
