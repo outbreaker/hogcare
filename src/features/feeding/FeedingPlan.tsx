@@ -25,7 +25,8 @@ const units: Record<string, string> = { g: 'g', ml: 'ml', stueck: 'Stück' };
 
 export function formatAmount(value: string | null, unit: string | null) {
   if (value === null) return '';
-  const trimmed = value.replace(/\.?0+$/, '').replace('.', ',');
+  // Nur Nullen nach dem Dezimaltrenner kürzen; ganze Mengen (120) bleiben.
+  const trimmed = (value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value).replace('.', ',');
   return `${trimmed} ${units[unit ?? ''] ?? ''}`.trim();
 }
 export function formatPlanTime(value: string) {

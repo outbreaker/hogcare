@@ -26,6 +26,9 @@ try {
   const { default: FeedingPlan, FeedingOverview, formatAmount } =
     await server.ssrLoadModule('/src/features/feeding/FeedingPlan.tsx');
   assert.equal(formatAmount('12.500', 'g'), '12,5 g');
+  assert.equal(formatAmount('120', 'g'), '120 g');
+  assert.equal(formatAmount('100.000', 'g'), '100 g');
+  assert.equal(formatAmount('0.500', 'ml'), '0,5 ml');
   const render = (roles, closed = false) => renderToStaticMarkup(React.createElement(FeedingPlan, {
     tenantId: 1, caseId: 2, csrfToken: 'test', onCsrfToken: () => {}, roles, closed,
   }));

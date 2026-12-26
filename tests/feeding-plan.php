@@ -182,4 +182,9 @@ assertTrue(str_contains($migration, 'CREATE TABLE IF NOT EXISTS case_feeding_pla
 assertTrue(str_contains($migration, 'REFERENCES cases(tenant_id, id)'), 'migration case fk');
 assertTrue(str_contains($migration, 'append-only'), 'migration append-only');
 
+$runner = file_get_contents(__DIR__ . '/../database/migrate.php');
+assertTrue(str_contains($runner, "'case_feeding_plans' => 'trg_case_feeding_plans'"), 'recovery map feeding plans');
+assertTrue(str_contains($runner, 'CREATE TRIGGER trg_case_feeding_plans_no_update BEFORE UPDATE ON case_feeding_plans'), 'recovery remediation update trigger');
+assertTrue(str_contains($runner, 'CREATE TRIGGER trg_case_feeding_plans_no_delete BEFORE DELETE ON case_feeding_plans'), 'recovery remediation delete trigger');
+
 echo "feeding plan tests ok\n";
