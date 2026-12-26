@@ -38,8 +38,8 @@ assert.match(await QRCode.toDataURL(sampleUrl.toString()), /^data:image\/png;bas
 
 const component = readFileSync(new URL('../src/features/cases/CasesView.tsx', import.meta.url), 'utf8');
 assert.match(component, /QRCode\.toDataURL\(qrUrl/);
-assert.match(component, /case-assignments\.php\?tenantId=\$\{tenant\.id\}&caseId=\$\{selectedId\}`/);
-assert.match(component, /<h3>Fallakte<\/h3>/);
+assert.match(component, /case-assignments\.php\?tenantId=\$\{tenant\.id\}&caseId=\$\{detailCaseId\}`/);
+assert.match(component, /<h2 ref=\{detailHeadingRef\} tabIndex=\{-1\}>Fallakte/);
 assert.match(component, /cases-detail/);
 assert.match(component, /Fall nicht gefunden oder keine Berechtigung/);
 assert.match(component, /setLabelName\('Igel'\)/);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
+import { caseReturnLabel, type CaseReturnView } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
 import { MedicationSection } from './MedicationSection';
 import './cases.css';
@@ -43,14 +44,17 @@ function formatDate(value: string) {
 }
 
 export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
-  linkedCaseId, onTargetOpened, renderHistory }: {
+  detailCaseId, returnTo, onOpenCase, onCloseCase, renderHistory }: {
   tenant: Tenant; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void;
-  linkedCaseId: number | null; onTargetOpened: () => void;
+  // Fallakte ist eine eigene Ansicht (Issue #130): detailCaseId gesetzt
+  // = nur Akte, sonst nur Liste. Die Komponente bleibt dabei gemountet,
+  // damit Suche/Listenstand für die Rückkehr erhalten bleiben.
+  detailCaseId: number | null; returnTo: CaseReturnView;
+  onOpenCase: (caseId: number) => void; onCloseCase: () => void;
   renderHistory: (caseId: number, closed: boolean) => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<number | null>(linkedCaseId);
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [qrImage, setQrImage] = useState('');
   const [labelName, setLabelName] = useState('Igel');
@@ -62,20 +66,28 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [search, setSearch] = useState('');
   const generation = useRef(0);
-  const lastLinkedCaseId = useRef<number | null>(null);
+  const detailHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    if (linkedCaseId === null) { lastLinkedCaseId.current = null; return; }
-    if (lastLinkedCaseId.current === linkedCaseId) return;
-    lastLinkedCaseId.current = linkedCaseId;
-    setSelectedId(linkedCaseId);
-    onTargetOpened();
-  }, [linkedCaseId, onTargetOpened]);
+    if (detailCaseId !== null) detailHeadingRef.current?.focus();
+  }, [detailCaseId]);
+
+  const [listReload, setListReload] = useState(0);
+  const previousDetailRef = useRef<number | null>(null);
+  useEffect(() => {
+    // Rückkehr aus der Fallakte: Liste still aktualisieren (Änderungen
+    // aus der Akte sichtbar), Suche und Scrollposition bleiben, weil
+    // die Komponente gemountet bleibt und kein Ladezustand gezeigt wird.
+    if (previousDetailRef.current !== null && detailCaseId === null) {
+      setListReload(value => value + 1);
+    }
+    previousDetailRef.current = detailCaseId;
+  }, [detailCaseId]);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError('');
+    const silent = listReload > 0;
+    if (!silent) { setLoading(true); setError(''); }
     fetch(`api/case-assignments.php?tenantId=${tenant.id}&limit=200`)
       .then(async response => {
         const data = await response.json().catch(() => ({}));
@@ -87,17 +99,17 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
         if (!cancelled) setError(loadError instanceof Error
           ? loadError.message : 'Fälle konnten nicht geladen werden.');
       })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .finally(() => { if (!cancelled && !silent) setLoading(false); });
     return () => { cancelled = true; };
-  }, [tenant.id]);
+  }, [tenant.id, listReload]);
 
   useEffect(() => {
     const current = ++generation.current;
     setDetail(null);
     setQrImage('');
     setDetailError('');
-    if (selectedId === null) return;
-    fetch(`api/case-assignments.php?tenantId=${tenant.id}&caseId=${selectedId}`)
+    if (detailCaseId === null) return;
+    fetch(`api/case-assignments.php?tenantId=${tenant.id}&caseId=${detailCaseId}`)
       .then(async response => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error('Fall nicht gefunden oder keine Berechtigung.');
@@ -111,7 +123,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           ? detailError.message : 'Fall nicht gefunden oder keine Berechtigung.');
       });
     return () => { generation.current += 1; };
-  }, [tenant.id, selectedId, detailAttempt]);
+  }, [tenant.id, detailCaseId, detailAttempt]);
 
   const qrUrl = detail ? buildCaseQrUrl(detail.id, tenant.id, window.location.href) : '';
   useEffect(() => {
@@ -132,9 +144,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
     setLabelName('Igel');
     setLabelHints('');
     setCopies('1');
-  }, [tenant.id, selectedId]);
+  }, [tenant.id, detailCaseId]);
 
-  return <section className="card cases-view cases-print-root">
+  if (detailCaseId === null) return <section className="card cases-view">
     <h2>Fallübersicht</h2>
     {error && <p className="error" role="alert">{error}</p>}
     <label>Fälle suchen
@@ -150,15 +162,22 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
                   {item.placeName ? ` · ${item.placeName}` : ''}</span></div>
               <button type="button" className="ghost"
                 aria-label={`Fall ${item.caseNumber} öffnen`}
-                onClick={() => { setError(''); setSelectedId(item.id); }}>
+                onClick={() => { setError(''); onOpenCase(item.id); }}>
                 Fall öffnen</button>
             </li>)}
           </ul>
           {cases.length === 200 && <p className="muted">Es werden höchstens 200 Fälle angezeigt.</p>}
           {visibleCases.length === 0 && <p>Keine passenden Fälle gefunden.</p>}
         </>}
-    {selectedId !== null && <section className="cases-label-section" aria-live="polite">
-      <h3>Fallakte</h3>
+  </section>;
+
+  return <section className="card cases-view cases-print-root">
+    <div className="cases-detail-head">
+      <button type="button" className="ghost" onClick={onCloseCase}>
+        ← {caseReturnLabel(returnTo)}</button>
+      <h2 ref={detailHeadingRef} tabIndex={-1}>Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
+    </div>
+    <section className="cases-label-section" aria-live="polite">
       {detailError ? <>
         <p className="error" role="alert">{detailError}</p>
         <button type="button" className="ghost"
@@ -189,7 +208,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           caseId={detail.id} roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           status={detail.status} isAssignedToMe={detail.isAssignedToMe}
           assignment={detail.assignment} />
-        {detail.id === selectedId && renderHistory(detail.id, detail.status === 'abgeschlossen')}
+        {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen')}
         <h3>Boxenetikett</h3>
         <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Hinweise
           werden nicht gespeichert.</p>
@@ -223,6 +242,10 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
         <button type="button" onClick={() => window.print()} disabled={!qrImage}>
           Etiketten drucken</button>
       </>}
-    </section>}
+    </section>
+    <div className="cases-detail-head">
+      <button type="button" className="ghost" onClick={onCloseCase}>
+        ← {caseReturnLabel(returnTo)}</button>
+    </div>
   </section>;
 }

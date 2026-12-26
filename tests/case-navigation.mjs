@@ -1,0 +1,81 @@
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import {
+  caseHistoryState, caseReturnLabel, parseCaseHistoryState, resolveCasePopState,
+  scrollRestoreStep, SCROLL_RESTORE_TIMEOUT_MS,
+} from '../src/features/cases/case-navigation.js';
+
+// Rückkehrziel bestimmt Beschriftung und Zielansicht (Issue #130).
+assert.equal(caseReturnLabel('faelle'), 'Zurück zur Fallliste');
+assert.equal(caseReturnLabel('tagesliste'), 'Zurück zur Tagesliste');
+
+// History-State Roundtrip und Validierung gegen fremde States.
+assert.deepEqual(
+  parseCaseHistoryState(caseHistoryState(3, 7, 'tagesliste')),
+  { tenantId: 3, caseId: 7, returnTo: 'tagesliste' });
+assert.equal(parseCaseHistoryState(null), null);
+assert.equal(parseCaseHistoryState({}), null);
+assert.equal(parseCaseHistoryState({ hogcareCase: { tenantId: 3, caseId: 0, returnTo: 'faelle' } }), null);
+assert.equal(parseCaseHistoryState({ hogcareCase: { tenantId: 3, caseId: 1.5, returnTo: 'faelle' } }), null);
+assert.equal(parseCaseHistoryState({ hogcareCase: { tenantId: 3, caseId: 7, returnTo: 'labor' } }), null);
+assert.equal(parseCaseHistoryState({ hogcareCase: { tenantId: 3, caseId: '7', returnTo: 'faelle' } }), null);
+// Ohne oder mit ungültiger tenantId ist der State wertlos (Alt-States).
+assert.equal(parseCaseHistoryState({ hogcareCase: { caseId: 7, returnTo: 'faelle' } }), null);
+assert.equal(parseCaseHistoryState({ hogcareCase: { tenantId: 0, caseId: 7, returnTo: 'faelle' } }), null);
+assert.equal(parseCaseHistoryState({ hogcareCase: { tenantId: '3', caseId: 7, returnTo: 'faelle' } }), null);
+
+// Browser-Zurück schließt zum Ausgangskontext, Vorwärts öffnet erneut.
+assert.deepEqual(
+  resolveCasePopState(null, { tenantId: 3, caseId: 7, returnTo: 'tagesliste' }, 3),
+  { action: 'close', returnTo: 'tagesliste' });
+assert.deepEqual(
+  resolveCasePopState(caseHistoryState(3, 7, 'faelle'), null, 3),
+  { action: 'open', target: { tenantId: 3, caseId: 7, returnTo: 'faelle' } });
+assert.deepEqual(resolveCasePopState(null, null, 3), { action: 'none' });
+assert.deepEqual(resolveCasePopState({ fremd: true }, null, 3), { action: 'none' });
+// Fremde tenantId (Vereinswechsel + Browser-Vorwärts) wird ignoriert,
+// auch wenn gerade eine Akte offen ist oder noch kein Verein geladen ist.
+assert.deepEqual(resolveCasePopState(caseHistoryState(9, 7, 'faelle'), null, 3), { action: 'none' });
+assert.deepEqual(
+  resolveCasePopState(caseHistoryState(9, 7, 'faelle'),
+    { tenantId: 3, caseId: 5, returnTo: 'faelle' }, 3),
+  { action: 'none' });
+assert.deepEqual(resolveCasePopState(caseHistoryState(3, 7, 'faelle'), null, null), { action: 'none' });
+
+// Scroll-Wiederherstellung wartet auf Dokumenthöhe, max. ~3 s.
+assert.equal(SCROLL_RESTORE_TIMEOUT_MS, 3000);
+assert.equal(scrollRestoreStep(
+  { savedY: 800, documentHeight: 2000, viewportHeight: 900, elapsedMs: 0 }), 'scroll');
+assert.equal(scrollRestoreStep(
+  { savedY: 800, documentHeight: 1000, viewportHeight: 900, elapsedMs: 100 }), 'wait');
+assert.equal(scrollRestoreStep(
+  { savedY: 800, documentHeight: 1000, viewportHeight: 900, elapsedMs: 3000 }), 'give-up');
+assert.equal(scrollRestoreStep(
+  { savedY: 0, documentHeight: 900, viewportHeight: 900, elapsedMs: 0 }), 'scroll');
+
+// Verdrahtung: eigene Ansicht, Liste bleibt gemountet, Tagesliste
+// kehrt zur Tagesliste zurück, kein Detail unter der Liste.
+const app = readFileSync('src/App.tsx', 'utf8');
+const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
+assert.match(app, /'fallakte'/);
+assert.match(app, /onOpenCase=\{caseId => openCase\(tenant\.id, caseId, 'tagesliste'\)\}/);
+assert.match(app, /onOpenCase=\{caseId => openCase\(tenant\.id, caseId, 'faelle'\)\}/);
+assert.match(app, /resolveCasePopState\(event\.state, caseTargetRef\.current, tenantIdRef\.current\)/);
+assert.match(app, /activeView === 'faelle' \|\| activeView === 'fallakte'/);
+assert.match(app, /window\.history\.pushState\(caseHistoryState/);
+assert.match(app, /addEventListener\('popstate'/);
+assert.match(cases, /if \(detailCaseId === null\) return/);
+assert.match(cases, /caseReturnLabel\(returnTo\)/);
+assert.doesNotMatch(cases, /linkedCaseId/);
+// Aufnahmeformular bleibt gemountet (Entwurf erhalten) und wird in
+// der Fallakte nur ausgeblendet.
+assert.match(app, /<div hidden=\{activeView !== 'faelle'\}>\s*<IntakeForm/);
+assert.doesNotMatch(app, /activeView === 'faelle' && !labelLinkDenied && \(can\(tenant, 'cases\.create'\)/);
+// Scroll-Abbruch bei Nutzer-Scrollen und Leeren bei Nav-Wechsel.
+assert.match(app, /addEventListener\('wheel', onUserScroll/);
+assert.match(app, /addEventListener\('touchmove', onUserScroll/);
+assert.match(app, /caseScrollRef\.current = null;\s*window\.scrollTo\(0, 0\);/);
+// Liste lädt bei Rückkehr aus der Akte still neu.
+assert.match(cases, /previousDetailRef\.current !== null && detailCaseId === null/);
+assert.match(cases, /const silent = listReload > 0;/);
+console.log('case navigation tests ok');

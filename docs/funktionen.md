@@ -69,6 +69,10 @@ beschrieben, dann umgesetzt.
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
   mandantenbezogen. Deaktivierte Einträge bleiben historisch erhalten.
+- Die Fallakte ist eine eigene Ansicht (Fallliste oder Tagesliste →
+  Fall öffnen); „Zurück“ führt zur Ausgangsansicht mit unveränderter
+  Suche und Scrollposition, auch über Browser-Zurück. Speichern in der
+  Akte navigiert nicht weg, der Listenkontext bleibt erhalten.
 - Diagnose, Befund, Behandlung, Wundversorgung und Kontrolle erscheinen als
   append-only Verlaufseinträge in der Fallakte (Fallliste → Fallakte öffnen).
   Korrekturen und Storno sind neue Einträge mit Grund; bei der Aufnahme kann
@@ -256,17 +260,6 @@ beschrieben, dann umgesetzt.
 - Statistiken Pflicht: Aufnahmen pro Monat/Jahr, Verweildauer,
   Auswilderungsquote, Todesursachen, Diagnosen Häufigkeit/Zeit, Kosten,
   ehrenamtliche Stunden, Operationen, Medikamente.
-- Statistik-API (Grundlage, Issue #39, noch keine UI):
-  `GET api/statistics.php?tenantId=&stationId=&from=&to=` liefert
-  Aggregate je Verein/Station/Zeitraum (Europe/Berlin, beide Daten
-  inklusiv): Aufnahmen je Monat/Station, Abschlüsse/Auswilderungsquote,
-  Verweildauer abgeschlossener Fälle, wirksame Diagnosen (nur
-  Katalog-Label, kein Freitext) und wirksame Medikations-Gaben.
-  Nur Stationsleitung/Stationspersonal (Admin über `*`), Labor und
-  Päppler erhalten 403, fremde Vereine/Stationen 404, keine
-  Finder-Personendaten. Kosten werden noch nicht erfasst und als
-  `not_captured` mit `value: null` ausgewiesen, nie als 0; nicht
-  berechenbare Werte sind ebenfalls `null`. Beispielverein: Demo e.V.
 - Exporte Pflicht: PDF-Fallakte, CSV/Excel, Jahresbericht, Förderantrag,
   Behördenmeldung nach gesetzlichen Vorgaben. Vollständiger Datenexport
   später, Import später.
