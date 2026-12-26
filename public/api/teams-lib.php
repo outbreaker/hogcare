@@ -268,13 +268,14 @@ function hogcare_teams_blockers(PDO $db, array $actor, array $membershipIds, ?Da
             }
         }
     }
-    if (hogcare_teams_table_exists($db, 'case_alerts')
-        && hogcare_teams_table_exists($db, 'cases')) {
+    if (hogcare_teams_table_exists($db, 'case_alerts')) {
+        // Offene Meldung ist ein eigener Vorgang ohne Fallstatus:
+        // auch an einem abgeschlossenen Fall blockiert sie, daher
+        // bewusst kein cases-Join und keine Statusbedingung.
         $stmt = $db->prepare(
             "SELECT COUNT(*) FROM case_alerts a
-             JOIN cases c ON c.tenant_id = a.tenant_id AND c.id = a.case_id
              WHERE a.tenant_id = ? AND a.reporter_membership_id IN ($marks)
-               AND a.status = 'offen' AND c.status = 'aktiv'"
+               AND a.status = 'offen'"
         );
         $stmt->execute([$actor['tenantId'], ...$membershipIds]);
         $blockers['tasks'] = (int)$stmt->fetchColumn();

@@ -26,37 +26,20 @@ function hogcare_shift_lock(PDO $db): string {
 }
 
 /**
- * Mitgliedschaftszeile sperren (#17): serialisiert die Schicht-
- * Eintragung gegen Team-Entfernen/-Deaktivieren, das dieselbe Zeile
- * sperrt und danach offene Schichten zaehlt. Ohne Sperre koennte eine
- * parallele Eintragung erst nach der Blocker-Pruefung sichtbar werden.
- * Sperrreihenfolge einheitlich in allen Schicht-Pfaden:
- * Verein + Akteur (hogcare_write_actor) -> Ziel-Mitgliedschaften
- * aufsteigend nach ID -> Schicht-Slot -> Station/Teilnahmen.
- * Team-Entfernen/-Deaktivieren sperrt Verein + Akteur -> Team ->
- * Mitgliedschaften aufsteigend und zaehlt danach die Teilnahmen;
- * weil die Schicht-Anlage die Ziel-Mitgliedschaft vor dem Slot
- * sperrt, kann keine uncommittete Teilnahme an der Zaehlung
- * vorbeirutschen. Slot-Erstellung/-Aenderung/-Deaktivierung sperren
- * keine fremde Mitgliedschaft (nur Akteur, dann Slot/Station) und
- * erzeugen daher keinen Zyklus.
+ * Sperrreihenfolge Schicht-Schreibpfade (#17): Verein ->
+ * Mitgliedschaften (Akteur plus Ziel-/Ersatzperson als eine
+ * aufsteigend sortierte Union, siehe hogcare_write_actor) ->
+ * User/Rollen des Akteurs -> Schicht-Slot -> Station/Teilnahmen.
+ * Der Akteur wird nie einzeln vor einem Ziel gesperrt, sonst
+ * koennten zwei parallele Zuweisungen A->B und B->A verklemmen.
+ * Team-, Fall- und Meldungspfade sperren ebenfalls zuerst die
+ * Vereinszeile und serialisieren damit je Verein gegen die
+ * Schichtpfade; die Team-Blocker-Zaehlung laeuft erst nach der
+ * Mitgliedschafts-Sperre, eine uncommittete Teilnahme kann nicht
+ * an ihr vorbeirutschen. Slot-Erstellung/-Aenderung/-Deaktivierung
+ * sperren keine fremde Mitgliedschaft (nur Akteur, dann
+ * Slot/Station) und erzeugen daher keinen Zyklus.
  */
-function hogcare_shift_lock_membership(PDO $db, int $tenantId, int $membershipId): void {
-    $stmt = $db->prepare(
-        'SELECT id FROM tenant_memberships WHERE tenant_id = ? AND id = ?'
-        . hogcare_shift_lock($db)
-    );
-    $stmt->execute([$tenantId, $membershipId]);
-    $stmt->fetchAll();
-}
-
-function hogcare_shift_lock_memberships(PDO $db, int $tenantId, array $membershipIds): void {
-    $membershipIds = array_values(array_unique(array_map('intval', $membershipIds)));
-    sort($membershipIds);
-    foreach ($membershipIds as $membershipId) {
-        hogcare_shift_lock_membership($db, $tenantId, $membershipId);
-    }
-}
 
 function hogcare_shift_roles_can(array $roles, string $permission): bool {
     foreach ($roles as $role) {
@@ -231,8 +214,8 @@ function hogcare_shift_assert_open(array $slot, bool $requireActiveStation = tru
     }
 }
 
-function hogcare_shift_write_actor(PDO $db, int $tenantId, int $membershipId, int $userId, string $permission): void {
-    $actor = hogcare_write_actor($db, $tenantId, $membershipId, $userId);
+function hogcare_shift_write_actor(PDO $db, int $tenantId, int $membershipId, int $userId, string $permission, array $targetMembershipIds = []): void {
+    $actor = hogcare_write_actor($db, $tenantId, $membershipId, $userId, $targetMembershipIds);
     if ($actor === null || !hogcare_shift_roles_can($actor['roles'], $permission)) {
         throw new HogcareShiftException('Dafür fehlt die Berechtigung.', 403, 'shift_forbidden');
     }
@@ -361,7 +344,6 @@ function hogcare_shift_join(
     $db->beginTransaction();
     try {
         hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.participate');
-        hogcare_shift_lock_membership($db, $tenantId, $actorMembershipId);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -410,7 +392,6 @@ function hogcare_shift_leave(
     $db->beginTransaction();
     try {
         hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.participate');
-        hogcare_shift_lock_membership($db, $tenantId, $actorMembershipId);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -452,8 +433,7 @@ function hogcare_shift_assign(
     }
     $db->beginTransaction();
     try {
-        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign');
-        hogcare_shift_lock_membership($db, $tenantId, $memberId);
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign', [$memberId]);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -502,8 +482,7 @@ function hogcare_shift_remove(
     $reason = hogcare_shift_validate_reason($data['reason'] ?? null);
     $db->beginTransaction();
     try {
-        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign');
-        hogcare_shift_lock_membership($db, $tenantId, $memberId);
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign', [$memberId]);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -545,8 +524,7 @@ function hogcare_shift_substitute(
     $reason = hogcare_shift_validate_reason($data['reason'] ?? 'vertretung');
     $db->beginTransaction();
     try {
-        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign');
-        hogcare_shift_lock_memberships($db, $tenantId, [$memberId, $replacementId]);
+        hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign', [$memberId, $replacementId]);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');

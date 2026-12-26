@@ -170,6 +170,16 @@ expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 2, 'rem
     'offene Aufgabe blockiert Entfernen');
 $db->exec("UPDATE case_alerts SET status = 'entschieden' WHERE id = 1");
 hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
+// Offene Meldung blockiert unabhaengig vom Fallstatus: auch an einem
+// abgeschlossenen Fall ist sie eine offene Aufgabe (Copilot PR #138).
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'add', 'member');
+$db->exec("INSERT INTO case_alerts VALUES (3,1,102,2,'offen')");
+expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove'), 409,
+    'offene Meldung an abgeschlossenem Fall blockiert Entfernen');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM team_members WHERE team_id = $teamId AND membership_id = 2")->fetchColumn() === 1,
+    'Mitgliedschaft bleibt bei offener Meldung an abgeschlossenem Fall');
+$db->exec("UPDATE case_alerts SET status = 'zurueckgezogen' WHERE id = 3");
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
 // Deaktivieren: aktive Fälle/Schichten/Aufgaben irgendeines Mitglieds blockieren.
 $team2 = hogcare_teams_create($db, $leitung, 'Team Schutz');
 hogcare_teams_member_change($db, $leitung, $team2, 4, 'add', 'member');
