@@ -12,6 +12,7 @@ import {
 import HistoryView from './features/history/HistoryView';
 import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
+import CaseAlerts, { AlertsOverview } from './features/alerts/CaseAlerts';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation, MobileNavOrderEditor, orderMobileNavItems } from './MobileNavigation';
@@ -1865,6 +1866,10 @@ export default function App() {
           <FeedingOverview key={tenant.id} tenantId={tenant.id}
             returnReloadCounter={taskListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
+          <AlertsOverview key={`alerts-${tenant.id}`} tenantId={tenant.id}
+            roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+            returnReloadCounter={taskListReturnReload}
+            onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
         </div>}
       {(activeView === 'faelle' || activeView === 'fallakte') && <>
         {!labelLinkDenied && can(tenant, 'cases.view_assigned')
@@ -1879,6 +1884,9 @@ export default function App() {
                 tenantId={tenant.id} caseId={caseId} closed={closed}
                 roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
               <FeedingPlan key={`feeding-${tenant.id}-${caseId}`}
+                tenantId={tenant.id} caseId={caseId} closed={closed}
+                roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+              <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
                 tenantId={tenant.id} caseId={caseId} closed={closed}
                 roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
             </>} />}

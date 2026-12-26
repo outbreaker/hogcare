@@ -238,6 +238,29 @@ hogcare_case_mark_release($db,1,4,$roles(4),4,['caseId'=>1]);
 assertTrue(hogcare_case_detail($db,1,1,$roles(1),1)['releaseRequestedAt'] !== null, 'release marked');
 expectError(fn() => hogcare_case_close($db,1,4,$roles(4),4,['caseId'=>1,'closureType'=>'auswilderung']),
     403,'close_forbidden','carer cannot close');
+// Tierarzt ist Phase, keine Abschlussart (#34): Abschluss damit wird
+// abgelehnt, Fall bleibt aktiv; andere Abschlussarten unveraendert.
+assertTrue(!isset(HOGCARE_CASE_CLOSURE_TYPES['tierarzt'])
+    && (HOGCARE_CASE_CLOSURE_LABELS['tierarzt'] ?? null) === 'Übergabe an Tierarzt',
+    'tierarzt not a closure type, legacy label readable');
+expectError(fn() => hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>1,'closureType'=>'tierarzt']),
+    422,'closure_invalid','tierarzt closure rejected');
+assertTrue(hogcare_case_detail($db,1,1,$roles(1),1)['status'] === 'aktiv',
+    'tierarzt closure attempt keeps case active');
+// Tierarzt-Phaseninvariante (#34): Tierarzt-only darf nicht ueber
+// einen Platz als station/innen/aussen gespeichert werden.
+expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>7,'placeId'=>1,'expectedCurrentAssignmentId'=>$a2]),
+    422,'phase_invalid','tierarzt-only with place rejected');
+assertTrue(hogcare_case_detail($db,1,1,$roles(1),1)['phase'] === 'aussen',
+    'tierarzt place attempt keeps assignment');
+// Mehrfachrollen wie Bestand: Tierarzt+Innen mit eigenem Platz = innen,
+// Tierarzt-only ohne Platz = tierarzt.
+assertTrue(hogcare_case_assignment_phase(['tierarzt','innenpaeppler'],
+    ['owner_membership_id'=>7,'location_kind'=>'innen'], null) === 'innen',
+    'tierarzt+innen with own place phase innen');
+assertTrue(hogcare_case_assignment_phase(['tierarzt'], null, null) === 'tierarzt',
+    'tierarzt without place phase tierarzt');
 
 // Ablehnung: Grund und expectedCurrentAssignmentId Pflicht, Fall
 // unzugeordnet, Platz frei, Historie mit Grund.
@@ -300,6 +323,11 @@ assertTrue(hogcare_tasks_assignment_needs_handover(
     'offboarded assignment owner is routed for station-lead handover');
 hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>2,'closureType'=>'verlegung','note'=>'Demo Abschluss']);
 $detail = hogcare_case_detail($db,1,1,$roles(1),2);
+assertTrue($detail['closureLabel'] === 'Verlegung', 'closure label verlegung');
+$db->exec("UPDATE cases SET closure_type = 'tierarzt' WHERE id = 2");
+assertTrue(hogcare_case_detail($db,1,1,$roles(1),2)['closureLabel'] === 'Übergabe an Tierarzt',
+    'legacy tierarzt closure label readable');
+$db->exec("UPDATE cases SET closure_type = 'verlegung' WHERE id = 2");
 assertTrue($detail['status'] === 'abgeschlossen' && $detail['closureType'] === 'verlegung'
     && $detail['assignment'] === null && $detail['history'][0]['endReason'] === 'abschluss', 'close ends assignment');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=1')->fetchColumn() === 0, 'close releases place');

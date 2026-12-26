@@ -33,17 +33,28 @@ const HOGCARE_CASE_PHASES = [
     'station' => 'Station',
     'innen' => 'Innenpflege',
     'aussen' => 'Außenpflege',
+    // Tierarzt ist eine Phase (Ueberweisung, Issue #34), keine
+    // Abschlussart: Der Fall bleibt aktiv und kehrt danach zurueck.
+    'tierarzt' => 'Tierarzt',
 ];
+// Schreibpfad: nur diese Abschlussarten sind neu waehlbar. Tierarzt
+// ist ausschliesslich aktive Zuweisungsphase (Issue #34), keine
+// Abschlussart; hogcare_case_close() lehnt 'tierarzt' ab.
 const HOGCARE_CASE_CLOSURE_TYPES = [
     'auswilderung' => 'Auswilderung',
     'euthanasie' => 'Euthanasie',
     'rueckgabe_finder' => 'Rückgabe an Finder',
     'tod' => 'Tod',
-    'tierarzt' => 'Übergabe an Tierarzt',
     'verlegung' => 'Verlegung',
+];
+// Nur lesbar: historische Altwerte (vor #34 als Abschlussart
+// gespeichert) bleiben beschriftet, sind aber nicht neu waehlbar.
+const HOGCARE_CASE_CLOSURE_LABELS = HOGCARE_CASE_CLOSURE_TYPES + [
+    'tierarzt' => 'Übergabe an Tierarzt',
 ];
 const HOGCARE_CASE_ASSIGNABLE_ROLES = [
     'stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler',
+    'tierarzt',
 ];
 
 final class HogcareCaseAssignmentException extends RuntimeException {
@@ -207,7 +218,7 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
         'status' => (string)($case['status'] ?? 'aktiv'),
         'closureType' => ($case['closure_type'] ?? null) === null ? null : (string)$case['closure_type'],
         'closureLabel' => isset($case['closure_type']) && $case['closure_type'] !== null
-            ? (HOGCARE_CASE_CLOSURE_TYPES[(string)$case['closure_type']] ?? (string)$case['closure_type']) : null,
+            ? (HOGCARE_CASE_CLOSURE_LABELS[(string)$case['closure_type']] ?? (string)$case['closure_type']) : null,
         'closedAt' => ($case['closed_at'] ?? null) === null ? null
             : str_replace(' ', 'T', (string)$case['closed_at']),
         'closureNote' => ($case['closure_note'] ?? null) === null ? null : (string)$case['closure_note'],
@@ -474,6 +485,20 @@ function hogcare_case_assignment_text(mixed $value, int $max, string $label, boo
 /** Phase aus Platz bzw. Zielrollen; mehrdeutig ohne Platz = 422. */
 function hogcare_case_assignment_phase(array $targetRoles, ?array $place, mixed $requested): string {
     if ($place !== null) {
+        // Tierarzt ist eine Phase ohne Platz (Issue #34): Wer nur die
+        // Tierarzt-Rolle hat, darf nicht ueber einen Platz als
+        // station/innen/aussen gespeichert werden. Mehrfachrollen
+        // (z. B. Tierarzt+Innen) folgen weiter Platz/Rolle wie Bestand.
+        $hasPlacePhaseRole = in_array('stationsleitung', $targetRoles, true)
+            || in_array('stationspersonal', $targetRoles, true)
+            || in_array('innenpaeppler', $targetRoles, true)
+            || in_array('aussenpaeppler', $targetRoles, true);
+        if (!$hasPlacePhaseRole && in_array('tierarzt', $targetRoles, true)) {
+            throw new HogcareCaseAssignmentException(
+                'Tierarzt ist eine Phase ohne Platz. Bitte keinen Platz auswählen.',
+                422, 'phase_invalid'
+            );
+        }
         $derived = $place['owner_membership_id'] === null
             ? 'station' : (string)$place['location_kind'];
     } else {
@@ -487,6 +512,9 @@ function hogcare_case_assignment_phase(array $targetRoles, ?array $place, mixed 
         }
         if (in_array('aussenpaeppler', $targetRoles, true)) {
             $groups[] = 'aussen';
+        }
+        if (in_array('tierarzt', $targetRoles, true)) {
+            $groups[] = 'tierarzt';
         }
         if ($requested === null || $requested === '') {
             if (count($groups) !== 1) {
@@ -529,9 +557,12 @@ function hogcare_case_assignment_end(
  * Identische Wiederholung (gleiche Person/Platz/Phase) ist ein Replay
  * ohne neue Historien-Zeile.
  */
-function hogcare_case_assign(
+function hogcare_case_assign_tx(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
 ): array {
+    if (!$db->inTransaction()) {
+        throw new LogicException('assign_tx_requires_transaction');
+    }
     if (!hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
         throw new HogcareCaseAssignmentException(
             'Sie dürfen keine Fälle zuweisen.', 403, 'assign_forbidden'
@@ -548,8 +579,6 @@ function hogcare_case_assign(
         throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'assign_invalid');
     }
     $handoverNote = hogcare_case_assignment_text($data['handoverNote'] ?? null, 2000, 'Übergabe-Info', false);
-    $db->beginTransaction();
-    try {
         $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
         $actorRoles = $actor['roles'] ?? [];
         if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
@@ -631,7 +660,6 @@ function hogcare_case_assign(
         }
         $phase = hogcare_case_assignment_phase($targetRoles, $place, $data['phase'] ?? null);
         if ($possibleReplay && (string)$current['phase'] === $phase) {
-            $db->commit();
             return ['assignmentId' => $currentId, 'replayed' => true];
         }
         if ($expectedMismatch) {
@@ -667,8 +695,18 @@ function hogcare_case_assign(
             'place_id' => $placeId,
             'type' => $phase,
         ]);
-        $db->commit();
         return ['assignmentId' => $assignmentId, 'replayed' => false];
+}
+
+/** Oeffentlicher Einstieg: eigene Transaktion um den Kern oben. */
+function hogcare_case_assign(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    $db->beginTransaction();
+    try {
+        $result = hogcare_case_assign_tx($db, $tenantId, $actorMembershipId, $actorRoles, $actorUserId, $data);
+        $db->commit();
+        return $result;
     } catch (Throwable $e) {
         if ($db->inTransaction()) {
             $db->rollBack();
@@ -824,6 +862,50 @@ function hogcare_case_decline(
     }
 }
 
+/**
+ * Offene Auffaelligkeitsmeldungen (#34) beim Fallabschluss in
+ * derselben Transaktion zurueckziehen, damit keine unbearbeitbare
+ * Meldung in der Stations-Uebersicht haengen bleibt. Audit je
+ * Meldung ohne Freitext, Akteur ist die abschliessende Person.
+ * Vor Migration 026 gibt es die Tabelle noch nicht (Bestandstests,
+ * alter Code-Stand auf gemeinsamer Test-DB): dann nichts zu tun.
+ */
+function hogcare_case_close_withdraw_open_alerts(
+    PDO $db, int $tenantId, int $actorUserId, int $caseId
+): void {
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $exists = $db->query(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'case_alerts'"
+        )->fetchColumn();
+    } else {
+        $stmt = $db->prepare(
+            'SELECT COUNT(*) FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+        );
+        $stmt->execute(['case_alerts']);
+        $exists = $stmt->fetchColumn();
+    }
+    if ((int)$exists === 0) {
+        return;
+    }
+    $stmt = $db->prepare(
+        "SELECT id, category, version FROM case_alerts
+         WHERE tenant_id = ? AND case_id = ? AND status = 'offen'
+         ORDER BY id" . hogcare_case_assignment_lock($db)
+    );
+    $stmt->execute([$tenantId, $caseId]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $alert) {
+        $db->prepare(
+            "UPDATE case_alerts SET status = 'zurueckgezogen', version = version + 1
+             WHERE tenant_id = ? AND id = ? AND status = 'offen' AND version = ?"
+        )->execute([$tenantId, (int)$alert['id'], (int)$alert['version']]);
+        hogcare_case_assignment_audit(
+            $db, $tenantId, $actorUserId, 'case.alert_withdrawn', $caseId,
+            ['alert_id' => (int)$alert['id'], 'category' => (string)$alert['category']]
+        );
+    }
+}
+
 /** Abschluss durch die Station (#24), beendet Zuweisung und Platz. */
 function hogcare_case_close(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
@@ -876,6 +958,7 @@ function hogcare_case_close(
                     closure_note = ?
              WHERE tenant_id = ? AND id = ? AND status = \'aktiv\''
         )->execute([$closureType, $closedAt, $actorMembershipId, $note, $tenantId, $caseId]);
+        hogcare_case_close_withdraw_open_alerts($db, $tenantId, $actorUserId, $caseId);
         hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'case.closed', $caseId, [
             'type' => $closureType,
             'previous_membership_id' => $current === null ? null : (int)$current['membership_id'],

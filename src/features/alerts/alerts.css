@@ -1,0 +1,15 @@
+.alerts-view{margin:24px 0;min-width:0}
+.alerts-list{list-style:none;padding:0}
+.alerts-list li{padding:12px 0;border-bottom:1px solid var(--border,#ccc);overflow-wrap:anywhere}
+.alerts-list p{margin:4px 0}
+.alerts-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.alerts-actions button{min-height:44px}
+.alerts-form{display:grid;gap:12px;margin:16px 0;padding:16px;border:1px solid var(--border,#ccc);border-radius:8px}
+.alerts-form h4{margin:0}
+.alerts-form label{display:grid;gap:4px}
+.alerts-form input,.alerts-form select,.alerts-form textarea{width:100%;max-width:100%;min-width:0;min-height:44px}
+@media(max-width:600px){
+  .alerts-actions button{flex:1 1 100%}
+  .alerts-form{padding:12px}
+}
+@media print{.alerts-form,.alerts-actions{display:none}}

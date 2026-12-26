@@ -81,7 +81,8 @@ beschrieben, dann umgesetzt.
   Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
   Abschluss Pflicht. Abschlussarten: Auswilderung, Euthanasie, zurück
-  an Finder, Tod, Tierarzt, Verlegung. Die Phase (z. B. auf Station
+  an Finder, Tod, Verlegung. Tierarzt ist keine Abschlussart, sondern
+  eine aktive Phase über die Zuweisung. Die Phase (z. B. auf Station
   oder bei Päpplerin/Päppler) folgt aus der aktuellen Zuweisung und
   wird nicht doppelt gepflegt; Weiterpflege/Winterschlaf sind Phasen.
 - Boxen aktuell mit Namen beschriftet; Boxen-/Raum-/Gehegenummern und
@@ -104,6 +105,14 @@ beschrieben, dann umgesetzt.
   Grund, Autor und Zeitpunkt. Päppler sehen den Plan nur bei
   zugeordneten Fällen und können ihn nicht ändern, Labor hat keinen
   Zugriff. Beispielverein: Demo e.V.
+- Auffälligkeitsmeldungen (Migration 027): Zugewiesene Innen-/Außenpäppler
+  und Stationspersonal melden in der Fallakte eine Auffälligkeit mit fester
+  Kategorie und optionaler Notiz. Offene Meldungen sieht die Station in der
+  Tagesliste (älteste zuerst) und entscheidet: Rückkehr auf Station,
+  Tierarzt (Phase, Fall bleibt aktiv), Weiterleitung oder begründet keine
+  Änderung. Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
+  Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe. Labor hat
+  keinen Zugriff auf Meldungen. Beispielverein: Demo e.V.
 - Die Tagesliste zeigt heutige Medikationsfälligkeiten aus der
   Medikations-API für Fälle, die die angemeldete Rolle sehen darf,
   darunter Fütterungsplan und letztes wirksames Gewicht je aktivem

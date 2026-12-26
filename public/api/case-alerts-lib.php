@@ -1,0 +1,549 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/case-assignments-lib.php';
+
+/**
+ * Auffaelligkeitsmeldungen (Issue #34): eigener Vorgang
+ * (offen/entschieden/zurueckgezogen), kein Fallstatus. Fallstatus
+ * bleibt aktiv/abgeschlossen + Abschlussart; Tierarzt ist eine Phase
+ * der Zuweisung, die Ueberweisung schliesst den Fall nicht ab.
+ *
+ * Melden: aktuell zugewiesene Innen-/Aussenpaeppler sowie
+ * Stationspersonal/-leitung/Admin. Entscheiden (Rueckkehr auf
+ * Station, Tierarzt-Phase, Weiterleitung, keine Aenderung) nur
+ * Stationspersonal/-leitung/Admin, atomar mit dem Zuweisungswechsel
+ * ueber hogcare_case_assign_tx() in derselben Transaktion; Platz
+ * voll/deaktiviert = 409, Meldung bleibt offen, kein Teilzustand.
+ * Genau eine verantwortliche Person + optional ein Platz, keine
+ * Ueberbuchung auch nicht im Notfall (Platz-Primitive wie Bestand).
+ *
+ * Rechte serverseitig: nicht sichtbar/Cross-Tenant = 404 ohne Leak,
+ * sichtbarer Fall ohne Entscheidungsrecht = 403. Labor allein hat
+ * nie Zugriff auf Meldungen/Zuweisung/Finder-PII (offene Proben
+ * laufen ueber den Labor-Pfad weiter); Zusatzrollen wirken ueber
+ * die Rollen-Union. Diese Datei liest case_finder_details nie.
+ * Audit nur IDs/Codes/Kategorie, keine Notiz-Freitexte.
+ */
+
+const HOGCARE_CASE_ALERT_CATEGORIES = [
+    'verschlechterung' => 'Verschlechterung',
+    'futterverweigerung' => 'Futterverweigerung',
+    'verletzt' => 'Verletzt',
+    'rueckkehrbedarf' => 'Rückkehrbedarf',
+    'sonstige' => 'Sonstige Auffälligkeit',
+];
+const HOGCARE_CASE_ALERT_DECISIONS = [
+    'rueckkehr' => 'Rückkehr auf Station',
+    'tierarzt' => 'Tierarzt',
+    'weiterleitung' => 'Weiterleitung',
+    'keine_aenderung' => 'Keine Änderung',
+];
+const HOGCARE_CASE_ALERT_STAFF_ROLES = ['admin', 'stationsleitung', 'stationspersonal'];
+const HOGCARE_CASE_ALERT_CARER_ROLES = ['innenpaeppler', 'aussenpaeppler'];
+
+final class HogcareCaseAlertException extends RuntimeException {
+    public function __construct(
+        string $message,
+        public readonly int $status,
+        public readonly string $errorCode = '',
+    ) {
+        parent::__construct($message);
+    }
+}
+
+function hogcare_case_alert_is_staff(array $roles): bool {
+    return array_intersect($roles, HOGCARE_CASE_ALERT_STAFF_ROLES) !== [];
+}
+
+function hogcare_case_alert_audit(
+    PDO $db, int $tenantId, int $actorUserId, string $action, int $caseId, array $metadata
+): void {
+    // Nur IDs und Codes/Kategorie, nie Notiz- oder Begruendungs-Freitext.
+    $db->prepare(
+        'INSERT INTO audit_events (tenant_id, actor_user_id, action, event_type, entity_type, entity_id, metadata)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )->execute([
+        $tenantId, $actorUserId, $action, $action, 'case', (string)$caseId,
+        json_encode($metadata, JSON_UNESCAPED_SLASHES),
+    ]);
+}
+
+const HOGCARE_CASE_ALERT_SELECT =
+    'SELECT a.*, c.case_number, c.station_id, c.status AS case_status,
+            COALESCE(rm.offboard_label, ru.display_name) AS reporter_name,
+            COALESCE(dm.offboard_label, du.display_name) AS decided_by_name
+     FROM case_alerts a
+     JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
+     JOIN tenant_memberships rm ON rm.id = a.reporter_membership_id AND rm.tenant_id = a.tenant_id
+     JOIN users ru ON ru.id = rm.user_id
+     LEFT JOIN tenant_memberships dm ON dm.id = a.decided_by_membership_id AND dm.tenant_id = a.tenant_id
+     LEFT JOIN users du ON du.id = dm.user_id';
+
+function hogcare_case_alert_dto(array $row): array {
+    return [
+        'id' => (int)$row['id'],
+        'caseId' => (int)$row['case_id'],
+        'caseNumber' => (string)$row['case_number'],
+        'stationId' => (int)$row['station_id'],
+        'caseStatus' => (string)$row['case_status'],
+        'reporterMembershipId' => (int)$row['reporter_membership_id'],
+        'reporterName' => $row['reporter_name'] === null ? null : (string)$row['reporter_name'],
+        'category' => (string)$row['category'],
+        'categoryLabel' => HOGCARE_CASE_ALERT_CATEGORIES[(string)$row['category']]
+            ?? (string)$row['category'],
+        'note' => $row['note'] === null ? null : (string)$row['note'],
+        'status' => (string)$row['status'],
+        'createdAt' => str_replace(' ', 'T', (string)$row['created_at']),
+        'decision' => $row['decision'] === null ? null : (string)$row['decision'],
+        'decisionLabel' => $row['decision'] === null ? null
+            : (HOGCARE_CASE_ALERT_DECISIONS[(string)$row['decision']] ?? (string)$row['decision']),
+        'decisionNote' => $row['decision_note'] === null ? null : (string)$row['decision_note'],
+        'decidedByName' => ($row['decided_by_name'] ?? null) === null
+            ? null : (string)$row['decided_by_name'],
+        'decidedAt' => $row['decided_at'] === null ? null
+            : str_replace(' ', 'T', (string)$row['decided_at']),
+        'resultingAssignmentId' => $row['resulting_assignment_id'] === null
+            ? null : (int)$row['resulting_assignment_id'],
+        'version' => (int)$row['version'],
+    ];
+}
+
+function hogcare_case_alert_fetch(PDO $db, int $tenantId, int $alertId): ?array {
+    $stmt = $db->prepare(HOGCARE_CASE_ALERT_SELECT . ' WHERE a.tenant_id = ? AND a.id = ? LIMIT 1');
+    $stmt->execute([$tenantId, $alertId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+/**
+ * Meldungen eines Falls (Fallakte): Station sieht alle, Melder die
+ * eigenen. Kein Fallzugriff = 404. canReport/canDecide nur fuer die
+ * UI-Sichtbarkeit, geprueft wird beim Schreiben erneut.
+ */
+function hogcare_case_alerts_for_case(
+    PDO $db, int $tenantId, array $membership, int $caseId
+): array {
+    $access = hogcare_case_access($db, $tenantId, (int)$membership['id'], $membership['roles'], $caseId);
+    if ($access === null) {
+        throw new HogcareCaseAlertException('Fall nicht gefunden.', 404, 'case_not_found');
+    }
+    $staff = hogcare_case_alert_is_staff($membership['roles']);
+    $sql = HOGCARE_CASE_ALERT_SELECT . ' WHERE a.tenant_id = ? AND a.case_id = ?';
+    $params = [$tenantId, $caseId];
+    if (!$staff) {
+        $sql .= ' AND a.reporter_membership_id = ?';
+        $params[] = (int)$membership['id'];
+    }
+    $stmt = $db->prepare($sql . ' ORDER BY a.created_at, a.id');
+    $stmt->execute($params);
+    $closed = ($access['case']['status'] ?? 'aktiv') !== 'aktiv';
+    $isCarer = array_intersect($membership['roles'], HOGCARE_CASE_ALERT_CARER_ROLES) !== [];
+    return [
+        'alerts' => array_map('hogcare_case_alert_dto', $stmt->fetchAll(PDO::FETCH_ASSOC)),
+        'canReport' => !$closed && ($staff || ($isCarer && $access['isAssigned'])),
+        'canDecide' => !$closed && $staff,
+        // Eigene offene Meldungen darf jede Rolle zurueckziehen,
+        // auch Station/Admin als Melder.
+        'canWithdraw' => true,
+        'viewerMembershipId' => (int)$membership['id'],
+        'closed' => $closed,
+    ];
+}
+
+/**
+ * Liste ohne Fall: Station sieht offene Meldungen (aelteste zuerst),
+ * alle anderen nur die eigenen (inkl. Entscheidung/Rueckmeldung,
+ * auch nach Uebergabe, wenn der Fall nicht mehr sichtbar ist).
+ * Labor allein: leere Liste, kein Zugriff auf Meldungen.
+ */
+function hogcare_case_alerts_overview(PDO $db, int $tenantId, array $membership): array {
+    $staff = hogcare_case_alert_is_staff($membership['roles']);
+    if ($staff) {
+        $stmt = $db->prepare(
+            HOGCARE_CASE_ALERT_SELECT
+            // Defensiv nur aktive Faelle: Beim Abschluss werden offene
+            // Meldungen zurueckgezogen, Altbestand darf die Liste
+            // trotzdem nicht mit unbearbeitbaren Eintraegen fuellen.
+            . " WHERE a.tenant_id = ? AND a.status = 'offen' AND c.status = 'aktiv'"
+            . ' ORDER BY a.created_at, a.id LIMIT 200'
+        );
+        $stmt->execute([$tenantId]);
+    } elseif (array_intersect($membership['roles'], HOGCARE_CASE_ALERT_CARER_ROLES) !== []) {
+        $stmt = $db->prepare(
+            HOGCARE_CASE_ALERT_SELECT
+            . ' WHERE a.tenant_id = ? AND a.reporter_membership_id = ?
+                ORDER BY a.created_at DESC, a.id DESC LIMIT 200'
+        );
+        $stmt->execute([$tenantId, (int)$membership['id']]);
+    } else {
+        return ['alerts' => [], 'canDecide' => false, 'canWithdraw' => false,
+            'viewerMembershipId' => (int)$membership['id']];
+    }
+    return [
+        'alerts' => array_map('hogcare_case_alert_dto', $stmt->fetchAll(PDO::FETCH_ASSOC)),
+        'canDecide' => $staff,
+        'canWithdraw' => true,
+        'viewerMembershipId' => (int)$membership['id'],
+    ];
+}
+
+function hogcare_case_alert_text(mixed $value, int $max, string $label, bool $required): ?string {
+    if ($value === null || (is_string($value) && trim($value) === '')) {
+        if ($required) {
+            throw new HogcareCaseAlertException($label . ' ist ein Pflichtfeld.', 422, 'field_required');
+        }
+        return null;
+    }
+    if (!is_string($value) || mb_strlen(trim($value)) > $max) {
+        throw new HogcareCaseAlertException(
+            $label . ' darf höchstens ' . $max . ' Zeichen lang sein.', 422, 'field_invalid'
+        );
+    }
+    return trim($value);
+}
+
+/** Auffaelligkeit melden, idempotent ueber den Idempotency-Key. */
+function hogcare_case_alert_create(
+    PDO $db, int $tenantId, array $membership, int $caseId, array $data
+): array {
+    $category = $data['category'] ?? null;
+    if (!is_string($category) || !isset(HOGCARE_CASE_ALERT_CATEGORIES[$category])) {
+        throw new HogcareCaseAlertException(
+            'Bitte eine gültige Kategorie wählen.', 422, 'category_invalid'
+        );
+    }
+    $note = hogcare_case_alert_text($data['note'] ?? null, 2000, 'Notiz', false);
+    $key = $data['idempotencyKey'] ?? null;
+    if (!is_string($key) || !preg_match('/^[A-Za-z0-9_-]{8,128}$/', $key)) {
+        throw new HogcareCaseAlertException(
+            'Die Anfrage ist ungültig. Bitte laden Sie die Seite neu.', 422, 'idempotency_invalid'
+        );
+    }
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, (int)$membership['id'], (int)$membership['userId']);
+        if ($actor === null) {
+            throw new HogcareCaseAlertException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        $roles = $actor['roles'];
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        if ($case === null) {
+            throw new HogcareCaseAlertException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        $assignment = hogcare_case_active_assignment($db, $tenantId, $caseId, true);
+        // Idempotenz-Lookup VOR der Sichtbarkeitspruefung, aber nur
+        // fuer denselben Melder: Geht die Antwort verloren und wird
+        // der Fall vor dem Retry uebergeben (oder abgeschlossen),
+        // replayt der Melder seine eigene Meldung statt 404. Fremde
+        // Memberships erfahren nichts: Ihr Key laeuft unten in die
+        // normale Sichtbarkeitspruefung (404) bzw. beim Insert in
+        // den generischen Unique-Konflikt (409 ohne Meldungsdaten).
+        $stmt = $db->prepare(
+            'SELECT * FROM case_alerts WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1'
+            . hogcare_case_assignment_lock($db)
+        );
+        $stmt->execute([$tenantId, $key]);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($existing && (int)$existing['reporter_membership_id'] === (int)$membership['id']) {
+            $same = (int)$existing['case_id'] === $caseId
+                && (string)$existing['category'] === $category
+                && ($existing['note'] === null ? null : (string)$existing['note']) === $note;
+            if (!$same) {
+                throw new HogcareCaseAlertException(
+                    'Diese Meldung wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.',
+                    409, 'idempotency_conflict'
+                );
+            }
+            $alert = hogcare_case_alert_fetch($db, $tenantId, (int)$existing['id']);
+            $db->commit();
+            return ['alert' => hogcare_case_alert_dto($alert), 'replayed' => true];
+        }
+        $staff = hogcare_case_alert_is_staff($roles);
+        $isAssigned = $assignment !== null
+            && (int)$assignment['membership_id'] === (int)$membership['id'];
+        $isCarer = array_intersect($roles, HOGCARE_CASE_ALERT_CARER_ROLES) !== [];
+        $canView = hogcare_cases_roles_can($roles, 'cases.view_all')
+            || (hogcare_cases_roles_can($roles, 'cases.view_assigned') && $isAssigned);
+        if (!$canView) {
+            throw new HogcareCaseAlertException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        if (!$staff && !($isCarer && $isAssigned)) {
+            throw new HogcareCaseAlertException(
+                'Sie dürfen für diesen Fall keine Auffälligkeit melden.', 403, 'alert_forbidden'
+            );
+        }
+        if (($case['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareCaseAlertException(
+                'Der Fall ist abgeschlossen. Es kann keine Auffälligkeit gemeldet werden.',
+                409, 'case_closed'
+            );
+        }
+        try {
+            $db->prepare(
+                'INSERT INTO case_alerts
+                    (tenant_id, case_id, reporter_membership_id, assignment_id,
+                     category, note, idempotency_key)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            )->execute([
+                $tenantId, $caseId, (int)$membership['id'],
+                $assignment === null ? null : (int)$assignment['id'],
+                $category, $note, $key,
+            ]);
+        } catch (PDOException $e) {
+            // Race zweier paralleler Meldungen mit gleichem Key: die
+            // Unique-Verletzung ist ein Konflikt, kein 500.
+            if ((string)$e->getCode() === '23000'
+                || str_contains($e->getMessage(), 'uq_case_alert_tenant_idempotency')
+                || str_contains($e->getMessage(), 'UNIQUE constraint failed')) {
+                throw new HogcareCaseAlertException(
+                    'Diese Meldung wurde bereits gespeichert. Bitte laden Sie die Seite neu.',
+                    409, 'idempotency_conflict'
+                );
+            }
+            throw $e;
+        }
+        $alertId = (int)$db->lastInsertId();
+        hogcare_case_alert_audit($db, $tenantId, (int)$membership['userId'],
+            'case.alert_created', $caseId, ['alert_id' => $alertId, 'category' => $category]);
+        $alert = hogcare_case_alert_fetch($db, $tenantId, $alertId);
+        $db->commit();
+        return ['alert' => hogcare_case_alert_dto($alert), 'replayed' => false];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/** Eigene offene Meldung zurueckziehen. */
+function hogcare_case_alert_withdraw(
+    PDO $db, int $tenantId, array $membership, int $alertId, mixed $expectedVersion
+): array {
+    if (!is_int($expectedVersion) || $expectedVersion < 1) {
+        throw new HogcareCaseAlertException('Ungültige Anfrage.', 422, 'alert_invalid');
+    }
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, (int)$membership['id'], (int)$membership['userId']);
+        if ($actor === null) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        $stmt = $db->prepare(
+            'SELECT * FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1'
+            . hogcare_case_assignment_lock($db)
+        );
+        $stmt->execute([$tenantId, $alertId]);
+        $alert = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$alert || (int)$alert['reporter_membership_id'] !== (int)$membership['id']) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        if ((string)$alert['status'] !== 'offen' || (int)$alert['version'] !== $expectedVersion) {
+            throw new HogcareCaseAlertException(
+                'Die Meldung wurde inzwischen geändert. Bitte neu laden.', 409, 'alert_changed'
+            );
+        }
+        $db->prepare(
+            "UPDATE case_alerts SET status = 'zurueckgezogen', version = version + 1
+             WHERE tenant_id = ? AND id = ? AND status = 'offen' AND version = ?"
+        )->execute([$tenantId, $alertId, $expectedVersion]);
+        hogcare_case_alert_audit($db, $tenantId, (int)$membership['userId'],
+            'case.alert_withdrawn', (int)$alert['case_id'],
+            ['alert_id' => $alertId, 'category' => (string)$alert['category']]);
+        $row = hogcare_case_alert_fetch($db, $tenantId, $alertId);
+        $db->commit();
+        return ['alert' => hogcare_case_alert_dto($row)];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
+ * Entscheiden, nur Station. Rueckkehr/Tierarzt/Weiterleitung wechseln
+ * Zuweisung/Phase/Platz atomar ueber die Zuweisungslogik; schlaegt
+ * der Wechsel fehl (Platz voll/deaktiviert, Ziel ungueltig), bleibt
+ * die Meldung offen und es gibt keinen Teilzustand (Rollback).
+ * Genau eine parallele Entscheidung gewinnt: Fall- und
+ * Meldungszeile sind gesperrt, Status/Version werden geprueft.
+ */
+function hogcare_case_alert_decide(
+    PDO $db, int $tenantId, array $membership, int $alertId, array $data
+): array {
+    $decision = $data['decision'] ?? null;
+    if (!is_string($decision) || !isset(HOGCARE_CASE_ALERT_DECISIONS[$decision])) {
+        throw new HogcareCaseAlertException(
+            'Bitte eine gültige Entscheidung wählen.', 422, 'decision_invalid'
+        );
+    }
+    $expectedVersion = $data['expectedVersion'] ?? null;
+    if (!is_int($expectedVersion) || $expectedVersion < 1) {
+        throw new HogcareCaseAlertException('Ungültige Anfrage.', 422, 'alert_invalid');
+    }
+    $decisionNote = hogcare_case_alert_text(
+        $data['decisionNote'] ?? null, 2000, 'Rückmeldung', $decision === 'keine_aenderung'
+    );
+    $targetId = $data['membershipId'] ?? null;
+    $placeId = $data['placeId'] ?? null;
+    $phase = $data['phase'] ?? null;
+    if ($decision !== 'keine_aenderung') {
+        if (!is_int($targetId) || $targetId < 1
+            || ($placeId !== null && (!is_int($placeId) || $placeId < 1))
+            || ($phase !== null && !is_string($phase))) {
+            throw new HogcareCaseAlertException(
+                'Bitte die verantwortliche Person auswählen.', 422, 'decision_target_invalid'
+            );
+        }
+        if ($decision === 'tierarzt' && $placeId !== null) {
+            throw new HogcareCaseAlertException(
+                'Bei Tierarzt-Überweisung wird kein Platz belegt.', 422, 'decision_target_invalid'
+            );
+        }
+    }
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, (int)$membership['id'], (int)$membership['userId']);
+        if ($actor === null) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        $roles = $actor['roles'];
+        // Meldung erst ungesperrt lesen (Fall-ID), dann Sperrreihenfolge
+        // Fall -> Zuweisung -> Meldung -> Plaetze (wie Zuweisung).
+        $stmt = $db->prepare('SELECT case_id FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1');
+        $stmt->execute([$tenantId, $alertId]);
+        $caseId = $stmt->fetchColumn();
+        if ($caseId === false) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        $caseId = (int)$caseId;
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        $assignment = hogcare_case_active_assignment($db, $tenantId, $caseId, true);
+        $stmt = $db->prepare(
+            'SELECT * FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1'
+            . hogcare_case_assignment_lock($db)
+        );
+        $stmt->execute([$tenantId, $alertId]);
+        $alert = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$alert || $case === null) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        if (!hogcare_case_alert_is_staff($roles)) {
+            // Sichtbarer Fall (z. B. eigene Meldung) = 403, sonst 404.
+            $isAssigned = $assignment !== null
+                && (int)$assignment['membership_id'] === (int)$membership['id'];
+            $canView = hogcare_cases_roles_can($roles, 'cases.view_all')
+                || (hogcare_cases_roles_can($roles, 'cases.view_assigned') && $isAssigned)
+                || (int)$alert['reporter_membership_id'] === (int)$membership['id'];
+            if (!$canView) {
+                throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+            }
+            throw new HogcareCaseAlertException(
+                'Nur Stationspersonal und Stationsleitung dürfen entscheiden.',
+                403, 'alert_decide_forbidden'
+            );
+        }
+        if ((string)$alert['status'] !== 'offen' || (int)$alert['version'] !== $expectedVersion) {
+            throw new HogcareCaseAlertException(
+                'Die Meldung wurde inzwischen entschieden oder geändert. Bitte neu laden.',
+                409, 'alert_changed'
+            );
+        }
+        if (($case['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareCaseAlertException(
+                'Der Fall ist abgeschlossen. Die Meldung kann nicht mehr entschieden werden.',
+                409, 'case_closed'
+            );
+        }
+        $currentAssignmentId = $assignment === null ? null : (int)$assignment['id'];
+        $alertAssignmentId = $alert['assignment_id'] === null ? null : (int)$alert['assignment_id'];
+        // Veraltete Zuweisung: Rueckkehr/Tierarzt/Weiterleitung 409
+        // (kein Wechsel auf veralteter Basis). „Keine Aenderung“
+        // bleibt erlaubt (begruendet, schliesst nur die Meldung),
+        // sonst waere die Meldung eine Sackgasse.
+        if ($decision !== 'keine_aenderung'
+            && $currentAssignmentId !== $alertAssignmentId) {
+            throw new HogcareCaseAlertException(
+                'Der Fall wurde inzwischen übergeben. Bitte neu laden.',
+                409, 'alert_stale_assignment'
+            );
+        }
+        // Weiterleitung bedeutet eine andere verantwortliche Person;
+        // dieselbe Membership (auch als Replay) ist keine Weiterleitung.
+        if ($decision === 'weiterleitung' && $assignment !== null
+            && $targetId === (int)$assignment['membership_id']) {
+            throw new HogcareCaseAlertException(
+                'Weiterleitung geht an eine andere verantwortliche Person.',
+                422, 'decision_target_invalid'
+            );
+        }
+        $resultingAssignmentId = null;
+        if ($decision !== 'keine_aenderung') {
+            // Zielrollen je Entscheidung serverseitig erzwingen; die
+            // Zuweisungslogik prueft Person/Platz/Phase/Belegung.
+            $targetRoles = hogcare_membership_roles($db, $targetId, true);
+            if ($decision === 'rueckkehr'
+                && array_intersect($targetRoles, ['stationsleitung', 'stationspersonal']) === []) {
+                throw new HogcareCaseAlertException(
+                    'Rückkehr geht an Stationspersonal oder Stationsleitung.',
+                    422, 'decision_target_invalid'
+                );
+            }
+            if ($decision === 'tierarzt' && !in_array('tierarzt', $targetRoles, true)) {
+                throw new HogcareCaseAlertException(
+                    'Die ausgewählte Person hat keine Tierarzt-Rolle.',
+                    422, 'decision_target_invalid'
+                );
+            }
+            $assignPhase = match ($decision) {
+                'rueckkehr' => 'station',
+                'tierarzt' => 'tierarzt',
+                default => $phase,
+            };
+            try {
+                $result = hogcare_case_assign_tx(
+                    $db, $tenantId, (int)$membership['id'], $roles,
+                    (int)$membership['userId'],
+                    [
+                        'caseId' => $caseId,
+                        'membershipId' => $targetId,
+                        'placeId' => $placeId,
+                        'phase' => $assignPhase,
+                        'expectedCurrentAssignmentId' => $currentAssignmentId,
+                        'handoverNote' => null,
+                    ]
+                );
+            } catch (HogcareCaseAssignmentException $e) {
+                throw new HogcareCaseAlertException($e->getMessage(), $e->status, $e->errorCode);
+            }
+            $resultingAssignmentId = (int)$result['assignmentId'];
+        }
+        $db->prepare(
+            "UPDATE case_alerts
+             SET status = 'entschieden', decision = ?, decision_note = ?,
+                 decided_by_membership_id = ?, decided_at = CURRENT_TIMESTAMP,
+                 resulting_assignment_id = ?, version = version + 1
+             WHERE tenant_id = ? AND id = ? AND status = 'offen' AND version = ?"
+        )->execute([
+            $decision, $decisionNote, (int)$membership['id'],
+            $resultingAssignmentId, $tenantId, $alertId, $expectedVersion,
+        ]);
+        hogcare_case_alert_audit($db, $tenantId, (int)$membership['userId'],
+            'case.alert_decided', $caseId, [
+                'alert_id' => $alertId,
+                'category' => (string)$alert['category'],
+                'decision' => $decision,
+                'membership_id' => $decision === 'keine_aenderung' ? null : $targetId,
+                'place_id' => $decision === 'keine_aenderung' ? null : $placeId,
+            ]);
+        $row = hogcare_case_alert_fetch($db, $tenantId, $alertId);
+        $db->commit();
+        return ['alert' => hogcare_case_alert_dto($row)];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
