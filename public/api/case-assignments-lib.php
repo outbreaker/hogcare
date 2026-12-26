@@ -521,6 +521,26 @@ function hogcare_case_assignment_phase(array $targetRoles, ?array $place, mixed 
         }
         $derived = $place['owner_membership_id'] === null
             ? 'station' : (string)$place['location_kind'];
+        // Eigene Plaetze nur mit passender Innen-/Aussen-Rolle: Eine
+        // reine Innenpaepplerin darf nicht ueber einen eigenen
+        // Aussenplatz in die Aussen-Phase (und umgekehrt); die
+        // UI-Filterung allein ist keine Berechtigungsgrenze.
+        // Stationsplaetze (ohne Owner) bleiben Phase station.
+        if ($place['owner_membership_id'] !== null) {
+            $placeGroups = [];
+            if (in_array('innenpaeppler', $targetRoles, true)) {
+                $placeGroups[] = 'innen';
+            }
+            if (in_array('aussenpaeppler', $targetRoles, true)) {
+                $placeGroups[] = 'aussen';
+            }
+            if (!in_array($derived, $placeGroups, true)) {
+                throw new HogcareCaseAssignmentException(
+                    'Der Platz passt nicht zu den Rollen der Person (Innen-/Außenplatz).',
+                    422, 'phase_invalid'
+                );
+            }
+        }
     } else {
         $groups = [];
         if (in_array('stationsleitung', $targetRoles, true)

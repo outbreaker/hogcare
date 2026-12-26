@@ -17,10 +17,22 @@ try {
       { id: 1, name: 'Box', stationId: 1, ownerMembershipId: null, locationKind: 'innen', capacity: 2, occupied: 1, free: 1 },
       { id: 2, name: 'Fremd', stationId: 1, ownerMembershipId: 4, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
       { id: 3, name: 'Andere Station', stationId: 2, ownerMembershipId: null, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
+      { id: 4, name: 'Eigen Innen', stationId: 1, ownerMembershipId: 3, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
+      { id: 5, name: 'Eigen Außen', stationId: 1, ownerMembershipId: 3, locationKind: 'aussen', capacity: 1, occupied: 0, free: 1 },
     ],
   };
-  assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['innenpaeppler']).map(p => p.id), [1]);
+  // Eigene Plätze nur bei passender Innen-/Außen-Rolle (Copilot-Fund
+  // #135): Innen sieht Stations- + eigenen Innenplatz, nicht den
+  // eigenen Außenplatz; Außen umgekehrt, Mehrfachrolle beide.
+  assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['innenpaeppler']).map(p => p.id), [1, 4]);
+  assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['aussenpaeppler']).map(p => p.id), [1, 5]);
+  assert.deepEqual(
+    eligiblePlaces(candidates, 1, 3, ['innenpaeppler', 'aussenpaeppler']).map(p => p.id),
+    [1, 4, 5]);
+  assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['stationspersonal']).map(p => p.id), [1],
+    'Station ohne Innen-/Außen-Rolle keine eigenen Plätze');
   assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['tierarzt']), [], 'Tierarzt ohne Platz');
+  assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['labor']), [], 'Labor ohne Platz');
 
   const base = { tenantId: 1, caseId: 2, stationId: 1, status: 'aktiv',
     candidates, csrfToken: 'test', onCsrfToken: () => {}, onChanged: () => {} };
@@ -69,6 +81,12 @@ try {
   const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
   assert.match(cases, /<AssignmentSection/);
   assert.match(cases, /lastDecline/);
+  // Fallliste: ohne aktive Zuweisung immer „Nicht zugewiesen“,
+  // auch bei abgeschlossenem Fall (Copilot-Fund #135); der
+  // Abschluss steht separat daneben statt den Status zu ersetzen.
+  assert.match(cases, /: 'Nicht zugewiesen'\}/);
+  assert.doesNotMatch(cases, /item\.status === 'aktiv' \? 'Nicht zugewiesen'/);
+  assert.match(cases, /item\.status === 'abgeschlossen' \? ' · Abgeschlossen'/);
   assert.match(component, /expectedCurrentAssignmentId/);
   assert.match(component, /expectedHandoverNote: assignment\.handoverNote/);
   assert.match(component, /setHandoverNote\(assignment\?\.handoverNote \?\? ''\)/);

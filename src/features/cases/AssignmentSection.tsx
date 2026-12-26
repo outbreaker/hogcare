@@ -33,14 +33,19 @@ export function phaseGroups(roles: string[]): string[] {
   return groups;
 }
 
-// Nur Plätze der Fall-Station, die der Zielperson gehören oder
-// Stationsplätze sind; Tierarzt-Phase ist ohne Platz.
+// Nur Plätze der Fall-Station: Stationsplätze oder eigene Plätze,
+// deren Innen-/Außen-Art zur Rolle der Zielperson passt (Backend
+// erzwingt dieselbe Regel); Tierarzt-Phase ist ohne Platz.
 export function eligiblePlaces(candidates: Candidates, stationId: number,
   membershipId: number | null, roles: string[]) {
   if (!candidates || membershipId === null) return [];
-  if (phaseGroups(roles).length === 1 && phaseGroups(roles)[0] === 'tierarzt') return [];
+  const groups = phaseGroups(roles);
+  if (groups.length === 0
+    || (groups.length === 1 && groups[0] === 'tierarzt')) return [];
   return candidates.places.filter(place => place.stationId === stationId
-    && (place.ownerMembershipId === null || place.ownerMembershipId === membershipId));
+    && (place.ownerMembershipId === null
+      || (place.ownerMembershipId === membershipId
+        && groups.includes(place.locationKind))));
 }
 
 function formatDateTime(value: string) {

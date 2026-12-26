@@ -206,7 +206,10 @@ beschrieben, dann umgesetzt.
   Die Zuweisung von Fällen zu Personen und Plätzen erfolgt in der
   Fallakte (#33): Stationsleitung/-personal wählen verantwortliche
   Person, optional einen freien Platz der Station und eine
-  Übergabe-Info; die Zuweisung ist sofort wirksam, Übergabe und
+  Übergabe-Info; eigene Plätze sind nur mit passender
+  Innen-/Außen-Rolle der Zielperson wählbar (serverseitig erzwungen,
+  Stationsplätze ohne Person bleiben Stationsphase). Die
+  Zuweisung ist sofort wirksam, Übergabe und
   Entzug sind möglich. Die zugewiesene Person kann mit Pflicht-Grund
   ablehnen; der Fall wird unzugeordnet, der Platz frei, und die
   Ablehnung ist für die Station in Fallliste und Zuweisungs-Historie

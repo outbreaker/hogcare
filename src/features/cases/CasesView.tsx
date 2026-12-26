@@ -178,7 +178,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
                   {item.placeName ? ` · ${item.placeName}` : ''}</span>
                 <span>{item.memberName
                   ? `${item.phaseLabel ?? 'Zugewiesen'}: ${item.memberName}`
-                  : item.status === 'aktiv' ? 'Nicht zugewiesen' : 'Abgeschlossen'}</span>
+                  : 'Nicht zugewiesen'}
+                  {item.status === 'abgeschlossen' ? ' · Abgeschlossen' : ''}</span>
                 {item.lastDecline && <span className="cases-decline-note">
                   Abgelehnt{item.lastDecline.memberName ? ` von ${item.lastDecline.memberName}` : ''}
                   {item.lastDecline.reason ? `: ${item.lastDecline.reason}` : ''}</span>}</div>

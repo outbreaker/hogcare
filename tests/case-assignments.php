@@ -89,11 +89,13 @@ $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year
          (3,2,2,'2026-12-24 12:00:00',2026,1,'2026-FREMD-0001',NULL,9)");
 $db->exec("INSERT INTO case_finder_details VALUES (1,1,'Demo Finder','Demo-Ort','demo@example.invalid',NULL)");
 $db->exec("INSERT INTO case_contact_details VALUES (1,1,'Demo Kontakt',NULL,NULL,'Demo-Ort',NULL,NULL,NULL,'Finder',NULL)");
-// 1 Stationsbox Kap 1, 2 Innen-Platz von 3, 3 Aussen-Platz von 4, 4 Platz von 3 andere Station, 5 inaktiv
+// 1 Stationsbox Kap 1, 2 Innen-Platz von 3, 3 Aussen-Platz von 4, 4 Platz von 3 andere Station, 5 inaktiv,
+// 6 Aussen-Platz von Innen-Person 3, 7 Innen-Platz von Aussen-Person 4 (Phasen-Kompatibilitaet)
 $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active) VALUES
   (1,1,1,NULL,'Box 1','innen',1,0,1),(2,1,1,3,'Innen zuhause','innen',2,0,1),
   (3,1,1,4,'Gehege','aussen',1,0,1),(4,1,3,3,'Falsche Station','innen',1,0,1),
-  (5,1,1,NULL,'Inaktiv','innen',1,0,0)");
+  (5,1,1,NULL,'Inaktiv','innen',1,0,0),(6,1,1,3,'Gehege innen','aussen',1,0,1),
+  (7,1,1,4,'Box aussen','innen',1,0,1)");
 
 // Sichtbarkeit vor Zuweisung: Station/Tierarzt/Admin ja, Paeppler/Labor nein, fremd nein.
 assertTrue(hogcare_case_detail($db,1,2,$roles(2),1)['finder']['name'] === 'Demo Finder', 'personal finder');
@@ -241,7 +243,7 @@ expectError(fn() => hogcare_case_assign($db,1,3,$roles(3),3,[
 // Ungueltige Ziele: Labor, Admin allein, fremd, inaktiv, fremder Platz, falsche Station, inaktiver Platz.
 foreach ([[5,null,'member_not_assignable'],[8,null,'member_not_assignable'],[9,null,'member_not_found'],
           [10,null,'member_not_found'],[4,2,'place_owner_mismatch'],[3,4,'place_station_mismatch'],
-          [2,5,'place_inactive']] as [$target,$place,$code]) {
+          [2,5,'place_inactive'],[3,6,'phase_invalid'],[4,7,'phase_invalid']] as [$target,$place,$code]) {
     expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
         'caseId'=>2,'membershipId'=>$target,'placeId'=>$place,'expectedCurrentAssignmentId'=>null]),
         $code === 'member_not_found' ? 404 : ($code === 'place_inactive' ? 409 : 422), $code, "invalid target $target/$place");
@@ -306,6 +308,21 @@ assertTrue(hogcare_case_assignment_phase(['tierarzt','innenpaeppler'],
     'tierarzt+innen with own place phase innen');
 assertTrue(hogcare_case_assignment_phase(['tierarzt'], null, null) === 'tierarzt',
     'tierarzt without place phase tierarzt');
+// Eigene Plaetze nur mit passender Innen-/Aussen-Rolle (Copilot-Fund
+// #135), auch fuer Mehrfachrollen und Station ohne Paeppler-Rolle;
+// Stationsplatz ohne Owner bleibt Phase station.
+expectError(fn() => hogcare_case_assignment_phase(['innenpaeppler'],
+    ['owner_membership_id'=>3,'location_kind'=>'aussen'], null),
+    422,'phase_invalid','innen-only with own outdoor place rejected');
+expectError(fn() => hogcare_case_assignment_phase(['stationspersonal'],
+    ['owner_membership_id'=>2,'location_kind'=>'innen'], null),
+    422,'phase_invalid','station-only with own indoor place rejected');
+assertTrue(hogcare_case_assignment_phase(['innenpaeppler','aussenpaeppler'],
+    ['owner_membership_id'=>3,'location_kind'=>'aussen'], null) === 'aussen',
+    'innen+aussen with own outdoor place phase aussen');
+assertTrue(hogcare_case_assignment_phase(['innenpaeppler'],
+    ['owner_membership_id'=>null,'location_kind'=>'aussen'], null) === 'station',
+    'station place phase station regardless of kind');
 
 // Ablehnung: Grund und expectedCurrentAssignmentId Pflicht, Fall
 // unzugeordnet, Platz frei, Historie mit Grund.
