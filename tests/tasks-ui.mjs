@@ -13,14 +13,14 @@ try {
   assert.equal(displayTime('invalid'), 'Ungültige Uhrzeit');
   assert.equal(displayDosage('1.2'), '1,2');
   const markup = renderToStaticMarkup(React.createElement(TaskList, {
-    tenantId: 1, onOpenCase: () => {},
+    tenantId: 1, returnReloadCounter: 0, onOpenCase: () => {},
   }));
   assert.match(markup, /Tagesliste/);
   assert.match(markup, /Tagesliste wird geladen/);
   assert.match(markup, /role="status"/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
     /handoverToStationLead && <span>Übernahme durch Stationsleitung<\/span>/);
-  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /setError\(''\);\s+setLoading\(true\);/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /setError\(''\);[\s\S]*?if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
   console.log('tasks UI tests ok');
 } finally {
   await server.close();

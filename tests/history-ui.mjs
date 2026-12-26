@@ -30,7 +30,7 @@ try {
   const app = readFileSync('src/App.tsx', 'utf8');
   const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
   assert.match(app, /key=\{`\$\{tenant\.id\}-\$\{caseId\}`\}/);
-  assert.match(cases, /detail\.id === selectedId && renderHistory/);
+  assert.match(cases, /detail.id === detailCaseId && renderHistory/);
   assert.match(component, /savingRef\.current/);
   assert.match(component, /pending\.current\.payload !== fingerprint/);
   assert.match(component, /cursorOccurredAt.*next\.cursorOccurredAt/);
