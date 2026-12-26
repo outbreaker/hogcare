@@ -288,6 +288,16 @@ beschrieben, dann umgesetzt.
   Finder-Personendaten. Kosten werden noch nicht erfasst und als
   `not_captured` mit `value: null` ausgewiesen, nie als 0; nicht
   berechenbare Werte sind ebenfalls `null`. Beispielverein: Demo e.V.
+- Audit-Lese-API (Issue #20, noch keine UI):
+  `GET api/audit.php?tenantId=&from=&to=&action=&entityType=&entityId=&actorUserId=&limit=&cursor=`
+  liefert Audit-Ereignisse des eigenen Vereins, neueste zuerst, mit
+  Keyset-Pagination. Nur mit Recht `audit.view`
+  (Stationsleitung/Admin), Labor und andere Rollen erhalten 403,
+  fremde Vereine 404. Datumsfilter (`from`/`to`, inklusiv) wirken
+  auf die gespeicherte Zeit von `created_at` (TIMESTAMP ohne
+  gesetzte Session-Zeitzone, keine Europe/Berlin-Zusage). Metadaten
+  werden allowlist-sicher ausgegeben, keine Finder-Personendaten,
+  keine Secrets/Tokens. Beispielverein: Demo e.V.
 - Exporte Pflicht: PDF-Fallakte, CSV/Excel, Jahresbericht, Förderantrag,
   Behördenmeldung nach gesetzlichen Vorgaben. Vollständiger Datenexport
   später, Import später.
