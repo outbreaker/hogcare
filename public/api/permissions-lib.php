@@ -26,13 +26,15 @@ const HOGCARE_PERMISSIONS = [
     // und Kuerzel aendern ist Admin-Sache (#15); Stationsleitung hat
     // stations.manage fuer den spaeteren Stationsbetrieb.
     'admin' => ['*', 'dashboard.view', 'stations.admin'],
+    // Statistik (#39): nur Stationsleitung/-personal (+ Admin via *);
+    // Labor und Paeppler bekommen keine Vereinsstatistik.
     // Plaetze (#32): eigene Plaetze selbst pflegen, Stationsleitung alle;
     // Labor/Tierarzt bewusst keine Platz-Rechte (nur Zusatzrolle).
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
         'cases.assign', 'cases.close', 'cases.create', 'finder.view',
         'teams.view', 'teams.manage',
-        'members.invite', 'members.manage', 'roles.assign', 'export.run', 'samples.manage', 'privacy.retention',
+        'members.invite', 'members.manage', 'roles.assign', 'export.run', 'statistics.view', 'samples.manage', 'privacy.retention',
         'medication.order',
         'places.view_own', 'places.manage_own',
         'places.view_all', 'places.manage_all',
@@ -41,7 +43,7 @@ const HOGCARE_PERMISSIONS = [
     'stationspersonal' => [
         'dashboard.view', 'stations.view', 'cases.view_all', 'cases.assign',
         'cases.close', 'cases.create', 'finder.view', 'teams.view',
-        'medication.order', 'tasks.assign',
+        'medication.order', 'tasks.assign', 'statistics.view',
         'samples.manage', 'places.view_own', 'places.manage_own',
         'shifts.view', 'shifts.participate',
     ],
