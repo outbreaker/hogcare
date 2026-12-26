@@ -34,4 +34,7 @@ $db->exec("UPDATE tenant_memberships SET is_active=0 WHERE id=6");
 $adminToken2 = hogcare_members_password_reset_link($db, 1, 1, 5);
 check(hogcare_redeem_password_reset($db, $adminToken2, 'admin-reset-12345'), 'admin link redeem');
 check((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE action LIKE 'auth.password_reset%'")->fetchColumn() === 5, 'audit');
+$membersLib = file_get_contents(__DIR__ . '/../public/api/members-lib.php');
+$resetFn = substr($membersLib, strpos($membersLib, 'function hogcare_members_password_reset_link'));
+check(strpos($resetFn, 'FROM tenants WHERE id = ?') < strpos($resetFn, 'hogcare_members_actor'), 'tenant lock before actor/target locks');
 echo "password reset tests ok\n";

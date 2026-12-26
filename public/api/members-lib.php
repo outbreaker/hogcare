@@ -181,6 +181,11 @@ function hogcare_members_password_reset_link(PDO $db, int $actorUserId, int $ten
     $lock = hogcare_members_lock($db);
     $db->beginTransaction();
     try {
+        // Tenant first, matching invitation/member-transition lock order;
+        // opposite-direction resets then serialize instead of deadlocking.
+        $tenant = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $lock);
+        $tenant->execute([$tenantId]);
+        if (!$tenant->fetchColumn()) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
         $actor = hogcare_members_actor($db, $actorUserId, $tenantId, true);
         $stmt = $db->prepare('SELECT user_id, is_active, offboarded_at, offboard_label FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
         $stmt->execute([$tenantId, $membershipId]);
