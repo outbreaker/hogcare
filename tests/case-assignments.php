@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../public/api/case-assignments-lib.php';
+require_once __DIR__ . '/../public/api/tasks-lib.php';
 function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
 function expectError(callable $fn, int $status, string $code, string $m): void {
     try { $fn(); assertTrue(false, "$m (kein Fehler)"); }
@@ -111,6 +112,29 @@ assertTrue(hogcare_case_detail($db,1,2,$roles(2),3) === null, 'foreign case hidd
 expectError(fn() => hogcare_case_list($db,1,5,$roles(5)), 403, 'cases_forbidden', 'labor list 403');
 assertTrue(count(hogcare_case_list($db,1,3,$roles(3))['cases']) === 0, 'carer list empty before assignment');
 assertTrue(hogcare_case_list($db,1,1,$roles(1))['summary']['unassignedActive'] === 2, 'summary unassigned');
+$firstCursorPage = hogcare_case_list($db,1,1,$roles(1),['limit'=>1]);
+$secondCursorPage = hogcare_case_list($db,1,1,$roles(1),[
+    'limit'=>1,'cursorIntakeAt'=>$firstCursorPage['cases'][0]['intakeAt'],
+    'cursorCaseId'=>$firstCursorPage['cases'][0]['id'],
+]);
+assertTrue(count($secondCursorPage['cases']) === 1
+    && $secondCursorPage['cases'][0]['id'] !== $firstCursorPage['cases'][0]['id'], 'keyset list pagination');
+assertTrue($firstCursorPage['nextCursor'] === [
+    'cursorIntakeAt' => $firstCursorPage['cases'][0]['intakeAt'],
+    'cursorCaseId' => $firstCursorPage['cases'][0]['id'],
+], 'nextCursor points at last row of full page');
+assertTrue(hogcare_case_list($db,1,1,$roles(1),['limit'=>200])['nextCursor'] === null,
+    'nextCursor null when no further page');
+// Der oeffentliche Endpoint muss den Cursor durchreichen und
+// nextCursor ausliefern, sonst ist die Pagination nur Helper-intern.
+$caseAssignmentsEndpoint = (string)file_get_contents(__DIR__ . '/../public/api/case-assignments.php');
+assertTrue(str_contains($caseAssignmentsEndpoint, "'cursorIntakeAt' => filter_input(INPUT_GET, 'cursorIntakeAt'")
+    && str_contains($caseAssignmentsEndpoint, "'cursorCaseId' => filter_input(INPUT_GET, 'cursorCaseId'")
+    && str_contains($caseAssignmentsEndpoint, "'nextCursor' => \$result['nextCursor']"),
+    'endpoint forwards keyset cursor and returns nextCursor');
+expectError(fn() => hogcare_case_list($db,1,1,$roles(1),[
+    'limit'=>1,'cursorIntakeAt'=>$firstCursorPage['cases'][0]['intakeAt'],
+]), 422, 'cursor_invalid', 'incomplete keyset cursor rejected');
 assertTrue(hogcare_case_assignment_candidates($db,1,$roles(3)) === null, 'candidates station only');
 $candidates = hogcare_case_assignment_candidates($db,1,$roles(2));
 assertTrue(!in_array(5, array_column($candidates['members'],'membershipId'), true)
@@ -129,6 +153,8 @@ $db->exec('UPDATE tenant_memberships SET offboarded_at = NULL, offboard_label = 
 $result = hogcare_case_assign($db,1,2,$roles(2),2,[
     'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>null,'handoverNote'=>'Demo Uebergabe']);
 $a1 = $result['assignmentId'];
+assertTrue(hogcare_tasks_case_is_active(hogcare_case_access($db,1,3,$roles(3),1)),
+    'assigned carer has case access needed for daily tasks');
 $detail = hogcare_case_detail($db,1,3,$roles(3),1);
 assertTrue($detail['phase'] === 'innen' && $detail['finder']['name'] === 'Demo Finder'
     && $detail['contactPerson']['name'] === 'Demo Kontakt', 'assigned carer phase+finder/contact');
@@ -201,6 +227,9 @@ $a2 = $result['assignmentId'];
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 0, 'old place released');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=3')->fetchColumn() === 1, 'new place reserved');
 assertTrue(hogcare_case_detail($db,1,3,$roles(3),1) === null, 'previous carer loses access');
+assertTrue(!hogcare_tasks_case_is_active(hogcare_case_access($db,1,3,$roles(3),1))
+    && hogcare_tasks_case_is_active(hogcare_case_access($db,1,4,$roles(4),1)),
+    'open daily tasks follow the current case assignment');
 $detail = hogcare_case_detail($db,1,4,$roles(4),1);
 assertTrue($detail['phase'] === 'aussen' && count($detail['history']) === 2
     && $detail['history'][0]['endReason'] === 'uebergabe', 'handover history');
@@ -259,6 +288,16 @@ assertTrue(hogcare_case_unassign($db,1,2,$roles(2),2,[
     'caseId'=>1,'expectedCurrentAssignmentId'=>$result['assignmentId']])['replayed'], 'unassign retry replay');
 
 // Abschluss Fall2: Zuweisung endet, Box frei, kein Zuweisen/erneutes Schliessen.
+$db->exec("UPDATE tenant_memberships SET is_active = 0, offboarded_at = CURRENT_TIMESTAMP,
+    offboard_label = 'Ehemaliges Mitglied #2' WHERE id = 2");
+$db->exec('DELETE FROM membership_roles WHERE membership_id = 2');
+assertTrue(!hogcare_tasks_case_is_active(hogcare_case_access($db,1,2,$roles(2),2))
+    && hogcare_tasks_case_is_active(hogcare_case_access($db,1,1,$roles(1),2)),
+    'roleless offboarded assignee loses task case access while station leadership retains it');
+assertTrue(hogcare_tasks_assignment_needs_handover(
+    $db, 1, 2, (int)hogcare_case_active_assignment($db, 1, 2)['id']
+),
+    'offboarded assignment owner is routed for station-lead handover');
 hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>2,'closureType'=>'verlegung','note'=>'Demo Abschluss']);
 $detail = hogcare_case_detail($db,1,1,$roles(1),2);
 assertTrue($detail['status'] === 'abgeschlossen' && $detail['closureType'] === 'verlegung'

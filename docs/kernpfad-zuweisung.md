@@ -105,9 +105,13 @@ in die Deploy-Allowlists auf und registriert
 
 ## Offene Risiken
 
-- Offboarding (#21) muss aktive Zuweisungen beenden oder die
-  Station warnen; bis dahin zeigt die Liste die deaktivierte
-  Person weiter als zuständig, Zugriff hat sie keinen mehr.
+- Offboarding (#21) beendet aktive Fallzuweisungen nicht automatisch; der
+  Übergabebedarf wird protokolliert, muss aber noch durch die Station
+  bearbeitet werden. Die ehemalige Person verliert sofort den Zugriff.
+  Die Fallliste zeigt bis zur Übergabe weiterhin das pseudonymisierte
+  ehemalige Mitglied als zuständig.
+  Offene Medikationsfälligkeiten werden in der Tagesliste an die
+  Stationsleitung geroutet; das ersetzt nicht die gesonderte Fallübergabe.
 - Belegter Platz: Eigentümer/Station/Innen-Außen sind in
   `places-lib.php` jetzt gegen Änderung gesperrt (409), solange
   `occupied_count > 0`.

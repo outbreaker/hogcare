@@ -279,9 +279,22 @@ medThrows(fn() => $write($carer, array_replace($event, ['idempotencyKey'=>'med-e
 $db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 1');
 medThrows(fn() => $write($staff, array_replace($base, ['idempotencyKey'=>'offboard-000001'])), RuntimeException::class, 'forbidden');
 $db->exec('UPDATE tenant_memberships SET is_active = 1 WHERE id = 1');
+$closureFrom = gmdate('Y-m-d\TH:i:s\Z', $now);
+$closureUntil = gmdate('Y-m-d\TH:i:s\Z', $now + 1200);
+$openCaseState = hogcare_medication_get($db, 1, $staff, 1, $closureFrom, $closureUntil);
+medAssert(array_filter($openCaseState['due'], static fn($due) => $due['eventId'] === null) !== [],
+    'active case has open medication due items before closure');
 $db->exec("UPDATE cases SET status = 'abgeschlossen' WHERE id = 1");
 medAssert($write($staff, $base)['replayed'], 'closed case retry replays existing write');
 medThrows(fn() => $write($staff, array_replace($base, ['idempotencyKey'=>'closed-case-0001'])), RuntimeException::class, 'case_closed');
+$closedState = hogcare_medication_get($db, 1, $staff, 1, $closureFrom, $closureUntil);
+medAssert($closedState['due'] === [],
+    'case closure cancels open medication due items');
+medAssert(array_filter($closedState['orders'], static fn($order) => $order['nextDueAt'] !== null) === [],
+    'closed case exposes no next due time');
+medAssert(!$closedState['dueWindow']['truncated'] && $closedState['dueWindow']['nextCursor'] === null,
+    'closed case does not report canceled open due items as truncated');
+medAssert($closedState['events'] !== [], 'closed case keeps completed medication history');
 foreach (['case_closed'=>'abgeschlossen', 'invalid_start'=>'Beginn', 'invalid_due'=>'Fälligkeit',
     'invalid_administration'=>'Zeitpunkt', 'stale_version'=>'nicht mehr aktuell'] as $code=>$text) {
     medAssert(str_contains(hogcare_medication_conflict_message($code), $text), 'actionable conflict message for ' . $code);
