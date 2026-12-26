@@ -13,7 +13,7 @@ try {
   assert.equal(displayTime('invalid'), 'Ungültige Uhrzeit');
   assert.equal(displayDosage('1.2'), '1,2');
   const markup = renderToStaticMarkup(React.createElement(TaskList, {
-    tenantId: 1, onOpenCase: () => {},
+    tenantId: 1, returnReloadCounter: 0, onOpenCase: () => {},
   }));
   assert.match(markup, /Tagesliste/);
   assert.match(markup, /Tagesliste wird geladen/);

@@ -1108,6 +1108,9 @@ export default function App() {
   // Fallakte als eigene Ansicht (Issue #130) mit Rückkehrziel und
   // Scrollposition der Ausgangsansicht (Fallliste oder Tagesliste).
   const [caseTarget, setCaseTarget] = useState<CaseTarget | null>(null);
+  // Erhöht sich bei jeder Rückkehr aus der Fallakte zur Tagesliste,
+  // damit die gemountet bleibende TaskList still neu lädt.
+  const [taskListReturnReload, setTaskListReturnReload] = useState(0);
   const caseScrollRef = useRef<{ view: CaseReturnView; y: number } | null>(null);
   const casePushedRef = useRef(false);
   const caseTargetRef = useRef<CaseTarget | null>(null);
@@ -1233,6 +1236,9 @@ export default function App() {
     window.scrollTo(0, 0);
   }, []);
   const closeCaseTo = useCallback((returnTo: CaseReturnView) => {
+    if (returnTo === 'tagesliste') {
+      setTaskListReturnReload(value => value + 1);
+    }
     setCaseTarget(null);
     setView(returnTo);
   }, []);
@@ -1762,6 +1768,7 @@ export default function App() {
         || (activeView === 'fallakte' && caseTarget?.returnTo === 'tagesliste'))
         && <div hidden={activeView !== 'tagesliste'}>
           <TaskList tenantId={tenant.id}
+            returnReloadCounter={taskListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
         </div>}
       {(activeView === 'faelle' || activeView === 'fallakte') && <>

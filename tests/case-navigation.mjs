@@ -109,6 +109,13 @@ assert.match(app, /const finishLogout = \(\) => \{[\s\S]*?leaveCaseViaNavigation
 assert.match(app, /activeView === 'fallakte' && caseTarget\?\.returnTo === 'tagesliste'[\s\S]*?<div hidden=\{activeView !== 'tagesliste'\}>\s*<TaskList/);
 const tasks = readFileSync('src/features/tasks/TaskList.tsx', 'utf8');
 assert.match(tasks, /if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
+// Rückkehr aus der Akte erhöht den Reload-Zähler, obwohl TaskList
+// gemountet bleibt; der Zähler löst den stillen Lade-Effect aus.
+assert.match(app, /const \[taskListReturnReload, setTaskListReturnReload\] = useState\(0\);/);
+assert.match(app, /const closeCaseTo = useCallback\(\(returnTo: CaseReturnView\) => \{\s*if \(returnTo === 'tagesliste'\) \{\s*setTaskListReturnReload\(value => value \+ 1\);\s*\}/);
+assert.match(app, /<TaskList tenantId=\{tenant\.id\}\s*returnReloadCounter=\{taskListReturnReload\}/);
+assert.match(tasks, /returnReloadCounter: number;/);
+assert.match(tasks, /\}, \[tenantId, attempt, returnReloadCounter\]\);/);
 // Copilot R2: stiller Listen-Reload beendet den Ladezustand.
 assert.match(cases, /\.finally\(\(\) => \{ if \(!cancelled\) setLoading\(false\); \}\);/);
 assert.doesNotMatch(cases, /!cancelled && !silent/);

@@ -34,8 +34,9 @@ export function displayDosage(value: string) {
     ? new Intl.NumberFormat('de-DE', { maximumFractionDigits: 6 }).format(dosage) : value;
 }
 
-export function TaskList({ tenantId, onOpenCase }: {
+export function TaskList({ tenantId, returnReloadCounter, onOpenCase }: {
   tenantId: number;
+  returnReloadCounter: number;
   onOpenCase: (caseId: number) => void;
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -87,7 +88,7 @@ export function TaskList({ tenantId, onOpenCase }: {
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
     };
-  }, [tenantId, attempt]);
+  }, [tenantId, attempt, returnReloadCounter]);
 
   const currentTenant = loadedTenant === tenantId;
   return <section className="card tasks-view">
