@@ -30,6 +30,7 @@ Vorhandene Environment-Secrets und -Variablen in `dev` und `prod`:
 - `HOGCARE_ADMIN_EMAIL`, `HOGCARE_ADMIN_NAME`, `HOGCARE_ADMIN_PASSWORD`
 - Secrets: `FTP_HOST`, `FTP_PASSWORD`, `FTP_USER`
 - Variable: `FTP_TARGET_DIR` (kein Zugangsdaten-Secret; der Zielpfad ist keine Zugangsinformation)
+- Optional für Passwort-Reset-Mails: `HOGCARE_MAIL_FROM` und kanonische `HOGCARE_PUBLIC_URL` (nur HTTPS, außer lokal). `scripts/create-runtime-config.php` übernimmt beide aus der Umgebung in die Runtime-Config; die Workflow-Umgebung muss sie als Variablen bereitstellen (Workflow-Anpassung durch Owner/Copilot, robodev2026 fehlt der workflow-Scope). Ohne beide kein Mailversand, Admin-Reset-Link bleibt Fallback. Versand nur unter PHP-FPM (`fastcgi_finish_request`), damit `mail()` erst nach der Antwort läuft und keine Konto-Enumeration per Latenz möglich ist; sonst ebenfalls Admin-Link-Fallback
 
 Die Admin-Werte als GitHub-Environment-Secrets jeweils in `dev` und `prod`
 anlegen. Nach erfolgreichem Upload verwendet der Deploy die vorhandene CLI-

@@ -176,3 +176,44 @@ function hogcare_members_transition(PDO $db, int $actorUserId, int $tenantId, in
         throw $e;
     }
 }
+
+function hogcare_members_password_reset_link(PDO $db, int $actorUserId, int $tenantId, int $membershipId): string {
+    $lock = hogcare_members_lock($db);
+    $db->beginTransaction();
+    try {
+        // Tenant first, matching invitation/member-transition lock order;
+        // opposite-direction resets then serialize instead of deadlocking.
+        $tenant = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $lock);
+        $tenant->execute([$tenantId]);
+        if (!$tenant->fetchColumn()) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
+        $actor = hogcare_members_actor($db, $actorUserId, $tenantId, true);
+        $stmt = $db->prepare('SELECT user_id, is_active, offboarded_at, offboard_label FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
+        $stmt->execute([$tenantId, $membershipId]);
+        $target = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$target || (int)$target['is_active'] !== 1 || $target['offboarded_at'] !== null || $target['offboard_label'] !== null) {
+            throw new HogcareMembersException('Mitglied nicht gefunden.', 404);
+        }
+        if ((int)$target['user_id'] === $actorUserId) throw new HogcareMembersException('Für das eigene Konto bitte „Passwort vergessen“ nutzen.', 403);
+        // User-Zeile VOR der Cross-Tenant-Pruefung sperren: Einladungsannahme
+        // sperrt denselben User, bevor sie eine Mitgliedschaft anlegt. So kann
+        // keine neue Mitgliedschaft zwischen Pruefung und Link-Erstellung
+        // committen (Copilot Re-Review #123).
+        $user = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+        $user->execute([(int)$target['user_id']]);
+        if ((int)$user->fetchColumn() !== 1) throw new HogcareMembersException('Das Benutzerkonto ist deaktiviert.', 409);
+        // Passwort/Sessions sind global: Reset-Link nur, wenn alle aktiven
+        // Mitgliedschaften des Ziels in diesem Verein liegen (Copilot #123).
+        $outside = $db->prepare('SELECT id FROM tenant_memberships WHERE user_id = ? AND tenant_id <> ? AND is_active = 1 AND offboarded_at IS NULL AND offboard_label IS NULL' . $lock);
+        $outside->execute([(int)$target['user_id'], $tenantId]);
+        if ($outside->fetchColumn() !== false) {
+            throw new HogcareMembersException('Das Konto gehört auch zu einem anderen Verein; bitte „Passwort vergessen“ nutzen.', 403);
+        }
+        $roles = hogcare_membership_roles($db, $membershipId, true);
+        if (in_array('admin', $roles, true) && !in_array('admin', $actor['roles'], true)) {
+            throw new HogcareMembersException('Nur ein Admin darf für ein Admin-Konto einen Reset-Link erstellen.', 403);
+        }
+        $token = hogcare_create_password_reset($db, (int)$target['user_id'], 'admin', $tenantId, $actorUserId);
+        $db->commit();
+        return $token;
+    } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+}

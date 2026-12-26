@@ -17,6 +17,12 @@ foreach (['DB_HOST', 'DB_DATABASE', 'DB_USER', 'DB_PASSWORD'] as $name) {
     $config[$name] = $value;
 }
 
+// Optional: Passwort-Reset-Mail (Copilot #123). Nur uebernehmen, wenn gesetzt.
+foreach (['HOGCARE_MAIL_FROM', 'HOGCARE_PUBLIC_URL'] as $name) {
+    $value = getenv($name);
+    if ($value !== false && $value !== '') { $config[$name] = $value; }
+}
+
 $configFile = rtrim($targetDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'hogcare-config.php';
 $contents = "<?php\ndeclare(strict_types=1);\n\nreturn " . var_export($config, true) . ";\n";
 if (file_put_contents($configFile, $contents, LOCK_EX) === false) {

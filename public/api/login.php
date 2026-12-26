@@ -33,10 +33,10 @@ $payload = hogcare_user_payload($db, $user);
 // eine Einladung fuer diese E-Mail annehmen (oder sich abmelden);
 // regulaerer Zugang bleibt ohne Verein ausgeschlossen (me.php 401).
 $tenantless = $payload['tenants'] === [];
-if (password_needs_rehash($hash, PASSWORD_ARGON2ID)) {
-    $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
-        ->execute([password_hash($password, PASSWORD_ARGON2ID), (int)$user['id']]);
-}
+// Rehash nur vorbereiten; angewendet wird er in hogcare_complete_login
+// unter der User-Sperre auf dem verifizierten Hash (Reset-Race).
+$rehashHash = password_needs_rehash($hash, PASSWORD_ARGON2ID)
+    ? password_hash($password, PASSWORD_ARGON2ID) : null;
 $token = hogcare_token();
 $csrf = hogcare_csrf_token($token);
 $expires = time() + HOGCARE_SESSION_DAYS * 86400;
@@ -45,7 +45,7 @@ $expires = time() + HOGCARE_SESSION_DAYS * 86400;
 // hogcare_create_session sperrt die Nutzerzeile (Deaktivierungs-Race, #21)
 // und nutzt die umgebende Transaktion mit.
 try {
-    if (!hogcare_complete_login($db, (int)$user['id'], $attemptId, $token, $expires, count($payload['tenants']))) {
+    if (!hogcare_complete_login($db, (int)$user['id'], $attemptId, $token, $expires, count($payload['tenants']), $hash, $rehashHash)) {
         hogcare_respond(['error' => 'E-Mail oder Passwort ist nicht korrekt.'], 401);
     }
 } catch (Throwable) {

@@ -86,6 +86,7 @@ function inviteTokenFromUrl() {
   return fragment.get('invite')
     || new URLSearchParams(window.location.search).get('invite');
 }
+function resetTokenFromUrl() { return new URLSearchParams(window.location.hash.replace(/^#/, '')).get('reset') ?? ''; }
 function caseLinkFromUrl(): { tenantId: number; caseId: number } | null {
   const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const tenantId = Number(fragment.get('tenant'));
@@ -1102,6 +1103,10 @@ export default function App() {
   const [sampleLabelTarget, setSampleLabelTarget] = useState(sampleLinkFromUrl);
   const [sampleLabelLinkDenied, setSampleLabelLinkDenied] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [resetToken, setResetToken] = useState(resetTokenFromUrl);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetPassword2, setResetPassword2] = useState('');
+  const [resetNotice, setResetNotice] = useState('');
   const [inviteToken, setInviteToken] = useState(
     () => inviteTokenFromUrl() ?? storedInvite().token);
   const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
@@ -1166,6 +1171,14 @@ export default function App() {
     }).catch(() => setAuthError('Die Anmeldung ist gerade nicht erreichbar.'))
       .finally(() => setAuthLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!resetToken) return;
+    // Reset-Token sofort aus dem Fragment entfernen (Adressleiste/
+    // Browser-Historie); er lebt nur noch im React-State dieses Tabs.
+    window.history.replaceState(null, '',
+      window.location.pathname + window.location.search);
+  }, [resetToken]);
 
   useEffect(() => {
     if (!inviteToken) return;
@@ -1297,6 +1310,24 @@ export default function App() {
     }
   }
 
+  async function requestReset() {
+    setSubmitting(true); setAuthError(''); setResetNotice('');
+    try {
+      const r = await fetch('api/password-reset.php', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1' }, body: JSON.stringify({ action: 'request', email }) });
+      const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Anfrage fehlgeschlagen.');
+      setResetNotice(d.message);
+    } catch (e) { setAuthError(e instanceof Error ? e.message : 'Anfrage fehlgeschlagen.'); } finally { setSubmitting(false); }
+  }
+  async function redeemReset(event: React.FormEvent) {
+    event.preventDefault(); if (resetPassword !== resetPassword2) { setAuthError('Die Passwörter stimmen nicht überein.'); return; }
+    setSubmitting(true); setAuthError('');
+    try {
+      const r = await fetch('api/password-reset.php', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1' }, body: JSON.stringify({ action: 'redeem', token: resetToken, password: resetPassword }) });
+      const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Zurücksetzen fehlgeschlagen.');
+      setResetToken(''); setUser(null); setCsrfToken(''); setResetPassword(''); setResetPassword2(''); history.replaceState(null, '', window.location.pathname + window.location.search);
+      setResetNotice('Passwort wurde geändert. Bitte melden Sie sich neu an.');
+    } catch (e) { setAuthError(e instanceof Error ? e.message : 'Zurücksetzen fehlgeschlagen.'); } finally { setSubmitting(false); }
+  }
   async function login(event: React.FormEvent) {
     event.preventDefault();
     setSubmitting(true);
@@ -1465,7 +1496,7 @@ export default function App() {
     </main>;
   }
 
-  if (!user) {
+  if (!user || resetToken) {
     return <main className="login-main login-screen">
       <header>
         {logoFailed
@@ -1477,11 +1508,17 @@ export default function App() {
       <section className="login-form-card" aria-live="polite">
         <h2>Anmelden</h2>
         <p>Willkommen zurück. Melden Sie sich mit Ihrem Konto an.</p>
-        {authLoading ? <p>Prüfe Sitzung …</p> : <form onSubmit={login}>
+        {resetToken ? <form onSubmit={redeemReset}>
+          <label>Neues Passwort<input type="password" autoComplete="new-password" required minLength={12} value={resetPassword} onChange={e => setResetPassword(e.target.value)} /></label>
+          <label>Passwort wiederholen<input type="password" autoComplete="new-password" required minLength={12} value={resetPassword2} onChange={e => setResetPassword2(e.target.value)} /></label>
+          <button type="submit" disabled={submitting}>Passwort setzen</button>
+        </form> : authLoading ? <p>Prüfe Sitzung …</p> : <form onSubmit={login}>
           <label>E-Mail<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
           <label>Passwort<input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
           <button type="submit" disabled={submitting}>{submitting ? 'Anmeldung läuft …' : 'Anmelden'}</button>
+          <button type="button" className="ghost" disabled={submitting || !email} onClick={requestReset}>Passwort vergessen</button>
         </form>}
+        {resetNotice && <p role="status">{resetNotice}</p>}
         {authError && <p className="error" role="alert">{authError}</p>}
         {identityEmail && <>
           <p>Sie sind als {identityEmail} angemeldet, Ihr Konto ist aber

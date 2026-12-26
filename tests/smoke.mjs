@@ -54,6 +54,8 @@ assert.match(app,/tenantless_session/);
 assert.match(app,/setIdentityEmail\(data\.email\)/);
 assert.match(app,/keinem Verein zugeordnet/);
 assert.doesNotMatch(app,/user\.email [!=]== invitePreview\.email/);
+// Reset-Token: nach dem Einlesen sofort aus dem Fragment entfernen.
+assert.match(app,/if \(!resetToken\) return;[\s\S]*?window\.history\.replaceState\(null, '',\s*window\.location\.pathname \+ window\.location\.search\);[\s\S]*?\}, \[resetToken\]\);/);
 // Token im Fragment statt Query (kein Server-Access-Log), Alt-Query lesbar.
 assert.match(app,/window\.location\.pathname\}#invite=\$\{encodeURIComponent\(data\.invitation\.token\)\}/);
 assert.doesNotMatch(app,/\?invite=\$\{/);
