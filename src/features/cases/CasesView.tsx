@@ -99,7 +99,10 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
         if (!cancelled) setError(loadError instanceof Error
           ? loadError.message : 'Fälle konnten nicht geladen werden.');
       })
-      .finally(() => { if (!cancelled && !silent) setLoading(false); });
+      // Auch stiller Reload beendet den Ladezustand: Läuft die
+      // initiale Anfrage noch, wird sie durch den Reload abgebrochen
+      // und würde loading sonst nie zurücksetzen.
+      .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [tenant.id, listReload]);
 

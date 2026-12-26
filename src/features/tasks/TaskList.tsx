@@ -45,12 +45,16 @@ export function TaskList({ tenantId, onOpenCase }: {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const generation = useRef(0);
+  const loadedTenantRef = useRef<number | null>(null);
 
   useEffect(() => {
     const current = ++generation.current;
     let cancelled = false;
     setError('');
-    setLoading(true);
+    // Stiller Reload (Intervall/Fokus/Rückkehr aus der Akte): kein
+    // sichtbarer Ladezustand, wenn die Liste für diesen Verein
+    // bereits geladen ist; der Listenstand bleibt stehen.
+    if (loadedTenantRef.current !== tenantId) setLoading(true);
     fetch(`api/tasks.php?tenantId=${tenantId}`)
       .then(async response => {
         const body = await response.json().catch(() => ({}));
@@ -61,12 +65,14 @@ export function TaskList({ tenantId, onOpenCase }: {
         if (!cancelled && generation.current === current) {
           setTasks(result.tasks);
           setDate(result.date);
+          loadedTenantRef.current = tenantId;
           setLoadedTenant(tenantId);
         }
       })
       .catch(loadError => {
         if (!cancelled && generation.current === current) {
           setError(loadError instanceof Error ? loadError.message : 'Die Tagesliste konnte nicht geladen werden.');
+          loadedTenantRef.current = tenantId;
           setLoadedTenant(tenantId);
         }
       })

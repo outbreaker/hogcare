@@ -1498,6 +1498,10 @@ export default function App() {
     setSubmitting(true);
     setAuthError('');
     const finishLogout = () => {
+      // Fallakten-Navigation wie beim Verlassen per Hauptnavigation
+      // bereinigen, damit Browser-Vorwärts nach erneutem Anmelden
+      // (anderer Nutzer/Verein) die alte Akte nicht wieder öffnet.
+      leaveCaseViaNavigation();
       setUser(null);
       setIdentityEmail('');
       setCsrfToken('');
@@ -1754,8 +1758,12 @@ export default function App() {
             <p>{health ? `${health.app} für ${health.tenant} (${health.status})` : healthError || 'Verbindung wird geprüft.'}</p></section>
         </div>
       </>}
-      {activeView === 'tagesliste' && <TaskList tenantId={tenant.id}
-        onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />}
+      {(activeView === 'tagesliste'
+        || (activeView === 'fallakte' && caseTarget?.returnTo === 'tagesliste'))
+        && <div hidden={activeView !== 'tagesliste'}>
+          <TaskList tenantId={tenant.id}
+            onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
+        </div>}
       {(activeView === 'faelle' || activeView === 'fallakte') && <>
         {!labelLinkDenied && can(tenant, 'cases.view_assigned')
           && <CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}

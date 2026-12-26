@@ -98,8 +98,18 @@ assert.match(app, /window\.history\.replaceState\(null, '',\s*window\.location\.
 // 3: Hauptnavigation/Vereinswechsel konsumiert den gepushten
 // History-Eintrag, damit Vorwärts die Akte nicht erneut öffnet.
 assert.match(app, /const leaveCaseViaNavigation = useCallback\(\(\) => \{[\s\S]*?if \(casePushedRef\.current\) \{\s*window\.history\.replaceState\(null, '',/);
-assert.equal((app.match(/leaveCaseViaNavigation\(\);/g) ?? []).length, 3);
+assert.equal((app.match(/leaveCaseViaNavigation\(\);/g) ?? []).length, 4);
 // Liste lädt bei Rückkehr aus der Akte still neu.
 assert.match(cases, /previousDetailRef\.current !== null && detailCaseId === null/);
 assert.match(cases, /const silent = listReload > 0;/);
+// Copilot R2: Abmelden bereinigt die Fallakten-Navigation.
+assert.match(app, /const finishLogout = \(\) => \{[\s\S]*?leaveCaseViaNavigation\(\);\s*setUser\(null\);/);
+// Copilot R2: Tagesliste bleibt über den Aktenwechsel gemountet
+// (nur ausgeblendet), Reload ohne sichtbaren Ladezustand.
+assert.match(app, /activeView === 'fallakte' && caseTarget\?\.returnTo === 'tagesliste'[\s\S]*?<div hidden=\{activeView !== 'tagesliste'\}>\s*<TaskList/);
+const tasks = readFileSync('src/features/tasks/TaskList.tsx', 'utf8');
+assert.match(tasks, /if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
+// Copilot R2: stiller Listen-Reload beendet den Ladezustand.
+assert.match(cases, /\.finally\(\(\) => \{ if \(!cancelled\) setLoading\(false\); \}\);/);
+assert.doesNotMatch(cases, /!cancelled && !silent/);
 console.log('case navigation tests ok');
