@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/permissions-lib.php';
+require_once __DIR__ . '/shifts-lib.php';
 
 /**
  * Teams-Verwaltung (Issue #17). Teams sind unabhaengig von Rollen und
@@ -18,7 +19,9 @@ require_once __DIR__ . '/permissions-lib.php';
  * Bestand offene Auffälligkeitsmeldungen der Person (#34); die
  * Tagesliste (Medikations-Fälligkeiten) hängt an der Fallzuweisung
  * und ist damit über die aktiven Fälle abgedeckt. Erst Übergabe,
- * Abschluss, Schichtende oder Entscheidung macht den Weg frei.
+ * Abschluss, Schichtende (Endzeit Europe/Berlin, Nachtschicht
+ * inklusive) oder Entscheidung macht den Weg frei; die
+ * 409-Meldung nennt je Kategorie den Lösungsweg.
  */
 final class HogcareTeamsException extends RuntimeException {
     public function __construct(string $message, public readonly int $status) {
@@ -214,7 +217,7 @@ function hogcare_teams_table_exists(PDO $db, string $table): bool {
  * parallele Zuweisung nicht am Entfernen vorbeirutscht. Fallnummern
  * nur für Akteure mit cases.view_all, nie Finder-Daten.
  */
-function hogcare_teams_blockers(PDO $db, array $actor, array $membershipIds): array {
+function hogcare_teams_blockers(PDO $db, array $actor, array $membershipIds, ?DateTimeImmutable $now = null): array {
     $blockers = ['cases' => 0, 'caseNumbers' => [], 'shifts' => 0, 'tasks' => 0];
     $membershipIds = array_values(array_unique(array_map('intval', $membershipIds)));
     if ($membershipIds === []) { return $blockers; }
@@ -245,16 +248,25 @@ function hogcare_teams_blockers(PDO $db, array $actor, array $membershipIds): ar
     }
     if (hogcare_teams_table_exists($db, 'shift_participations')
         && hogcare_teams_table_exists($db, 'shift_slots')) {
-        $today = (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
-            ->format('Y-m-d');
+        // Endzeit wie hogcare_shift_is_past bewerten (Europe/Berlin,
+        // Nachtschicht endet am Folgetag): heute bereits beendete
+        // Schichten blockieren nicht. Kandidaten ab gestern, damit
+        // eine laufende Nachtschicht erfasst wird.
+        $berlinNow = ($now ?? new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
+            ->setTimezone(new DateTimeZone('Europe/Berlin'));
+        $fromDate = $berlinNow->modify('-1 day')->format('Y-m-d');
         $stmt = $db->prepare(
-            "SELECT COUNT(*) FROM shift_participations p
+            "SELECT s.shift_date, s.starts_at, s.ends_at FROM shift_participations p
              JOIN shift_slots s ON s.tenant_id = p.tenant_id AND s.id = p.slot_id
              WHERE p.tenant_id = ? AND p.membership_id IN ($marks)
                AND p.ended_at IS NULL AND s.is_active = 1 AND s.shift_date >= ?"
         );
-        $stmt->execute([$actor['tenantId'], ...$membershipIds, $today]);
-        $blockers['shifts'] = (int)$stmt->fetchColumn();
+        $stmt->execute([$actor['tenantId'], ...$membershipIds, $fromDate]);
+        foreach ($stmt->fetchAll() as $slot) {
+            if (!hogcare_shift_is_past($slot, $berlinNow)) {
+                $blockers['shifts']++;
+            }
+        }
     }
     if (hogcare_teams_table_exists($db, 'case_alerts')
         && hogcare_teams_table_exists($db, 'cases')) {
@@ -272,6 +284,7 @@ function hogcare_teams_blockers(PDO $db, array $actor, array $membershipIds): ar
 
 function hogcare_teams_blockers_message(array $blockers, string $subject): ?string {
     $parts = [];
+    $hints = [];
     if ($blockers['cases'] > 0) {
         $part = $blockers['cases'] . ($blockers['cases'] === 1
             ? ' aktiver Fall' : ' aktive Fälle');
@@ -279,19 +292,22 @@ function hogcare_teams_blockers_message(array $blockers, string $subject): ?stri
             $part .= ' (' . implode(', ', $blockers['caseNumbers']) . ')';
         }
         $parts[] = $part;
+        $hints[] = 'aktive Fälle übergeben oder abschließen';
     }
     if ($blockers['shifts'] > 0) {
         $parts[] = $blockers['shifts'] . ($blockers['shifts'] === 1
             ? ' offene oder zukünftige Schicht' : ' offene oder zukünftige Schichten');
+        $hints[] = 'offene Schichtteilnahmen beenden oder auf eine Vertretung übertragen';
     }
     if ($blockers['tasks'] > 0) {
         $parts[] = $blockers['tasks'] . ($blockers['tasks'] === 1
             ? ' offene Aufgabe (Auffälligkeitsmeldung)'
             : ' offene Aufgaben (Auffälligkeitsmeldungen)');
+        $hints[] = 'offene Auffälligkeitsmeldungen entscheiden oder zurückziehen';
     }
     if ($parts === []) { return null; }
     return $subject . ' ist nicht möglich: ' . implode(', ', $parts)
-        . '. Bitte zuerst übergeben, abschließen oder entscheiden.';
+        . '. Bitte zuerst: ' . implode('; ', $hints) . '.';
 }
 
 function hogcare_teams_write_actor(PDO $db, array $actor): array {

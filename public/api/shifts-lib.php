@@ -30,8 +30,16 @@ function hogcare_shift_lock(PDO $db): string {
  * Eintragung gegen Team-Entfernen/-Deaktivieren, das dieselbe Zeile
  * sperrt und danach offene Schichten zaehlt. Ohne Sperre koennte eine
  * parallele Eintragung erst nach der Blocker-Pruefung sichtbar werden.
- * Sperrreihenfolge: Schicht-Slot -> Mitgliedschaft (Team-Pfad:
- * Team -> Mitgliedschaften, kein Slot; kein Zyklus).
+ * Sperrreihenfolge einheitlich in allen Schicht-Pfaden:
+ * Verein + Akteur (hogcare_write_actor) -> Ziel-Mitgliedschaften
+ * aufsteigend nach ID -> Schicht-Slot -> Station/Teilnahmen.
+ * Team-Entfernen/-Deaktivieren sperrt Verein + Akteur -> Team ->
+ * Mitgliedschaften aufsteigend und zaehlt danach die Teilnahmen;
+ * weil die Schicht-Anlage die Ziel-Mitgliedschaft vor dem Slot
+ * sperrt, kann keine uncommittete Teilnahme an der Zaehlung
+ * vorbeirutschen. Slot-Erstellung/-Aenderung/-Deaktivierung sperren
+ * keine fremde Mitgliedschaft (nur Akteur, dann Slot/Station) und
+ * erzeugen daher keinen Zyklus.
  */
 function hogcare_shift_lock_membership(PDO $db, int $tenantId, int $membershipId): void {
     $stmt = $db->prepare(
@@ -40,6 +48,14 @@ function hogcare_shift_lock_membership(PDO $db, int $tenantId, int $membershipId
     );
     $stmt->execute([$tenantId, $membershipId]);
     $stmt->fetchAll();
+}
+
+function hogcare_shift_lock_memberships(PDO $db, int $tenantId, array $membershipIds): void {
+    $membershipIds = array_values(array_unique(array_map('intval', $membershipIds)));
+    sort($membershipIds);
+    foreach ($membershipIds as $membershipId) {
+        hogcare_shift_lock_membership($db, $tenantId, $membershipId);
+    }
 }
 
 function hogcare_shift_roles_can(array $roles, string $permission): bool {
@@ -150,7 +166,7 @@ function hogcare_shift_slot(PDO $db, int $tenantId, int $slotId, bool $forUpdate
     return $slot ?: null;
 }
 
-function hogcare_shift_is_past(array $slot): bool {
+function hogcare_shift_is_past(array $slot, ?DateTimeImmutable $now = null): bool {
     // Vergangen ist eine Schicht erst nach ihrem Ende; laufende Schichten
     // (auch ueber Mitternacht) bleiben fuer Vertretung/Austragen offen.
     $berlin = new DateTimeZone('Europe/Berlin');
@@ -165,7 +181,7 @@ function hogcare_shift_is_past(array $slot): bool {
     if ($end <= $start) {
         $end = $end->modify('+1 day');
     }
-    return $end <= new DateTimeImmutable('now', $berlin);
+    return $end <= ($now ?? new DateTimeImmutable('now', $berlin));
 }
 
 function hogcare_shift_station_exists(
@@ -345,12 +361,12 @@ function hogcare_shift_join(
     $db->beginTransaction();
     try {
         hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.participate');
+        hogcare_shift_lock_membership($db, $tenantId, $actorMembershipId);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
         }
         hogcare_shift_assert_open($slot);
-        hogcare_shift_lock_membership($db, $tenantId, $actorMembershipId);
         if (!hogcare_shift_participant_is_eligible($db, $tenantId, $actorMembershipId, true)) {
             throw new HogcareShiftException('Nur aktive Stationsleitung und Stationspersonal können teilnehmen.', 403, 'participate_forbidden');
         }
@@ -394,6 +410,7 @@ function hogcare_shift_leave(
     $db->beginTransaction();
     try {
         hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.participate');
+        hogcare_shift_lock_membership($db, $tenantId, $actorMembershipId);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -436,12 +453,12 @@ function hogcare_shift_assign(
     $db->beginTransaction();
     try {
         hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign');
+        hogcare_shift_lock_membership($db, $tenantId, $memberId);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
         }
         hogcare_shift_assert_open($slot);
-        hogcare_shift_lock_membership($db, $tenantId, $memberId);
         if (!hogcare_shift_participant_is_eligible($db, $tenantId, $memberId, true)) {
             throw new HogcareShiftException('Die Person ist nicht für Schichten berechtigt.', 422, 'membership_invalid');
         }
@@ -486,6 +503,7 @@ function hogcare_shift_remove(
     $db->beginTransaction();
     try {
         hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign');
+        hogcare_shift_lock_membership($db, $tenantId, $memberId);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
@@ -528,12 +546,12 @@ function hogcare_shift_substitute(
     $db->beginTransaction();
     try {
         hogcare_shift_write_actor($db, $tenantId, $actorMembershipId, $actorUserId, 'shifts.assign');
+        hogcare_shift_lock_memberships($db, $tenantId, [$memberId, $replacementId]);
         $slot = hogcare_shift_slot($db, $tenantId, $slotId, true);
         if ($slot === null) {
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
         }
         hogcare_shift_assert_open($slot);
-        hogcare_shift_lock_membership($db, $tenantId, $replacementId);
         if (!hogcare_shift_participant_is_eligible($db, $tenantId, $replacementId, true)) {
             throw new HogcareShiftException('Die Vertretung ist nicht für Schichten berechtigt.', 422, 'replacement_invalid');
         }

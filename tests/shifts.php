@@ -354,8 +354,20 @@ assertTrue(str_contains($shiftLib, "'SELECT id FROM tenant_memberships WHERE ten
     'membership lock is a single-table locking read');
 foreach (['hogcare_shift_lock_membership($db, $tenantId, $actorMembershipId)',
           'hogcare_shift_lock_membership($db, $tenantId, $memberId)',
-          'hogcare_shift_lock_membership($db, $tenantId, $replacementId)'] as $call) {
+          'hogcare_shift_lock_memberships($db, $tenantId, [$memberId, $replacementId])'] as $call) {
     assertTrue(str_contains($shiftLib, $call), "membership lock in Anlagepfad: $call");
+}
+// Sperrreihenfolge: Ziel-Mitgliedschaft(en) vor der Slot-Sperre,
+// sonst rutscht eine uncommittete Teilnahme an der Team-Blocker-
+// Zählung vorbei (Copilot-Fund PR #138).
+foreach (['hogcare_shift_join', 'hogcare_shift_leave', 'hogcare_shift_assign',
+          'hogcare_shift_remove', 'hogcare_shift_substitute'] as $fn) {
+    $start = strpos($shiftLib, "function $fn(");
+    $body = substr($shiftLib, $start, strpos($shiftLib, "\nfunction ", $start) - $start);
+    $lockPos = strpos($body, 'hogcare_shift_lock_membership');
+    $slotPos = strpos($body, 'hogcare_shift_slot($db, $tenantId, $slotId, true)');
+    assertTrue($lockPos !== false && $slotPos !== false && $lockPos < $slotPos,
+        "Mitgliedschafts-Sperre vor Slot-Sperre in $fn");
 }
 $systemTimezone = date_default_timezone_get();
 date_default_timezone_set('UTC');

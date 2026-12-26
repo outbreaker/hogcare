@@ -21,7 +21,11 @@ beschrieben, dann umgesetzt.
   blockiert (409 mit Grund und Anzahl, keine Teiländerung), solange
   betroffene Mitglieder aktive Fälle, offene oder zukünftige Schichten
   oder offene Aufgaben (offene Auffälligkeitsmeldungen) haben. Erst
-  Übergabe, Abschluss, Schichtende oder Entscheidung macht den Weg frei.
+  Übergabe, Abschluss, Schichtende (Endzeit Europe/Berlin,
+  Nachtschicht inklusive; heute beendete Schichten blockieren nicht)
+  oder Entscheidung macht den Weg frei. Die Meldung nennt je
+  Kategorie den Lösungsweg, bei Schichten Teilnahme beenden oder
+  auf eine Vertretung übertragen.
   Beispielverein: Demo e.V.
 
 ## Rollen und Berechtigungen

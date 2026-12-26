@@ -19,7 +19,7 @@ $db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id I
 $db->exec('CREATE TABLE team_members (tenant_id INTEGER, team_id INTEGER, membership_id INTEGER, team_role TEXT, PRIMARY KEY (team_id, membership_id))');
 $db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT)');
 $db->exec('CREATE TABLE case_assignments (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, membership_id INTEGER, ended_at TEXT)');
-$db->exec('CREATE TABLE shift_slots (id INTEGER PRIMARY KEY, tenant_id INTEGER, shift_date TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE shift_slots (id INTEGER PRIMARY KEY, tenant_id INTEGER, shift_date TEXT, starts_at TEXT, ends_at TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE shift_participations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slot_id INTEGER, membership_id INTEGER, ended_at TEXT)');
 $db->exec('CREATE TABLE case_alerts (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, reporter_membership_id INTEGER, status TEXT)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
@@ -150,10 +150,16 @@ $db->exec('INSERT INTO case_assignments VALUES (2,1,102,2,NULL)');
 hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
 // Offene/zukünftige Schicht blockiert, vergangene/beendete nicht.
 hogcare_teams_member_change($db, $leitung, $teamId, 2, 'add', 'member');
-$db->exec("INSERT INTO shift_slots VALUES (1,1,'$future',1),(2,1,'$past',1),(3,1,'$future',0)");
+$db->exec("INSERT INTO shift_slots VALUES (1,1,'$future','08:00:00','16:00:00',1),(2,1,'$past','08:00:00','16:00:00',1),(3,1,'$future','08:00:00','16:00:00',0)");
 $db->exec('INSERT INTO shift_participations VALUES (1,1,1,2,NULL)');
-expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove'), 409,
-    'zukünftige Schicht blockiert Entfernen');
+try {
+    hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
+    assertTrue(false, 'zukünftige Schicht blockiert Entfernen');
+} catch (HogcareTeamsException $e) {
+    assertTrue($e->status === 409
+        && str_contains($e->getMessage(), 'Schichtteilnahmen beenden oder auf eine Vertretung übertragen'),
+        '409 mit Schicht-Lösungshinweis: ' . $e->getMessage());
+}
 $db->exec("UPDATE shift_participations SET ended_at = '2026-12-26 10:00:00' WHERE id = 1");
 $db->exec('INSERT INTO shift_participations VALUES (2,1,2,2,NULL),(3,1,3,2,NULL)');
 hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
@@ -184,6 +190,31 @@ $db->exec("UPDATE case_alerts SET status = 'zurueckgezogen' WHERE id = 2");
 hogcare_teams_set_active($db, $leitung, $team2, false);
 assertTrue((int)$db->query("SELECT is_active FROM teams WHERE id = $team2")->fetchColumn() === 0,
     'Deaktivieren ohne Blocker ok');
+// Schicht-Blocker nach Endzeit (Europe/Berlin, Nachtschicht):
+// heute beendet blockiert nicht, heute laufend/zukünftig schon.
+$berlin = new DateTimeZone('Europe/Berlin');
+$nowFixed = new DateTimeImmutable('2026-06-15 12:00:00', $berlin);
+$db->exec("INSERT INTO shift_slots VALUES
+    (10,1,'2026-06-15','06:00:00','10:00:00',1),
+    (11,1,'2026-06-15','08:00:00','16:00:00',1),
+    (12,1,'2026-06-16','08:00:00','16:00:00',1),
+    (13,1,'2026-06-14','22:00:00','06:00:00',1),
+    (14,1,'2026-06-15','22:00:00','06:00:00',1)");
+$db->exec('INSERT INTO shift_participations VALUES
+    (10,1,10,4,NULL),(11,1,11,4,NULL),(12,1,12,4,NULL),(13,1,13,4,NULL),(14,1,14,4,NULL)');
+$shiftBlockers = hogcare_teams_blockers($db, $leitung, [4], $nowFixed);
+assertTrue($shiftBlockers['shifts'] === 3,
+    'laufend + zukünftig + kommende Nachtschicht blockieren, heute beendet und Nachtschicht beendet nicht: '
+    . $shiftBlockers['shifts']);
+$db->exec('DELETE FROM shift_participations WHERE id IN (10,11,12,13,14)');
+$db->exec('DELETE FROM shift_slots WHERE id IN (10,11,12,13,14)');
+// Lösungshinweise je Kategorie in einer Meldung.
+$allHints = hogcare_teams_blockers_message(
+    ['cases' => 1, 'caseNumbers' => [], 'shifts' => 1, 'tasks' => 1], 'Das Entfernen');
+assertTrue(str_contains($allHints, 'aktive Fälle übergeben oder abschließen')
+    && str_contains($allHints, 'Schichtteilnahmen beenden oder auf eine Vertretung übertragen')
+    && str_contains($allHints, 'Auffälligkeitsmeldungen entscheiden oder zurückziehen'),
+    '409-Lösungshinweise je Kategorie: ' . $allHints);
 // Cross-Tenant: fremdes Team entfernen/deaktivieren ist 404.
 $fremd = hogcare_teams_actor($db, 5, 2);
 expectStatus(fn() => hogcare_teams_set_active($db, $fremd, $teamId, false), 404,
