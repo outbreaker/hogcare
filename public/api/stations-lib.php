@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/permissions-lib.php';
 
 /** Endpoint boundary: station helpers below are transaction-aware primitives. */
@@ -129,7 +130,7 @@ function hogcare_station_code_taken(PDO $db, int $tenantId, string $code, ?int $
     return (int)$stmt->fetchColumn() > 0;
 }
 
-function hogcare_station_create(PDO $db, int $tenantId, string $name, string $code): array {
+function hogcare_station_create(PDO $db, int $tenantId, string $name, string $code, ?int $actorUserId = null): array {
     $name = hogcare_station_valid_name($name);
     $code = hogcare_station_valid_code($code);
     if (hogcare_station_code_taken($db, $tenantId, $code, null)) {
@@ -166,7 +167,12 @@ function hogcare_station_create(PDO $db, int $tenantId, string $name, string $co
             }
         }
     }
-    return hogcare_station_payload(hogcare_station_find($db, $tenantId, (int)$db->lastInsertId()));
+    $stationId = (int)$db->lastInsertId();
+    // Audit in derselben Transaktion wie die Mutation (Wrapper
+    // hogcare_station_write); nur IDs, kein Stationsname.
+    hogcare_audit_log($db, $tenantId, $actorUserId, 'station.created', 'station', $stationId,
+        ['station_id' => $stationId]);
+    return hogcare_station_payload(hogcare_station_find($db, $tenantId, $stationId));
 }
 
 function hogcare_station_update(
@@ -176,6 +182,7 @@ function hogcare_station_update(
     string $name,
     string $code,
     bool $confirmCodeChange,
+    ?int $actorUserId = null,
 ): array {
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) { $db->beginTransaction(); }
@@ -213,6 +220,8 @@ function hogcare_station_update(
         }
         throw $e;
     }
+    hogcare_audit_log($db, $tenantId, $actorUserId, 'station.updated', 'station', $stationId,
+        ['station_id' => $stationId, 'status' => $code !== $currentCode ? 'code_changed' : 'updated']);
     $station = hogcare_station_payload(hogcare_station_find($db, $tenantId, $stationId));
     if ($ownTransaction) { $db->commit(); }
     return $station;
@@ -222,7 +231,7 @@ function hogcare_station_update(
     }
 }
 
-function hogcare_station_set_active(PDO $db, int $tenantId, int $stationId, bool $isActive): array {
+function hogcare_station_set_active(PDO $db, int $tenantId, int $stationId, bool $isActive, ?int $actorUserId = null): array {
     $ownTransaction = !$db->inTransaction();
     if ($ownTransaction) { $db->beginTransaction(); }
     try {
@@ -251,6 +260,9 @@ function hogcare_station_set_active(PDO $db, int $tenantId, int $stationId, bool
         }
         $db->prepare('UPDATE stations SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?')
             ->execute([$isActive ? 1 : 0, $stationId, $tenantId]);
+        hogcare_audit_log($db, $tenantId, $actorUserId,
+            $isActive ? 'station.activated' : 'station.deactivated', 'station', $stationId,
+            ['station_id' => $stationId, 'status' => $isActive ? 'active' : 'inactive']);
         $station = hogcare_station_payload(hogcare_station_find($db, $tenantId, $stationId));
         if ($ownTransaction) { $db->commit(); }
         return $station;

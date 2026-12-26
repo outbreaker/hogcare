@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/permissions-lib.php';
 require_once __DIR__ . '/case-contacts-lib.php';
 
@@ -271,6 +272,12 @@ function hogcare_cases_create(
             $values['condition'], $values['notes'], $membershipId, $key,
         ]);
         $caseId = (int)$db->lastInsertId();
+        // Fallanlage selbst auditieren (bisher nur Kontaktanlage);
+        // nur IDs, keine Finder-/Falldaten. Replay schreibt nichts.
+        $audit ??= function_exists('hogcare_audit_log') ? 'hogcare_audit_log' : null;
+        if ($audit === null) { throw new LogicException('case_audit_unavailable'); }
+        $audit($db, $tenantId, (int)$actor['userId'], 'case.created',
+            'case', $caseId, ['case_id' => $caseId, 'station_id' => $stationId]);
         $db->prepare(
             'INSERT INTO case_finder_details (tenant_id, case_id, finder_name, find_location, finder_contact, delivered_by)
              VALUES (?, ?, ?, ?, ?, ?)'
@@ -287,9 +294,7 @@ function hogcare_cases_create(
                 $contact['city'], $contact['phone'], $contact['mobile'], $contact['email'],
                 $contact['relationship'], $contact['note'], hogcare_case_contact_fingerprint($contact),
             ]);
-            $audit ??= function_exists('hogcare_audit_log') ? 'hogcare_audit_log' : null;
-            if ($audit === null) { throw new LogicException('contact_audit_unavailable'); }
-            $audit($db, $tenantId, $actorUserId, 'case.contact.created',
+            $audit($db, $tenantId, (int)$actor['userId'], 'case.contact.created',
                 'case_contact', $caseId, ['case_id' => $caseId]);
             $db->prepare('UPDATE cases SET contact_payload_state = 1 WHERE tenant_id = ? AND id = ?')
                 ->execute([$tenantId, $caseId]);

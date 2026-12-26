@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/permissions-lib.php';
 
 function hogcare_clinical_list_write(PDO $db, int $tenantId, int $membershipId, int $userId, array $data): array {
@@ -9,7 +10,21 @@ function hogcare_clinical_list_write(PDO $db, int $tenantId, int $membershipId, 
         if ($actor === null || !hogcare_clinical_can_manage($actor['roles'])) {
             throw new RuntimeException('clinical_list_forbidden');
         }
+        // Bestand vorher feststellen, damit das Audit Anlegen und
+        // Aendern unterscheidet; nur Listen-Code und Status, kein Label.
+        $existingId = null;
+        if (is_string($data['key'] ?? null) && is_string($data['code'] ?? null)) {
+            $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $find = $db->prepare('SELECT id FROM clinical_list_items WHERE tenant_id = ? AND list_key = ? AND code = ?' . $lock);
+            $find->execute([$tenantId, $data['key'], $data['code']]);
+            $found = $find->fetchColumn();
+            $existingId = $found === false ? null : (int)$found;
+        }
         $result = hogcare_clinical_list_upsert($db, $tenantId, $data);
+        hogcare_audit_log($db, $tenantId, $userId,
+            $existingId === null ? 'clinical_list.created' : 'clinical_list.updated',
+            'clinical_list_item', $result['id'],
+            ['kind' => $result['key'], 'status' => $result['isActive'] ? 'active' : 'inactive']);
         $db->commit();
         return $result;
     } catch (Throwable $e) {
