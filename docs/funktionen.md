@@ -93,9 +93,10 @@ beschrieben, dann umgesetzt.
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
 - Fütterungspläne durch Stationspersonal, Standardpläne und individuelle
   Pläne möglich.
-- Tagesliste rollenabhängig aus Templates; eigene Aufgaben möglich;
-  Beispiele Füttern, Wiegen, Säubern. Aufgabenliste beim Öffnen reicht
-  zunächst, Erinnerungen später.
+- Die Tagesliste zeigt derzeit heutige Medikationsfälligkeiten aus der
+  Medikations-API für Fälle, die die angemeldete Rolle sehen darf. Weitere
+  Aufgaben und rollenabhängige Templates sind nicht Teil dieser Umsetzung.
+  Erinnerungen bleiben später.
 
 ## Medikation und Behandlung
 
@@ -120,10 +121,29 @@ beschrieben, dann umgesetzt.
   ist ein Grund erforderlich. Eine Warnung bei zeitlich nahen Gaben muss
   ausdrücklich bestätigt werden. Abgeschlossene Fälle sind nur lesbar.
   Fälligkeiten kommen aus der API und sind über einen Zeitraum auswählbar;
-  sie sind keine Aufgaben oder Tagesliste. Anzeige und Eingabe verwenden
+  die Tagesliste zeigt die Fälligkeiten des lokalen Kalendertags und berechnet
+  keine eigenen Termine. Dokumentation und Korrektur bleiben Ereignisse in
+  diesem append-only Verlauf. Anzeige und Eingabe verwenden
   Europe/Berlin mit Minutenpräzision; bei der Zeitumstellung doppelte
-  Uhrzeiten erfordern die Auswahl von Sommer- oder Winterzeit, nicht
-  existierende Uhrzeiten werden abgelehnt. Die Speicherung erfolgt in UTC.
+  Uhrzeiten erfordern die Auswahl von Sommer- oder Winterzeit. Bei der
+  Anordnungseingabe in der Oberfläche werden nicht existente lokale Zeiten
+  einmalig auf die erste gültige Berliner Minute danach verschoben; die
+  Planvorschau zeigt die wirksamen Zeiten. Für Gaben und Zeitraumfelder
+  bleiben nicht existente Zeiten ungültig. Speicherung und Fälligkeiten
+  verwenden stabile UTC-Zeitpunkte; die Tagesliste leitet Medikationsaufgaben
+  daraus ab, ohne zusätzliche wiederkehrende Aufgaben zu materialisieren.
+  Offene Fälligkeiten folgen der aktuellen Fallzuweisung; bei einem
+  Zuweisungswechsel verliert die vorherige Pflegeperson den Zugriff. Die neue
+  Pflegeperson kann Gaben erst nach Freigabe durch Stationspersonal
+  dokumentieren. Beim Offboarding wird jede offene Medikationsfälligkeit
+  dieser Person in der Tagesliste ausschließlich der Stationsleitung als
+  Übernahme angezeigt; abgeschlossene Gaben bleiben normale Verlaufseinträge.
+  Die Fallübergabe bleibt davon getrennt und muss durch die Station bearbeitet
+  werden. Beim Fallabschluss wird die Fälligkeitsliste in Tagesliste und
+  Fallakte ausgeblendet; dokumentierte Gaben bleiben für weiterhin
+  zugriffsberechtigte Rollen im append-only Verlauf lesbar. Es gibt keine wiederkehrenden
+  Nicht-Medikationsaufgaben in dieser Umsetzung.
+  Finder-Daten sind nicht Teil des Tageslisten-DTO.
   Es gibt keine Dosisberechnung oder Therapieempfehlung.
 
 ## Labor und Proben

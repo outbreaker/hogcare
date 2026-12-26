@@ -1,0 +1,8 @@
+.tasks-view{min-width:0}
+.tasks-date{color:var(--muted,#666)}
+.tasks-list{list-style:none;padding:0}
+.tasks-list li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--border,#ccc)}
+.tasks-list li>div{display:grid;gap:4px;min-width:0}
+.tasks-list li span{overflow-wrap:anywhere}
+.tasks-completed{color:var(--muted,#666)}
+@media(max-width:600px){.tasks-list li{align-items:flex-start;flex-direction:column}.tasks-list li button{width:100%}}

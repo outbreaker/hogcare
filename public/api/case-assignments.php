@@ -5,7 +5,8 @@ require_once __DIR__ . '/case-assignments-lib.php';
 
 /**
  * Fallliste/Detail und Zuweisung (Issues #18/#33, Grundlage #23/#24).
- * GET ?tenantId=[&caseId=|&status=&stationId=&assignment=&search=]
+ * GET ?tenantId=[&caseId=|&status=&stationId=&assignment=&search=
+ *      &limit=&offset=|&cursorIntakeAt=&cursorCaseId=]
  * POST {tenantId, action: assign|unassign|decline|close|markRelease, ...}
  * Fremder Verein und nicht sichtbarer Fall: 404. Mitglied ohne
  * Fallrechte (z. B. nur Labor) in der Liste: 403 ohne Daten.
@@ -77,9 +78,14 @@ try {
             'search' => filter_input(INPUT_GET, 'search', FILTER_UNSAFE_RAW),
             'limit' => filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT) ?: 100,
             'offset' => filter_input(INPUT_GET, 'offset', FILTER_VALIDATE_INT) ?: 0,
+            // Keyset-Seitenzeiger unveraendert durchreichen; Validierung
+            // (inkl. unvollstaendiger/ungueltiger Cursor -> 422) im Helper.
+            'cursorIntakeAt' => filter_input(INPUT_GET, 'cursorIntakeAt', FILTER_UNSAFE_RAW),
+            'cursorCaseId' => filter_input(INPUT_GET, 'cursorCaseId', FILTER_VALIDATE_INT),
         ]);
         hogcare_respond([
             'cases' => $result['cases'],
+            'nextCursor' => $result['nextCursor'],
             'summary' => $result['summary'],
             'canViewAll' => $result['canViewAll'],
             'candidates' => hogcare_case_assignment_candidates($db, $tenantId, $roles),

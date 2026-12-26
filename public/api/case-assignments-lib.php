@@ -259,7 +259,8 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
  * Labor/Tierarzt ohne view_all bzw. Zuweisung bekommen 403 ohne Daten
  * (Tierarzt hat view_all und sieht die Liste ohne Finder).
  * Filter: status, stationId, assignment (mine|unassigned|assigned),
- * search (Fallnummer/Aufnahmegrund/Person/Platz), limit/offset.
+ * search (Fallnummer/Aufnahmegrund/Person/Platz), limit/offset oder
+ * cursorIntakeAt/cursorCaseId fuer stabile absteigende Keyset-Seiten.
  */
 function hogcare_case_list(
     PDO $db, int $tenantId, int $membershipId, array $roles, array $filters = []
@@ -300,6 +301,23 @@ function hogcare_case_list(
     } elseif ($assignmentFilter !== null && $assignmentFilter !== '') {
         throw new HogcareCaseAssignmentException('Ungültiger Zuweisungsfilter.', 422, 'assignment_invalid');
     }
+    $cursorAt = $filters['cursorIntakeAt'] ?? null;
+    $cursorCaseId = $filters['cursorCaseId'] ?? null;
+    if (($cursorAt === null) !== ($cursorCaseId === null)) {
+        throw new HogcareCaseAssignmentException('Ungültiger Seitenzeiger.', 422, 'cursor_invalid');
+    }
+    if ($cursorAt !== null) {
+        $cursorDate = is_string($cursorAt)
+            ? DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s', $cursorAt, new DateTimeZone('UTC')) : false;
+        $cursorErrors = DateTimeImmutable::getLastErrors();
+        if (!$cursorDate || ($cursorErrors !== false && ($cursorErrors['warning_count'] || $cursorErrors['error_count']))
+            || $cursorDate->format('Y-m-d\TH:i:s') !== $cursorAt || !is_int($cursorCaseId) || $cursorCaseId < 1) {
+            throw new HogcareCaseAssignmentException('Ungültiger Seitenzeiger.', 422, 'cursor_invalid');
+        }
+        $cursorDatabaseTime = str_replace('T', ' ', $cursorAt);
+        $where[] = '(c.intake_at < ? OR (c.intake_at = ? AND c.id < ?))';
+        array_push($params, $cursorDatabaseTime, $cursorDatabaseTime, $cursorCaseId);
+    }
     $search = isset($filters['search']) && is_string($filters['search'])
         ? trim($filters['search']) : '';
     if ($search !== '') {
@@ -325,11 +343,15 @@ function hogcare_case_list(
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id
             WHERE ' . implode(' AND ', $where)
-            . ' ORDER BY c.intake_at DESC, c.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
+            // Eine Zeile mehr laden, damit nextCursor nur gesetzt wird,
+            // wenn es wirklich eine weitere Seite gibt.
+            . ' ORDER BY c.intake_at DESC, c.id DESC LIMIT ' . ($limit + 1) . ' OFFSET ' . $offset;
     $stmt = $db->prepare($sql);
     $stmt->execute($params);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $hasNextPage = count($rows) > $limit;
     $cases = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    foreach (array_slice($rows, 0, $limit) as $row) {
         $cases[] = [
             'id' => (int)$row['id'],
             'caseNumber' => (string)$row['case_number'],
@@ -370,7 +392,13 @@ function hogcare_case_list(
             'unassignedActive' => (int)($row['unassigned'] ?? 0),
         ];
     }
-    return ['cases' => $cases, 'summary' => $summary, 'canViewAll' => $canViewAll];
+    $lastCase = $cases === [] ? null : $cases[count($cases) - 1];
+    $nextCursor = $hasNextPage && $lastCase !== null ? [
+        'cursorIntakeAt' => $lastCase['intakeAt'],
+        'cursorCaseId' => $lastCase['id'],
+    ] : null;
+    return ['cases' => $cases, 'nextCursor' => $nextCursor,
+        'summary' => $summary, 'canViewAll' => $canViewAll];
 }
 
 /**
