@@ -33,6 +33,7 @@ $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, 
 // code_upper + Unique-Key spiegeln Migration 013 (DB-Garantie,
 // unabhaengig von Kollation und API-Pruefung).
 $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, code_upper TEXT GENERATED ALWAYS AS (UPPER(code)) STORED, is_active INTEGER NOT NULL DEFAULT 1, updated_at TEXT, UNIQUE(tenant_id, slug), UNIQUE(tenant_id, code), UNIQUE(tenant_id, code_upper))');
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer-ev','Anderer e.V.')");
 $db->exec("INSERT INTO users VALUES (1,'admin@example.invalid','Admin',1),(2,'leitung@example.invalid','Leitung',1),(3,'personal@example.invalid','Personal',1),(4,'fremd@example.invalid','Fremd Admin',1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1,NULL,NULL),(2,1,2,'member',1,NULL,NULL),(3,1,3,'member',1,NULL,NULL),(4,2,4,'member',1,NULL,NULL)");

@@ -10,6 +10,7 @@ import {
   type ClinicalListItem,
 } from './features/cases/ClinicalCases';
 import HistoryView from './features/history/HistoryView';
+import { TaskList } from './features/tasks/TaskList';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation } from './MobileNavigation';
@@ -58,7 +59,7 @@ type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
 type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'verwaltung';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
-  { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'care.document' },
+  { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'cases.view_assigned' },
   { view: 'faelle', label: 'Fälle', icon: '🦔', permission: 'cases.view_assigned' },
   { view: 'labor', label: 'Labor', icon: '🧪', permission: 'samples.view_pending' },
   { view: 'plaetze', label: 'Plätze', icon: '▦', permission: 'places.view_own' },
@@ -1626,8 +1627,11 @@ export default function App() {
             <p>{health ? `${health.app} für ${health.tenant} (${health.status})` : healthError || 'Verbindung wird geprüft.'}</p></section>
         </div>
       </>}
-      {activeView === 'tagesliste' && <section className="card empty"><h2>Tagesliste</h2>
-        <p>Noch keine Aufgaben für heute. Die Tagesliste entsteht mit der Fallakte.</p></section>}
+      {activeView === 'tagesliste' && <TaskList tenantId={tenant.id} onOpenCase={caseId => {
+        setLabelTarget({ tenantId: tenant.id, caseId });
+        setLabelLinkDenied(false);
+        setView('faelle');
+      }} />}
       {activeView === 'faelle' && <>
         {!labelLinkDenied && can(tenant, 'cases.view_assigned')
           && <CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}
