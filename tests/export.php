@@ -18,6 +18,7 @@ assertTrue(hogcare_export_cell(1200) === '1200', 'gewicht numerisch');
 assertTrue(hogcare_export_cell(null) === '', 'null leer');
 assertTrue(hogcare_export_cell('a;b"c') === '"a;b""c"', 'quoting semikolon/anfuehrung');
 
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "export tests ok (sqlite skipped)\n"; exit(0); }
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $db->exec("CREATE TABLE tenants (id INTEGER PRIMARY KEY, name TEXT)");
 $db->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)");
