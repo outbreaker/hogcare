@@ -239,6 +239,15 @@ beschrieben, dann umgesetzt.
 - Exporte Pflicht: PDF-Fallakte, CSV/Excel, Jahresbericht, Förderantrag,
   Behördenmeldung nach gesetzlichen Vorgaben. Vollständiger Datenexport
   später, Import später.
+- Umgesetzt (CSV-Slice, Issue #40): Fall-Export als CSV über
+  `api/export.php` (Beispielverein Demo e.V.), nur mit Recht
+  `export.run` (Stationsleitung/Admin), serverseitig geprüft, fremde
+  Vereine/Stationen antworten mit 404, Labor erhält 403. Filter:
+  Station und Aufnahme-Zeitraum (`from`/`to`, Europe/Berlin, inklusiv).
+  Standard-Spalten ohne Finder-Daten; Finder-Spalten nur ausdrücklich
+  (`includeFinder=1`) und nur mit `finder.view`. Jeder Export wird im
+  Audit-Log vermerkt (ohne Personendaten). UTF-8 mit BOM, Semikolon,
+  Formel-Präfixe werden neutralisiert. PDF/Excel und Export-UI folgen.
 - Hilfebereich mit Videos und Einführungs-Guide später; Kontaktformular
   später; KI-Assistent ggf. später.
 
