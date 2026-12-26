@@ -22,5 +22,5 @@ try {
     hogcare_respond(['error' => $e->getMessage()], $e->status);
 } catch (PDOException $e) {
     error_log('retention: ' . $e->getMessage());
-    hogcare_respond(['error' => 'Aufbewahrung konnte nicht geladen werden.'], 500);
+    hogcare_respond(['error' => 'Aufbewahrung konnte nicht verarbeitet werden.'], 500);
 }

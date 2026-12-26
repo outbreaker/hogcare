@@ -54,5 +54,7 @@ assertTrue(str_contains($m, 'tenant_retention_settings') && str_contains($m, 'DE
 assertTrue(str_contains($m, 'fk_retention_membership_tenant'), 'tenant FK');
 assertTrue(hogcare_audit_sanitize_metadata(['retention_years'=>3,'previous_retention_years'=>2]) === ['retention_years'=>3,'previous_retention_years'=>2], 'audit retention years');
 assertTrue(hogcare_retention_keys(['finder_contact'=>'a@example.org'],'finder') !== hogcare_retention_keys(['email'=>'a@example.org'],'contact'), 'finder/contact key namespaces');
-assertTrue(str_contains(file_get_contents(__DIR__.'/../public/api/retention.php'),'catch (PDOException'), 'PDO JSON 500');
+$retentionEndpoint = file_get_contents(__DIR__.'/../public/api/retention.php');
+assertTrue(str_contains($retentionEndpoint,'catch (PDOException'), 'PDO JSON 500');
+assertTrue(str_contains($retentionEndpoint,'Aufbewahrung konnte nicht verarbeitet werden.'), 'PDO message method-neutral');
 echo "retention tests ok\n";
