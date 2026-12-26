@@ -9,3 +9,10 @@
 .history-list li{padding:12px 0;border-bottom:1px solid var(--border, #ccc);overflow-wrap:anywhere}
 .history-list p{margin:4px 0}
 @media print{.history-view{display:none}}
+.history-chart{margin:16px 0;min-width:0}
+.history-chart svg{width:100%;max-width:640px;height:auto;display:block}
+.history-chart-axis{stroke:var(--border,#999);stroke-width:1}
+.history-chart-line{fill:none;stroke:currentColor;stroke-width:2}
+.history-chart-point{fill:currentColor}
+.history-chart text{fill:currentColor;font-size:13px}
+.history-chart ul{margin:8px 0;padding-left:20px}

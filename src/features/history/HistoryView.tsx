@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './history.css';
+import WeightChart, { type WeightPoint } from './WeightChart';
 
 type EntryType = 'weight' | 'feeding' | 'observation' | 'urine' | 'feces';
 type Kind = 'normal' | 'correction' | 'void';
@@ -66,6 +67,9 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   onCsrfToken: (token: string) => void;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [weights, setWeights] = useState<WeightPoint[]>([]);
+  const [weightsLoading, setWeightsLoading] = useState(true);
+  const [weightsError, setWeightsError] = useState(false);
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [filter, setFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -78,6 +82,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const [uncertain, setUncertain] = useState(false);
   const alive = useRef(true);
   const request = useRef(0);
+  const weightsRequest = useRef(0);
   const savingRef = useRef(false);
   const pending = useRef<{ payload: string; key: string } | null>(null);
   const stationOrCarer = roles.some(role =>
@@ -89,6 +94,43 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     alive.current = true;
     return () => { alive.current = false; request.current += 1; };
   }, []);
+
+  async function loadWeights() {
+    // Alle Seiten wirksamer Gewichte (Cursor), gedeckelt bei 1000 Werten.
+    const generation = ++weightsRequest.current;
+    setWeightsLoading(true);
+    setWeightsError(false);
+    const collected: WeightPoint[] = [];
+    let next: Cursor | null = null;
+    try {
+      for (let page = 0; page < 10; page++) {
+        const params = new URLSearchParams({
+          tenantId: String(tenantId), caseId: String(caseId),
+          type: 'weight', effectiveOnly: '1', sort: 'asc', limit: '100',
+        });
+        if (next) {
+          params.set('cursorOccurredAt', next.cursorOccurredAt);
+          params.set('cursorId', String(next.cursorId));
+        }
+        const response = await fetch(`api/case-history.php?${params}`);
+        if (!response.ok) throw new Error('weights load failed');
+        const data = await response.json().catch(() => ({}));
+        for (const entry of data.entries ?? []) {
+          if (entry.weightGrams !== null) {
+            collected.push({ occurredAt: entry.occurredAt, weightGrams: entry.weightGrams });
+          }
+        }
+        next = data.nextCursor;
+        if (!next) break;
+      }
+      if (alive.current && generation === weightsRequest.current) setWeights(collected);
+    } catch {
+      // Kein falscher Leerzustand: Fehler zeigen statt Teilkurve/„keine Einträge“.
+      if (alive.current && generation === weightsRequest.current) { setWeights([]); setWeightsError(true); }
+    } finally {
+      if (alive.current && generation === weightsRequest.current) setWeightsLoading(false);
+    }
+  }
 
   async function load(next: Cursor | null = null) {
     const generation = ++request.current;
@@ -121,6 +163,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     }
   }
   useEffect(() => { setEntries([]); setCursor(null); void load(); }, [tenantId, caseId, filter]);
+  useEffect(() => { void loadWeights(); }, [tenantId, caseId]);
 
   function open(type: EntryType, kind: Kind = 'normal', target?: Entry) {
     setForm({ type, kind, target });
@@ -203,6 +246,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       setForm(null);
       setNotice('Eintrag gespeichert.');
       await load();
+      await loadWeights();
     } catch (e) {
       if (alive.current) {
         if (e instanceof TypeError) setUncertain(true);
@@ -262,6 +306,12 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
           setForm(null); setUncertain(false); pending.current = null; void load();
         }}>Verlauf prüfen</button>}</div>
     </form>}
+    {weightsError
+      ? <section className="history-chart" aria-label="Gewichtskurve"><h4>Gewichtskurve</h4>
+          <p className="error" role="alert">Gewichtskurve konnte nicht geladen werden.</p>
+          <button type="button" className="ghost" onClick={() => void loadWeights()}>Erneut laden</button>
+        </section>
+      : <WeightChart points={weights} loading={weightsLoading} />}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     <label>Eintragsart filtern
