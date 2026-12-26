@@ -356,7 +356,7 @@ function hogcare_case_list(
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id
             LEFT JOIN case_assignments d
-              ON d.end_reason = 'ablehnung'
+              ON d.end_reason = \'ablehnung\'
              AND d.id = (SELECT MAX(d2.id) FROM case_assignments d2
                          WHERE d2.tenant_id = c.tenant_id AND d2.case_id = c.id
                            AND d2.ended_at IS NOT NULL)
