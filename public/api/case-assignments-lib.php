@@ -485,6 +485,20 @@ function hogcare_case_assignment_text(mixed $value, int $max, string $label, boo
 /** Phase aus Platz bzw. Zielrollen; mehrdeutig ohne Platz = 422. */
 function hogcare_case_assignment_phase(array $targetRoles, ?array $place, mixed $requested): string {
     if ($place !== null) {
+        // Tierarzt ist eine Phase ohne Platz (Issue #34): Wer nur die
+        // Tierarzt-Rolle hat, darf nicht ueber einen Platz als
+        // station/innen/aussen gespeichert werden. Mehrfachrollen
+        // (z. B. Tierarzt+Innen) folgen weiter Platz/Rolle wie Bestand.
+        $hasPlacePhaseRole = in_array('stationsleitung', $targetRoles, true)
+            || in_array('stationspersonal', $targetRoles, true)
+            || in_array('innenpaeppler', $targetRoles, true)
+            || in_array('aussenpaeppler', $targetRoles, true);
+        if (!$hasPlacePhaseRole && in_array('tierarzt', $targetRoles, true)) {
+            throw new HogcareCaseAssignmentException(
+                'Tierarzt ist eine Phase ohne Platz. Bitte keinen Platz auswählen.',
+                422, 'phase_invalid'
+            );
+        }
         $derived = $place['owner_membership_id'] === null
             ? 'station' : (string)$place['location_kind'];
     } else {
@@ -848,6 +862,50 @@ function hogcare_case_decline(
     }
 }
 
+/**
+ * Offene Auffaelligkeitsmeldungen (#34) beim Fallabschluss in
+ * derselben Transaktion zurueckziehen, damit keine unbearbeitbare
+ * Meldung in der Stations-Uebersicht haengen bleibt. Audit je
+ * Meldung ohne Freitext, Akteur ist die abschliessende Person.
+ * Vor Migration 026 gibt es die Tabelle noch nicht (Bestandstests,
+ * alter Code-Stand auf gemeinsamer Test-DB): dann nichts zu tun.
+ */
+function hogcare_case_close_withdraw_open_alerts(
+    PDO $db, int $tenantId, int $actorUserId, int $caseId
+): void {
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $exists = $db->query(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'case_alerts'"
+        )->fetchColumn();
+    } else {
+        $stmt = $db->prepare(
+            'SELECT COUNT(*) FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+        );
+        $stmt->execute(['case_alerts']);
+        $exists = $stmt->fetchColumn();
+    }
+    if ((int)$exists === 0) {
+        return;
+    }
+    $stmt = $db->prepare(
+        "SELECT id, category, version FROM case_alerts
+         WHERE tenant_id = ? AND case_id = ? AND status = 'offen'
+         ORDER BY id" . hogcare_case_assignment_lock($db)
+    );
+    $stmt->execute([$tenantId, $caseId]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $alert) {
+        $db->prepare(
+            "UPDATE case_alerts SET status = 'zurueckgezogen', version = version + 1
+             WHERE tenant_id = ? AND id = ? AND status = 'offen' AND version = ?"
+        )->execute([$tenantId, (int)$alert['id'], (int)$alert['version']]);
+        hogcare_case_assignment_audit(
+            $db, $tenantId, $actorUserId, 'case.alert_withdrawn', $caseId,
+            ['alert_id' => (int)$alert['id'], 'category' => (string)$alert['category']]
+        );
+    }
+}
+
 /** Abschluss durch die Station (#24), beendet Zuweisung und Platz. */
 function hogcare_case_close(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
@@ -900,6 +958,7 @@ function hogcare_case_close(
                     closure_note = ?
              WHERE tenant_id = ? AND id = ? AND status = \'aktiv\''
         )->execute([$closureType, $closedAt, $actorMembershipId, $note, $tenantId, $caseId]);
+        hogcare_case_close_withdraw_open_alerts($db, $tenantId, $actorUserId, $caseId);
         hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'case.closed', $caseId, [
             'type' => $closureType,
             'previous_membership_id' => $current === null ? null : (int)$current['membership_id'],

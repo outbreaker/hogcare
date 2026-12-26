@@ -161,7 +161,11 @@ function hogcare_case_alerts_overview(PDO $db, int $tenantId, array $membership)
     if ($staff) {
         $stmt = $db->prepare(
             HOGCARE_CASE_ALERT_SELECT
-            . " WHERE a.tenant_id = ? AND a.status = 'offen' ORDER BY a.created_at, a.id LIMIT 200"
+            // Defensiv nur aktive Faelle: Beim Abschluss werden offene
+            // Meldungen zurueckgezogen, Altbestand darf die Liste
+            // trotzdem nicht mit unbearbeitbaren Eintraegen fuellen.
+            . " WHERE a.tenant_id = ? AND a.status = 'offen' AND c.status = 'aktiv'"
+            . ' ORDER BY a.created_at, a.id LIMIT 200'
         );
         $stmt->execute([$tenantId]);
     } elseif (array_intersect($membership['roles'], HOGCARE_CASE_ALERT_CARER_ROLES) !== []) {

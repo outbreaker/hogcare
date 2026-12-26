@@ -42,7 +42,7 @@ $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, nam
 $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, station_id INTEGER,
   case_number TEXT, status TEXT NOT NULL DEFAULT 'aktiv', intake_at TEXT, intake_reason TEXT,
   weight_grams INTEGER, sex TEXT, age_class TEXT, condition_notes TEXT, notes TEXT,
-  closure_type TEXT, closed_at TEXT, closure_note TEXT, release_requested_at TEXT,
+  closure_type TEXT, closed_at TEXT, closed_by_membership_id INTEGER, closure_note TEXT, release_requested_at TEXT,
   UNIQUE(tenant_id, id))");
 $db->exec("CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER, station_id INTEGER,
   owner_membership_id INTEGER, name TEXT, location_kind TEXT, notes TEXT, capacity INTEGER NOT NULL DEFAULT 1,
@@ -289,6 +289,38 @@ expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a6['id']
     ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]),
     409, 'case_closed', 'abgeschlossen entscheiden 409');
 $db->exec("UPDATE cases SET status = 'aktiv' WHERE id = 1");
+
+// Fallabschluss zieht offene Meldungen in derselben Transaktion
+// zurueck (Audit, Akteur = abschliessende Person), Uebersicht leer.
+$withdrawnBefore = (int)$db->query(
+    "SELECT COUNT(*) FROM audit_events WHERE action = 'case.alert_withdrawn'"
+)->fetchColumn();
+hogcare_case_close($db, 1, 1, $member(1)['roles'], 1,
+    ['caseId' => 1, 'closureType' => 'auswilderung']);
+$a6row = $db->query("SELECT status, version FROM case_alerts WHERE id = {$a6['id']}")->fetch();
+assertTrue($a6row['status'] === 'zurueckgezogen' && (int)$a6row['version'] === 2,
+    'abschluss zieht offene meldung zurueck');
+assertTrue(hogcare_case_alerts_overview($db, 1, $member(2))['alerts'] === [],
+    'uebersicht leer nach abschluss');
+$a6audit = $db->query(
+    "SELECT actor_user_id, metadata FROM audit_events
+     WHERE action = 'case.alert_withdrawn' ORDER BY id DESC LIMIT 1"
+)->fetch();
+assertTrue((int)$a6audit['actor_user_id'] === 1
+    && str_contains((string)$a6audit['metadata'], '"alert_id":' . $a6['id'])
+    && !str_contains((string)$a6audit['metadata'], 'Demo-Notiz'),
+    'abschluss audit alert_withdrawn ohne freitext');
+// Defensiv: offene Altmeldung an abgeschlossenem Fall nicht in Uebersicht.
+$db->exec("INSERT INTO case_alerts (tenant_id, case_id, reporter_membership_id, category, status, idempotency_key)
+  VALUES (1, 4, 2, 'sonstige', 'offen', 'alert-test-legacy-closed')");
+assertTrue(hogcare_case_alerts_overview($db, 1, $member(2))['alerts'] === [],
+    'uebersicht ohne abgeschlossene faelle');
+// Abschluss ohne offene Meldung unveraendert, kein zusaetzliches Audit.
+hogcare_case_close($db, 1, 1, $member(1)['roles'], 1,
+    ['caseId' => 2, 'closureType' => 'verlegung']);
+assertTrue((int)$db->query(
+    "SELECT COUNT(*) FROM audit_events WHERE action = 'case.alert_withdrawn'"
+)->fetchColumn() === $withdrawnBefore + 1, 'abschluss ohne meldung kein alert-audit');
 
 // Audit: Aktionen vorhanden, keine Notiz-/Begruendungs-Freitexte.
 $meta = implode(' ', $db->query('SELECT metadata FROM audit_events')->fetchAll(PDO::FETCH_COLUMN));

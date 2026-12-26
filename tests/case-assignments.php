@@ -247,6 +247,20 @@ expectError(fn() => hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>1,'closure
     422,'closure_invalid','tierarzt closure rejected');
 assertTrue(hogcare_case_detail($db,1,1,$roles(1),1)['status'] === 'aktiv',
     'tierarzt closure attempt keeps case active');
+// Tierarzt-Phaseninvariante (#34): Tierarzt-only darf nicht ueber
+// einen Platz als station/innen/aussen gespeichert werden.
+expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>7,'placeId'=>1,'expectedCurrentAssignmentId'=>$a2]),
+    422,'phase_invalid','tierarzt-only with place rejected');
+assertTrue(hogcare_case_detail($db,1,1,$roles(1),1)['phase'] === 'aussen',
+    'tierarzt place attempt keeps assignment');
+// Mehrfachrollen wie Bestand: Tierarzt+Innen mit eigenem Platz = innen,
+// Tierarzt-only ohne Platz = tierarzt.
+assertTrue(hogcare_case_assignment_phase(['tierarzt','innenpaeppler'],
+    ['owner_membership_id'=>7,'location_kind'=>'innen'], null) === 'innen',
+    'tierarzt+innen with own place phase innen');
+assertTrue(hogcare_case_assignment_phase(['tierarzt'], null, null) === 'tierarzt',
+    'tierarzt without place phase tierarzt');
 
 // Ablehnung: Grund und expectedCurrentAssignmentId Pflicht, Fall
 // unzugeordnet, Platz frei, Historie mit Grund.
