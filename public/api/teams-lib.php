@@ -11,9 +11,14 @@ require_once __DIR__ . '/permissions-lib.php';
  * der Teamleiter und sein Stellvertreter im eigenen Team; ein
  * Stellvertreter darf die Leiterrolle weder vergeben noch entziehen.
  * Der letzte Teamleiter kann erst nach Uebergabe (weiterer Leiter)
- * entfernt oder herabgestuft werden. Aktive Faelle koennen das Entfernen
- * erst blockieren, wenn die Fallakte (#22) auf main ist; bis dahin gibt
- * es keine Fallzuweisung, die hier geprueft werden koennte.
+ * entfernt oder herabgestuft werden. Entfernen und Deaktivieren sind
+ * blockiert (409, keine Teiländerung), solange betroffene Mitglieder
+ * aktive Fälle (aktive Zuweisung, Fall aktiv), offene/zukünftige
+ * Schichten oder offene Aufgaben haben. Offene Aufgaben sind im
+ * Bestand offene Auffälligkeitsmeldungen der Person (#34); die
+ * Tagesliste (Medikations-Fälligkeiten) hängt an der Fallzuweisung
+ * und ist damit über die aktiven Fälle abgedeckt. Erst Übergabe,
+ * Abschluss, Schichtende oder Entscheidung macht den Weg frei.
  */
 final class HogcareTeamsException extends RuntimeException {
     public function __construct(string $message, public readonly int $status) {
@@ -185,6 +190,110 @@ function hogcare_teams_create(PDO $db, array $actor, mixed $name): int {
     }
 }
 
+function hogcare_teams_table_exists(PDO $db, string $table): bool {
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $stmt = $db->prepare(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?"
+        );
+    } else {
+        $stmt = $db->prepare(
+            'SELECT COUNT(*) FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+        );
+    }
+    $stmt->execute([$table]);
+    return (int)$stmt->fetchColumn() > 0;
+}
+
+/**
+ * Schutzregeln (#17): aktive Fälle, offene/zukünftige Schichten und
+ * offene Aufgaben (offene Auffälligkeitsmeldungen) der angegebenen
+ * Mitgliedschaften. Läuft in der Transaktion des Aufrufers und sperrt
+ * zuerst die Mitgliedschaftszeilen (ID-Reihenfolge): Die
+ * Fallzuweisung sperrt die Ziel-Mitgliedschaft ebenfalls, damit eine
+ * parallele Zuweisung nicht am Entfernen vorbeirutscht. Fallnummern
+ * nur für Akteure mit cases.view_all, nie Finder-Daten.
+ */
+function hogcare_teams_blockers(PDO $db, array $actor, array $membershipIds): array {
+    $blockers = ['cases' => 0, 'caseNumbers' => [], 'shifts' => 0, 'tasks' => 0];
+    $membershipIds = array_values(array_unique(array_map('intval', $membershipIds)));
+    if ($membershipIds === []) { return $blockers; }
+    sort($membershipIds);
+    $marks = implode(',', array_fill(0, count($membershipIds), '?'));
+    $stmt = $db->prepare(
+        "SELECT id FROM tenant_memberships WHERE tenant_id = ? AND id IN ($marks) ORDER BY id"
+        . hogcare_teams_lock($db)
+    );
+    $stmt->execute([$actor['tenantId'], ...$membershipIds]);
+    $stmt->fetchAll();
+
+    if (hogcare_teams_table_exists($db, 'case_assignments')
+        && hogcare_teams_table_exists($db, 'cases')) {
+        $stmt = $db->prepare(
+            "SELECT DISTINCT c.case_number FROM case_assignments a
+             JOIN cases c ON c.tenant_id = a.tenant_id AND c.id = a.case_id
+             WHERE a.tenant_id = ? AND a.membership_id IN ($marks)
+               AND a.ended_at IS NULL AND c.status = 'aktiv'
+             ORDER BY c.case_number"
+        );
+        $stmt->execute([$actor['tenantId'], ...$membershipIds]);
+        $numbers = array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        $blockers['cases'] = count($numbers);
+        if (hogcare_teams_actor_can($actor, 'cases.view_all')) {
+            $blockers['caseNumbers'] = $numbers;
+        }
+    }
+    if (hogcare_teams_table_exists($db, 'shift_participations')
+        && hogcare_teams_table_exists($db, 'shift_slots')) {
+        $today = (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
+            ->format('Y-m-d');
+        $stmt = $db->prepare(
+            "SELECT COUNT(*) FROM shift_participations p
+             JOIN shift_slots s ON s.tenant_id = p.tenant_id AND s.id = p.slot_id
+             WHERE p.tenant_id = ? AND p.membership_id IN ($marks)
+               AND p.ended_at IS NULL AND s.is_active = 1 AND s.shift_date >= ?"
+        );
+        $stmt->execute([$actor['tenantId'], ...$membershipIds, $today]);
+        $blockers['shifts'] = (int)$stmt->fetchColumn();
+    }
+    if (hogcare_teams_table_exists($db, 'case_alerts')
+        && hogcare_teams_table_exists($db, 'cases')) {
+        $stmt = $db->prepare(
+            "SELECT COUNT(*) FROM case_alerts a
+             JOIN cases c ON c.tenant_id = a.tenant_id AND c.id = a.case_id
+             WHERE a.tenant_id = ? AND a.reporter_membership_id IN ($marks)
+               AND a.status = 'offen' AND c.status = 'aktiv'"
+        );
+        $stmt->execute([$actor['tenantId'], ...$membershipIds]);
+        $blockers['tasks'] = (int)$stmt->fetchColumn();
+    }
+    return $blockers;
+}
+
+function hogcare_teams_blockers_message(array $blockers, string $subject): ?string {
+    $parts = [];
+    if ($blockers['cases'] > 0) {
+        $part = $blockers['cases'] . ($blockers['cases'] === 1
+            ? ' aktiver Fall' : ' aktive Fälle');
+        if ($blockers['caseNumbers'] !== []) {
+            $part .= ' (' . implode(', ', $blockers['caseNumbers']) . ')';
+        }
+        $parts[] = $part;
+    }
+    if ($blockers['shifts'] > 0) {
+        $parts[] = $blockers['shifts'] . ($blockers['shifts'] === 1
+            ? ' offene oder zukünftige Schicht' : ' offene oder zukünftige Schichten');
+    }
+    if ($blockers['tasks'] > 0) {
+        $parts[] = $blockers['tasks'] . ($blockers['tasks'] === 1
+            ? ' offene Aufgabe (Auffälligkeitsmeldung)'
+            : ' offene Aufgaben (Auffälligkeitsmeldungen)');
+    }
+    if ($parts === []) { return null; }
+    return $subject . ' ist nicht möglich: ' . implode(', ', $parts)
+        . '. Bitte zuerst übergeben, abschließen oder entscheiden.';
+}
+
 function hogcare_teams_write_actor(PDO $db, array $actor): array {
     $fresh = hogcare_write_actor($db, (int)$actor['tenantId'], (int)$actor['membershipId'], (int)$actor['userId']);
     if ($fresh === null) { throw new HogcareTeamsException('Verein nicht gefunden.', 404); }
@@ -229,7 +338,20 @@ function hogcare_teams_set_active(PDO $db, array $actor, int $teamId, bool $acti
     try {
         $actor = hogcare_teams_write_actor($db, $actor);
         hogcare_teams_require_manage($actor);
-        hogcare_teams_load($db, $actor, $teamId, true);
+        $team = hogcare_teams_load($db, $actor, $teamId, true);
+        if (!$active && (int)$team['is_active'] === 1) {
+            $stmt = $db->prepare(
+                'SELECT membership_id FROM team_members WHERE tenant_id = ? AND team_id = ?'
+            );
+            $stmt->execute([$actor['tenantId'], $teamId]);
+            $message = hogcare_teams_blockers_message(
+                hogcare_teams_blockers(
+                    $db, $actor, $stmt->fetchAll(PDO::FETCH_COLUMN)),
+                'Das Deaktivieren dieses Teams');
+            if ($message !== null) {
+                throw new HogcareTeamsException($message, 409);
+            }
+        }
         $db->prepare('UPDATE teams SET is_active = ? WHERE id = ? AND tenant_id = ?')
             ->execute([$active ? 1 : 0, $teamId, $actor['tenantId']]);
         hogcare_audit_log($db, (int)$actor['tenantId'], (int)$actor['userId'],
@@ -321,6 +443,12 @@ function hogcare_teams_member_change(PDO $db, array $actor, int $teamId, int $me
         } elseif ($action === 'remove') {
             if ($currentRole === null) {
                 throw new HogcareTeamsException('Diese Person ist nicht im Team.', 404);
+            }
+            $message = hogcare_teams_blockers_message(
+                hogcare_teams_blockers($db, $actor, [$membershipId]),
+                'Das Entfernen dieser Person aus dem Team');
+            if ($message !== null) {
+                throw new HogcareTeamsException($message, 409);
             }
             $db->prepare('DELETE FROM team_members WHERE tenant_id = ? AND team_id = ? AND membership_id = ?')
                 ->execute([$actor['tenantId'], $teamId, $membershipId]);

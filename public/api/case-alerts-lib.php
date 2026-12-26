@@ -231,6 +231,19 @@ function hogcare_case_alert_create(
             throw new HogcareCaseAlertException('Fall nicht gefunden.', 404, 'case_not_found');
         }
         $assignment = hogcare_case_active_assignment($db, $tenantId, $caseId, true);
+        // Mitgliedschaft des Melders sperren (#17): serialisiert die
+        // Anlage gegen Team-Entfernen/-Deaktivieren, das dieselbe
+        // Zeile sperrt und danach offene Meldungen zaehlt. Ohne Sperre
+        // koennte eine parallele Meldung erst nach der Blocker-
+        // Pruefung sichtbar werden. Sperrreihenfolge: Fall ->
+        // Zuweisung -> Mitgliedschaft (Team-Pfad: Team ->
+        // Mitgliedschaften, kein Fall; kein Zyklus).
+        $stmt = $db->prepare(
+            'SELECT id FROM tenant_memberships WHERE tenant_id = ? AND id = ?'
+            . hogcare_case_assignment_lock($db)
+        );
+        $stmt->execute([$tenantId, (int)$membership['id']]);
+        $stmt->fetchAll();
         // Idempotenz-Lookup VOR der Sichtbarkeitspruefung, aber nur
         // fuer denselben Melder: Geht die Antwort verloren und wird
         // der Fall vor dem Retry uebergeben (oder abgeschlossen),

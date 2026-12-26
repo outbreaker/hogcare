@@ -345,6 +345,18 @@ foreach (['shift.created', 'shift.updated', 'shift.assigned', 'shift.removed', '
     assertTrue(in_array($action, $auditActions, true), "$action recorded in audit log");
 }
 assertTrue(hogcare_shift_lock($db) === '', 'SQLite tests do not emit MySQL row-lock syntax');
+// #17: Anlagepfade sperren die Mitgliedschaftszeile explizit
+// (einzelne Tabelle, FOR UPDATE auf MySQL), damit eine parallele
+// Eintragung nicht am Team-Entfernen/-Deaktivieren vorbeirutscht.
+$shiftLib = (string)file_get_contents(__DIR__ . '/../public/api/shifts-lib.php');
+assertTrue(str_contains($shiftLib, 'function hogcare_shift_lock_membership'), 'membership lock helper exists');
+assertTrue(str_contains($shiftLib, "'SELECT id FROM tenant_memberships WHERE tenant_id = ? AND id = ?'"),
+    'membership lock is a single-table locking read');
+foreach (['hogcare_shift_lock_membership($db, $tenantId, $actorMembershipId)',
+          'hogcare_shift_lock_membership($db, $tenantId, $memberId)',
+          'hogcare_shift_lock_membership($db, $tenantId, $replacementId)'] as $call) {
+    assertTrue(str_contains($shiftLib, $call), "membership lock in Anlagepfad: $call");
+}
 $systemTimezone = date_default_timezone_get();
 date_default_timezone_set('UTC');
 $berlinPast = new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin'));

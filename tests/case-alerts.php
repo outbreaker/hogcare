@@ -25,6 +25,12 @@ foreach (['CREATE TABLE IF NOT EXISTS case_alerts', "'tierarzt'",
 assertTrue(!str_contains($m027, 'DROP TABLE') && !str_contains($m027, 'DROP COLUMN'), '027 additive');
 $lib = (string)file_get_contents(__DIR__ . '/../public/api/case-alerts-lib.php');
 assertTrue(!preg_match('/(FROM|JOIN)\\s+case_finder_details/i', $lib), 'kein Finder-Joinpfad');
+// #17: Meldungsanlage sperrt die Mitgliedschaftszeile des Melders
+// (Fall -> Zuweisung -> Mitgliedschaft), damit eine parallele
+// Meldung nicht am Team-Entfernen/-Deaktivieren vorbeirutscht.
+assertTrue(str_contains($lib,
+    "'SELECT id FROM tenant_memberships WHERE tenant_id = ? AND id = ?'"),
+    'meldung sperrt mitgliedschaftszeile');
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     echo "case alerts tests ok (sqlite skipped)\n"; exit(0);

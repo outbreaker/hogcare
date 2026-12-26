@@ -25,6 +25,23 @@ function hogcare_shift_lock(PDO $db): string {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
 }
 
+/**
+ * Mitgliedschaftszeile sperren (#17): serialisiert die Schicht-
+ * Eintragung gegen Team-Entfernen/-Deaktivieren, das dieselbe Zeile
+ * sperrt und danach offene Schichten zaehlt. Ohne Sperre koennte eine
+ * parallele Eintragung erst nach der Blocker-Pruefung sichtbar werden.
+ * Sperrreihenfolge: Schicht-Slot -> Mitgliedschaft (Team-Pfad:
+ * Team -> Mitgliedschaften, kein Slot; kein Zyklus).
+ */
+function hogcare_shift_lock_membership(PDO $db, int $tenantId, int $membershipId): void {
+    $stmt = $db->prepare(
+        'SELECT id FROM tenant_memberships WHERE tenant_id = ? AND id = ?'
+        . hogcare_shift_lock($db)
+    );
+    $stmt->execute([$tenantId, $membershipId]);
+    $stmt->fetchAll();
+}
+
 function hogcare_shift_roles_can(array $roles, string $permission): bool {
     foreach ($roles as $role) {
         if (hogcare_role_can((string)$role, $permission)) {
@@ -333,6 +350,7 @@ function hogcare_shift_join(
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
         }
         hogcare_shift_assert_open($slot);
+        hogcare_shift_lock_membership($db, $tenantId, $actorMembershipId);
         if (!hogcare_shift_participant_is_eligible($db, $tenantId, $actorMembershipId, true)) {
             throw new HogcareShiftException('Nur aktive Stationsleitung und Stationspersonal können teilnehmen.', 403, 'participate_forbidden');
         }
@@ -423,6 +441,7 @@ function hogcare_shift_assign(
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
         }
         hogcare_shift_assert_open($slot);
+        hogcare_shift_lock_membership($db, $tenantId, $memberId);
         if (!hogcare_shift_participant_is_eligible($db, $tenantId, $memberId, true)) {
             throw new HogcareShiftException('Die Person ist nicht für Schichten berechtigt.', 422, 'membership_invalid');
         }
@@ -514,6 +533,7 @@ function hogcare_shift_substitute(
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
         }
         hogcare_shift_assert_open($slot);
+        hogcare_shift_lock_membership($db, $tenantId, $replacementId);
         if (!hogcare_shift_participant_is_eligible($db, $tenantId, $replacementId, true)) {
             throw new HogcareShiftException('Die Vertretung ist nicht für Schichten berechtigt.', 422, 'replacement_invalid');
         }

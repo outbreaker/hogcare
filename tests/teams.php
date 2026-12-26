@@ -17,6 +17,11 @@ $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id IN
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, name TEXT, is_active INTEGER DEFAULT 1, UNIQUE (tenant_id, name))');
 $db->exec('CREATE TABLE team_members (tenant_id INTEGER, team_id INTEGER, membership_id INTEGER, team_role TEXT, PRIMARY KEY (team_id, membership_id))');
+$db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT)');
+$db->exec('CREATE TABLE case_assignments (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, membership_id INTEGER, ended_at TEXT)');
+$db->exec('CREATE TABLE shift_slots (id INTEGER PRIMARY KEY, tenant_id INTEGER, shift_date TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE shift_participations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slot_id INTEGER, membership_id INTEGER, ended_at TEXT)');
+$db->exec('CREATE TABLE case_alerts (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, reporter_membership_id INTEGER, status TEXT)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
 // 1 Leitung, 2 Paeppler (wird Leiter), 3 Paeppler (Stellvertreter), 4 Paeppler, 5 fremder Verein, 6 inaktiv
@@ -108,6 +113,84 @@ $db->exec('UPDATE tenant_memberships SET is_active = 1, offboard_label = NULL WH
 assertTrue(!hogcare_can($db, 3, 1, 'teams.manage'), 'Teamleiter ohne Fachrolle kein teams.manage');
 assertTrue(!hogcare_can($db, 3, 1, 'cases.view_all'), 'Teamwechsel aendert keine Fallrechte');
 
+
+// Schutzregeln (#17): Entfernen/Deaktivieren bei aktiven Fällen,
+// offenen Schichten/Aufgaben blockiert (409, keine Teiländerung).
+$future = date('Y-m-d', strtotime('+7 days'));
+$past = date('Y-m-d', strtotime('-7 days'));
+$db->exec("INSERT INTO cases VALUES (101,1,'2026-DEMO-0101','aktiv'),(102,1,'2026-DEMO-0102','abgeschlossen')");
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'add', 'member');
+$db->exec('INSERT INTO case_assignments VALUES (1,1,101,2,NULL)');
+try {
+    hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
+    assertTrue(false, 'aktiver Fall blockiert Entfernen');
+} catch (HogcareTeamsException $e) {
+    assertTrue($e->status === 409 && str_contains($e->getMessage(), '1 aktiver Fall')
+        && str_contains($e->getMessage(), '2026-DEMO-0101'),
+        '409 mit Anzahl und Fallnummer fuer Leitung: ' . $e->getMessage());
+}
+assertTrue((int)$db->query("SELECT COUNT(*) FROM team_members WHERE team_id = $teamId AND membership_id = 2")->fetchColumn() === 1,
+    'Mitgliedschaft bleibt bei 409');
+// Teamleiter ohne cases.view_all sieht keine Fallnummer.
+try {
+    hogcare_teams_member_change($db, hogcare_teams_actor($db, 3, 1), $teamId, 2, 'remove');
+    assertTrue(false, 'aktiver Fall blockiert auch Leiter');
+} catch (HogcareTeamsException $e) {
+    assertTrue($e->status === 409 && !str_contains($e->getMessage(), '2026-DEMO-0101'),
+        'keine Fallnummer ohne cases.view_all');
+}
+// Nach Übergabe/Abschluss (Zuweisung beendet) geht Entfernen + Audit.
+$db->exec("UPDATE case_assignments SET ended_at = '2026-12-26 10:00:00' WHERE id = 1");
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE action = 'team.member_removed' AND entity_id = '$teamId'")->fetchColumn() >= 1,
+    'Entfernen nach Übergabe auditiert');
+// Abgeschlossener Fall mit offener Zuweisung blockiert nicht.
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'add', 'member');
+$db->exec('INSERT INTO case_assignments VALUES (2,1,102,2,NULL)');
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
+// Offene/zukünftige Schicht blockiert, vergangene/beendete nicht.
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'add', 'member');
+$db->exec("INSERT INTO shift_slots VALUES (1,1,'$future',1),(2,1,'$past',1),(3,1,'$future',0)");
+$db->exec('INSERT INTO shift_participations VALUES (1,1,1,2,NULL)');
+expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove'), 409,
+    'zukünftige Schicht blockiert Entfernen');
+$db->exec("UPDATE shift_participations SET ended_at = '2026-12-26 10:00:00' WHERE id = 1");
+$db->exec('INSERT INTO shift_participations VALUES (2,1,2,2,NULL),(3,1,3,2,NULL)');
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
+// Offene Aufgabe (Auffälligkeitsmeldung) blockiert, entschiedene nicht.
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'add', 'member');
+$db->exec("INSERT INTO case_alerts VALUES (1,1,101,2,'offen')");
+expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove'), 409,
+    'offene Aufgabe blockiert Entfernen');
+$db->exec("UPDATE case_alerts SET status = 'entschieden' WHERE id = 1");
+hogcare_teams_member_change($db, $leitung, $teamId, 2, 'remove');
+// Deaktivieren: aktive Fälle/Schichten/Aufgaben irgendeines Mitglieds blockieren.
+$team2 = hogcare_teams_create($db, $leitung, 'Team Schutz');
+hogcare_teams_member_change($db, $leitung, $team2, 4, 'add', 'member');
+$db->exec('INSERT INTO case_assignments VALUES (3,1,101,4,NULL)');
+expectStatus(fn() => hogcare_teams_set_active($db, $leitung, $team2, false), 409,
+    'aktiver Fall blockiert Deaktivieren');
+assertTrue((int)$db->query("SELECT is_active FROM teams WHERE id = $team2")->fetchColumn() === 1,
+    'Team bleibt aktiv bei 409');
+$db->exec("UPDATE case_assignments SET ended_at = '2026-12-26 10:00:00' WHERE id = 3");
+$db->exec('INSERT INTO shift_participations VALUES (4,1,1,4,NULL)');
+expectStatus(fn() => hogcare_teams_set_active($db, $leitung, $team2, false), 409,
+    'offene Schicht blockiert Deaktivieren');
+$db->exec("UPDATE shift_participations SET ended_at = '2026-12-26 10:00:00' WHERE id = 4");
+$db->exec("INSERT INTO case_alerts VALUES (2,1,101,4,'offen')");
+expectStatus(fn() => hogcare_teams_set_active($db, $leitung, $team2, false), 409,
+    'offene Aufgabe blockiert Deaktivieren');
+$db->exec("UPDATE case_alerts SET status = 'zurueckgezogen' WHERE id = 2");
+hogcare_teams_set_active($db, $leitung, $team2, false);
+assertTrue((int)$db->query("SELECT is_active FROM teams WHERE id = $team2")->fetchColumn() === 0,
+    'Deaktivieren ohne Blocker ok');
+// Cross-Tenant: fremdes Team entfernen/deaktivieren ist 404.
+$fremd = hogcare_teams_actor($db, 5, 2);
+expectStatus(fn() => hogcare_teams_set_active($db, $fremd, $teamId, false), 404,
+    'fremdes Team deaktivieren 404');
+expectStatus(fn() => hogcare_teams_member_change($db, $fremd, $teamId, 4, 'remove'), 404,
+    'fremdes Team Mitglied entfernen 404');
+
 // Umbenennen/Deaktivieren nur Leitung; deaktiviertes Team nimmt keine Mitglieder.
 expectStatus(fn() => hogcare_teams_rename($db, $stellvertreter, $teamId, 'Neu'), 403, 'Leiter benennt nicht um');
 hogcare_teams_rename($db, $leitung, $teamId, 'Team Nord-Ost');
@@ -128,7 +211,8 @@ expectStatus(fn() => hogcare_teams_member_change($db, $leitung, $teamId, 2, 'add
 $list = hogcare_teams_list($db, hogcare_teams_actor($db, 4, 1));
 assertTrue($list['teams'] === [], 'inaktives Team fuer Mitglieder unsichtbar');
 $list = hogcare_teams_list($db, $leitung);
-assertTrue(count($list['teams']) === 1 && $list['teams'][0]['isActive'] === false, 'Leitung sieht inaktives Team');
+$inactive = array_values(array_filter($list['teams'], static fn($t) => $t['id'] === $teamId));
+assertTrue(count($inactive) === 1 && $inactive[0]['isActive'] === false, 'Leitung sieht inaktives Team');
 expectStatus(fn() => hogcare_teams_load($db, hogcare_teams_actor($db, 5, 2), $teamId), 404, 'fremdes Team 404');
 
 echo "team tests ok\n";
