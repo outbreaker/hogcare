@@ -3,19 +3,35 @@ import { readFileSync } from 'node:fs';
 const app=readFileSync('src/App.tsx','utf8');
 assert.match(readFileSync('src/branding.ts','utf8'),/Demo e\.V\./);
 assert.match(app,/Kontomenü für/);
-assert.match(app,/aria-haspopup="menu"/);
+assert.match(app,/aria-haspopup="dialog"/);
 assert.match(app,/aria-expanded=\{userMenuOpen\}/);
-assert.match(app,/role="menu" aria-label="Benutzermenü"/);
+assert.match(app,/role="dialog" aria-label="Benutzermenü"/);
+assert.doesNotMatch(app,/role="menu(item)?"/);
 assert.match(app,/aria-controls="user-menu"/);
 // User-Icon ohne Chevron („v“) daneben.
 assert.match(app,/<span aria-hidden="true">👤<\/span>/);
 assert.doesNotMatch(app,/👤⌄/);
 assert.match(app,/onClick=\{logout\}/);
+// Sortieren nicht im Dropdown, sondern auf eigener Einstellungsseite (#121).
+assert.match(app,/setView\('einstellungen'\)/);
+assert.match(app,/>Einstellungen<\/button>/);
+assert.match(app,/activeView === 'einstellungen' && <section className="card user-settings">/);
+assert.doesNotMatch(app,/user-dropdown[\s\S]{0,600}<MobileNavOrderEditor/);
+// Dialog-Fokus: beim Oeffnen in den Dialog, Escape zurueck zum Ausloeser.
+assert.match(app,/userSettingsButtonRef\.current\?\.focus\(\)/);
+assert.match(app,/ref=\{userSettingsButtonRef\}/);
+// Fokus nach Auswahl von „Einstellungen“ auf die Seitenueberschrift bewegen.
+assert.match(app,/settingsHeadingRef\.current\?\.focus\(\)/);
+assert.match(app,/<h2 ref=\{settingsHeadingRef\} tabIndex=\{-1\}>Meine Einstellungen<\/h2>/);
 // Logout idempotent: 401 = Sitzung bereits weg, kein UI-Fehler bis Reload.
 assert.match(app,/response\.ok \|\| response\.status === 401/);
 // Veraltetes CSRF-Token: frisches Token per me.php holen und einmal retryen.
 assert.match(app,/data\.code === 'csrf_invalid'/);
 assert.match(app,/requestLogout\(fresh\.csrfToken\)/);
+// Auch der neue Schreibpfad Menue-Reihenfolge refresht veraltetes CSRF,
+// aber nur fuer dieselbe Person und denselben Verein.
+assert.match(app,/requestMobileNavOrder\(fresh\.csrfToken\)/);
+assert.match(app,/fresh\.user\?\.id === currentUserId/);
 const styles=readFileSync('src/styles.css','utf8');
 assert.match(styles,/\.user-dropdown\{/);
 assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);

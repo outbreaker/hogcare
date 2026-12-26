@@ -46,9 +46,72 @@ function hogcare_set_session_cookie(string $token, int $expires): void {
 function hogcare_clear_session_cookie(): void {
     hogcare_set_session_cookie('', time() - 3600);
 }
+const HOGCARE_MOBILE_NAV_VIEWS = ['uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams', 'schichten', 'verwaltung'];
+/** Gespeicherte Reihenfolge sicher lesen: nur bekannte Schluessel, ohne Duplikate; korrupt = Standard (null). */
+function hogcare_mobile_nav_order_decode(?string $raw): ?array {
+    if ($raw === null || trim($raw) === '') { return null; }
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded) || !array_is_list($decoded)) { return null; }
+    $order = [];
+    foreach ($decoded as $view) {
+        if (is_string($view) && in_array($view, HOGCARE_MOBILE_NAV_VIEWS, true) && !in_array($view, $order, true)) {
+            $order[] = $view;
+        }
+    }
+    return $order === [] ? null : $order;
+}
+/** Eingabe pruefen: null = Reset, sonst nicht-leere Liste bekannter Schluessel ohne Duplikate. */
+function hogcare_mobile_nav_order_validate(mixed $value): ?array {
+    if ($value === null) { return null; }
+    if (!is_array($value) || !array_is_list($value) || $value === []
+        || count($value) > count(HOGCARE_MOBILE_NAV_VIEWS)) {
+        throw new InvalidArgumentException('mobile_nav_order');
+    }
+    foreach ($value as $view) {
+        if (!is_string($view) || !in_array($view, HOGCARE_MOBILE_NAV_VIEWS, true)) {
+            throw new InvalidArgumentException('mobile_nav_order');
+        }
+    }
+    if (count(array_unique($value)) !== count($value)) {
+        throw new InvalidArgumentException('mobile_nav_order');
+    }
+    return array_values($value);
+}
+/**
+ * Eigene Reihenfolge nur fuer die eigene aktive Mitgliedschaft speichern.
+ * Fremder Verein/Nutzer, deaktiviert oder offboardet: false (404 ohne
+ * Existenz-Leak). Ein UPDATE ist atomar; die Sperre serialisiert gegen
+ * gleichzeitiges Deaktivieren/Offboarden derselben Mitgliedschaft.
+ */
+function hogcare_save_mobile_nav_order(PDO $db, int $userId, int $tenantId, ?array $order): bool {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $db->prepare(
+            'SELECT m.id FROM tenant_memberships m JOIN users u ON u.id = m.user_id
+             WHERE m.user_id = ? AND m.tenant_id = ? AND m.is_active = 1
+               AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1
+             LIMIT 1' . $lock
+        );
+        $stmt->execute([$userId, $tenantId]);
+        $membershipId = $stmt->fetchColumn();
+        if ($membershipId === false) {
+            if ($ownTransaction) { $db->rollBack(); }
+            return false;
+        }
+        $db->prepare('UPDATE tenant_memberships SET mobile_nav_order = ? WHERE id = ? AND tenant_id = ? AND user_id = ?')
+            ->execute([$order === null ? null : json_encode($order), (int)$membershipId, $tenantId, $userId]);
+        if ($ownTransaction) { $db->commit(); }
+        return true;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
 function hogcare_user_payload(PDO $db, array $user): array {
     $stmt = $db->prepare(
-        'SELECT t.id, t.slug, t.name, m.id AS membership_id
+        'SELECT t.id, t.slug, t.name, m.id AS membership_id, m.mobile_nav_order
          FROM tenant_memberships m JOIN tenants t ON t.id = m.tenant_id
          WHERE m.user_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL ORDER BY t.name'
     );
@@ -99,6 +162,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
                 'teamRole' => (string)$t['team_role'],
             ], $teams->fetchAll()),
             'inviteTeams' => $inviteTeams,
+            'mobileNavOrder' => hogcare_mobile_nav_order_decode($row['mobile_nav_order'] ?? null),
         ];
     }
     return [

@@ -1,8 +1,39 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/auth-lib.php';
-hogcare_require_method('GET');
+$method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
+if (!in_array($method, ['GET', 'POST'], true)) {
+    header('Allow: GET, POST');
+    hogcare_respond(['error' => 'Methode nicht erlaubt.'], 405);
+}
 $db = hogcare_db();
+if ($method === 'POST') {
+    // Persoenliche mobile Menue-Reihenfolge (#121): nur eigene aktive
+    // Mitgliedschaft, CSRF-pflichtig. order=null stellt den Standard her.
+    $session = hogcare_require_auth($db);
+    hogcare_require_json_request();
+    hogcare_require_csrf($session);
+    $data = hogcare_request_data();
+    $tenantId = $data['tenantId'] ?? null;
+    if (!is_int($tenantId) || $tenantId < 1 || !array_key_exists('order', $data)) {
+        hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
+    }
+    try {
+        $order = hogcare_mobile_nav_order_validate($data['order']);
+    } catch (InvalidArgumentException) {
+        hogcare_respond(['error' => 'Die Reihenfolge ist ungültig.'], 422);
+    }
+    try {
+        $saved = hogcare_save_mobile_nav_order($db, (int)$session['user']['id'], $tenantId, $order);
+    } catch (PDOException $e) {
+        error_log('hogcare mobile nav order failed: ' . $e->getCode());
+        hogcare_respond(['error' => 'Die Reihenfolge konnte nicht gespeichert werden. Bitte erneut versuchen.'], 500);
+    }
+    if (!$saved) {
+        hogcare_respond(['error' => 'Verein nicht gefunden.'], 404);
+    }
+    hogcare_respond(['mobileNavOrder' => $order]);
+}
 $session = hogcare_current_session($db);
 if ($session !== null) {
     hogcare_respond(['user' => $session['user'], 'csrfToken' => $session['csrfToken']]);
