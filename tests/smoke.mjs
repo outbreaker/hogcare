@@ -18,7 +18,7 @@ assert.match(app,/data\.code === 'csrf_invalid'/);
 assert.match(app,/requestLogout\(fresh\.csrfToken\)/);
 const styles=readFileSync('src/styles.css','utf8');
 assert.match(styles,/\.user-dropdown\{/);
-assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
+assert.match(styles,/width:min\(320px,calc\(100vw - 32px\)\)/);
 // Bottom-Nav: vier Bereiche plus „Mehr“, lesbare Labels, Touch-Ziele >= 44px.
 assert.match(styles,/\.bottom-nav\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
 assert.match(styles,/\.bottom-nav\.has-more\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
