@@ -22,7 +22,7 @@ final class HogcareExportException extends RuntimeException {
     public function __construct(string $message, public readonly int $status) { parent::__construct($message); }
 }
 
-/** Obergrenze je Export; darüber wird der Zeitraum eingegrenzt statt still gekürzt. */
+/** Obergrenze je Export; darüber bricht der Export mit 422 ab (Aufrufer grenzt den Zeitraum ein), statt still zu kürzen. */
 const HOGCARE_EXPORT_MAX_ROWS = 10000;
 
 function hogcare_export_actor(PDO $db, int $userId, int $tenantId, bool $includeFinder = false): array {
