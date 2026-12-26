@@ -11,6 +11,7 @@ import {
 } from './features/cases/ClinicalCases';
 import HistoryView from './features/history/HistoryView';
 import { TaskList } from './features/tasks/TaskList';
+import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation } from './MobileNavigation';
@@ -1109,7 +1110,8 @@ export default function App() {
   // Scrollposition der Ausgangsansicht (Fallliste oder Tagesliste).
   const [caseTarget, setCaseTarget] = useState<CaseTarget | null>(null);
   // Erhöht sich bei jeder Rückkehr aus der Fallakte zur Tagesliste,
-  // damit die gemountet bleibende TaskList still neu lädt.
+  // damit die gemountet bleibende Tagesliste inkl. Fütterungs-
+  // übersicht still neu lädt.
   const [taskListReturnReload, setTaskListReturnReload] = useState(0);
   const caseScrollRef = useRef<{ view: CaseReturnView; y: number } | null>(null);
   const casePushedRef = useRef(false);
@@ -1770,6 +1772,9 @@ export default function App() {
           <TaskList tenantId={tenant.id}
             returnReloadCounter={taskListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
+          <FeedingOverview key={tenant.id} tenantId={tenant.id}
+            returnReloadCounter={taskListReturnReload}
+            onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
         </div>}
       {(activeView === 'faelle' || activeView === 'fallakte') && <>
         {!labelLinkDenied && can(tenant, 'cases.view_assigned')
@@ -1779,9 +1784,14 @@ export default function App() {
             returnTo={caseTarget?.returnTo ?? 'faelle'}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'faelle')}
             onCloseCase={closeCase}
-            renderHistory={(caseId, closed) => <HistoryView key={`${tenant.id}-${caseId}`}
-              tenantId={tenant.id} caseId={caseId} closed={closed}
-              roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />} />}
+            renderHistory={(caseId, closed) => <>
+              <HistoryView key={`${tenant.id}-${caseId}`}
+                tenantId={tenant.id} caseId={caseId} closed={closed}
+                roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+              <FeedingPlan key={`feeding-${tenant.id}-${caseId}`}
+                tenantId={tenant.id} caseId={caseId} closed={closed}
+                roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+            </>} />}
         {activeView === 'faelle' && labelLinkDenied && <section className="card empty" role="alert">
           <h2>Keine Berechtigung</h2>
           <p>Sie dürfen diese Fallakte nicht öffnen.</p>

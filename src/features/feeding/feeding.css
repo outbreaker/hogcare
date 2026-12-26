@@ -1,0 +1,23 @@
+.feeding-view{margin:24px 0;min-width:0}
+.feeding-current{padding:12px;border:1px solid var(--border,#ccc);border-radius:8px}
+.feeding-current p{margin:4px 0;overflow-wrap:anywhere}
+.feeding-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.feeding-form{display:grid;gap:12px;margin:16px 0;padding:16px;border:1px solid var(--border,#ccc);border-radius:8px}
+.feeding-form h4,.feeding-form p{margin:0}
+.feeding-fields{display:grid;gap:12px;padding:0;border:0;min-width:0}
+.feeding-form label{display:grid;gap:4px}
+.feeding-form input,.feeding-form select,.feeding-form textarea{width:100%;max-width:100%;min-width:0}
+.feeding-list{list-style:none;padding:0}
+.feeding-list li{padding:12px 0;border-bottom:1px solid var(--border,#ccc);overflow-wrap:anywhere}
+.feeding-list p{margin:4px 0}
+.feeding-overview{min-width:0;margin-top:16px}
+.feeding-overview-list{list-style:none;padding:0}
+.feeding-overview-list li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--border,#ccc)}
+.feeding-overview-list li>div{display:grid;gap:4px;min-width:0}
+.feeding-overview-list span{overflow-wrap:anywhere}
+@media(max-width:600px){
+  .feeding-overview-list li{align-items:flex-start;flex-direction:column}
+  .feeding-overview-list li button{width:100%}
+  .feeding-actions button{flex:1 1 auto}
+}
+@media print{.feeding-form,.feeding-actions{display:none}}
