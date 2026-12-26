@@ -20,4 +20,7 @@ try {
     hogcare_respond(hogcare_retention_update($db, $actor, $data['retentionYears'] ?? null));
 } catch (HogcareRetentionException $e) {
     hogcare_respond(['error' => $e->getMessage()], $e->status);
+} catch (PDOException $e) {
+    error_log('retention: ' . $e->getMessage());
+    hogcare_respond(['error' => 'Aufbewahrung konnte nicht geladen werden.'], 500);
 }
