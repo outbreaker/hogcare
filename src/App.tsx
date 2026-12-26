@@ -1686,6 +1686,7 @@ export default function App() {
   }
 
   const tenant = user.tenants.find(t => t.id === tenantId) ?? user.tenants[0];
+  const currentUserId = user.id;
   // Eigene Teams sehen auch Rollen ohne teams.view_own (z. B. Labor als Teammitglied).
   const nav = NAV.filter(item => can(tenant, item.permission)
     || (item.view === 'teams' && tenant.teams.length > 0));
@@ -1694,7 +1695,6 @@ export default function App() {
   async function saveMobileNavOrder(nextOrder: string[] | null) {
     if (navOrderSaving) return;
     const targetTenantId = tenant.id;
-    const currentUserId = user.id;
     const previousOrder = tenant.mobileNavOrder ?? null;
     const applyOrder = (order: string[] | null) => setUser(current => current ? {
       ...current,
