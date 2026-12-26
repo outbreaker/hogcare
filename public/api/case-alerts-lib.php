@@ -469,6 +469,15 @@ function hogcare_case_alert_decide(
                 409, 'alert_stale_assignment'
             );
         }
+        // Weiterleitung bedeutet eine andere verantwortliche Person;
+        // dieselbe Membership (auch als Replay) ist keine Weiterleitung.
+        if ($decision === 'weiterleitung' && $assignment !== null
+            && $targetId === (int)$assignment['membership_id']) {
+            throw new HogcareCaseAlertException(
+                'Weiterleitung geht an eine andere verantwortliche Person.',
+                422, 'decision_target_invalid'
+            );
+        }
         $resultingAssignmentId = null;
         if ($decision !== 'keine_aenderung') {
             // Zielrollen je Entscheidung serverseitig erzwingen; die

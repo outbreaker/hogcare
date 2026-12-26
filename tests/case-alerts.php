@@ -14,15 +14,15 @@ function expectAlertError(callable $fn, int $status, string $code, string $m): v
     }
 }
 
-// Migration 026: Phase tierarzt, Tabelle, Tenant-FKs, additiv.
-$m026 = (string)file_get_contents(__DIR__ . '/../database/migrations/026_case_alerts.sql');
+// Migration 027: Phase tierarzt, Tabelle, Tenant-FKs, additiv.
+$m027 = (string)file_get_contents(__DIR__ . '/../database/migrations/027_case_alerts.sql');
 foreach (['CREATE TABLE IF NOT EXISTS case_alerts', "'tierarzt'",
     'FOREIGN KEY (tenant_id, case_id)', 'FOREIGN KEY (tenant_id, reporter_membership_id)',
     'FOREIGN KEY (tenant_id, resulting_assignment_id)',
     'uq_case_alert_tenant_idempotency', 'chk_case_alert_decision'] as $needle) {
-    assertTrue(str_contains($m026, $needle), "026 contains $needle");
+    assertTrue(str_contains($m027, $needle), "027 contains $needle");
 }
-assertTrue(!str_contains($m026, 'DROP TABLE') && !str_contains($m026, 'DROP COLUMN'), '026 additive');
+assertTrue(!str_contains($m027, 'DROP TABLE') && !str_contains($m027, 'DROP COLUMN'), '027 additive');
 $lib = (string)file_get_contents(__DIR__ . '/../public/api/case-alerts-lib.php');
 assertTrue(!preg_match('/(FROM|JOIN)\\s+case_finder_details/i', $lib), 'kein Finder-Joinpfad');
 
@@ -214,6 +214,11 @@ $a3 = hogcare_case_alert_create($db, 1, $member(2), 1, $mk(['category' => 'sonst
 expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a3['id'],
     ['decision' => 'tierarzt', 'membershipId' => 4, 'expectedVersion' => 1]),
     422, 'decision_target_invalid', 'tierarzt ohne rolle 422');
+// Weiterleitung an dieselbe Person (aktuell Tierarzt 7) ist keine
+// Weiterleitung: 422, Meldung bleibt offen.
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a3['id'],
+    ['decision' => 'weiterleitung', 'membershipId' => 7, 'expectedVersion' => 1]),
+    422, 'decision_target_invalid', 'weiterleitung an dieselbe person 422');
 // Weiterleitung an Aussenpaeppler mit Gehege-Platz.
 $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active) VALUES (5,1,1,4,'Gehege','aussen',1,0,1)");
 $fwd = hogcare_case_alert_decide($db, 1, $member(2), $a3['id'],

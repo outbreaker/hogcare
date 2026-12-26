@@ -105,7 +105,7 @@ beschrieben, dann umgesetzt.
   Grund, Autor und Zeitpunkt. Päppler sehen den Plan nur bei
   zugeordneten Fällen und können ihn nicht ändern, Labor hat keinen
   Zugriff. Beispielverein: Demo e.V.
-- Auffälligkeitsmeldungen (Migration 026): Zugewiesene Innen-/Außenpäppler
+- Auffälligkeitsmeldungen (Migration 027): Zugewiesene Innen-/Außenpäppler
   und Stationspersonal melden in der Fallakte eine Auffälligkeit mit fester
   Kategorie und optionaler Notiz. Offene Meldungen sieht die Station in der
   Tagesliste (älteste zuerst) und entscheidet: Rückkehr auf Station,
