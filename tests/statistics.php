@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../public/api/statistics-lib.php';
 function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
 
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "statistics tests ok (sqlite skipped)\n"; exit(0); }
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)');
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)');
