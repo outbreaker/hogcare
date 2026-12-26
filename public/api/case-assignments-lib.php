@@ -837,12 +837,17 @@ function hogcare_case_close(
             }
             hogcare_case_assignment_end($db, $tenantId, $current, $actorMembershipId, 'abschluss');
         }
+        // closed_at ist Europe/Berlin-Wandzeit wie intake_at (Statistik
+        // und Anzeige lesen sie so); CURRENT_TIMESTAMP hinge dagegen an
+        // der nicht gesetzten DB-Session-Zeitzone.
+        $closedAt = (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
+            ->format('Y-m-d H:i:s');
         $db->prepare(
             'UPDATE cases SET status = \'abgeschlossen\', closure_type = ?,
-                    closed_at = CURRENT_TIMESTAMP, closed_by_membership_id = ?,
+                    closed_at = ?, closed_by_membership_id = ?,
                     closure_note = ?
              WHERE tenant_id = ? AND id = ? AND status = \'aktiv\''
-        )->execute([$closureType, $actorMembershipId, $note, $tenantId, $caseId]);
+        )->execute([$closureType, $closedAt, $actorMembershipId, $note, $tenantId, $caseId]);
         hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'case.closed', $caseId, [
             'type' => $closureType,
             'previous_membership_id' => $current === null ? null : (int)$current['membership_id'],

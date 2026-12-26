@@ -57,8 +57,10 @@ function hogcare_statistics_period(?string $from, ?string $to, ?DateTimeImmutabl
     if ($from > $to) {
         throw new HogcareStatisticsException('Zeitraum ist ungültig (Beginn nach Ende).', 422);
     }
-    $days = (new DateTimeImmutable($from))->diff(new DateTimeImmutable($to))->days;
-    if ($days > 1830) {
+    // Hoechstens fuenf Kalenderjahre: [from, from + 5 Jahre).
+    $maxTo = (new DateTimeImmutable($from, new DateTimeZone('Europe/Berlin')))
+        ->modify('+5 years')->modify('-1 day')->format('Y-m-d');
+    if ($to > $maxTo) {
         throw new HogcareStatisticsException('Zeitraum ist zu lang (höchstens 5 Jahre).', 422);
     }
     $until = (new DateTimeImmutable($to, new DateTimeZone('Europe/Berlin')))->modify('+1 day')->format('Y-m-d');

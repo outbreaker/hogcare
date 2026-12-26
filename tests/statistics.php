@@ -94,6 +94,9 @@ try { hogcare_statistics_actor($db, 1, 2); assertTrue(false, 'cross tenant'); }
 catch (HogcareStatisticsException $e) { assertTrue($e->status === 404, 'cross tenant 404'); }
 try { hogcare_statistics_period('2026-02-01', '2026-01-01'); assertTrue(false, 'zeitraum verdreht'); }
 catch (HogcareStatisticsException $e) { assertTrue($e->status === 422, 'zeitraum 422'); }
+hogcare_statistics_period('2020-01-01', '2024-12-31');
+try { hogcare_statistics_period('2020-01-01', '2025-01-04'); assertTrue(false, 'ueber 5 kalenderjahre'); }
+catch (HogcareStatisticsException $e) { assertTrue($e->status === 422, '5 kalenderjahre 422'); }
 try { hogcare_statistics_period('2026-02-30', '2026-03-01'); assertTrue(false, 'datum ungueltig'); }
 catch (HogcareStatisticsException $e) { assertTrue($e->status === 422, 'datum 422'); }
 
