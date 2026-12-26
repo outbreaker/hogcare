@@ -184,7 +184,8 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
       if (!alive.current) return;
       pending.current = null;
       setForm(null);
-      setNotice('Fütterungsplan gespeichert.');
+      setNotice(form.kind === 'void' ? 'Fütterungsplan als ungültig markiert.'
+        : form.kind === 'correction' ? 'Fütterungsplan korrigiert.' : 'Fütterungsplan gespeichert.');
       await load();
     } catch (e) {
       if (alive.current) {
