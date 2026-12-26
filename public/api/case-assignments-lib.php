@@ -33,6 +33,9 @@ const HOGCARE_CASE_PHASES = [
     'station' => 'Station',
     'innen' => 'Innenpflege',
     'aussen' => 'Außenpflege',
+    // Tierarzt ist eine Phase (Ueberweisung, Issue #34), keine
+    // Abschlussart: Der Fall bleibt aktiv und kehrt danach zurueck.
+    'tierarzt' => 'Tierarzt',
 ];
 const HOGCARE_CASE_CLOSURE_TYPES = [
     'auswilderung' => 'Auswilderung',
@@ -44,6 +47,7 @@ const HOGCARE_CASE_CLOSURE_TYPES = [
 ];
 const HOGCARE_CASE_ASSIGNABLE_ROLES = [
     'stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler',
+    'tierarzt',
 ];
 
 final class HogcareCaseAssignmentException extends RuntimeException {
@@ -488,6 +492,9 @@ function hogcare_case_assignment_phase(array $targetRoles, ?array $place, mixed 
         if (in_array('aussenpaeppler', $targetRoles, true)) {
             $groups[] = 'aussen';
         }
+        if (in_array('tierarzt', $targetRoles, true)) {
+            $groups[] = 'tierarzt';
+        }
         if ($requested === null || $requested === '') {
             if (count($groups) !== 1) {
                 throw new HogcareCaseAssignmentException(
@@ -529,9 +536,12 @@ function hogcare_case_assignment_end(
  * Identische Wiederholung (gleiche Person/Platz/Phase) ist ein Replay
  * ohne neue Historien-Zeile.
  */
-function hogcare_case_assign(
+function hogcare_case_assign_tx(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
 ): array {
+    if (!$db->inTransaction()) {
+        throw new LogicException('assign_tx_requires_transaction');
+    }
     if (!hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
         throw new HogcareCaseAssignmentException(
             'Sie dürfen keine Fälle zuweisen.', 403, 'assign_forbidden'
@@ -548,8 +558,6 @@ function hogcare_case_assign(
         throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'assign_invalid');
     }
     $handoverNote = hogcare_case_assignment_text($data['handoverNote'] ?? null, 2000, 'Übergabe-Info', false);
-    $db->beginTransaction();
-    try {
         $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
         $actorRoles = $actor['roles'] ?? [];
         if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
@@ -631,7 +639,6 @@ function hogcare_case_assign(
         }
         $phase = hogcare_case_assignment_phase($targetRoles, $place, $data['phase'] ?? null);
         if ($possibleReplay && (string)$current['phase'] === $phase) {
-            $db->commit();
             return ['assignmentId' => $currentId, 'replayed' => true];
         }
         if ($expectedMismatch) {
@@ -667,8 +674,18 @@ function hogcare_case_assign(
             'place_id' => $placeId,
             'type' => $phase,
         ]);
-        $db->commit();
         return ['assignmentId' => $assignmentId, 'replayed' => false];
+}
+
+/** Oeffentlicher Einstieg: eigene Transaktion um den Kern oben. */
+function hogcare_case_assign(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    $db->beginTransaction();
+    try {
+        $result = hogcare_case_assign_tx($db, $tenantId, $actorMembershipId, $actorRoles, $actorUserId, $data);
+        $db->commit();
+        return $result;
     } catch (Throwable $e) {
         if ($db->inTransaction()) {
             $db->rollBack();

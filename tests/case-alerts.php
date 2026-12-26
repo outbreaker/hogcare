@@ -1,0 +1,284 @@
+<?php
+declare(strict_types=1);
+// Auffaelligkeitsmeldungen (#34): Rechte-Matrix inkl. Labor,
+// Cross-Tenant 404, abgeschlossen 409, Doppelentscheidung 409,
+// Platzmangel ohne Ueberbuchung/Teilzustand, keine Aenderung,
+// Audit ohne Freitext, Zugriffsentzug, Idempotenz.
+require_once __DIR__ . '/../public/api/case-alerts-lib.php';
+function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
+function expectAlertError(callable $fn, int $status, string $code, string $m): void {
+    try { $fn(); assertTrue(false, "$m (kein Fehler)"); }
+    catch (HogcareCaseAlertException $e) {
+        assertTrue($e->status === $status && $e->errorCode === $code,
+            "$m (got {$e->status}/{$e->errorCode}: {$e->getMessage()})");
+    }
+}
+
+// Migration 026: Phase tierarzt, Tabelle, Tenant-FKs, additiv.
+$m026 = (string)file_get_contents(__DIR__ . '/../database/migrations/026_case_alerts.sql');
+foreach (['CREATE TABLE IF NOT EXISTS case_alerts', "'tierarzt'",
+    'FOREIGN KEY (tenant_id, case_id)', 'FOREIGN KEY (tenant_id, reporter_membership_id)',
+    'FOREIGN KEY (tenant_id, resulting_assignment_id)',
+    'uq_case_alert_tenant_idempotency', 'chk_case_alert_decision'] as $needle) {
+    assertTrue(str_contains($m026, $needle), "026 contains $needle");
+}
+assertTrue(!str_contains($m026, 'DROP TABLE') && !str_contains($m026, 'DROP COLUMN'), '026 additive');
+$lib = (string)file_get_contents(__DIR__ . '/../public/api/case-alerts-lib.php');
+assertTrue(!preg_match('/(FROM|JOIN)\\s+case_finder_details/i', $lib), 'kein Finder-Joinpfad');
+
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    echo "case alerts tests ok (sqlite skipped)\n"; exit(0);
+}
+$db = new PDO('sqlite::memory:', null, null, [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+]);
+$db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY)');
+$db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, display_name TEXT, is_active INTEGER NOT NULL DEFAULT 1)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER,
+  is_active INTEGER NOT NULL DEFAULT 1, offboarded_at TEXT, offboard_label TEXT, UNIQUE(tenant_id, id))');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1, UNIQUE(tenant_id, id))');
+$db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, station_id INTEGER,
+  case_number TEXT, status TEXT NOT NULL DEFAULT 'aktiv', intake_at TEXT, intake_reason TEXT,
+  weight_grams INTEGER, sex TEXT, age_class TEXT, condition_notes TEXT, notes TEXT,
+  closure_type TEXT, closed_at TEXT, closure_note TEXT, release_requested_at TEXT,
+  UNIQUE(tenant_id, id))");
+$db->exec("CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER, station_id INTEGER,
+  owner_membership_id INTEGER, name TEXT, location_kind TEXT, notes TEXT, capacity INTEGER NOT NULL DEFAULT 1,
+  occupied_count INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(tenant_id, id), CHECK (occupied_count <= capacity))");
+$db->exec('CREATE TABLE place_purposes (tenant_id INTEGER, place_id INTEGER, purpose TEXT)');
+$db->exec("CREATE TABLE case_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER,
+  case_id INTEGER, membership_id INTEGER, place_id INTEGER, phase TEXT,
+  assigned_by_membership_id INTEGER, assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  handover_note TEXT, ended_at TEXT, ended_by_membership_id INTEGER, end_reason TEXT, decline_reason TEXT)");
+$db->exec('CREATE UNIQUE INDEX uq_assignment_active_case ON case_assignments (tenant_id, case_id) WHERE ended_at IS NULL');
+$db->exec("CREATE TABLE case_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
+  case_id INTEGER NOT NULL, reporter_membership_id INTEGER NOT NULL, assignment_id INTEGER,
+  category TEXT NOT NULL, note TEXT, status TEXT NOT NULL DEFAULT 'offen',
+  idempotency_key TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  decided_by_membership_id INTEGER, decided_at TEXT, decision TEXT, decision_note TEXT,
+  resulting_assignment_id INTEGER, version INTEGER NOT NULL DEFAULT 1,
+  UNIQUE(tenant_id, idempotency_key))");
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER,
+  actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
+// Bewusst keine case_finder_details-Tabelle.
+
+$db->exec('INSERT INTO tenants VALUES (1),(2)');
+$db->exec("INSERT INTO stations VALUES (1,1,'Demo-Station','DEMO',1),(2,2,'Fremde Station','FREMD',1)");
+// 1 Leitung, 2 Personal, 3 Innen, 4 Aussen, 5 Labor, 6 Labor+Innen, 7 Tierarzt, 8 Admin, 9 fremd Personal
+$people = [1=>'stationsleitung',2=>'stationspersonal',3=>'innenpaeppler',4=>'aussenpaeppler',
+    5=>'labor',7=>'tierarzt',8=>'admin'];
+foreach ($people as $id => $role) {
+    $db->exec("INSERT INTO users VALUES ($id,'Demo $id',1)");
+    $db->exec("INSERT INTO tenant_memberships (id,tenant_id,user_id) VALUES ($id,1,$id)");
+    $db->exec("INSERT INTO membership_roles VALUES ($id,'$role')");
+}
+$db->exec("INSERT INTO users VALUES (6,'Demo 6',1),(9,'Demo 9',1)");
+$db->exec('INSERT INTO tenant_memberships (id,tenant_id,user_id) VALUES (6,1,6),(9,2,9)');
+$db->exec("INSERT INTO membership_roles VALUES (6,'labor'),(6,'innenpaeppler'),(9,'stationspersonal')");
+$member = static fn(int $id): array => [
+    'id' => $id, 'userId' => $id, 'roles' => hogcare_membership_roles($db, $id),
+];
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,case_number,status,intake_at) VALUES
+  (1,1,1,'2026-DEMO-0001','aktiv','2026-12-24 10:00:00'),
+  (2,1,1,'2026-DEMO-0002','aktiv','2026-12-24 11:00:00'),
+  (3,2,2,'2026-FREMD-0001','aktiv','2026-12-24 12:00:00'),
+  (4,1,1,'2026-DEMO-0004','abgeschlossen','2026-12-24 13:00:00')");
+// Plaetze: 1 Stationsbox frei, 2 Stationsbox voll, 3 Innen-Platz von 3, 4 inaktiv
+$db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active) VALUES (1,1,1,NULL,'Box 1','innen',1,0,1),
+  (2,1,1,NULL,'Box voll','innen',1,1,1),(3,1,1,3,'Innen zuhause','innen',2,1,1),
+  (4,1,1,NULL,'Box inaktiv','innen',1,0,0)");
+// Fall 1 bei Innenpaeppler 3 auf eigenem Platz, Fall 2 unzugeordnet.
+$db->exec("INSERT INTO case_assignments (id,tenant_id,case_id,membership_id,place_id,phase,assigned_by_membership_id)
+  VALUES (1,1,1,3,3,'innen',2)");
+
+$key = 0;
+$mk = static function (array $data = []) use (&$key): array {
+    $key++;
+    return array_merge(['category' => 'verschlechterung', 'note' => 'Demo-Notiz geheim',
+        'idempotencyKey' => 'alert-test-' . $key], $data);
+};
+
+// Melden: zugewiesener Paeppler ok, idempotenter Retry ohne zweite Meldung.
+$created = hogcare_case_alert_create($db, 1, $member(3), 1, $mk());
+$alertId = $created['alert']['id'];
+assertTrue($created['replayed'] === false && $created['alert']['status'] === 'offen', 'meldung offen');
+$replay = hogcare_case_alert_create($db, 1, $member(3), 1,
+    ['category' => 'verschlechterung', 'note' => 'Demo-Notiz geheim', 'idempotencyKey' => 'alert-test-1']);
+assertTrue($replay['replayed'] === true && $replay['alert']['id'] === $alertId, 'idempotenz replay');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_alerts')->fetchColumn() === 1, 'keine zweite meldung');
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(3), 1,
+    ['category' => 'verletzt', 'note' => null, 'idempotencyKey' => 'alert-test-1']),
+    409, 'idempotency_conflict', 'idempotenz konflikt');
+
+// Rechte Melden/Liste: Labor 404, nicht zugeordnet 404, Cross-Tenant 404,
+// Tierarzt sichtbar aber melden 403, Station darf melden.
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(5), 1, $mk()), 404, 'case_not_found', 'labor melden 404');
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(4), 1, $mk()), 404, 'case_not_found', 'nicht zugeordnet 404');
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(2), 3, $mk()), 404, 'case_not_found', 'cross-tenant 404');
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(7), 1, $mk()), 403, 'alert_forbidden', 'tierarzt melden 403');
+expectAlertError(fn() => hogcare_case_alerts_for_case($db, 1, $member(5), 1), 404, 'case_not_found', 'labor liste 404');
+assertTrue(hogcare_case_alerts_overview($db, 1, $member(5))['alerts'] === [], 'labor overview leer');
+$staffList = hogcare_case_alerts_overview($db, 1, $member(2));
+assertTrue(count($staffList['alerts']) === 1 && $staffList['canDecide'] === true, 'station offene liste');
+$ownList = hogcare_case_alerts_for_case($db, 1, $member(3), 1);
+assertTrue(count($ownList['alerts']) === 1 && $ownList['canReport'] === true
+    && $ownList['canDecide'] === false, 'melder eigene liste');
+assertTrue(hogcare_case_alerts_for_case($db, 1, $member(7), 1)['alerts'] === [], 'tierarzt keine fremden meldungen');
+
+// Entscheiden Rechte: Paeppler selbst 403, Labor 404.
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(3), $alertId,
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]),
+    403, 'alert_decide_forbidden', 'paeppler entscheidet 403');
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(5), $alertId,
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]),
+    404, 'alert_not_found', 'labor entscheidet 404');
+
+// Platz voll: Rueckkehr in volle Box 409, Meldung bleibt offen, kein Teilzustand.
+try {
+    hogcare_case_alert_decide($db, 1, $member(2), $alertId,
+        ['decision' => 'rueckkehr', 'membershipId' => 2, 'placeId' => 2, 'expectedVersion' => 1]);
+    assertTrue(false, 'platz voll 409');
+} catch (HogcareCaseAlertException $e) {
+    assertTrue($e->status === 409, 'platz voll 409: ' . $e->errorCode);
+}
+$row = $db->query("SELECT status, version FROM case_alerts WHERE id = $alertId")->fetch();
+assertTrue($row['status'] === 'offen' && (int)$row['version'] === 1, 'meldung bleibt offen');
+assertTrue((int)$db->query('SELECT membership_id FROM case_assignments WHERE case_id = 1 AND ended_at IS NULL')->fetchColumn() === 3,
+    'zuweisung unveraendert nach platzmangel');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id = 2')->fetchColumn() === 1, 'keine ueberbuchung');
+// Inaktiver Platz ebenfalls 409.
+try {
+    hogcare_case_alert_decide($db, 1, $member(2), $alertId,
+        ['decision' => 'rueckkehr', 'membershipId' => 2, 'placeId' => 4, 'expectedVersion' => 1]);
+    assertTrue(false, 'platz inaktiv 409');
+} catch (HogcareCaseAlertException $e) {
+    assertTrue($e->status === 409, 'platz inaktiv 409: ' . $e->errorCode);
+}
+
+// Rueckkehr auf Station mit freier Box: atomar, alte Person verliert Zugriff.
+$decided = hogcare_case_alert_decide($db, 1, $member(2), $alertId,
+    ['decision' => 'rueckkehr', 'membershipId' => 2, 'placeId' => 1,
+     'decisionNote' => 'Demo Rueckmeldung', 'expectedVersion' => 1]);
+assertTrue($decided['alert']['status'] === 'entschieden'
+    && $decided['alert']['decision'] === 'rueckkehr', 'rueckkehr entschieden');
+$active = $db->query('SELECT membership_id, place_id, phase FROM case_assignments WHERE case_id = 1 AND ended_at IS NULL')->fetch();
+assertTrue((int)$active['membership_id'] === 2 && (int)$active['place_id'] === 1
+    && $active['phase'] === 'station', 'phase station, neue verantwortliche person');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id = 1')->fetchColumn() === 1, 'box belegt');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id = 3')->fetchColumn() === 0, 'alter platz frei');
+expectAlertError(fn() => hogcare_case_alerts_for_case($db, 1, $member(3), 1), 404, 'case_not_found', 'ehemalige person kein fallzugriff');
+// Rueckmeldung bleibt fuer Melder ueber eigene Liste sichtbar.
+$own = hogcare_case_alerts_overview($db, 1, $member(3))['alerts'];
+assertTrue(count($own) === 1 && $own[0]['decision'] === 'rueckkehr'
+    && $own[0]['decisionNote'] === 'Demo Rueckmeldung', 'rueckmeldung fuer melder');
+// Doppelentscheidung / veraltete Version: 409.
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(1), $alertId,
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 2]),
+    409, 'alert_changed', 'doppelentscheidung 409');
+
+// Tierarzt-Phase: Station meldet, Entscheidung Tierarzt, Fall bleibt aktiv.
+$a2 = hogcare_case_alert_create($db, 1, $member(2), 1, $mk(['category' => 'verletzt']))['alert'];
+$vetDecision = hogcare_case_alert_decide($db, 1, $member(1), $a2['id'],
+    ['decision' => 'tierarzt', 'membershipId' => 7, 'expectedVersion' => 1]);
+assertTrue($vetDecision['alert']['decision'] === 'tierarzt', 'tierarzt entschieden');
+$active = $db->query('SELECT membership_id, place_id, phase FROM case_assignments WHERE case_id = 1 AND ended_at IS NULL')->fetch();
+assertTrue((int)$active['membership_id'] === 7 && $active['place_id'] === null
+    && $active['phase'] === 'tierarzt', 'phase tierarzt ohne platz');
+assertTrue($db->query('SELECT status FROM cases WHERE id = 1')->fetchColumn() === 'aktiv', 'fall bleibt aktiv');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id = 1')->fetchColumn() === 0, 'box wieder frei');
+// Tierarzt-Ziel ohne Rolle wird abgelehnt (Meldung bleibt offen).
+$a3 = hogcare_case_alert_create($db, 1, $member(2), 1, $mk(['category' => 'sonstige']))['alert'];
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a3['id'],
+    ['decision' => 'tierarzt', 'membershipId' => 4, 'expectedVersion' => 1]),
+    422, 'decision_target_invalid', 'tierarzt ohne rolle 422');
+// Weiterleitung an Aussenpaeppler mit Gehege-Platz.
+$db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active) VALUES (5,1,1,4,'Gehege','aussen',1,0,1)");
+$fwd = hogcare_case_alert_decide($db, 1, $member(2), $a3['id'],
+    ['decision' => 'weiterleitung', 'membershipId' => 4, 'placeId' => 5, 'expectedVersion' => 1]);
+assertTrue($fwd['alert']['decision'] === 'weiterleitung', 'weiterleitung entschieden');
+$active = $db->query('SELECT membership_id, phase FROM case_assignments WHERE case_id = 1 AND ended_at IS NULL')->fetch();
+assertTrue((int)$active['membership_id'] === 4 && $active['phase'] === 'aussen', 'phase aussen');
+assertTrue(hogcare_case_alerts_for_case($db, 1, $member(4), 1)['canReport'] === true, 'neue person sieht akte/melden');
+
+// Keine Aenderung: begruendet, Fall/Zuweisung unveraendert, ohne Grund 422.
+$a4 = hogcare_case_alert_create($db, 1, $member(4), 1, $mk(['category' => 'futterverweigerung']))['alert'];
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a4['id'],
+    ['decision' => 'keine_aenderung', 'expectedVersion' => 1]),
+    422, 'field_required', 'keine aenderung ohne grund 422');
+$before = $db->query('SELECT id FROM case_assignments WHERE case_id = 1 AND ended_at IS NULL')->fetchColumn();
+$none = hogcare_case_alert_decide($db, 1, $member(2), $a4['id'],
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo Begruendung', 'expectedVersion' => 1]);
+assertTrue($none['alert']['resultingAssignmentId'] === null, 'keine neue zuweisung');
+assertTrue($db->query('SELECT id FROM case_assignments WHERE case_id = 1 AND ended_at IS NULL')->fetchColumn() === $before,
+    'zuweisung unveraendert bei keine aenderung');
+
+// Veraltete Zuweisung: Meldung, dann Uebergabe ausserhalb, Entscheidung 409.
+$a5 = hogcare_case_alert_create($db, 1, $member(4), 1, $mk(['category' => 'rueckkehrbedarf']))['alert'];
+hogcare_case_assign($db, 1, 2, $member(2)['roles'], 2,
+    ['caseId' => 1, 'membershipId' => 3, 'placeId' => 3, 'phase' => 'innen',
+     'expectedCurrentAssignmentId' => (int)$before]);
+// Wechsel auf veralteter Basis bleibt 409 ...
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a5['id'],
+    ['decision' => 'rueckkehr', 'membershipId' => 2, 'expectedVersion' => 1]),
+    409, 'alert_stale_assignment', 'veraltete zuweisung rueckkehr 409');
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a5['id'],
+    ['decision' => 'tierarzt', 'membershipId' => 7, 'expectedVersion' => 1]),
+    409, 'alert_stale_assignment', 'veraltete zuweisung tierarzt 409');
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a5['id'],
+    ['decision' => 'weiterleitung', 'membershipId' => 4, 'expectedVersion' => 1]),
+    409, 'alert_stale_assignment', 'veraltete zuweisung weiterleitung 409');
+// ... aber „keine Aenderung“ schliesst die Meldung (keine Sackgasse).
+$staleClosed = hogcare_case_alert_decide($db, 1, $member(2), $a5['id'],
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo veraltet', 'expectedVersion' => 1]);
+assertTrue($staleClosed['alert']['status'] === 'entschieden'
+    && $staleClosed['alert']['resultingAssignmentId'] === null,
+    'keine aenderung bei veralteter zuweisung schliesst meldung');
+assertTrue((int)$db->query('SELECT membership_id FROM case_assignments WHERE case_id = 1 AND ended_at IS NULL')->fetchColumn() === 3,
+    'zuweisung unveraendert nach stale keine aenderung');
+// Zurueckziehen: auch Station als Melder, fremdes Zurueckziehen 404.
+$a5b = hogcare_case_alert_create($db, 1, $member(2), 1, $mk(['category' => 'sonstige']))['alert'];
+$staffView = hogcare_case_alerts_for_case($db, 1, $member(2), 1);
+assertTrue($staffView['canWithdraw'] === true && $staffView['viewerMembershipId'] === 2,
+    'station canWithdraw/viewerMembershipId');
+expectAlertError(fn() => hogcare_case_alert_withdraw($db, 1, $member(1), $a5b['id'], 1),
+    404, 'alert_not_found', 'fremdes zurueckziehen 404');
+$withdrawn = hogcare_case_alert_withdraw($db, 1, $member(2), $a5b['id'], 1);
+assertTrue($withdrawn['alert']['status'] === 'zurueckgezogen', 'station zieht eigene meldung zurueck');
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a5b['id'],
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 2]),
+    409, 'alert_changed', 'entscheidung nach rueckzug 409');
+// Cross-Tenant-Entscheidung 404, Rueckkehr-Ziel ohne Stationsrolle 422.
+$a5c = hogcare_case_alert_create($db, 1, $member(3), 1, $mk())['alert'];
+expectAlertError(fn() => hogcare_case_alert_decide($db, 2, $member(9), $a5c['id'],
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]),
+    404, 'alert_not_found', 'cross-tenant entscheidung 404');
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a5c['id'],
+    ['decision' => 'rueckkehr', 'membershipId' => 3, 'expectedVersion' => 1]),
+    422, 'decision_target_invalid', 'rueckkehr ziel ohne stationsrolle 422');
+hogcare_case_alert_withdraw($db, 1, $member(3), $a5c['id'], 1);
+
+// Abgeschlossener Fall: keine neue Meldung 409, Entscheidung 409.
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(2), 4, $mk()),
+    409, 'case_closed', 'abgeschlossen melden 409');
+$a6 = hogcare_case_alert_create($db, 1, $member(3), 1, $mk())['alert'];
+$db->exec("UPDATE cases SET status = 'abgeschlossen' WHERE id = 1");
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a6['id'],
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]),
+    409, 'case_closed', 'abgeschlossen entscheiden 409');
+$db->exec("UPDATE cases SET status = 'aktiv' WHERE id = 1");
+
+// Audit: Aktionen vorhanden, keine Notiz-/Begruendungs-Freitexte.
+$meta = implode(' ', $db->query('SELECT metadata FROM audit_events')->fetchAll(PDO::FETCH_COLUMN));
+assertTrue(!str_contains($meta, 'Demo-Notiz geheim')
+    && !str_contains($meta, 'Demo Begruendung')
+    && !str_contains($meta, 'Demo Rueckmeldung'), 'audit ohne freitext');
+$actions = $db->query('SELECT action FROM audit_events')->fetchAll(PDO::FETCH_COLUMN);
+foreach (['case.alert_created', 'case.alert_decided', 'case.alert_withdrawn'] as $action) {
+    assertTrue(in_array($action, $actions, true), "audit $action");
+}
+
+echo "case alerts tests ok\n";
