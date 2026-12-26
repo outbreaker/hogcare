@@ -50,6 +50,7 @@ export function TaskList({ tenantId, onOpenCase }: {
     const current = ++generation.current;
     let cancelled = false;
     setError('');
+    setLoading(true);
     fetch(`api/tasks.php?tenantId=${tenantId}`)
       .then(async response => {
         const body = await response.json().catch(() => ({}));

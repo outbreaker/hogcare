@@ -20,6 +20,7 @@ try {
   assert.match(markup, /role="status"/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
     /handoverToStationLead && <span>Übernahme durch Stationsleitung<\/span>/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /setError\(''\);\s+setLoading\(true\);/);
   console.log('tasks UI tests ok');
 } finally {
   await server.close();

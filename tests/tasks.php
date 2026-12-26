@@ -63,3 +63,38 @@ tasksAssert(hogcare_tasks_due_dto($case, [
 ], $state) === null, 'unbekannte Version wird verworfen');
 
 echo "tasks tests ok\n";
+
+// Gebündeltes Laden: viele Fälle, aber konstante Abfragezahl (kein N+1).
+require_once __DIR__ . '/../public/api/case-assignments-lib.php';
+require_once __DIR__ . '/../public/api/medication-lib.php';
+final class TasksCountingPdo extends PDO {
+    public int $prepares = 0;
+    public function prepare(string $query, ?array $options = null): PDOStatement|false {
+        $this->prepares++;
+        return parent::prepare($query, $options ?? []);
+    }
+}
+$db = new TasksCountingPdo('sqlite::memory:');
+$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$db->exec('CREATE TABLE stations (id INTEGER, tenant_id INTEGER, name TEXT)');
+$db->exec('CREATE TABLE cases (id INTEGER, tenant_id INTEGER, station_id INTEGER, case_number TEXT, status TEXT)');
+$db->exec('CREATE TABLE case_assignments (id INTEGER, tenant_id INTEGER, case_id INTEGER, membership_id INTEGER, ended_at TEXT)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER, tenant_id INTEGER, is_active INTEGER, offboarded_at TEXT)');
+$db->exec('CREATE TABLE case_medication_records (id INTEGER, tenant_id INTEGER, case_id INTEGER, action TEXT, order_id INTEGER, target_id INTEGER, payload TEXT, recorded_at TEXT)');
+$db->exec("INSERT INTO stations VALUES (1, 1, 'Demo-Station')");
+$payload = json_encode(['name'=>'Testpräparat','dosage'=>'1','unit'=>'ml','application'=>'oral',
+    'startsAt'=>'2026-12-26T08:00:00Z','endsAt'=>'2026-12-27T08:00:00Z','intervalMinutes'=>1440]);
+for ($i = 1; $i <= 30; $i++) {
+    $db->exec("INSERT INTO cases VALUES ($i, 1, 1, 'DEMO-$i', 'aktiv')");
+    $stmt = $db->prepare("INSERT INTO case_medication_records VALUES (?, 1, ?, 'order', NULL, NULL, ?, '2026-12-26 07:00:00')");
+    $stmt->execute([$i, $i, $payload]);
+}
+$db->exec("INSERT INTO cases VALUES (99, 2, 1, 'FREMD-1', 'aktiv')");
+$stmt = $db->prepare("INSERT INTO case_medication_records VALUES (99, 2, 99, 'order', NULL, NULL, ?, '2026-12-26 07:00:00')");
+$stmt->execute([$payload]);
+$db->prepares = 0;
+$loaded = hogcare_tasks_load($db, 1, ['id'=>1,'roles'=>['stationsleitung']],
+    ['from'=>'2026-12-25T23:00:00Z','until'=>'2026-12-26T23:00:00Z']);
+tasksAssert(count($loaded) === 30, 'alle sichtbaren Fälligkeiten, keine fremden');
+tasksAssert($db->prepares === 3, 'konstante Abfragezahl statt N+1, war ' . $db->prepares);
+echo "tasks batched load tests ok\n";
