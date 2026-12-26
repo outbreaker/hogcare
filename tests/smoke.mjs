@@ -31,7 +31,7 @@ assert.match(app,/requestLogout\(fresh\.csrfToken\)/);
 // Auch der neue Schreibpfad Menue-Reihenfolge refresht veraltetes CSRF,
 // aber nur fuer dieselbe Person und denselben Verein.
 assert.match(app,/requestMobileNavOrder\(fresh\.csrfToken\)/);
-assert.match(app,/fresh\.user\?\.id === user\.id/);
+assert.match(app,/fresh\.user\?\.id === currentUserId/);
 const styles=readFileSync('src/styles.css','utf8');
 assert.match(styles,/\.user-dropdown\{/);
 assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);

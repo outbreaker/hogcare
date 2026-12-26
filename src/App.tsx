@@ -1694,6 +1694,7 @@ export default function App() {
   async function saveMobileNavOrder(nextOrder: string[] | null) {
     if (navOrderSaving) return;
     const targetTenantId = tenant.id;
+    const currentUserId = user.id;
     const previousOrder = tenant.mobileNavOrder ?? null;
     const applyOrder = (order: string[] | null) => setUser(current => current ? {
       ...current,
@@ -1717,7 +1718,7 @@ export default function App() {
         // und denselben Verein (sonst Rollback mit Fehlermeldung).
         const me = await fetch('api/me.php').catch(() => null);
         const fresh = me?.ok ? await me.json().catch(() => null) : null;
-        if (fresh?.csrfToken && fresh.user?.id === user.id
+        if (fresh?.csrfToken && fresh.user?.id === currentUserId
           && fresh.user.tenants?.some((t: Tenant) => t.id === targetTenantId)) {
           setCsrfToken(fresh.csrfToken);
           response = await requestMobileNavOrder(fresh.csrfToken);
