@@ -12,7 +12,12 @@ if ($action === 'request') {
     $token = hogcare_request_password_reset($db, $email, (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
     $from = hogcare_env('HOGCARE_MAIL_FROM');
     $publicUrl = hogcare_env('HOGCARE_PUBLIC_URL');
-    if ($token !== null && $from !== null && hogcare_valid_email($from) && $publicUrl !== null) {
+    // Mail nur, wenn sie nach der Antwort laufen kann (PHP-FPM):
+    // ohne fastcgi_finish_request() wuerde mail() im Shutdown vor
+    // Antwortende laufen und bekannte Adressen per Latenz verraten
+    // (Copilot #123). Sonst kein Versand, Admin-Link bleibt Fallback.
+    if ($token !== null && $from !== null && hogcare_valid_email($from) && $publicUrl !== null
+        && function_exists('fastcgi_finish_request')) {
         // Nur konfigurierte kanonische URL, nie HTTP_HOST (Copilot #123).
         $parts = parse_url($publicUrl);
         // Reset-Token nur ueber HTTPS versenden; http nur lokal (Copilot #123).
@@ -21,7 +26,7 @@ if ($action === 'request') {
             && !empty($parts['host']) && !isset($parts['user']) && !isset($parts['pass'])
             && !isset($parts['query']) && !isset($parts['fragment'])) {
             $url = rtrim($publicUrl, '/') . '/#reset=' . rawurlencode($token);
-            register_shutdown_function(static function () use ($email, $url, $from): void { if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); } @mail($email, 'HogCare: Passwort zurücksetzen', "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.", 'From: ' . $from . "\r\nContent-Type: text/plain; charset=utf-8"); });
+            register_shutdown_function(static function () use ($email, $url, $from): void { fastcgi_finish_request(); @mail($email, 'HogCare: Passwort zurücksetzen', "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.", 'From: ' . $from . "\r\nContent-Type: text/plain; charset=utf-8"); });
         }
     }
     // Mindestantwortzeit: bekannte/unbekannte Adressen gleich schnell.

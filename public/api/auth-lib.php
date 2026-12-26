@@ -304,9 +304,31 @@ function hogcare_finish_login_attempt(PDO $db, int $id, bool $success): void {
  * gemeinsam zurueckgerollt (keine Anmeldung ohne Audit-Spur).
  * Rueckgabe false, wenn der Nutzer inzwischen deaktiviert ist.
  */
-function hogcare_complete_login(PDO $db, int $userId, int $attemptId, string $token, int $expires, int $tenantCount): bool {
+function hogcare_complete_login(PDO $db, int $userId, int $attemptId, string $token, int $expires, int $tenantCount, ?string $verifiedPasswordHash = null, ?string $rehashPasswordHash = null): bool {
     $db->beginTransaction();
     try {
+        if ($verifiedPasswordHash !== null) {
+            // Login hat das Passwort vor dieser Transaktion geprueft
+            // (langsames Argon2id ohne Sperre). Unter der User-Sperre
+            // revalidieren, damit ein dazwischen gelaufener Passwort-
+            // Reset (gleiche Sperre, widerruft Sessions) nicht durch
+            // eine neue Session mit dem alten Passwort umgangen wird
+            // (Copilot #123). Rehash nur hier und nur auf dem
+            // verifizierten Hash, nie unbedingtes UPDATE.
+            $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $stmt = $db->prepare('SELECT is_active, password_hash FROM users WHERE id = ?' . $lock);
+            $stmt->execute([$userId]);
+            $row = $stmt->fetch();
+            if (!$row || (int)$row['is_active'] !== 1
+                || !hash_equals($verifiedPasswordHash, (string)$row['password_hash'])) {
+                $db->rollBack();
+                return false;
+            }
+            if ($rehashPasswordHash !== null) {
+                $db->prepare('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?')
+                    ->execute([$rehashPasswordHash, $userId, $verifiedPasswordHash]);
+            }
+        }
         if (!hogcare_create_session($db, $userId, $token, $expires)) {
             $db->rollBack();
             return false;

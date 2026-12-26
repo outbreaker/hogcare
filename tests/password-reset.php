@@ -42,4 +42,22 @@ check(strpos($resetFn, 'FROM tenants WHERE id = ?') < strpos($resetFn, 'hogcare_
 $authLib = file_get_contents(__DIR__ . '/../public/api/auth-lib.php');
 $redeemFn = substr($authLib, strpos($authLib, 'function hogcare_redeem_password_reset'));
 check(strpos($redeemFn, 'SELECT id FROM users WHERE id = ?') < strpos($redeemFn, 'FROM password_resets r JOIN users'), 'user lock before reset row lock');
+// Login-Race (Copilot #123): verifizierter alter Hash darf nach
+// Reset keine Session mehr erzeugen; aktueller Hash geht.
+$db->exec('ALTER TABLE users ADD COLUMN last_login_at TEXT');
+$db->exec('ALTER TABLE auth_sessions ADD COLUMN token_hash TEXT');
+$db->exec('ALTER TABLE auth_sessions ADD COLUMN csrf_hash TEXT');
+$db->exec('ALTER TABLE auth_sessions ADD COLUMN expires_at TEXT');
+$db->exec('ALTER TABLE auth_sessions ADD COLUMN last_seen_at TEXT');
+$currentHash = (string)$db->query('SELECT password_hash FROM users WHERE id=2')->fetchColumn();
+$attempt = hogcare_reserve_login_attempt($db, hash('sha256', 'race@example.invalid'), hash('sha256', '127.0.0.1'));
+check($attempt !== null && !hogcare_complete_login($db, 2, $attempt, hogcare_token(), time() + 86400, 1, 'stale-old-hash'), 'stale verified hash creates no session');
+check((int)$db->query('SELECT COUNT(*) FROM auth_sessions WHERE user_id=2 AND token_hash IS NOT NULL')->fetchColumn() === 0, 'no session row for stale hash');
+$attempt2 = hogcare_reserve_login_attempt($db, hash('sha256', 'race2@example.invalid'), hash('sha256', '127.0.0.1'));
+check($attempt2 !== null && hogcare_complete_login($db, 2, $attempt2, hogcare_token(), time() + 86400, 1, $currentHash), 'current hash completes login');
+$loginPhp = file_get_contents(__DIR__ . '/../public/api/login.php');
+check(str_contains($loginPhp, 'count($payload[\'tenants\']), $hash, $rehashHash'), 'login passes verified hash');
+check(!str_contains($loginPhp, 'UPDATE users SET password_hash'), 'no unconditional rehash update in login');
+$resetPhp = file_get_contents(__DIR__ . '/../public/api/password-reset.php');
+check(strpos($resetPhp, "function_exists('fastcgi_finish_request')") < strpos($resetPhp, 'register_shutdown_function'), 'mail gated on fastcgi before shutdown mail');
 echo "password reset tests ok\n";
