@@ -98,7 +98,8 @@ assert.match(app, /window\.history\.replaceState\(null, '',\s*window\.location\.
 // 3: Hauptnavigation/Vereinswechsel konsumiert den gepushten
 // History-Eintrag, damit Vorwärts die Akte nicht erneut öffnet.
 assert.match(app, /const leaveCaseViaNavigation = useCallback\(\(\) => \{[\s\S]*?if \(casePushedRef\.current\) \{\s*window\.history\.replaceState\(null, '',/);
-assert.equal((app.match(/leaveCaseViaNavigation\(\);/g) ?? []).length, 4);
+// +1: Einstellungsseite aus dem Kontomenü (#121) verlässt die Akte ebenso.
+assert.equal((app.match(/leaveCaseViaNavigation\(\);/g) ?? []).length, 5);
 // Liste lädt bei Rückkehr aus der Akte still neu.
 assert.match(cases, /previousDetailRef\.current !== null && detailCaseId === null/);
 assert.match(cases, /const silent = listReload > 0;/);
