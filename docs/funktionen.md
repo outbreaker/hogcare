@@ -91,12 +91,20 @@ beschrieben, dann umgesetzt.
   chronologischen Verlauf dokumentierbar. Korrekturen und Ungültig-Markierungen
   erfordern einen Grund und erhalten die ursprünglichen Einträge sichtbar.
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
-- Fütterungspläne durch Stationspersonal, Standardpläne und individuelle
-  Pläne möglich.
-- Die Tagesliste zeigt derzeit heutige Medikationsfälligkeiten aus der
-  Medikations-API für Fälle, die die angemeldete Rolle sehen darf. Weitere
-  Aufgaben und rollenabhängige Templates sind nicht Teil dieser Umsetzung.
-  Erinnerungen bleiben später.
+- Die Fallakte zeigt eine Gewichtskurve aus den wirksamen
+  Gewichtseinträgen (mit Werteliste als Textalternative), ohne
+  Warnschwellen oder Empfehlungen.
+- Fütterungsplan je Fall (Migration 025, append-only): Standard oder
+  individuell durch Stationspersonal/Leitung/Admin mit Futterart,
+  Menge, Wasser und Zeiten; Korrektur/Ungültig als neuer Eintrag mit
+  Grund, Autor und Zeitpunkt. Päppler sehen den Plan nur bei
+  zugeordneten Fällen und können ihn nicht ändern, Labor hat keinen
+  Zugriff. Beispielverein: Demo e.V.
+- Die Tagesliste zeigt heutige Medikationsfälligkeiten aus der
+  Medikations-API für Fälle, die die angemeldete Rolle sehen darf,
+  darunter Fütterungsplan und letztes wirksames Gewicht je aktivem
+  sichtbarem Fall. Weitere Aufgaben und rollenabhängige Templates
+  sind nicht Teil dieser Umsetzung. Erinnerungen bleiben später.
 
 ## Medikation und Behandlung
 

@@ -11,6 +11,7 @@ import {
 } from './features/cases/ClinicalCases';
 import HistoryView from './features/history/HistoryView';
 import { TaskList } from './features/tasks/TaskList';
+import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation } from './MobileNavigation';
@@ -1627,19 +1628,31 @@ export default function App() {
             <p>{health ? `${health.app} für ${health.tenant} (${health.status})` : healthError || 'Verbindung wird geprüft.'}</p></section>
         </div>
       </>}
-      {activeView === 'tagesliste' && <TaskList tenantId={tenant.id} onOpenCase={caseId => {
-        setLabelTarget({ tenantId: tenant.id, caseId });
-        setLabelLinkDenied(false);
-        setView('faelle');
-      }} />}
+      {activeView === 'tagesliste' && <>
+        <TaskList tenantId={tenant.id} onOpenCase={caseId => {
+          setLabelTarget({ tenantId: tenant.id, caseId });
+          setLabelLinkDenied(false);
+          setView('faelle');
+        }} />
+        <FeedingOverview key={tenant.id} tenantId={tenant.id} onOpenCase={caseId => {
+          setLabelTarget({ tenantId: tenant.id, caseId });
+          setLabelLinkDenied(false);
+          setView('faelle');
+        }} />
+      </>}
       {activeView === 'faelle' && <>
         {!labelLinkDenied && can(tenant, 'cases.view_assigned')
           && <CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}
             csrfToken={csrfToken} onCsrfToken={setCsrfToken}
             linkedCaseId={labelTarget?.caseId ?? null}
-            renderHistory={(caseId, closed) => <HistoryView key={`${tenant.id}-${caseId}`}
-              tenantId={tenant.id} caseId={caseId} closed={closed}
-              roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />}
+            renderHistory={(caseId, closed) => <>
+              <HistoryView key={`${tenant.id}-${caseId}`}
+                tenantId={tenant.id} caseId={caseId} closed={closed}
+                roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+              <FeedingPlan key={`feeding-${tenant.id}-${caseId}`}
+                tenantId={tenant.id} caseId={caseId} closed={closed}
+                roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+            </>}
             onTargetOpened={() => setLabelTarget(null)} />}
         {labelLinkDenied && <section className="card empty" role="alert">
           <h2>Keine Berechtigung</h2>
