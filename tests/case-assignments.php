@@ -119,6 +119,19 @@ $secondCursorPage = hogcare_case_list($db,1,1,$roles(1),[
 ]);
 assertTrue(count($secondCursorPage['cases']) === 1
     && $secondCursorPage['cases'][0]['id'] !== $firstCursorPage['cases'][0]['id'], 'keyset list pagination');
+assertTrue($firstCursorPage['nextCursor'] === [
+    'cursorIntakeAt' => $firstCursorPage['cases'][0]['intakeAt'],
+    'cursorCaseId' => $firstCursorPage['cases'][0]['id'],
+], 'nextCursor points at last row of full page');
+assertTrue(hogcare_case_list($db,1,1,$roles(1),['limit'=>200])['nextCursor'] === null,
+    'nextCursor null when no further page');
+// Der oeffentliche Endpoint muss den Cursor durchreichen und
+// nextCursor ausliefern, sonst ist die Pagination nur Helper-intern.
+$caseAssignmentsEndpoint = (string)file_get_contents(__DIR__ . '/../public/api/case-assignments.php');
+assertTrue(str_contains($caseAssignmentsEndpoint, "'cursorIntakeAt' => filter_input(INPUT_GET, 'cursorIntakeAt'")
+    && str_contains($caseAssignmentsEndpoint, "'cursorCaseId' => filter_input(INPUT_GET, 'cursorCaseId'")
+    && str_contains($caseAssignmentsEndpoint, "'nextCursor' => \$result['nextCursor']"),
+    'endpoint forwards keyset cursor and returns nextCursor');
 expectError(fn() => hogcare_case_list($db,1,1,$roles(1),[
     'limit'=>1,'cursorIntakeAt'=>$firstCursorPage['cases'][0]['intakeAt'],
 ]), 422, 'cursor_invalid', 'incomplete keyset cursor rejected');

@@ -343,11 +343,15 @@ function hogcare_case_list(
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id
             WHERE ' . implode(' AND ', $where)
-            . ' ORDER BY c.intake_at DESC, c.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
+            // Eine Zeile mehr laden, damit nextCursor nur gesetzt wird,
+            // wenn es wirklich eine weitere Seite gibt.
+            . ' ORDER BY c.intake_at DESC, c.id DESC LIMIT ' . ($limit + 1) . ' OFFSET ' . $offset;
     $stmt = $db->prepare($sql);
     $stmt->execute($params);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $hasNextPage = count($rows) > $limit;
     $cases = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    foreach (array_slice($rows, 0, $limit) as $row) {
         $cases[] = [
             'id' => (int)$row['id'],
             'caseNumber' => (string)$row['case_number'],
@@ -388,7 +392,13 @@ function hogcare_case_list(
             'unassignedActive' => (int)($row['unassigned'] ?? 0),
         ];
     }
-    return ['cases' => $cases, 'summary' => $summary, 'canViewAll' => $canViewAll];
+    $lastCase = $cases === [] ? null : $cases[count($cases) - 1];
+    $nextCursor = $hasNextPage && $lastCase !== null ? [
+        'cursorIntakeAt' => $lastCase['intakeAt'],
+        'cursorCaseId' => $lastCase['id'],
+    ] : null;
+    return ['cases' => $cases, 'nextCursor' => $nextCursor,
+        'summary' => $summary, 'canViewAll' => $canViewAll];
 }
 
 /**
