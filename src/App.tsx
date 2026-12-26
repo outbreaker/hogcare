@@ -14,6 +14,10 @@ import { TaskList } from './features/tasks/TaskList';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation } from './MobileNavigation';
+import {
+  caseHistoryState, resolveCasePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
+  type CaseReturnView, type CaseTarget,
+} from './features/cases/case-navigation.js';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -56,7 +60,7 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'verwaltung';
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'verwaltung';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'cases.view_assigned' },
@@ -1101,6 +1105,18 @@ export default function App() {
   const [tenantId, setTenantId] = useState<number | null>(null);
   const [labelTarget, setLabelTarget] = useState(caseLinkFromUrl);
   const [labelLinkDenied, setLabelLinkDenied] = useState(false);
+  // Fallakte als eigene Ansicht (Issue #130) mit Rückkehrziel und
+  // Scrollposition der Ausgangsansicht (Fallliste oder Tagesliste).
+  const [caseTarget, setCaseTarget] = useState<CaseTarget | null>(null);
+  // Erhöht sich bei jeder Rückkehr aus der Fallakte zur Tagesliste,
+  // damit die gemountet bleibende TaskList still neu lädt.
+  const [taskListReturnReload, setTaskListReturnReload] = useState(0);
+  const caseScrollRef = useRef<{ view: CaseReturnView; y: number } | null>(null);
+  const casePushedRef = useRef(false);
+  const caseTargetRef = useRef<CaseTarget | null>(null);
+  caseTargetRef.current = caseTarget;
+  const tenantIdRef = useRef<number | null>(null);
+  tenantIdRef.current = tenantId;
   const [sampleLabelTarget, setSampleLabelTarget] = useState(sampleLinkFromUrl);
   const [sampleLabelLinkDenied, setSampleLabelLinkDenied] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -1210,17 +1226,128 @@ export default function App() {
       .finally(() => setInviteLoading(false));
   }, [inviteToken]);
 
+  const openCase = useCallback((caseTenantId: number, caseId: number, returnTo: CaseReturnView) => {
+    caseScrollRef.current = { view: returnTo, y: window.scrollY };
+    setCaseTarget({ tenantId: caseTenantId, caseId, returnTo });
+    setView('fallakte');
+    window.history.pushState(caseHistoryState(caseTenantId, caseId, returnTo), '',
+      window.location.pathname + window.location.search);
+    casePushedRef.current = true;
+    window.scrollTo(0, 0);
+  }, []);
+  const closeCaseTo = useCallback((returnTo: CaseReturnView) => {
+    if (returnTo === 'tagesliste') {
+      setTaskListReturnReload(value => value + 1);
+    }
+    setCaseTarget(null);
+    setView(returnTo);
+  }, []);
+  const closeCase = useCallback(() => {
+    // Browser-Zurück nutzen, wenn wir den Eintrag gepusht haben;
+    // popstate schließt dann und stellt Scroll/Kontext wieder her.
+    if (casePushedRef.current) { window.history.back(); return; }
+    if (caseTargetRef.current) closeCaseTo(caseTargetRef.current.returnTo);
+  }, [closeCaseTo]);
+  const leaveCaseViaNavigation = useCallback(() => {
+    // Hauptnavigation/Vereinswechsel weg von der offenen Akte: den
+    // gepushten History-Eintrag konsumieren, sonst öffnet
+    // Browser-Vorwärts die Akte erneut.
+    if (casePushedRef.current) {
+      window.history.replaceState(null, '',
+        window.location.pathname + window.location.search);
+    }
+    setCaseTarget(null);
+    casePushedRef.current = false;
+    caseScrollRef.current = null;
+  }, []);
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const result = resolveCasePopState(event.state, caseTargetRef.current, tenantIdRef.current);
+      if (result.action === 'open') {
+        const savedScroll = scrollToSaveOnPopOpen(
+          caseTargetRef.current, result.target, window.scrollY);
+        if (savedScroll) caseScrollRef.current = savedScroll;
+        setCaseTarget(result.target);
+        setView('fallakte');
+        casePushedRef.current = true;
+        window.scrollTo(0, 0);
+      } else if (result.action === 'close') {
+        casePushedRef.current = false;
+        closeCaseTo(result.returnTo);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [closeCaseTo]);
+  useEffect(() => {
+    // Scrollposition der Ausgangsansicht wiederherstellen. Die
+    // Tagesliste lädt ihre Zeilen asynchron, deshalb bis ~3 s warten,
+    // bis das Dokument hoch genug für die Zielposition ist. Scrollt
+    // der Nutzer selbst, bricht die Wiederherstellung ab.
+    const saved = caseScrollRef.current;
+    if (!saved || caseTarget !== null || view !== saved.view) return;
+    caseScrollRef.current = null;
+    let cancelled = false;
+    let timer = 0;
+    let programmaticY: number | null = null;
+    const startedAt = Date.now();
+    const cancel = () => { cancelled = true; window.clearTimeout(timer); };
+    const onUserScroll = () => cancel();
+    const onScroll = () => {
+      // Scroll-Ereignisse, die nicht von unserem scrollTo stammen
+      // (z. B. Scrollbalken ziehen), sind Nutzer-Scrollen.
+      if (programmaticY === null || Math.abs(window.scrollY - programmaticY) > 2) cancel();
+    };
+    const restore = () => {
+      if (cancelled) return;
+      const step = scrollRestoreStep({
+        savedY: saved.y,
+        documentHeight: document.documentElement.scrollHeight,
+        viewportHeight: window.innerHeight,
+        elapsedMs: Date.now() - startedAt,
+      });
+      if (step === 'scroll') {
+        window.scrollTo(0, saved.y);
+        programmaticY = window.scrollY;
+        return;
+      }
+      if (step === 'wait') timer = window.setTimeout(restore, 100);
+    };
+    window.addEventListener('wheel', onUserScroll, { passive: true });
+    window.addEventListener('touchmove', onUserScroll, { passive: true });
+    window.addEventListener('keydown', onUserScroll);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    const frame = window.requestAnimationFrame(restore);
+    return () => {
+      cancel();
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('wheel', onUserScroll);
+      window.removeEventListener('touchmove', onUserScroll);
+      window.removeEventListener('keydown', onUserScroll);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [view, caseTarget]);
+
   useEffect(() => {
     if (!user || !labelTarget) return;
     const targetTenant = user.tenants.find(tenant => tenant.id === labelTarget.tenantId);
     setLabelLinkDenied(!targetTenant || !can(targetTenant, 'cases.view_assigned'));
     if (targetTenant) setTenantId(targetTenant.id);
-    setView('faelle');
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    if (!targetTenant || !can(targetTenant, 'cases.view_assigned')) {
+    if (targetTenant && can(targetTenant, 'cases.view_assigned')) {
+      // Hash-Eintrag (#tenant=…&case=…) zuerst per replaceState
+      // konsumieren, sonst stellt Browser-Zurück das Fragment wieder
+      // her und hashchange öffnet den Fall erneut. openCase pusht
+      // danach den Fallakten-State ohne Fragment.
+      window.history.replaceState(null, '',
+        window.location.pathname + window.location.search);
+      openCase(labelTarget.tenantId, labelTarget.caseId, 'faelle');
+      setLabelTarget(null);
+    } else {
+      setView('faelle');
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
       setLabelTarget(null);
     }
-  }, [user, labelTarget]);
+  }, [user, labelTarget, openCase]);
 
   useEffect(() => {
     if (!user || !sampleLabelTarget) return;
@@ -1377,6 +1504,10 @@ export default function App() {
     setSubmitting(true);
     setAuthError('');
     const finishLogout = () => {
+      // Fallakten-Navigation wie beim Verlassen per Hauptnavigation
+      // bereinigen, damit Browser-Vorwärts nach erneutem Anmelden
+      // (anderer Nutzer/Verein) die alte Akte nicht wieder öffnet.
+      leaveCaseViaNavigation();
       setUser(null);
       setIdentityEmail('');
       setCsrfToken('');
@@ -1542,9 +1673,12 @@ export default function App() {
   const nav = NAV.filter(item => can(tenant, item.permission)
     || (item.view === 'teams' && tenant.teams.length > 0));
   const activeView = nav.some(item => item.view === view)
+    || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
     || (view === 'faelle' && (labelTarget !== null || labelLinkDenied))
     || (view === 'labor' && (sampleLabelTarget !== null || sampleLabelLinkDenied))
     ? view : 'uebersicht';
+  // In der Fallakte bleibt der Ausgangsbereich in der Navigation aktiv.
+  const navView = activeView === 'fallakte' && caseTarget ? caseTarget.returnTo : activeView;
   const station = tenant.stations.find(s => s.isActive !== false) ?? tenant.stations[0];
 
   return <div className="shell">
@@ -1557,10 +1691,12 @@ export default function App() {
         <div><strong>{branding.productName}</strong><span>{tenant.name}</span></div></div>
       <nav aria-label="Hauptnavigation">
         {nav.map(item => <button key={item.view} type="button"
-          className={activeView === item.view ? 'nav-item active' : 'nav-item'}
-          aria-current={activeView === item.view ? 'page' : undefined}
+          className={navView === item.view ? 'nav-item active' : 'nav-item'}
+          aria-current={navView === item.view ? 'page' : undefined}
           onClick={() => {
             setLabelTarget(null); setLabelLinkDenied(false); setView(item.view);
+            leaveCaseViaNavigation();
+            window.scrollTo(0, 0);
             setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
           }}>
           <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
@@ -1573,11 +1709,12 @@ export default function App() {
     <div className="content">
       <header className="topbar">
         <div><p className="eyebrow">{station ? `${station.name} · ${station.code}` : tenant.name}</p>
-          <h1>{NAV.find(item => item.view === activeView)?.label}</h1></div>
+          <h1>{activeView === 'fallakte' ? 'Fallakte' : NAV.find(item => item.view === activeView)?.label}</h1></div>
         <div className="topbar-actions">
           {user.tenants.length > 1 && <label className="tenant-select">Verein
             <select value={tenant.id} onChange={e => {
               setLabelTarget(null); setLabelLinkDenied(false);
+              leaveCaseViaNavigation();
               setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
               setTenantId(Number(e.target.value)); setView('uebersicht');
             }}>
@@ -1627,27 +1764,33 @@ export default function App() {
             <p>{health ? `${health.app} für ${health.tenant} (${health.status})` : healthError || 'Verbindung wird geprüft.'}</p></section>
         </div>
       </>}
-      {activeView === 'tagesliste' && <TaskList tenantId={tenant.id} onOpenCase={caseId => {
-        setLabelTarget({ tenantId: tenant.id, caseId });
-        setLabelLinkDenied(false);
-        setView('faelle');
-      }} />}
-      {activeView === 'faelle' && <>
+      {(activeView === 'tagesliste'
+        || (activeView === 'fallakte' && caseTarget?.returnTo === 'tagesliste'))
+        && <div hidden={activeView !== 'tagesliste'}>
+          <TaskList tenantId={tenant.id}
+            returnReloadCounter={taskListReturnReload}
+            onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
+        </div>}
+      {(activeView === 'faelle' || activeView === 'fallakte') && <>
         {!labelLinkDenied && can(tenant, 'cases.view_assigned')
           && <CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}
             csrfToken={csrfToken} onCsrfToken={setCsrfToken}
-            linkedCaseId={labelTarget?.caseId ?? null}
+            detailCaseId={activeView === 'fallakte' ? caseTarget?.caseId ?? null : null}
+            returnTo={caseTarget?.returnTo ?? 'faelle'}
+            onOpenCase={caseId => openCase(tenant.id, caseId, 'faelle')}
+            onCloseCase={closeCase}
             renderHistory={(caseId, closed) => <HistoryView key={`${tenant.id}-${caseId}`}
               tenantId={tenant.id} caseId={caseId} closed={closed}
-              roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />}
-            onTargetOpened={() => setLabelTarget(null)} />}
-        {labelLinkDenied && <section className="card empty" role="alert">
+              roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />} />}
+        {activeView === 'faelle' && labelLinkDenied && <section className="card empty" role="alert">
           <h2>Keine Berechtigung</h2>
           <p>Sie dürfen diese Fallakte nicht öffnen.</p>
         </section>}
         {!labelLinkDenied && (can(tenant, 'cases.create')
-          ? <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-          : !can(tenant, 'cases.view_assigned')
+          ? <div hidden={activeView !== 'faelle'}>
+              <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+            </div>
+          : activeView === 'faelle' && !can(tenant, 'cases.view_assigned')
             && <section className="card empty"><h2>Fälle</h2>
             <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>)}
       </>}
@@ -1691,8 +1834,10 @@ export default function App() {
           Die Berechtigungsmatrix wird serverseitig geprüft.</p></section>
       </>}
     </div>
-    <MobileNavigation items={nav} activeView={activeView} onNavigate={nextView => {
+    <MobileNavigation items={nav} activeView={navView} onNavigate={nextView => {
       setLabelTarget(null); setLabelLinkDenied(false); setView(nextView as View);
+      leaveCaseViaNavigation();
+      window.scrollTo(0, 0);
       setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
     }} />
   </div>;

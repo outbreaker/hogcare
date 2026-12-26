@@ -34,8 +34,9 @@ export function displayDosage(value: string) {
     ? new Intl.NumberFormat('de-DE', { maximumFractionDigits: 6 }).format(dosage) : value;
 }
 
-export function TaskList({ tenantId, onOpenCase }: {
+export function TaskList({ tenantId, returnReloadCounter, onOpenCase }: {
   tenantId: number;
+  returnReloadCounter: number;
   onOpenCase: (caseId: number) => void;
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -45,12 +46,16 @@ export function TaskList({ tenantId, onOpenCase }: {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const generation = useRef(0);
+  const loadedTenantRef = useRef<number | null>(null);
 
   useEffect(() => {
     const current = ++generation.current;
     let cancelled = false;
     setError('');
-    setLoading(true);
+    // Stiller Reload (Intervall/Fokus/Rückkehr aus der Akte): kein
+    // sichtbarer Ladezustand, wenn die Liste für diesen Verein
+    // bereits geladen ist; der Listenstand bleibt stehen.
+    if (loadedTenantRef.current !== tenantId) setLoading(true);
     fetch(`api/tasks.php?tenantId=${tenantId}`)
       .then(async response => {
         const body = await response.json().catch(() => ({}));
@@ -61,12 +66,14 @@ export function TaskList({ tenantId, onOpenCase }: {
         if (!cancelled && generation.current === current) {
           setTasks(result.tasks);
           setDate(result.date);
+          loadedTenantRef.current = tenantId;
           setLoadedTenant(tenantId);
         }
       })
       .catch(loadError => {
         if (!cancelled && generation.current === current) {
           setError(loadError instanceof Error ? loadError.message : 'Die Tagesliste konnte nicht geladen werden.');
+          loadedTenantRef.current = tenantId;
           setLoadedTenant(tenantId);
         }
       })
@@ -81,7 +88,7 @@ export function TaskList({ tenantId, onOpenCase }: {
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
     };
-  }, [tenantId, attempt]);
+  }, [tenantId, attempt, returnReloadCounter]);
 
   const currentTenant = loadedTenant === tenantId;
   return <section className="card tasks-view">

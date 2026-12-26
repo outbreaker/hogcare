@@ -69,6 +69,10 @@ beschrieben, dann umgesetzt.
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
   mandantenbezogen. Deaktivierte Einträge bleiben historisch erhalten.
+- Die Fallakte ist eine eigene Ansicht (Fallliste oder Tagesliste →
+  Fall öffnen); „Zurück“ führt zur Ausgangsansicht mit unveränderter
+  Suche und Scrollposition, auch über Browser-Zurück. Speichern in der
+  Akte navigiert nicht weg, der Listenkontext bleibt erhalten.
 - Diagnose, Befund, Behandlung, Wundversorgung und Kontrolle erscheinen als
   append-only Verlaufseinträge in der Fallakte (Fallliste → Fallakte öffnen).
   Korrekturen und Storno sind neue Einträge mit Grund; bei der Aufnahme kann

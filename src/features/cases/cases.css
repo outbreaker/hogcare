@@ -79,3 +79,8 @@
   .cases-label-hints{font-size:9pt}
   .cases-label-qr,.cases-label-qr-placeholder{width:25mm;height:25mm}
 }
+/* Fallakte als eigene Seite (Issue #130). */
+.cases-detail-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.cases-detail-head h2{margin:0}
+.cases-detail-head button{min-height:44px}
+@media(max-width:640px){.cases-detail-head button{width:100%}}
