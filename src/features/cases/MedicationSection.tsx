@@ -73,13 +73,29 @@ function localInput(date: Date) {
   const p = Object.fromEntries(parts.map(part => [part.type, part.value]));
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
-export function medicationInstant(value: string, offset = '') {
+export function medicationInstant(value: string, offset = '', shiftGap = false) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
   if (!match || Number(match[1]) < 100) throw new Error('Bitte einen gültigen Berliner Zeitpunkt eingeben.');
   const [, year, month, day, hour, minute] = match;
   const wall = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
-  const candidates = [60, 120].map(minutes => ({ minutes, date: new Date(wall - minutes * 60000) }))
-    .filter(candidate => localInput(candidate.date) === value);
+  const wallDate = new Date(wall);
+  if (wallDate.getUTCFullYear() !== Number(year) || wallDate.getUTCMonth() !== Number(month) - 1
+      || wallDate.getUTCDate() !== Number(day) || wallDate.getUTCHours() !== Number(hour)
+      || wallDate.getUTCMinutes() !== Number(minute)) {
+    throw new Error('Bitte einen gültigen Berliner Zeitpunkt eingeben.');
+  }
+  const candidatesAt = (localValue: string, localWall: number) => [60, 120]
+    .map(minutes => ({ minutes, date: new Date(localWall - minutes * 60000) }))
+    .filter(candidate => localInput(candidate.date) === localValue);
+  let candidates = candidatesAt(value, wall);
+  if (!candidates.length && shiftGap) {
+    for (let delta = 1; delta <= 180; delta++) {
+      const nextWall = new Date(wall + delta * 60000);
+      const nextValue = `${String(nextWall.getUTCFullYear()).padStart(4, '0')}-${String(nextWall.getUTCMonth() + 1).padStart(2, '0')}-${String(nextWall.getUTCDate()).padStart(2, '0')}T${String(nextWall.getUTCHours()).padStart(2, '0')}:${String(nextWall.getUTCMinutes()).padStart(2, '0')}`;
+      candidates = candidatesAt(nextValue, wall + delta * 60000);
+      if (candidates.length) return candidates[0].date.toISOString().replace('.000Z', 'Z');
+    }
+  }
   if (!candidates.length) throw new Error('Diesen Berliner Zeitpunkt gibt es wegen der Zeitumstellung nicht.');
   if (candidates.length > 1 && !offset) {
     throw new Error('Dieser Berliner Zeitpunkt kommt zweimal vor. Bitte Sommerzeit oder Winterzeit auswählen.');
@@ -119,8 +135,8 @@ function currentVersion(order: Order, now: number) {
 }
 function previewTimes(form: Data, startsOffset: string, endsOffset: string) {
   try {
-    const start = new Date(medicationInstant(form.startsAt, startsOffset)).getTime();
-    const end = new Date(medicationInstant(form.endsAt, endsOffset)).getTime();
+    const start = new Date(medicationInstant(form.startsAt, startsOffset, true)).getTime();
+    const end = new Date(medicationInstant(form.endsAt, endsOffset, true)).getTime();
     if (form.intervalMinutes < 1) return [];
     return Array.from({ length: 3 }, (_, i) => start + i * form.intervalMinutes * 60000)
       .filter(time => time < end).map(time => display(new Date(time).toISOString()));
@@ -264,7 +280,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       if (mode.kind === 'revise' || mode.kind === 'stop') payload.versionId = mode.order?.versionId;
       if (mode.kind === 'order' || mode.kind === 'revise') Object.assign(payload, {
         name: form.name, dosage: form.dosage, unit: form.unit, application: form.application, reason: form.reason,
-        startsAt: medicationInstant(form.startsAt, offsets.startsAt), endsAt: medicationInstant(form.endsAt, offsets.endsAt),
+        startsAt: medicationInstant(form.startsAt, offsets.startsAt, true), endsAt: medicationInstant(form.endsAt, offsets.endsAt, true),
         intervalMinutes: Number(form.intervalMinutes),
         weightGramsContext: form.weightGramsContext ? Number(form.weightGramsContext) : null,
       });
@@ -282,7 +298,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
 
   return <section className="cases-medication" aria-labelledby="cases-medication-heading">
     <h3 id="cases-medication-heading">Medikation</h3>
-    <p>Alle Zeiten gelten für Europe/Berlin (MEZ/MESZ). Bei doppelten Uhrzeiten bitte Sommer- oder Winterzeit wählen. Keine Dosisberechnung oder Therapieempfehlung.</p>
+    <p>Alle Zeiten gelten für Europe/Berlin (MEZ/MESZ). Bei doppelten Uhrzeiten bitte Sommer- oder Winterzeit wählen. Nicht existente Uhrzeiten bei einer Anordnung werden einmalig auf die erste gültige Minute danach verschoben; die Planvorschau zeigt die wirksamen Zeiten. Keine Dosisberechnung oder Therapieempfehlung.</p>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {loading && <p role="status">Medikation wird aktualisiert …</p>}

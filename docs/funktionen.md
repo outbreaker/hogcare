@@ -125,8 +125,17 @@ beschrieben, dann umgesetzt.
   keine eigenen Termine. Dokumentation und Korrektur bleiben Ereignisse in
   diesem append-only Verlauf. Anzeige und Eingabe verwenden
   Europe/Berlin mit Minutenpräzision; bei der Zeitumstellung doppelte
-  Uhrzeiten erfordern die Auswahl von Sommer- oder Winterzeit, nicht
-  existierende Uhrzeiten werden abgelehnt. Die Speicherung erfolgt in UTC.
+  Uhrzeiten erfordern die Auswahl von Sommer- oder Winterzeit. Nicht
+  existierende Uhrzeiten einer Anordnung werden einmalig auf die erste
+  gültige Berliner Minute danach verschoben; die wirksame Fälligkeit wird
+  als stabiler UTC-Zeitpunkt gespeichert. Tageslisten-Aktualisierungen
+  erzeugen keine neue Aufgabe. Offene Fälligkeiten folgen der aktuellen
+  Fallzuweisung; nach Offboarding sind sie für Stationsleitung und
+  Stationspersonal sichtbar, die ehemalige Person verliert den Zugriff.
+  Beim Fallabschluss verschwinden offene Fälligkeiten aus der Tagesliste,
+  dokumentierte Gaben bleiben im append-only Verlauf lesbar. Es gibt keine
+  wiederkehrenden Nicht-Medikationsaufgaben in dieser Umsetzung. Finder-Daten
+  sind nicht Teil des Tageslisten-DTO.
   Es gibt keine Dosisberechnung oder Therapieempfehlung.
 
 ## Labor und Proben
