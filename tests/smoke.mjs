@@ -28,6 +28,10 @@ assert.match(app,/response\.ok \|\| response\.status === 401/);
 // Veraltetes CSRF-Token: frisches Token per me.php holen und einmal retryen.
 assert.match(app,/data\.code === 'csrf_invalid'/);
 assert.match(app,/requestLogout\(fresh\.csrfToken\)/);
+// Auch der neue Schreibpfad Menue-Reihenfolge refresht veraltetes CSRF,
+// aber nur fuer dieselbe Person und denselben Verein.
+assert.match(app,/requestMobileNavOrder\(fresh\.csrfToken\)/);
+assert.match(app,/fresh\.user\?\.id === user\.id/);
 const styles=readFileSync('src/styles.css','utf8');
 assert.match(styles,/\.user-dropdown\{/);
 assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);

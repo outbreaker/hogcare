@@ -1704,12 +1704,26 @@ export default function App() {
     setNavOrderNotice('');
     setNavOrderError('');
     try {
-      const response = await fetch('api/me.php', {
+      const requestMobileNavOrder = (token: string) => fetch('api/me.php', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken },
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
         body: JSON.stringify({ tenantId: targetTenantId, order: nextOrder }),
       });
-      const data = await response.json().catch(() => ({}));
+      let response = await requestMobileNavOrder(csrfToken);
+      let data = await response.json().catch(() => ({}));
+      if (response.status === 403 && data.code === 'csrf_invalid') {
+        // Token durch Session-Rotation in anderem Tab veraltet: frisches
+        // Token holen und einmal retryen, aber nur fuer dieselbe Person
+        // und denselben Verein (sonst Rollback mit Fehlermeldung).
+        const me = await fetch('api/me.php').catch(() => null);
+        const fresh = me?.ok ? await me.json().catch(() => null) : null;
+        if (fresh?.csrfToken && fresh.user?.id === user.id
+          && fresh.user.tenants?.some((t: Tenant) => t.id === targetTenantId)) {
+          setCsrfToken(fresh.csrfToken);
+          response = await requestMobileNavOrder(fresh.csrfToken);
+          data = await response.json().catch(() => ({}));
+        }
+      }
       if (!response.ok) throw new Error(data.error || 'Die Reihenfolge konnte nicht gespeichert werden.');
       applyOrder(Array.isArray(data.mobileNavOrder) ? data.mobileNavOrder : null);
       if (tenantIdRef.current === targetTenantId) {
