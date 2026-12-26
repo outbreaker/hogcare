@@ -40,8 +40,8 @@ type EditorProps = {
 
 /** Sortier-Editor im Kontomenue: ohne Drag-Zwang, tastaturtauglich. */
 export function MobileNavOrderEditor({ items, hasCustomOrder, saving, notice, error, onMove, onReset }: EditorProps) {
-  return <div className="mobile-nav-order">
-    <p className="mobile-nav-order-title">Mobile Menüleiste sortieren</p>
+  return <section className="mobile-nav-order" aria-labelledby="mobile-nav-order-title">
+    <p id="mobile-nav-order-title" className="mobile-nav-order-title">Mobile Menüleiste sortieren</p>
     <p className="mobile-nav-order-hint">Die ersten vier Bereiche stehen unten, alle weiteren unter „Mehr“.</p>
     <ol className="mobile-nav-order-list">
       {items.map((item, index) => <li key={item.view}>
@@ -62,7 +62,7 @@ export function MobileNavOrderEditor({ items, hasCustomOrder, saving, notice, er
     {saving && <p role="status">Reihenfolge wird gespeichert …</p>}
     {!saving && notice && <p className="ok" role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
-  </div>;
+  </section>;
 }
 const MORE_MENU_ID = 'mobile-nav-more-menu';
 

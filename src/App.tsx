@@ -1772,11 +1772,11 @@ export default function App() {
             </select></label>}
           <div className="user-menu" ref={userMenuRef}>
             <button type="button" className="user-button" ref={userButtonRef} aria-label={`Kontomenü für ${user.displayName} öffnen`}
-              aria-haspopup="menu" aria-expanded={userMenuOpen} aria-controls="user-menu"
+              aria-haspopup="dialog" aria-expanded={userMenuOpen} aria-controls="user-menu"
               onClick={() => setUserMenuOpen(open => !open)}>
               <span aria-hidden="true">👤</span>
             </button>
-            {userMenuOpen && <div id="user-menu" className="user-dropdown" role="menu" aria-label="Benutzermenü">
+            {userMenuOpen && <div id="user-menu" className="user-dropdown" role="dialog" aria-label="Benutzermenü">
               <div className="user-dropdown-head">
                 <strong>{user.displayName}</strong>
                 <span>{user.email}</span>
@@ -1786,7 +1786,7 @@ export default function App() {
                 hasCustomOrder={Boolean(tenant.mobileNavOrder?.length)}
                 saving={navOrderSaving} notice={navOrderNotice} error={navOrderError}
                 onMove={moveMobileNavItem} onReset={() => void saveMobileNavOrder(null)} />
-              <button type="button" role="menuitem" onClick={logout} disabled={submitting}>
+              <button type="button" onClick={logout} disabled={submitting}>
                 {submitting ? 'Abmeldung läuft …' : 'Abmelden'}
               </button>
             </div>}

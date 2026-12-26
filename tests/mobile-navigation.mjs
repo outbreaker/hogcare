@@ -57,7 +57,9 @@ try {
     items: reordered, hasCustomOrder: true, saving: false,
     notice: 'Reihenfolge gespeichert.', error: '', onMove: () => {}, onReset: () => {},
   }));
-  assert.match(editor, /Mobile Menüleiste sortieren/);
+  assert.match(editor, /<section class="mobile-nav-order" aria-labelledby="mobile-nav-order-title">/);
+  assert.match(editor, /id="mobile-nav-order-title"[^>]*>Mobile Menüleiste sortieren<\/p>/);
+  assert.doesNotMatch(editor, /role="menu(item)?"/);
   assert.match(editor, /disabled="" aria-label="Verwaltung nach oben"/);
   assert.match(editor, /disabled="" aria-label="Labor nach unten"/);
   assert.match(editor, /Standardreihenfolge wiederherstellen/);

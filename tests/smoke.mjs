@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 const app=readFileSync('src/App.tsx','utf8');
 assert.match(readFileSync('src/branding.ts','utf8'),/Demo e\.V\./);
 assert.match(app,/Kontomenü für/);
-assert.match(app,/aria-haspopup="menu"/);
+assert.match(app,/aria-haspopup="dialog"/);
 assert.match(app,/aria-expanded=\{userMenuOpen\}/);
-assert.match(app,/role="menu" aria-label="Benutzermenü"/);
+assert.match(app,/role="dialog" aria-label="Benutzermenü"/);
+assert.doesNotMatch(app,/role="menu(item)?"/);
 assert.match(app,/aria-controls="user-menu"/);
 // User-Icon ohne Chevron („v“) daneben.
 assert.match(app,/<span aria-hidden="true">👤<\/span>/);
