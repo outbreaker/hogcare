@@ -58,8 +58,8 @@ try {
     notice: 'Reihenfolge gespeichert.', error: '', onMove: () => {}, onReset: () => {},
   }));
   assert.match(editor, /Mobile Menüleiste sortieren/);
-  assert.match(editor, /aria-label="Verwaltung nach oben"[^>]*disabled=""/);
-  assert.match(editor, /aria-label="Labor nach unten"[^>]*disabled=""/);
+  assert.match(editor, /disabled="" aria-label="Verwaltung nach oben"/);
+  assert.match(editor, /disabled="" aria-label="Labor nach unten"/);
   assert.match(editor, /Standardreihenfolge wiederherstellen/);
   assert.match(editor, /role="status">Reihenfolge gespeichert\.</);
   assert.match(editor, /<small>Unten<\/small>/);
