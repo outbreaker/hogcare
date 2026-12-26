@@ -119,4 +119,7 @@ assert.match(tasks, /\}, \[tenantId, attempt, returnReloadCounter\]\);/);
 // Copilot R2: stiller Listen-Reload beendet den Ladezustand.
 assert.match(cases, /\.finally\(\(\) => \{ if \(!cancelled\) setLoading\(false\); \}\);/);
 assert.doesNotMatch(cases, /!cancelled && !silent/);
+// Copilot: stiller Reload löscht eine veraltete Fehlermeldung der
+// Initialanfrage, nur der Ladezustand bleibt an `silent` gekoppelt.
+assert.match(cases, /setError\(''\);\s*if \(!silent\) setLoading\(true\);/);
 console.log('case navigation tests ok');

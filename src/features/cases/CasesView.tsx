@@ -87,7 +87,11 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   useEffect(() => {
     let cancelled = false;
     const silent = listReload > 0;
-    if (!silent) { setLoading(true); setError(''); }
+    // Fehler immer zurücksetzen: Ein stiller Reload nach einer
+    // fehlgeschlagenen Initialanfrage darf deren Meldung nicht
+    // stehen lassen, wenn er erfolgreich war.
+    setError('');
+    if (!silent) setLoading(true);
     fetch(`api/case-assignments.php?tenantId=${tenant.id}&limit=200`)
       .then(async response => {
         const data = await response.json().catch(() => ({}));
