@@ -131,4 +131,14 @@ foreach (['Demo Admin', 'Demo Leitung', 'Demo Innen', 'example.invalid', 'Geheim
           'Demo Notiz', 'Demo Bezeichnung', 'Demo Finder', 'Team Demo', 'Zweite Station'] as $pii) {
     assertTrue(!str_contains($all, $pii), "no PII in audit: $pii");
 }
+// Stationsanlage ohne Audit-Tabelle: Fehler rollt die Station zurueck,
+// auch beim direkten Aufruf ohne Wrapper-Transaktion.
+$db2 = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$db2->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1, updated_at TEXT)');
+try {
+    hogcare_station_create($db2, 1, 'Demo-Station', 'DEMO', 1);
+    assertTrue(false, 'audit-fehler muss werfen');
+} catch (Throwable $e) {
+    assertTrue((int)$db2->query('SELECT COUNT(*) FROM stations')->fetchColumn() === 0, 'station ohne audit zurueckgerollt');
+}
 echo "audit coverage tests ok\n";

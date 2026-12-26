@@ -131,6 +131,21 @@ function hogcare_station_code_taken(PDO $db, int $tenantId, string $code, ?int $
 }
 
 function hogcare_station_create(PDO $db, int $tenantId, string $name, string $code, ?int $actorUserId = null): array {
+    // Eigene Transaktion, wenn der Aufrufer keine offen hat: Station und
+    // Audit-Eintrag sind atomar, auch fuer direkte Aufrufer ohne Wrapper.
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $station = hogcare_station_create_inner($db, $tenantId, $name, $code, $actorUserId);
+        if ($ownTransaction) { $db->commit(); }
+        return $station;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+
+function hogcare_station_create_inner(PDO $db, int $tenantId, string $name, string $code, ?int $actorUserId = null): array {
     $name = hogcare_station_valid_name($name);
     $code = hogcare_station_valid_code($code);
     if (hogcare_station_code_taken($db, $tenantId, $code, null)) {
@@ -168,8 +183,8 @@ function hogcare_station_create(PDO $db, int $tenantId, string $name, string $co
         }
     }
     $stationId = (int)$db->lastInsertId();
-    // Audit in derselben Transaktion wie die Mutation (Wrapper
-    // hogcare_station_write); nur IDs, kein Stationsname.
+    // Audit in derselben Transaktion wie die Mutation (eigene
+    // Transaktion oder die des Wrappers); nur IDs, kein Stationsname.
     hogcare_audit_log($db, $tenantId, $actorUserId, 'station.created', 'station', $stationId,
         ['station_id' => $stationId]);
     return hogcare_station_payload(hogcare_station_find($db, $tenantId, $stationId));
