@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+
+const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
+try {
+  const { default: WeightChart, weightChartGeometry } =
+    await server.ssrLoadModule('/src/features/history/WeightChart.tsx');
+  const empty = renderToStaticMarkup(React.createElement(WeightChart, { points: [], loading: false }));
+  assert.match(empty, /Noch keine Gewichtseinträge/);
+  const single = renderToStaticMarkup(React.createElement(WeightChart, {
+    points: [{ occurredAt: '2026-12-20T09:00:00', weightGrams: 420 }], loading: false,
+  }));
+  assert.match(single, /420 g/);
+  assert.doesNotMatch(single, /<polyline/);
+  const chart = weightChartGeometry([
+    { occurredAt: '2026-12-22T09:00:00', weightGrams: 450 },
+    { occurredAt: '2026-12-20T09:00:00', weightGrams: 400 },
+  ]);
+  assert.equal(chart.points[0].weightGrams, 400, 'chronologisch sortiert');
+  assert.ok(chart.points[1].x > chart.points[0].x, 'x steigt mit Zeit');
+  assert.ok(chart.points[1].y < chart.points[0].y, 'y sinkt bei mehr Gewicht');
+
+  const { default: FeedingPlan, FeedingOverview, formatAmount } =
+    await server.ssrLoadModule('/src/features/feeding/FeedingPlan.tsx');
+  assert.equal(formatAmount('12.500', 'g'), '12,5 g');
+  const render = (roles, closed = false) => renderToStaticMarkup(React.createElement(FeedingPlan, {
+    tenantId: 1, caseId: 2, csrfToken: 'test', onCsrfToken: () => {}, roles, closed,
+  }));
+  assert.match(render(['stationspersonal']), /Fütterungsplan wird geladen/);
+  assert.match(render(['innenpaeppler']), /Fütterungsplan/);
+  assert.match(render(['stationspersonal'], true), /nur lesbar/);
+  const overview = renderToStaticMarkup(React.createElement(FeedingOverview, {
+    tenantId: 1, onOpenCase: () => {},
+  }));
+  assert.match(overview, /Fütterungspläne und Gewichte/);
+
+  const component = readFileSync('src/features/feeding/FeedingPlan.tsx', 'utf8');
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.match(app, /FeedingOverview/);
+  assert.match(app, /<FeedingPlan/);
+  assert.match(component, /X-CSRF-Token/);
+  assert.doesNotMatch(component, /confirm\(/);
+  assert.doesNotMatch(component, /method: '(?:PUT|PATCH|DELETE)'/);
+  console.log('feeding UI tests ok');
+} finally {
+  await server.close();
+}
