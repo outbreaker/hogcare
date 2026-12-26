@@ -57,10 +57,12 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   isAssignedToMe: boolean; csrfToken: string;
   onCsrfToken: (token: string) => void; onChanged: () => void;
 }) {
-  const [memberId, setMemberId] = useState('');
-  const [placeId, setPlaceId] = useState('');
-  const [phase, setPhase] = useState('');
-  const [handoverNote, setHandoverNote] = useState('');
+  // Direkt aus der Zuweisung initialisieren (kein leerer Zwischenstand
+  // vor dem Effekt unten, der spaetere Aenderungen nachzieht).
+  const [memberId, setMemberId] = useState(assignment ? String(assignment.membershipId) : '');
+  const [placeId, setPlaceId] = useState(assignment?.placeId ? String(assignment.placeId) : '');
+  const [phase, setPhase] = useState(assignment && !assignment.placeId ? assignment.phase : '');
+  const [handoverNote, setHandoverNote] = useState(assignment?.handoverNote ?? '');
   const [declineReason, setDeclineReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
