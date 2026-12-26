@@ -188,6 +188,51 @@ assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
     'handoverNote'=>'Demo Uebergabe'])['replayed'], 'assign network retry replay');
 assertTrue((int)$db->query('SELECT COUNT(*) FROM case_assignments WHERE case_id=1')->fetchColumn() === 1,
     'retry creates no history row');
+// Gleiche Zuweisung, geaenderte Uebergabe-Info (Copilot-Fund #135):
+// wird an derselben Zuweisung persistiert statt als Replay verworfen.
+$noteEdit = hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>'Demo Info neu','expectedHandoverNote'=>'Demo Uebergabe']);
+assertTrue($noteEdit['assignmentId'] === $a1 && $noteEdit['noteUpdated'] && !$noteEdit['replayed'],
+    'same-assignment note edit persisted');
+$detail = hogcare_case_detail($db,1,3,$roles(3),1);
+assertTrue($detail['assignment']['handoverNote'] === 'Demo Info neu'
+    && count($detail['history']) === 1, 'note edit visible, no new history row');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 1,
+    'note edit keeps place occupancy (no overbooking)');
+assertTrue(hogcare_case_detail($db,1,5,$roles(5),1) === null, 'labor still no case/finder access');
+// Retry des Note-Edits (Antwort verloren) ist Replay, kein Fehler.
+assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>'Demo Info neu','expectedHandoverNote'=>'Demo Uebergabe'])['replayed'],
+    'note edit retry replay');
+// Veralteter Netzwerk-Retry des Original-Payloads setzt die neue
+// Notiz nicht zurueck (409), ebenso ein veralteter Formularstand.
+expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>null,
+    'handoverNote'=>'Demo Uebergabe']),
+    409,'assignment_changed','stale assign retry does not revert note');
+expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>'Demo Konflikt','expectedHandoverNote'=>'Demo Uebergabe']),
+    409,'assignment_changed','stale form does not overwrite note');
+assertTrue(hogcare_case_detail($db,1,3,$roles(3),1)['assignment']['handoverNote'] === 'Demo Info neu',
+    'note unchanged after stale retries');
+// Leeren bei gleicher Zuweisung persistiert ebenfalls (null).
+$noteClear = hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>null,'expectedHandoverNote'=>'Demo Info neu']);
+assertTrue($noteClear['noteUpdated']
+    && hogcare_case_detail($db,1,3,$roles(3),1)['assignment']['handoverNote'] === null,
+    'same-assignment note clear persisted');
+assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>null,'expectedHandoverNote'=>'Demo Info neu'])['replayed'],
+    'note clear retry replay');
+// Ausgangsnotiz fuer den weiteren Verlauf wiederherstellen.
+hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>'Demo Uebergabe','expectedHandoverNote'=>null]);
 expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
     'caseId'=>1,'membershipId'=>4,'placeId'=>3,'expectedCurrentAssignmentId'=>null]),
     409,'assignment_changed','stale expected');

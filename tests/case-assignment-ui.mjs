@@ -35,6 +35,10 @@ try {
   assert.match(station, /Demo Innen/);
   assert.match(station, /Übergabe-Info: Demo Info/);
   assert.match(station, /Übergabe speichern/);
+  // Gespeicherte Übergabe-Info ist im Formular vorbelegt, damit
+  // Speichern bei gleicher Zuweisung sie editiert/leert statt sie
+  // still zu verwerfen oder ungewollt zu löschen (Copilot-Fund #135).
+  assert.match(station, /<textarea[^>]*>Demo Info<\/textarea>/);
   assert.match(station, /Zuweisung entziehen/);
   assert.match(station, /Zuweisungs-Historie/);
 
@@ -66,6 +70,8 @@ try {
   assert.match(cases, /<AssignmentSection/);
   assert.match(cases, /lastDecline/);
   assert.match(component, /expectedCurrentAssignmentId/);
+  assert.match(component, /expectedHandoverNote: assignment\.handoverNote/);
+  assert.match(component, /setHandoverNote\(assignment\?\.handoverNote \?\? ''\)/);
   assert.match(component, /X-CSRF-Token/);
   assert.match(component, /csrf_invalid/);
   assert.doesNotMatch(component, /confirm\(/);

@@ -212,7 +212,10 @@ beschrieben, dann umgesetzt.
   Ablehnung ist für die Station in Fallliste und Zuweisungs-Historie
   der Fallakte sichtbar (kein Mail-/Push-Versand). Parallele
   Änderungen werden per Versionsprüfung mit Konfliktmeldung
-  abgefangen statt still überschrieben.
+  abgefangen statt still überschrieben. Die Übergabe-Info ist im
+  Formular vorbelegt und kann bei gleicher Zuweisung geändert oder
+  geleert werden; das aktualisiert dieselbe Zuweisung ohne neuen
+  Historien-Eintrag und ohne Platzwechsel.
 
 ## Schichtkalender und Vertretung
 

@@ -67,13 +67,17 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   const [notice, setNotice] = useState('');
 
   // Formular auf aktuelle Zuweisung vorbelegen, wenn sie sich ändert.
+  // Die Übergabe-Info wird mit dem gespeicherten Stand vorbelegt:
+  // Speichern ohne Änderung darf sie nicht löschen, Editieren/Leeren
+  // bei gleicher Person/Platz aktualisiert sie (Backend), statt sie
+  // als Replay still zu verwerfen.
   useEffect(() => {
     setMemberId(assignment ? String(assignment.membershipId) : '');
     setPlaceId(assignment?.placeId ? String(assignment.placeId) : '');
-    setPhase('');
-    setHandoverNote('');
+    setPhase(assignment && !assignment.placeId ? assignment.phase : '');
+    setHandoverNote(assignment?.handoverNote ?? '');
     setDeclineReason('');
-  }, [assignment?.id]);
+  }, [assignment?.id, assignment?.handoverNote]);
 
   const member = candidates?.members.find(item => String(item.membershipId) === memberId);
   const groups = member ? phaseGroups(member.roles) : [];
@@ -148,12 +152,21 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
           ...(!placeId && phase ? { phase } : {}),
           expectedCurrentAssignmentId: assignment?.id ?? null,
           handoverNote: handoverNote.trim() || null,
+          // Stand beim Laden: Backend meldet 409 statt eine inzwischen
+          // geänderte Notiz still zu überschreiben.
+          ...(assignment ? { expectedHandoverNote: assignment.handoverNote } : {}),
         }, 'Zuweisung gespeichert und sofort wirksam.');
       }}>
       <div className="cases-assignment-fields">
         <label>Verantwortliche Person
           <select required value={memberId} disabled={busy}
-            onChange={event => { setMemberId(event.target.value); setPlaceId(''); setPhase(''); }}>
+            onChange={event => { setMemberId(event.target.value); setPlaceId(''); setPhase('');
+              // Notiz gehört zur aktuellen Zuweisung: bei Personenwechsel
+              // nicht still zur neuen Person mitnehmen, bei Rückwechsel
+              // den gespeicherten Stand wieder zeigen.
+              setHandoverNote(assignment
+                && Number(event.target.value) === assignment.membershipId
+                ? assignment.handoverNote ?? '' : ''); }}>
             <option value="">Bitte auswählen</option>
             {candidates.members.map(item =>
               <option key={item.membershipId} value={item.membershipId}>{item.displayName}</option>)}

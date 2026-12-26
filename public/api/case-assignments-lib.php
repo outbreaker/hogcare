@@ -575,7 +575,16 @@ function hogcare_case_assignment_end(
  * ist Pflicht (null = bisher unzugeordnet): Zwei parallele Zuweisungen
  * ueberschreiben sich nicht still, die zweite bekommt 409 und laedt neu.
  * Identische Wiederholung (gleiche Person/Platz/Phase) ist ein Replay
- * ohne neue Historien-Zeile.
+ * ohne neue Historien-Zeile. Ausnahme Uebergabe-Info: Traegt die
+ * Anfrage handoverNote ausdruecklich (auch null = leeren) und passt
+ * expectedCurrentAssignmentId zur aktiven Zuweisung, wird die Notiz
+ * an derselben Zuweisung aktualisiert statt still verworfen; Platz-
+ * belegung und Historie bleiben unveraendert. expectedHandoverNote
+ * (Stand beim Laden des Formulars) schuetzt vor stillem Ueberschreiben
+ * einer inzwischen geaenderten Notiz (409). Ein Netzwerk-Retry des
+ * urspruenglichen Zuweisungs-Payloads (altes Expected) darf eine
+ * inzwischen geaenderte Notiz nicht zuruecksetzen: Abweichung = 409,
+ * identischer Payload bleibt Replay.
  */
 function hogcare_case_assign_tx(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
@@ -598,7 +607,13 @@ function hogcare_case_assign_tx(
             && !is_int($data['expectedCurrentAssignmentId']))) {
         throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'assign_invalid');
     }
+    // Fehlender Schluessel = Notiz nicht anfassen (Replay/Alt-Clients);
+    // ausdrueckliches null/leer = Notiz leeren.
+    $handoverNoteProvided = array_key_exists('handoverNote', $data);
     $handoverNote = hogcare_case_assignment_text($data['handoverNote'] ?? null, 2000, 'Übergabe-Info', false);
+    $expectedHandoverNoteProvided = array_key_exists('expectedHandoverNote', $data);
+    $expectedHandoverNote = hogcare_case_assignment_text(
+        $data['expectedHandoverNote'] ?? null, 2000, 'Übergabe-Info', false);
         $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
         $actorRoles = $actor['roles'] ?? [];
         if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
@@ -680,7 +695,31 @@ function hogcare_case_assign_tx(
         }
         $phase = hogcare_case_assignment_phase($targetRoles, $place, $data['phase'] ?? null);
         if ($possibleReplay && (string)$current['phase'] === $phase) {
-            return ['assignmentId' => $currentId, 'replayed' => true];
+            // Gleiche Zuweisung: kein neuer Historien-Eintrag, keine
+            // Platz-Reserve/-Freigabe (keine Ueberbuchung moeglich).
+            $currentNote = $current['handover_note'] === null
+                ? null : (string)$current['handover_note'];
+            if (!$handoverNoteProvided || $handoverNote === $currentNote) {
+                return ['assignmentId' => $currentId, 'replayed' => true, 'noteUpdated' => false];
+            }
+            if ($expectedMismatch
+                || ($expectedHandoverNoteProvided && $expectedHandoverNote !== $currentNote)) {
+                // Veralteter Retry/Formularstand: Notiz wurde inzwischen
+                // geaendert, nichts still zuruecksetzen/ueberschreiben.
+                throw new HogcareCaseAssignmentException(
+                    'Die Zuweisung wurde inzwischen geändert. Bitte neu laden.',
+                    409, 'assignment_changed'
+                );
+            }
+            $db->prepare(
+                'UPDATE case_assignments SET handover_note = ?
+                 WHERE id = ? AND tenant_id = ? AND ended_at IS NULL'
+            )->execute([$handoverNote, $currentId, $tenantId]);
+            hogcare_case_assignment_audit(
+                $db, $tenantId, $actorUserId, 'case.handover_note_updated', $caseId,
+                ['assignment_id' => $currentId]
+            );
+            return ['assignmentId' => $currentId, 'replayed' => false, 'noteUpdated' => true];
         }
         if ($expectedMismatch) {
             throw new HogcareCaseAssignmentException(
@@ -715,7 +754,7 @@ function hogcare_case_assign_tx(
             'place_id' => $placeId,
             'type' => $phase,
         ]);
-        return ['assignmentId' => $assignmentId, 'replayed' => false];
+        return ['assignmentId' => $assignmentId, 'replayed' => false, 'noteUpdated' => false];
 }
 
 /** Oeffentlicher Einstieg: eigene Transaktion um den Kern oben. */
