@@ -390,6 +390,16 @@ function hogcare_redeem_password_reset(PDO $db, string $token, string $password)
     $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
     $db->beginTransaction();
     try {
+        // Lock-Reihenfolge wie beim Admin-Link: User vor Reset-Zeile,
+        // sonst Deadlock bei gleichzeitiger Link-Erstellung und
+        // Einloesung (Copilot #123). Erst ohne Sperre nur die User-ID
+        // lesen, dann User sperren und Token darunter revalidieren.
+        $probe = $db->prepare('SELECT user_id FROM password_resets WHERE token_hash = ? LIMIT 1');
+        $probe->execute([hogcare_token_hash($token)]);
+        $userId = $probe->fetchColumn();
+        if ($userId === false) { $db->rollBack(); return false; }
+        $lockUser = $db->prepare('SELECT id FROM users WHERE id = ?' . $lock);
+        $lockUser->execute([(int)$userId]); $lockUser->fetch();
         $stmt = $db->prepare('SELECT r.id, r.user_id, r.tenant_id, r.source FROM password_resets r JOIN users u ON u.id = r.user_id WHERE r.token_hash = ? AND r.used_at IS NULL AND r.revoked_at IS NULL AND r.expires_at > CURRENT_TIMESTAMP AND u.is_active = 1 LIMIT 1' . $lock);
         $stmt->execute([hogcare_token_hash($token)]);
         $row = $stmt->fetch();
@@ -397,10 +407,9 @@ function hogcare_redeem_password_reset(PDO $db, string $token, string $password)
         if ((string)$row['source'] === 'admin') {
             // Admin-Link gilt nur, solange das Ziel keine aktive
             // Mitgliedschaft in einem anderen Verein hat; das kann sich
-            // nach dem Erstellen aendern (Copilot #123). User-Zeile
-            // sperren, damit keine Einladungsannahme dazwischenkommt.
-            $lockUser = $db->prepare('SELECT id FROM users WHERE id = ?' . $lock);
-            $lockUser->execute([(int)$row['user_id']]); $lockUser->fetch();
+            // nach dem Erstellen aendern (Copilot #123). Die User-Zeile
+            // ist oben bereits gesperrt, damit keine Einladungsannahme
+            // dazwischenkommt.
             $other = $db->prepare('SELECT COUNT(*) FROM tenant_memberships WHERE user_id = ? AND is_active = 1
                 AND offboarded_at IS NULL AND offboard_label IS NULL AND tenant_id <> ?');
             $other->execute([(int)$row['user_id'], (int)($row['tenant_id'] ?? 0)]);
