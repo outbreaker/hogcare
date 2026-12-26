@@ -53,4 +53,6 @@ $m = file_get_contents(__DIR__ . '/../database/migrations/023_retention.sql');
 assertTrue(str_contains($m, 'tenant_retention_settings') && str_contains($m, 'DEFAULT 2'), 'migration 023');
 assertTrue(str_contains($m, 'fk_retention_membership_tenant'), 'tenant FK');
 assertTrue(hogcare_audit_sanitize_metadata(['retention_years'=>3,'previous_retention_years'=>2]) === ['retention_years'=>3,'previous_retention_years'=>2], 'audit retention years');
+assertTrue(hogcare_retention_keys(['finder_contact'=>'a@example.org'],'finder') !== hogcare_retention_keys(['email'=>'a@example.org'],'contact'), 'finder/contact key namespaces');
+assertTrue(str_contains(file_get_contents(__DIR__.'/../public/api/retention.php'),'catch (PDOException'), 'PDO JSON 500');
 echo "retention tests ok\n";
