@@ -17,7 +17,7 @@ const items = [
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { MobileNavigation } = await server.ssrLoadModule('/src/MobileNavigation.tsx');
+  const { MobileNavigation, MobileNavOrderEditor, orderMobileNavItems } = await server.ssrLoadModule('/src/MobileNavigation.tsx');
   const render = (navItems, activeView) => renderToStaticMarkup(
     React.createElement(MobileNavigation, { items: navItems, activeView, onNavigate: () => {} }),
   );
@@ -40,6 +40,32 @@ try {
   const source = readFileSync('src/MobileNavigation.tsx', 'utf8');
   assert.match(source, /itemsSignature !== previousItemsSignature/);
   assert.match(source, /setMoreOpen\(false\);\s*\}/);
+  // #121: persoenliche Reihenfolge, fehlende angehaengt, nicht
+  // berechtigte/unbekannte Schluessel machen nichts sichtbar.
+  const permitted = items.filter(item => item.view !== 'verwaltung');
+  assert.deepEqual(
+    orderMobileNavItems(permitted, ['teams', 'verwaltung', 'unbekannt', 'teams', 'faelle']).map(i => i.view),
+    ['teams', 'faelle', 'uebersicht', 'tagesliste', 'labor', 'plaetze', 'schichten'],
+  );
+  assert.deepEqual(orderMobileNavItems(items, null).map(i => i.view), items.map(i => i.view));
+  assert.deepEqual(orderMobileNavItems(items, []).map(i => i.view), items.map(i => i.view));
+  const reordered = orderMobileNavItems(items, ['verwaltung', 'schichten', 'teams', 'plaetze']);
+  const navHtml = render(reordered, 'uebersicht');
+  assert.ok(navHtml.indexOf('>Verwaltung</button>') < navHtml.indexOf('>Mehr</button>'), 'erste vier primaer');
+  // Editor: deutsche Labels, Enden deaktiviert, Reset, Feedback.
+  const editor = renderToStaticMarkup(React.createElement(MobileNavOrderEditor, {
+    items: reordered, hasCustomOrder: true, saving: false,
+    notice: 'Reihenfolge gespeichert.', error: '', onMove: () => {}, onReset: () => {},
+  }));
+  assert.match(editor, /<section class="mobile-nav-order" aria-labelledby="mobile-nav-order-title">/);
+  assert.match(editor, /id="mobile-nav-order-title"[^>]*>Mobile Menüleiste sortieren<\/p>/);
+  assert.doesNotMatch(editor, /role="menu(item)?"/);
+  assert.match(editor, /disabled="" aria-label="Verwaltung nach oben"/);
+  assert.match(editor, /disabled="" aria-label="Labor nach unten"/);
+  assert.match(editor, /Standardreihenfolge wiederherstellen/);
+  assert.match(editor, /role="status">Reihenfolge gespeichert\.</);
+  assert.match(editor, /<small>Unten<\/small>/);
+  assert.match(editor, /<small>Mehr<\/small>/);
   console.log('mobile navigation tests ok');
 } finally {
   await server.close();

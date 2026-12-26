@@ -14,7 +14,7 @@ import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
-import { MobileNavigation } from './MobileNavigation';
+import { MobileNavigation, MobileNavOrderEditor, orderMobileNavItems } from './MobileNavigation';
 import {
   caseHistoryState, resolveCasePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
   type CaseReturnView, type CaseTarget,
@@ -28,6 +28,7 @@ type Tenant = {
   id: number; slug: string; name: string; role: string;
   roles: string[]; roleLabels: string[]; permissions: string[];
   stations: Station[]; teams: Team[]; inviteTeams: InviteTeam[];
+  mobileNavOrder?: string[] | null;
 };
 type Invitation = {
   id: number; email: string | null; roles: string[]; roleLabels: string[];
@@ -61,7 +62,7 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'verwaltung';
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'verwaltung' | 'einstellungen';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'cases.view_assigned' },
@@ -1122,6 +1123,9 @@ export default function App() {
   const [sampleLabelTarget, setSampleLabelTarget] = useState(sampleLinkFromUrl);
   const [sampleLabelLinkDenied, setSampleLabelLinkDenied] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [navOrderSaving, setNavOrderSaving] = useState(false);
+  const [navOrderNotice, setNavOrderNotice] = useState('');
+  const [navOrderError, setNavOrderError] = useState('');
   const [resetToken, setResetToken] = useState(resetTokenFromUrl);
   const [resetPassword, setResetPassword] = useState('');
   const [resetPassword2, setResetPassword2] = useState('');
@@ -1141,10 +1145,15 @@ export default function App() {
   const [logoFailed, setLogoFailed] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
+  const userSettingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsHeadingRef = useRef<HTMLHeadingElement>(null);
   const clearSampleLabelTarget = useCallback(() => setSampleLabelTarget(null), []);
 
   useEffect(() => {
     if (!userMenuOpen) return;
+    // Dialog-Semantik (#121): Fokus beim Oeffnen in den Dialog bewegen,
+    // Escape stellt ihn auf den Ausloeser zurueck (siehe close()).
+    userSettingsButtonRef.current?.focus();
     function close(event: MouseEvent | KeyboardEvent) {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
       if (event instanceof MouseEvent && userMenuRef.current?.contains(event.target as Node)) return;
@@ -1158,6 +1167,12 @@ export default function App() {
       document.removeEventListener('keydown', close);
     };
   }, [userMenuOpen]);
+
+  useEffect(() => {
+    // Beim Wechsel aus dem Dialog auf die Einstellungsseite Fokus nicht auf
+    // dem unmountenden Button verlieren, sondern zur Ueberschrift bewegen.
+    if (view === 'einstellungen') settingsHeadingRef.current?.focus();
+  }, [view]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1671,10 +1686,68 @@ export default function App() {
   }
 
   const tenant = user.tenants.find(t => t.id === tenantId) ?? user.tenants[0];
+  const currentUserId = user.id;
   // Eigene Teams sehen auch Rollen ohne teams.view_own (z. B. Labor als Teammitglied).
   const nav = NAV.filter(item => can(tenant, item.permission)
     || (item.view === 'teams' && tenant.teams.length > 0));
-  const activeView = nav.some(item => item.view === view)
+  // Nur mobile Navigation persoenlich sortiert (#121); Sidebar bleibt Standard.
+  const mobileNav = orderMobileNavItems(nav, tenant.mobileNavOrder);
+  async function saveMobileNavOrder(nextOrder: string[] | null) {
+    if (navOrderSaving) return;
+    const targetTenantId = tenant.id;
+    const previousOrder = tenant.mobileNavOrder ?? null;
+    const applyOrder = (order: string[] | null) => setUser(current => current ? {
+      ...current,
+      tenants: current.tenants.map(t => t.id === targetTenantId ? { ...t, mobileNavOrder: order } : t),
+    } : current);
+    applyOrder(nextOrder);
+    setNavOrderSaving(true);
+    setNavOrderNotice('');
+    setNavOrderError('');
+    try {
+      const requestMobileNavOrder = (token: string) => fetch('api/me.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+        body: JSON.stringify({ tenantId: targetTenantId, order: nextOrder }),
+      });
+      let response = await requestMobileNavOrder(csrfToken);
+      let data = await response.json().catch(() => ({}));
+      if (response.status === 403 && data.code === 'csrf_invalid') {
+        // Token durch Session-Rotation in anderem Tab veraltet: frisches
+        // Token holen und einmal retryen, aber nur fuer dieselbe Person
+        // und denselben Verein (sonst Rollback mit Fehlermeldung).
+        const me = await fetch('api/me.php').catch(() => null);
+        const fresh = me?.ok ? await me.json().catch(() => null) : null;
+        if (fresh?.csrfToken && fresh.user?.id === currentUserId
+          && fresh.user.tenants?.some((t: Tenant) => t.id === targetTenantId)) {
+          setCsrfToken(fresh.csrfToken);
+          response = await requestMobileNavOrder(fresh.csrfToken);
+          data = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) throw new Error(data.error || 'Die Reihenfolge konnte nicht gespeichert werden.');
+      applyOrder(Array.isArray(data.mobileNavOrder) ? data.mobileNavOrder : null);
+      if (tenantIdRef.current === targetTenantId) {
+        setNavOrderNotice(nextOrder === null ? 'Standardreihenfolge wiederhergestellt.' : 'Reihenfolge gespeichert.');
+      }
+    } catch (saveError) {
+      applyOrder(previousOrder);
+      if (tenantIdRef.current === targetTenantId) {
+        setNavOrderError(saveError instanceof Error ? saveError.message : 'Die Reihenfolge konnte nicht gespeichert werden.');
+      }
+    } finally {
+      setNavOrderSaving(false);
+    }
+  }
+  function moveMobileNavItem(view: string, direction: -1 | 1) {
+    const views = mobileNav.map(item => item.view as string);
+    const index = views.indexOf(view);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= views.length) return;
+    [views[index], views[target]] = [views[target], views[index]];
+    void saveMobileNavOrder(views);
+  }
+  const activeView = view === 'einstellungen' || nav.some(item => item.view === view)
     || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
     || (view === 'faelle' && (labelTarget !== null || labelLinkDenied))
     || (view === 'labor' && (sampleLabelTarget !== null || sampleLabelLinkDenied))
@@ -1711,31 +1784,39 @@ export default function App() {
     <div className="content">
       <header className="topbar">
         <div><p className="eyebrow">{station ? `${station.name} · ${station.code}` : tenant.name}</p>
-          <h1>{activeView === 'fallakte' ? 'Fallakte' : NAV.find(item => item.view === activeView)?.label}</h1></div>
+          <h1>{activeView === 'fallakte' ? 'Fallakte' : activeView === 'einstellungen' ? 'Einstellungen' : NAV.find(item => item.view === activeView)?.label}</h1></div>
         <div className="topbar-actions">
           {user.tenants.length > 1 && <label className="tenant-select">Verein
             <select value={tenant.id} onChange={e => {
               setLabelTarget(null); setLabelLinkDenied(false);
               leaveCaseViaNavigation();
               setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+              setNavOrderNotice(''); setNavOrderError('');
               setTenantId(Number(e.target.value)); setView('uebersicht');
             }}>
               {user.tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select></label>}
           <div className="user-menu" ref={userMenuRef}>
             <button type="button" className="user-button" ref={userButtonRef} aria-label={`Kontomenü für ${user.displayName} öffnen`}
-              aria-haspopup="menu" aria-expanded={userMenuOpen} aria-controls="user-menu"
+              aria-haspopup="dialog" aria-expanded={userMenuOpen} aria-controls="user-menu"
               onClick={() => setUserMenuOpen(open => !open)}>
               <span aria-hidden="true">👤</span>
             </button>
-            {userMenuOpen && <div id="user-menu" className="user-dropdown" role="menu" aria-label="Benutzermenü">
+            {userMenuOpen && <div id="user-menu" className="user-dropdown" role="dialog" aria-label="Benutzermenü">
               <div className="user-dropdown-head">
                 <strong>{user.displayName}</strong>
                 <span>{user.email}</span>
                 <span>{tenant.roleLabels.join(', ') || 'Mitglied'}</span>
               </div>
-              {/* Spätere User-Funktionen hier ergänzen: Profil, Meine Plätze, Einstellungen. */}
-              <button type="button" role="menuitem" onClick={logout} disabled={submitting}>
+              <button type="button" ref={userSettingsButtonRef} onClick={() => {
+                setUserMenuOpen(false);
+                setLabelTarget(null); setLabelLinkDenied(false);
+                leaveCaseViaNavigation();
+                setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+                setView('einstellungen');
+                window.scrollTo(0, 0);
+              }}>Einstellungen</button>
+              <button type="button" onClick={logout} disabled={submitting}>
                 {submitting ? 'Abmeldung läuft …' : 'Abmelden'}
               </button>
             </div>}
@@ -1743,6 +1824,15 @@ export default function App() {
         </div>
       </header>
       {authError && <p className="error" role="alert">{authError}</p>}
+      {activeView === 'einstellungen' && <section className="card user-settings">
+        <h2 ref={settingsHeadingRef} tabIndex={-1}>Meine Einstellungen</h2>
+        <p>{user.displayName} · {user.email}</p>
+        <p>{tenant.name} · {tenant.roleLabels.join(', ') || 'Mitglied'}</p>
+        <MobileNavOrderEditor items={mobileNav}
+          hasCustomOrder={Boolean(tenant.mobileNavOrder?.length)}
+          saving={navOrderSaving} notice={navOrderNotice} error={navOrderError}
+          onMove={moveMobileNavItem} onReset={() => void saveMobileNavOrder(null)} />
+      </section>}
       {activeView === 'uebersicht' && <>
         <section className="overview-welcome">
           <div><p className="eyebrow">Ihr Arbeitsbereich</p>
@@ -1844,7 +1934,7 @@ export default function App() {
           Die Berechtigungsmatrix wird serverseitig geprüft.</p></section>
       </>}
     </div>
-    <MobileNavigation items={nav} activeView={navView} onNavigate={nextView => {
+    <MobileNavigation items={mobileNav} activeView={navView} onNavigate={nextView => {
       setLabelTarget(null); setLabelLinkDenied(false); setView(nextView as View);
       leaveCaseViaNavigation();
       window.scrollTo(0, 0);
