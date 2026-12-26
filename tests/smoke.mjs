@@ -12,6 +12,14 @@ assert.match(app,/aria-controls="user-menu"/);
 assert.match(app,/<span aria-hidden="true">👤<\/span>/);
 assert.doesNotMatch(app,/👤⌄/);
 assert.match(app,/onClick=\{logout\}/);
+// Sortieren nicht im Dropdown, sondern auf eigener Einstellungsseite (#121).
+assert.match(app,/setView\('einstellungen'\)/);
+assert.match(app,/>Einstellungen<\/button>/);
+assert.match(app,/activeView === 'einstellungen' && <section className="card user-settings">/);
+assert.doesNotMatch(app,/user-dropdown[\s\S]{0,600}<MobileNavOrderEditor/);
+// Dialog-Fokus: beim Oeffnen in den Dialog, Escape zurueck zum Ausloeser.
+assert.match(app,/userSettingsButtonRef\.current\?\.focus\(\)/);
+assert.match(app,/ref=\{userSettingsButtonRef\}/);
 // Logout idempotent: 401 = Sitzung bereits weg, kein UI-Fehler bis Reload.
 assert.match(app,/response\.ok \|\| response\.status === 401/);
 // Veraltetes CSRF-Token: frisches Token per me.php holen und einmal retryen.
@@ -19,7 +27,7 @@ assert.match(app,/data\.code === 'csrf_invalid'/);
 assert.match(app,/requestLogout\(fresh\.csrfToken\)/);
 const styles=readFileSync('src/styles.css','utf8');
 assert.match(styles,/\.user-dropdown\{/);
-assert.match(styles,/width:min\(320px,calc\(100vw - 32px\)\)/);
+assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
 // Bottom-Nav: vier Bereiche plus „Mehr“, lesbare Labels, Touch-Ziele >= 44px.
 assert.match(styles,/\.bottom-nav\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
 assert.match(styles,/\.bottom-nav\.has-more\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);

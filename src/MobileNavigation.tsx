@@ -38,7 +38,7 @@ type EditorProps = {
   onReset: () => void;
 };
 
-/** Sortier-Editor im Kontomenue: ohne Drag-Zwang, tastaturtauglich. */
+/** Sortier-Editor auf der Einstellungsseite: ohne Drag-Zwang, tastaturtauglich. */
 export function MobileNavOrderEditor({ items, hasCustomOrder, saving, notice, error, onMove, onReset }: EditorProps) {
   return <section className="mobile-nav-order" aria-labelledby="mobile-nav-order-title">
     <p id="mobile-nav-order-title" className="mobile-nav-order-title">Mobile Menüleiste sortieren</p>

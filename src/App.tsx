@@ -62,7 +62,7 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'verwaltung';
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'verwaltung' | 'einstellungen';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'cases.view_assigned' },
@@ -1145,10 +1145,14 @@ export default function App() {
   const [logoFailed, setLogoFailed] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
+  const userSettingsButtonRef = useRef<HTMLButtonElement>(null);
   const clearSampleLabelTarget = useCallback(() => setSampleLabelTarget(null), []);
 
   useEffect(() => {
     if (!userMenuOpen) return;
+    // Dialog-Semantik (#121): Fokus beim Oeffnen in den Dialog bewegen,
+    // Escape stellt ihn auf den Ausloeser zurueck (siehe close()).
+    userSettingsButtonRef.current?.focus();
     function close(event: MouseEvent | KeyboardEvent) {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
       if (event instanceof MouseEvent && userMenuRef.current?.contains(event.target as Node)) return;
@@ -1721,7 +1725,7 @@ export default function App() {
     [views[index], views[target]] = [views[target], views[index]];
     void saveMobileNavOrder(views);
   }
-  const activeView = nav.some(item => item.view === view)
+  const activeView = view === 'einstellungen' || nav.some(item => item.view === view)
     || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
     || (view === 'faelle' && (labelTarget !== null || labelLinkDenied))
     || (view === 'labor' && (sampleLabelTarget !== null || sampleLabelLinkDenied))
@@ -1758,7 +1762,7 @@ export default function App() {
     <div className="content">
       <header className="topbar">
         <div><p className="eyebrow">{station ? `${station.name} · ${station.code}` : tenant.name}</p>
-          <h1>{activeView === 'fallakte' ? 'Fallakte' : NAV.find(item => item.view === activeView)?.label}</h1></div>
+          <h1>{activeView === 'fallakte' ? 'Fallakte' : activeView === 'einstellungen' ? 'Einstellungen' : NAV.find(item => item.view === activeView)?.label}</h1></div>
         <div className="topbar-actions">
           {user.tenants.length > 1 && <label className="tenant-select">Verein
             <select value={tenant.id} onChange={e => {
@@ -1782,10 +1786,14 @@ export default function App() {
                 <span>{user.email}</span>
                 <span>{tenant.roleLabels.join(', ') || 'Mitglied'}</span>
               </div>
-              <MobileNavOrderEditor items={mobileNav}
-                hasCustomOrder={Boolean(tenant.mobileNavOrder?.length)}
-                saving={navOrderSaving} notice={navOrderNotice} error={navOrderError}
-                onMove={moveMobileNavItem} onReset={() => void saveMobileNavOrder(null)} />
+              <button type="button" ref={userSettingsButtonRef} onClick={() => {
+                setUserMenuOpen(false);
+                setLabelTarget(null); setLabelLinkDenied(false);
+                leaveCaseViaNavigation();
+                setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+                setView('einstellungen');
+                window.scrollTo(0, 0);
+              }}>Einstellungen</button>
               <button type="button" onClick={logout} disabled={submitting}>
                 {submitting ? 'Abmeldung läuft …' : 'Abmelden'}
               </button>
@@ -1794,6 +1802,15 @@ export default function App() {
         </div>
       </header>
       {authError && <p className="error" role="alert">{authError}</p>}
+      {activeView === 'einstellungen' && <section className="card user-settings">
+        <h2>Meine Einstellungen</h2>
+        <p>{user.displayName} · {user.email}</p>
+        <p>{tenant.name} · {tenant.roleLabels.join(', ') || 'Mitglied'}</p>
+        <MobileNavOrderEditor items={mobileNav}
+          hasCustomOrder={Boolean(tenant.mobileNavOrder?.length)}
+          saving={navOrderSaving} notice={navOrderNotice} error={navOrderError}
+          onMove={moveMobileNavItem} onReset={() => void saveMobileNavOrder(null)} />
+      </section>}
       {activeView === 'uebersicht' && <>
         <section className="overview-welcome">
           <div><p className="eyebrow">Ihr Arbeitsbereich</p>

@@ -333,8 +333,9 @@ beschrieben, dann umgesetzt.
   Innenpäppler, Außenpäppler, Labor, Tierarzt. Die Berechtigungsmatrix
   wird serverseitig geprüft (`public/api/permissions-lib.php`); die UI
   nutzt Berechtigungen nur zur Sichtbarkeit.
-- Mobile Menüleiste individuell sortieren (Issue #121): Im Kontomenü
-  lassen sich die eigenen berechtigten Bereiche per „nach oben“/„nach
+- Mobile Menüleiste individuell sortieren (Issue #121): Auf der eigenen
+  Einstellungsseite (über das Kontomenü geöffnet) lassen sich die eigenen
+  berechtigten Bereiche per „nach oben“/„nach
   unten“ sortieren und auf die Standardreihenfolge zurücksetzen. Die
   ersten vier stehen in der Bottom-Navigation, alle weiteren unter
   „Mehr“ (nie zweizeilig). Die Reihenfolge ist serverseitig pro
