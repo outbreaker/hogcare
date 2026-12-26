@@ -79,9 +79,19 @@ try {
         if (!array_key_exists($task['caseId'], $visibleCases)) {
             try {
                 $access = hogcare_medication_access($db, $tenantId, $currentMembership, $task['caseId']);
-                $visibleCases[$task['caseId']] = hogcare_tasks_case_is_active($access);
+                $active = hogcare_tasks_case_is_active($access);
+                $handover = $active && hogcare_tasks_assignment_needs_handover(
+                    $db,
+                    $tenantId,
+                    $task['caseId'],
+                    $access['assignment'] === null ? null : (int)$access['assignment']['id']
+                );
+                $visibleCases[$task['caseId']] = [
+                    'active' => $active,
+                    'handoverToStationLead' => $handover,
+                ];
             } catch (DomainException) {
-                $visibleCases[$task['caseId']] = false;
+                $visibleCases[$task['caseId']] = ['active'=>false, 'handoverToStationLead'=>false];
             }
         }
     }
@@ -89,10 +99,18 @@ try {
     error_log('hogcare tasks access recheck failed: ' . $e->getCode());
     hogcare_respond(['error' => 'Die Tagesliste konnte nicht geladen werden.'], 500);
 }
-$tasks = array_values(array_filter(
-    $tasks,
-    static fn(array $task): bool => $visibleCases[$task['caseId']] ?? false
-));
+$currentTasks = [];
+foreach ($tasks as $task) {
+    $caseState = $visibleCases[$task['caseId']] ?? null;
+    if (($caseState['active'] ?? false) !== true) continue;
+    $task = hogcare_tasks_route_due(
+        $task,
+        $caseState['handoverToStationLead'],
+        $currentMembership['roles']
+    );
+    if ($task !== null) $currentTasks[] = $task;
+}
+$tasks = $currentTasks;
 
 usort($tasks, static fn(array $a, array $b): int =>
     [$a['dueAt'], $a['caseId'], $a['orderId'], $a['versionId']]

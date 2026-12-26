@@ -10,6 +10,7 @@ type Task = {
   dueAt: string;
   medication: { name: string; dosage: string; unit: string; application: string };
   event: { status: string; administeredAt: string } | null;
+  handoverToStationLead: boolean;
 };
 
 const statusLabels: Record<string, string> = {
@@ -96,6 +97,7 @@ export function TaskList({ tenantId, onOpenCase }: {
               key={`${task.caseId}:${task.orderId}:${task.versionId}:${task.dueAt}`}>
               <div>
                 <strong>{task.medication.name}</strong>
+                {task.handoverToStationLead && <span>Übernahme durch Stationsleitung</span>}
                 <span>{displayDosage(task.medication.dosage)} {task.medication.unit} · {task.medication.application}</span>
                 <span>{displayTime(task.dueAt)} · {task.caseNumber} · {task.stationName}</span>
                 {task.event && <span className="tasks-completed">

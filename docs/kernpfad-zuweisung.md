@@ -110,8 +110,8 @@ in die Deploy-Allowlists auf und registriert
   bearbeitet werden. Die ehemalige Person verliert sofort den Zugriff.
   Die Fallliste zeigt bis zur Übergabe weiterhin das pseudonymisierte
   ehemalige Mitglied als zuständig.
-  Offene Medikationsfälligkeiten bleiben für Rollen mit `cases.view_all`
-  sichtbar; das ersetzt nicht die gesonderte Fallübergabe.
+  Offene Medikationsfälligkeiten werden in der Tagesliste an die
+  Stationsleitung geroutet; das ersetzt nicht die gesonderte Fallübergabe.
 - Belegter Platz: Eigentümer/Station/Innen-Außen sind in
   `places-lib.php` jetzt gegen Änderung gesperrt (409), solange
   `occupied_count > 0`.

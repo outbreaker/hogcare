@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
@@ -17,6 +18,8 @@ try {
   assert.match(markup, /Tagesliste/);
   assert.match(markup, /Tagesliste wird geladen/);
   assert.match(markup, /role="status"/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
+    /handoverToStationLead && <span>Übernahme durch Stationsleitung<\/span>/);
   console.log('tasks UI tests ok');
 } finally {
   await server.close();

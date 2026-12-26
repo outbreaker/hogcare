@@ -17,6 +17,31 @@ function hogcare_tasks_case_is_active(?array $access): bool {
     return $access !== null && ($access['case']['status'] ?? null) === 'aktiv';
 }
 
+function hogcare_tasks_assignment_needs_handover(
+    PDO $db, int $tenantId, int $caseId, ?int $assignmentId
+): bool {
+    if ($assignmentId === null) return false;
+    $stmt = $db->prepare(
+        'SELECT m.is_active, m.offboarded_at
+         FROM case_assignments a
+         JOIN tenant_memberships m ON m.tenant_id = a.tenant_id AND m.id = a.membership_id
+         WHERE a.tenant_id = ? AND a.case_id = ? AND a.id = ? AND a.ended_at IS NULL'
+    );
+    $stmt->execute([$tenantId, $caseId, $assignmentId]);
+    $membership = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $membership !== false
+        && ((int)$membership['is_active'] !== 1 || $membership['offboarded_at'] !== null);
+}
+
+function hogcare_tasks_route_due(?array $task, bool $handoverToStationLead, array $roles): ?array {
+    if ($task === null) return null;
+    $task['handoverToStationLead'] = false;
+    if (!$handoverToStationLead || $task['event'] !== null) return $task;
+    if (!in_array('stationsleitung', $roles, true)) return null;
+    $task['handoverToStationLead'] = true;
+    return $task;
+}
+
 function hogcare_tasks_due_dto(array $case, array $due, array $state): ?array {
     $order = null;
     foreach ($state['orders'] as $candidate) {
@@ -61,5 +86,6 @@ function hogcare_tasks_due_dto(array $case, array $due, array $state): ?array {
             'status' => (string)$event['current']['data']['status'],
             'administeredAt' => (string)$event['current']['data']['administeredAt'],
         ],
+        'handoverToStationLead' => false,
     ];
 }

@@ -135,12 +135,13 @@ beschrieben, dann umgesetzt.
   Offene Fälligkeiten folgen der aktuellen Fallzuweisung; bei einem
   Zuweisungswechsel verliert die vorherige Pflegeperson den Zugriff. Die neue
   Pflegeperson kann Gaben erst nach Freigabe durch Stationspersonal
-  dokumentieren. Beim Offboarding bleibt eine Fallübergabe gesondert offen;
-  offene Fälligkeiten sind dann für Rollen mit `cases.view_all` (u. a.
-  Stationsleitung, Stationspersonal, Admin und Tierarzt) sichtbar, die
-  ehemalige Person verliert den Zugriff.   Beim Fallabschluss wird die Fälligkeitsliste in Tagesliste und Fallakte
-  ausgeblendet; dokumentierte Gaben bleiben für weiterhin zugriffsberechtigte
-  Rollen im append-only Verlauf lesbar. Es gibt keine wiederkehrenden
+  dokumentieren. Beim Offboarding wird jede offene Medikationsfälligkeit
+  dieser Person in der Tagesliste ausschließlich der Stationsleitung als
+  Übernahme angezeigt; abgeschlossene Gaben bleiben normale Verlaufseinträge.
+  Die Fallübergabe bleibt davon getrennt und muss durch die Station bearbeitet
+  werden. Beim Fallabschluss wird die Fälligkeitsliste in Tagesliste und
+  Fallakte ausgeblendet; dokumentierte Gaben bleiben für weiterhin
+  zugriffsberechtigte Rollen im append-only Verlauf lesbar. Es gibt keine wiederkehrenden
   Nicht-Medikationsaufgaben in dieser Umsetzung.
   Finder-Daten sind nicht Teil des Tageslisten-DTO.
   Es gibt keine Dosisberechnung oder Therapieempfehlung.

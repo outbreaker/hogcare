@@ -16,6 +16,21 @@ tasksAssert($autumn['until'] === '2026-10-25T23:00:00Z', 'Herbsttag hat 25 Stund
 tasksAssert(hogcare_tasks_case_is_active(['case'=>['status'=>'aktiv']]), 'aktive Fälle bleiben sichtbar');
 tasksAssert(!hogcare_tasks_case_is_active(['case'=>['status'=>'abgeschlossen']]), 'abgeschlossene Fälle werden ausgeblendet');
 tasksAssert(!hogcare_tasks_case_is_active(null), 'nicht mehr zugängliche Fälle werden ausgeblendet');
+$openTask = ['event'=>null, 'caseId'=>42];
+$completedTask = ['event'=>['status'=>'gegeben'], 'caseId'=>42];
+tasksAssert(hogcare_tasks_route_due($openTask, true, ['stationsleitung']) === [
+    'event'=>null, 'caseId'=>42, 'handoverToStationLead'=>true,
+], 'offboarded open task is routed to station leadership');
+tasksAssert(hogcare_tasks_route_due($openTask, true, ['stationspersonal']) === null,
+    'offboarded open task is not assigned to unrelated station roles');
+tasksAssert(hogcare_tasks_route_due($completedTask, true, ['stationspersonal']) === [
+    'event'=>['status'=>'gegeben'], 'caseId'=>42, 'handoverToStationLead'=>false,
+],
+    'completed history is not transferred as an open task');
+$staleTask = $openTask + ['handoverToStationLead'=>true];
+tasksAssert(hogcare_tasks_route_due($staleTask, false, ['stationspersonal']) === [
+    'event'=>null, 'caseId'=>42, 'handoverToStationLead'=>false,
+], 'stale handover assignment is cleared after reassignment');
 
 $case = [
     'id' => 42,
@@ -42,7 +57,7 @@ $dto = hogcare_tasks_due_dto($case, [
 tasksAssert($dto !== null, 'gültige Fälligkeit wird ausgegeben');
 tasksAssert($dto['event']['status'] === 'gegeben', 'bestehendes append-only Ereignis bleibt sichtbar');
 tasksAssert(!isset($dto['finderName']) && !str_contains(json_encode($dto), 'Darf nicht ausgegeben werden'), 'DTO enthält keine Finder-Daten');
-tasksAssert(array_keys($dto) === ['caseId','caseNumber','stationName','orderId','versionId','dueAt','medication','event'], 'DTO enthält nur freigegebene Felder');
+tasksAssert(array_keys($dto) === ['caseId','caseNumber','stationName','orderId','versionId','dueAt','medication','event','handoverToStationLead'], 'DTO enthält nur freigegebene Felder');
 tasksAssert(hogcare_tasks_due_dto($case, [
     'orderId'=>5, 'versionId'=>404, 'dueAt'=>'2026-03-29T01:00:00Z', 'eventId'=>null,
 ], $state) === null, 'unbekannte Version wird verworfen');

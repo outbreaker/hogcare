@@ -281,6 +281,10 @@ $db->exec('DELETE FROM membership_roles WHERE membership_id = 2');
 assertTrue(!hogcare_tasks_case_is_active(hogcare_case_access($db,1,2,$roles(2),2))
     && hogcare_tasks_case_is_active(hogcare_case_access($db,1,1,$roles(1),2)),
     'roleless offboarded assignee loses task case access while station leadership retains it');
+assertTrue(hogcare_tasks_assignment_needs_handover(
+    $db, 1, 2, (int)hogcare_case_active_assignment($db, 1, 2)['id']
+),
+    'offboarded assignment owner is routed for station-lead handover');
 hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>2,'closureType'=>'verlegung','note'=>'Demo Abschluss']);
 $detail = hogcare_case_detail($db,1,1,$roles(1),2);
 assertTrue($detail['status'] === 'abgeschlossen' && $detail['closureType'] === 'verlegung'
