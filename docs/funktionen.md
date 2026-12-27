@@ -271,6 +271,17 @@ beschrieben, dann umgesetzt.
   Formular vorbelegt und kann bei gleicher Zuweisung geändert oder
   geleert werden; das aktualisiert dieselbe Zuweisung ohne neuen
   Historien-Eintrag und ohne Platzwechsel.
+  Sichtbarkeit ist verifiziert (#18, nur Demo e.V.): Zugewiesene
+  Päppler sehen den Fall in Liste, Detail und Verlauf inkl.
+  Finder-Daten; nicht zugewiesene erhalten ihn nirgends (Detail und
+  Verlauf 404). Nach Übergabe, Entzug und Fallabschluss endet der
+  Päppler-Zugriff sofort, Verlaufseinträge bleiben attribuiert.
+  Labor allein erhält keine Fallliste (403), kein Detail und keinen
+  Verlauf (404) und sieht Proben nur im finderfreien Labor-DTO;
+  Labor+Päppler erhält Fallzugriff nur über die Zuweisung, das
+  Labor-DTO bleibt finderfrei. Tierarzt liest Liste, Akte und
+  Verlauf ohne Finder-/Kontaktdaten. Fremde Vereine/Fälle bleiben
+  überall 404 bzw. leer.
 
 ## Schichtkalender und Vertretung
 
