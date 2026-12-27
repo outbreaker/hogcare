@@ -129,12 +129,13 @@ assert.match(app, /window\.history\.replaceState\(null, '',\s*window\.location\.
 // History-Eintrag, damit Vorwärts die Akte nicht erneut öffnet.
 assert.match(app, /const leaveCaseViaNavigation = useCallback\(\(\) => \{[\s\S]*?if \(casePushedRef\.current\) \{\s*window\.history\.replaceState\(null, '',/);
 // +1: Einstellungsseite aus dem Kontomenü (#121) verlässt die Akte ebenso.
-assert.equal((app.match(/leaveCaseViaNavigation\(\);/g) ?? []).length, 5);
+// +1: Session-401-Handler (#14) bereinigt die Akte vor der Anmeldung.
+assert.equal((app.match(/leaveCaseViaNavigation\(\);/g) ?? []).length, 6);
 // Liste lädt bei Rückkehr aus der Akte still neu.
 assert.match(cases, /previousDetailRef\.current !== null && detailCaseId === null/);
 assert.match(cases, /const silent = listReload > 0 \|\| returnReloadCounter !== initialReturnReloadRef\.current;/);
 // Copilot R2: Abmelden bereinigt die Fallakten-Navigation.
-assert.match(app, /const finishLogout = \(\) => \{[\s\S]*?leaveCaseViaNavigation\(\);\s*setUser\(null\);/);
+assert.match(app, /const finishLogout = \(\) => \{[\s\S]*?leaveCaseViaNavigation\(\);[\s\S]*?setUser\(null\);/);
 // Copilot R2: Tagesliste bleibt über den Aktenwechsel gemountet
 // (nur ausgeblendet), Reload ohne sichtbaren Ladezustand.
 assert.match(app, /activeView === 'fallakte' && caseTarget\?\.returnTo === 'tagesliste'[\s\S]*?<div hidden=\{activeView !== 'tagesliste'\}>\s*<TaskList/);
