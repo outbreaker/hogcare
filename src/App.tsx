@@ -1373,7 +1373,10 @@ export default function App() {
     const onSessionExpired = (event: Event) => {
       if (!userRef.current && !identityEmailRef.current) return;
       const startedAt = (event as CustomEvent<{ startedAt?: number }>).detail?.startedAt;
-      if (typeof startedAt === 'number' && startedAt < sessionEstablishedAtRef.current) return;
+      // Gleichstand zaehlt als veraltet: Date.now() hat nur
+      // Millisekundenaufloesung, ein Request von vor der erneuten
+      // Anmeldung kann denselben Zeitstempel tragen.
+      if (typeof startedAt === 'number' && startedAt <= sessionEstablishedAtRef.current) return;
       sessionEstablishedAtRef.current = 0;
       leaveCaseViaNavigation();
       setUserMenuOpen(false);

@@ -83,11 +83,12 @@ await win2.fetch(new Request('https://hogcare.test.outbreaker.org/pr-149/api/lab
 assert.equal(win2.events.length, 1);
 
 // App-Anbindung: Handler vorhanden, veraltete Requests werden
-// ignoriert, Interceptor wird vor dem Render installiert.
+// ignoriert (Gleichstand zaehlt als veraltet, Millisekunden-
+// aufloesung von Date.now()), Interceptor vor dem Render installiert.
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 assert.match(app, /SESSION_EXPIRED_EVENT/);
 assert.match(app, /Ihre Sitzung ist abgelaufen\. Bitte melden Sie sich erneut an\./);
-assert.match(app, /startedAt < sessionEstablishedAtRef\.current/);
+assert.match(app, /startedAt <= sessionEstablishedAtRef\.current/);
 const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
 assert.ok(main.indexOf('installSessionExpiryFetch(window)') <
   main.indexOf('createRoot('), 'Interceptor vor erstem Render');
