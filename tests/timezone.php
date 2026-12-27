@@ -16,7 +16,7 @@ $bootstrap = (string)file_get_contents(__DIR__ . '/../public/api/bootstrap.php')
 tzAssert(str_contains($bootstrap, "SET time_zone = '+00:00'"), 'MySQL session UTC');
 tzAssert(str_contains($bootstrap, 'hogcare_mysql_utc_session($connection)'), 'hogcare_db setzt UTC-Session');
 tzAssert(!str_contains($bootstrap, "SET time_zone = 'Europe/Berlin'"), 'keine benannte Zone (TZ-Tabellen)');
-tzAssert(hogcare_mark_utc_instants(['createdAt'=>'2026-07-01 12:30:00','intakeAt'=>'2026-07-01 14:30:00'])===['createdAt'=>'2026-07-01T12:30:00Z','intakeAt'=>'2026-07-01 14:30:00'],'Instant Z, Wandzeit unveraendert');
+tzAssert(hogcare_mark_utc_instants(['createdAt'=>'2026-07-01 12:30:00','intakeAt'=>'2026-07-01 14:30:00','rejectedAt'=>'2026-07-01 14:30:00','rejected_at'=>'2026-07-01 14:30:00'])===['createdAt'=>'2026-07-01T12:30:00Z','intakeAt'=>'2026-07-01 14:30:00','rejectedAt'=>'2026-07-01 14:30:00','rejected_at'=>'2026-07-01 14:30:00'],'Instant Z, Wandzeit unveraendert, Labor rejectedAt Berlin-Wandzeit ohne Z');
 
 $sqlite = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 // Dieselbe naive Wandzeit: SQLite = UTC, MySQL-Session = Berlin
