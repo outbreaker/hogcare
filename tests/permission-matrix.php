@@ -1,0 +1,239 @@
+<?php
+declare(strict_types=1);
+/**
+ * Matrix-Inventar/Test-Harness (Issue #16, Rest-Slice).
+ * Inventarisiert jeden API-Endpoint mit Methoden, Aktionen,
+ * tatsaechlich im Code (Endpoint + gleichnamige Lib) geprueften
+ * Permission-Literalen, Rollen-Helper-Zuordnungen (ausdruecklich
+ * keine Permission-Pruefung), Objektgrenze, Fehlercodes und
+ * Negativtest-Referenz. Der Test scannt public/api/*.php und
+ * schlaegt fehl, wenn ein neuer Endpoint, eine neue Aktion/Methode,
+ * eine neue Permission-Nutzung in einem bestehenden Endpoint oder
+ * ein neuer Fehlercode ohne Matrix-Zeile auftaucht, eine
+ * Matrix-Permission nicht abgedeckt ist oder die
+ * Negativtest-Referenz keine echte Assertion ist.
+ * Keine Rechte-/Verhaltensänderung.
+ */
+require_once __DIR__ . '/../public/api/permissions-lib.php';
+function pmAssert(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
+
+$inventory = [
+    ['endpoint' => 'audit.php', 'methods' => ['GET'], 'actions' => [], 'permissions' => ['audit.view'], 'roleHelpers' => [], 'boundary' => 'tenant', 'errors' => [400, 401, 403, 404, 405, 422, 500], 'negativeTest' => ['tests/audit-read.php', 'cross tenant 404']],
+    ['endpoint' => 'case-alerts.php', 'methods' => ['GET', 'POST'], 'actions' => ['create', 'decide', 'withdraw'], 'permissions' => ['cases.view_all', 'cases.view_assigned'], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned', 'finder.view']], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/case-alerts.php', 'labor melden 404']],
+    ['endpoint' => 'case-assignments.php', 'methods' => ['GET', 'POST'], 'actions' => ['assign', 'close', 'decline', 'markRelease', 'unassign'], 'permissions' => ['cases.assign', 'cases.close', 'cases.view_all', 'cases.view_assigned', 'finder.view'], 'roleHelpers' => [], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/case-assignments.php', 'labor cannot access a case label']],
+    ['endpoint' => 'case-clinical.php', 'methods' => ['GET', 'POST'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned'], 'hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie)' => ['care.document', 'vet.document']], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 500], 'negativeTest' => ['tests/clinical.php', 'carer cannot $kind foreign entry']],
+    ['endpoint' => 'case-contacts.php', 'methods' => ['DELETE', 'GET', 'PUT'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned', 'finder.view']], 'boundary' => 'tenant+case', 'errors' => [400, 401, 403, 404, 405, 500], 'negativeTest' => ['tests/case-contacts.php', 'unassigned, labor, or cross-tenant case must be hidden']],
+    ['endpoint' => 'case-history.php', 'methods' => ['GET', 'POST'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned'], 'hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie)' => ['care.document', 'vet.document']], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 500], 'negativeTest' => ['tests/history-access.php', 'foreign/lab 404']],
+    ['endpoint' => 'cases.php', 'methods' => ['POST'], 'actions' => [], 'permissions' => ['cases.create', 'finder.view'], 'roleHelpers' => [], 'boundary' => 'tenant+station', 'errors' => [400, 401, 403, 404, 405, 409, 500], 'negativeTest' => ['tests/cases.php', 'foreign station hidden']],
+    ['endpoint' => 'clinical-lists.php', 'methods' => ['GET', 'POST'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_clinical_can_manage (Rollen: admin/stationsleitung)' => []], 'boundary' => 'tenant', 'errors' => [400, 401, 403, 404, 405], 'negativeTest' => ['tests/clinical.php', 'labor cannot manage clinical lists']],
+    ['endpoint' => 'export.php', 'methods' => ['GET'], 'actions' => [], 'permissions' => ['export.run', 'finder.view'], 'roleHelpers' => [], 'boundary' => 'tenant', 'errors' => [401, 403, 404, 405, 422, 500], 'negativeTest' => ['tests/export.php', 'cross-tenant 404']],
+    ['endpoint' => 'feeding-plan.php', 'methods' => ['GET', 'POST'], 'actions' => [], 'permissions' => ['cases.view_all', 'cases.view_assigned'], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned']], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 500], 'negativeTest' => ['tests/feeding-plan.php', 'fremd/labor 404']],
+    ['endpoint' => 'health.php', 'methods' => [], 'actions' => [], 'permissions' => [], 'roleHelpers' => [], 'boundary' => 'public', 'errors' => [], 'negativeTest' => ['tests/health.php', 'health failed']],
+    ['endpoint' => 'invitation-accept.php', 'methods' => ['POST'], 'actions' => ['(default)', 'preview'], 'permissions' => [], 'roleHelpers' => ['Token + Rate-Limit (keine Permission)' => []], 'boundary' => 'token', 'errors' => [400, 404, 405, 409, 429, 500], 'negativeTest' => ['tests/invitations.php', 'labor darf nicht einladen']],
+    ['endpoint' => 'invitations.php', 'methods' => ['GET', 'POST'], 'actions' => ['create', 'revoke'], 'permissions' => ['members.invite'], 'roleHelpers' => [], 'boundary' => 'tenant', 'errors' => [400, 401, 403, 404, 405, 409, 429, 500], 'negativeTest' => ['tests/invitations.php', 'labor darf nicht einladen']],
+    ['endpoint' => 'lab.php', 'methods' => ['GET', 'POST'], 'actions' => ['cancel', 'create', 'finding', 'receive', 'reject'], 'permissions' => ['samples.manage', 'samples.result', 'samples.submit', 'samples.view_pending'], 'roleHelpers' => [], 'boundary' => 'tenant+sample', 'errors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/lab.php', 'labor legt nie an']],
+    ['endpoint' => 'login.php', 'methods' => ['POST'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['Credentials + Rate-Limit (keine Permission)' => []], 'boundary' => 'public-credentials', 'errors' => [400, 401, 405, 429, 500], 'negativeTest' => ['tests/auth.php', 'login throttled']],
+    ['endpoint' => 'logout.php', 'methods' => ['POST'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['eigene Session (keine Permission)' => []], 'boundary' => 'own-session', 'errors' => [400, 401, 403, 405, 500], 'negativeTest' => ['tests/auth.php', 'revoked session rejected']],
+    ['endpoint' => 'me.php', 'methods' => ['GET', 'POST'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_current_session (aktive Mitgliedschaft)' => ['dashboard.view']], 'boundary' => 'own-session+tenant', 'errors' => [400, 401, 403, 404, 405, 422, 500], 'negativeTest' => ['tests/auth.php', 'revoked admin no permissions at all']],
+    ['endpoint' => 'medication.php', 'methods' => ['GET', 'POST'], 'actions' => ['correct', 'event', 'grant', 'order', 'revise', 'revoke', 'stop'], 'permissions' => [], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned'], 'Rollen-Check medication-lib (Station/Tierarzt anordnen, Paeppler nur geben)' => ['medication.order']], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 500], 'negativeTest' => ['tests/medication.php', 'hogcare_medication_get($db, 1, $labor, 1)']],
+    ['endpoint' => 'members.php', 'methods' => ['GET', 'POST'], 'actions' => ['deactivate', 'offboard', 'password_reset_link', 'reactivate'], 'permissions' => [], 'roleHelpers' => ['hogcare_members_actor (Rollen: admin/stationsleitung)' => ['members.manage', 'roles.assign']], 'boundary' => 'tenant', 'errors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/members.php', 'hogcare_members_actor($db, 2, 1), 404']],
+    ['endpoint' => 'password-reset.php', 'methods' => ['POST'], 'actions' => ['redeem', 'request'], 'permissions' => [], 'roleHelpers' => ['Token (keine Permission)' => []], 'boundary' => 'token', 'errors' => [400, 405, 422], 'negativeTest' => ['tests/password-reset.php', 'cross tenant 404']],
+    ['endpoint' => 'places.php', 'methods' => ['DELETE', 'GET', 'PATCH', 'POST'], 'actions' => [], 'permissions' => ['places.manage_all', 'places.manage_own', 'places.view_all', 'places.view_own'], 'roleHelpers' => [], 'boundary' => 'tenant+own', 'errors' => [400, 401, 403, 404, 405, 409, 422], 'negativeTest' => ['tests/places.php', 'create for other forbidden']],
+    ['endpoint' => 'retention.php', 'methods' => ['GET', 'POST'], 'actions' => [], 'permissions' => ['privacy.retention'], 'roleHelpers' => [], 'boundary' => 'tenant', 'errors' => [400, 401, 403, 404, 405, 422, 500], 'negativeTest' => ['tests/retention.php', 'labor 403']],
+    ['endpoint' => 'shifts.php', 'methods' => ['GET', 'POST'], 'actions' => ['assign', 'create', 'deactivate', 'join', 'leave', 'remove', 'substitute', 'update'], 'permissions' => ['shifts.assign', 'shifts.manage', 'shifts.participate', 'shifts.view'], 'roleHelpers' => [], 'boundary' => 'tenant', 'errors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/shifts.php', 'cross-tenant station hidden']],
+    ['endpoint' => 'stations.php', 'methods' => ['GET', 'PATCH', 'POST'], 'actions' => [], 'permissions' => ['stations.admin', 'stations.view'], 'roleHelpers' => ['kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin)' => ['stations.manage']], 'boundary' => 'tenant', 'errors' => [400, 401, 403, 404, 405, 409, 422], 'negativeTest' => ['tests/stations.php', 'cross-tenant update 404']],
+    ['endpoint' => 'statistics.php', 'methods' => ['GET'], 'actions' => [], 'permissions' => ['statistics.view'], 'roleHelpers' => [], 'boundary' => 'tenant', 'errors' => [401, 403, 404, 405, 422, 500], 'negativeTest' => ['tests/statistics.php', 'labor 403']],
+    ['endpoint' => 'tasks.php', 'methods' => ['GET'], 'actions' => [], 'permissions' => ['cases.view_all', 'cases.view_assigned'], 'roleHelpers' => ['kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion)' => ['tasks.assign']], 'boundary' => 'tenant+case-assignment', 'errors' => [401, 403, 404, 405, 422, 500], 'negativeTest' => ['tests/tasks.php', 'DTO enthält keine Finder-Daten']],
+    ['endpoint' => 'teams.php', 'methods' => ['GET', 'POST'], 'actions' => ['add', 'addMember', 'create', 'remove', 'removeMember', 'rename', 'setActive', 'setMemberRole', 'setRole'], 'permissions' => ['cases.view_all', 'teams.manage', 'teams.view'], 'roleHelpers' => ['eigene Teammitgliedschaft (own-Join in hogcare_teams_list)' => ['teams.view_own']], 'boundary' => 'tenant+team', 'errors' => [400, 401, 403, 404, 405, 409, 422], 'negativeTest' => ['tests/teams.php', 'Paeppler darf kein Team anlegen']],
+];
+
+// --- Scan: Endpoints, Methoden, Aktionen, Permissions, Fehlercodes ---
+$matrixPermissions = [];
+foreach (HOGCARE_PERMISSIONS as $grants) {
+    foreach ($grants as $perm) { if ($perm !== '*') { $matrixPermissions[$perm] = true; } }
+}
+$apiDir = __DIR__ . '/../public/api';
+$endpoints = [];
+foreach (glob($apiDir . '/*.php') as $file) {
+    $name = basename($file);
+    if (str_ends_with($name, '-lib.php') || in_array($name, ['bootstrap.php', 'permissions-lib.php'], true)) { continue; }
+    $src = (string)file_get_contents($file);
+    // Aktionen/Permissions/Fehler koennen in der gleichnamigen Lib stehen.
+    $lib = $apiDir . '/' . substr($name, 0, -4) . '-lib.php';
+    $scan = $src . (is_file($lib) ? (string)file_get_contents($lib) : '');
+    preg_match_all("/'(GET|POST|PUT|PATCH|DELETE)'/", $src, $m);
+    $methods = array_values(array_unique($m[1])); sort($methods);
+    $actions = [];
+    preg_match_all("/\\\$action === '([A-Za-z0-9_-]+)'/", $scan, $m);
+    $actions = array_merge($actions, $m[1]);
+    preg_match_all("/action'\] \?\? null\) === '([A-Za-z0-9_-]+)'/", $scan, $m);
+    $actions = array_merge($actions, $m[1]);
+    if (preg_match_all('/match \(\$action\) \{(.*?)\n    \};/s', $src, $blocks)) {
+        foreach ($blocks[1] as $block) {
+            preg_match_all("/^\s*'([A-Za-z0-9_-]+)' => (?:hogcare_|throw)/m", $block, $m);
+            $actions = array_merge($actions, $m[1]);
+        }
+    }
+    if (preg_match_all('/switch \(\$action\) \{(.*?)\n    \}/s', $src, $blocks)) {
+        foreach ($blocks[1] as $block) {
+            preg_match_all("/case '([A-Za-z0-9_-]+)':/", $block, $m);
+            $actions = array_merge($actions, $m[1]);
+        }
+    }
+    preg_match_all('/in_array\(\$action, \[(.*?)\]/s', $scan, $lists);
+    foreach ($lists[1] as $list) {
+        preg_match_all("/'([A-Za-z0-9_-]+)'/", $list, $m);
+        $actions = array_merge($actions, $m[1]);
+    }
+    // Default-Aktion: POST ohne action ist ein eigener Pfad statt
+    // 'Ungueltige Aktion' (invitation-accept: Beitritt ohne action).
+    if (str_contains($scan, "['action'] ?? null) ===")
+        && !str_contains($scan, 'Ungültige Aktion')) {
+        $actions[] = '(default)';
+    }
+    $actions = array_values(array_unique($actions)); sort($actions);
+    // Permission-Literale je Endpoint+Lib: neue Nutzung in einem
+    // bestehenden Endpoint muss in dessen Zeile auftauchen.
+    $permissions = [];
+    foreach (array_keys($matrixPermissions) as $perm) {
+        if (str_contains($scan, "'$perm'") || str_contains($scan, "\"$perm\"")) {
+            $permissions[] = $perm;
+        }
+    }
+    sort($permissions);
+    // Fehlercode-Literale: hogcare_respond(..., NNN), Exception('...', NNN)
+    // sowie geteilte Helper (require_method 405, require_json 400,
+    // require_auth 401, require_csrf 403).
+    $errors = [];
+    preg_match_all('/hogcare_respond\([^;]*?,\s*([45]\d\d)\)/s', $scan, $m);
+    $errors = array_merge($errors, array_map('intval', $m[1]));
+    preg_match_all("/Exception\('[^']*',\s*([45]\d\d)\)/", $scan, $m);
+    $errors = array_merge($errors, array_map('intval', $m[1]));
+    foreach (['hogcare_require_method' => 405, 'hogcare_require_json_request' => 400,
+              'hogcare_require_auth' => 401, 'hogcare_require_csrf' => 403] as $helper => $code) {
+        if (str_contains($scan, $helper . '(')) { $errors[] = $code; }
+    }
+    $errors = array_values(array_unique($errors)); sort($errors);
+    $endpoints[$name] = ['methods' => $methods, 'actions' => $actions,
+        'permissions' => $permissions, 'errors' => $errors];
+}
+ksort($endpoints);
+
+// --- Abgleich Inventar <-> Code ---
+$byEndpoint = [];
+foreach ($inventory as $row) {
+    pmAssert(!isset($byEndpoint[$row['endpoint']]), 'doppelte Matrix-Zeile ' . $row['endpoint']);
+    $byEndpoint[$row['endpoint']] = $row;
+}
+pmAssert(array_keys($byEndpoint) === array_keys($endpoints),
+    'Endpoint-Inventar unvollstaendig: Matrix [' . implode(',', array_keys($byEndpoint))
+    . '] vs. Code [' . implode(',', array_keys($endpoints)) . ']');
+$docs = (string)file_get_contents(__DIR__ . '/../docs/funktionen.md');
+foreach ($endpoints as $name => $found) {
+    $row = $byEndpoint[$name];
+    foreach (['methods', 'actions', 'permissions'] as $field) {
+        $listed = $row[$field]; sort($listed);
+        pmAssert($listed === $found[$field],
+            "$name $field: Matrix [" . implode(',', $listed) . '] vs. Code ['
+            . implode(',', $found[$field]) . ']');
+    }
+    // Jeder im Code gefundene Fehlercode (inkl. 405/429) muss in der
+    // Zeile stehen; die Zeile darf zusaetzlich Codes aus geteilten
+    // Libs/Exception-Mapping nennen.
+    foreach ($found['errors'] as $code) {
+        pmAssert(in_array($code, $row['errors'], true),
+            "$name Fehlercode $code im Code, fehlt in Matrix-Zeile");
+    }
+    pmAssert($row['boundary'] !== '', "$name Objektgrenze fehlt");
+    foreach ($row['errors'] as $code) {
+        pmAssert(in_array($code, [400, 401, 403, 404, 405, 409, 422, 429, 500], true),
+            "$name unbekannter Fehlercode $code");
+    }
+    $helperPerms = array_merge([], ...array_values($row['roleHelpers'] ?: [[]]));
+    if ($row['permissions'] !== [] || $helperPerms !== []) {
+        pmAssert(in_array(403, $row['errors'], true) || in_array(404, $row['errors'], true),
+            "$name ohne Negativ-Fehlercode 403/404");
+    }
+    // Negativtest: echte Assertion in einer anderen Testdatei,
+    // keine Selbstreferenz auf diese Datei.
+    [$testFile, $needle] = $row['negativeTest'];
+    pmAssert($testFile !== 'tests/permission-matrix.php',
+        "$name Negativtest darf keine Selbstreferenz sein");
+    $path = __DIR__ . '/../' . $testFile;
+    pmAssert(is_file($path), "$name Negativtest-Datei fehlt: $testFile");
+    // Assertion kann mehrzeilig sein: Needle in der Assertion-Zeile
+    // oder in den folgenden Zeilen desselben Aufrufs.
+    $onAssertionLine = false;
+    $lines = file($path);
+    foreach ($lines as $i => $line) {
+        if (!preg_match('/assert|Assert|expect|Expect|check\(|medThrows|membersError|fwrite/', $line)) {
+            continue;
+        }
+        for ($j = $i; $j < min($i + 6, count($lines)); $j++) {
+            if (str_contains($lines[$j], $needle)) { $onAssertionLine = true; break 2; }
+        }
+    }
+    pmAssert($onAssertionLine,
+        "$name Negativtest-Referenz '$needle' ist keine Assertion in $testFile");
+    // Doku-Tabelle enthaelt jeden Endpoint mit seinen Permissions.
+    $docLine = '';
+    foreach (explode("\n", $docs) as $line) {
+        if (str_contains($line, "`$name`")) { $docLine = $line; break; }
+    }
+    pmAssert($docLine !== '', "$name fehlt in docs/funktionen.md");
+    foreach ($row['permissions'] as $perm) {
+        pmAssert(str_contains($docLine, $perm), "$name Doku-Zeile ohne Permission $perm");
+    }
+}
+
+// --- Permissions: globale Abdeckung aller Matrix-Permissions ---
+// Abgedeckt ist eine Permission durch ein Code-Literal in einer Zeile
+// oder durch eine ausdruecklich als Rollen-Helper gekennzeichnete
+// Zuordnung (keine behauptete Permission-Pruefung).
+$inventoried = [];
+foreach ($inventory as $row) {
+    foreach ($row['permissions'] as $perm) {
+        pmAssert(isset($matrixPermissions[$perm]), "Matrix-Permission $perm existiert nicht ({$row['endpoint']})");
+        $inventoried[$perm] = true;
+    }
+    foreach ($row['roleHelpers'] as $helper => $perms) {
+        pmAssert($helper !== '', "Rollen-Helper ohne Bezeichnung ({$row['endpoint']})");
+        foreach ($perms as $perm) {
+            pmAssert(isset($matrixPermissions[$perm]),
+                "Rollen-Helper-Permission $perm existiert nicht ({$row['endpoint']}: $helper)");
+            $inventoried[$perm] = true;
+        }
+    }
+}
+$missing = array_diff(array_keys($matrixPermissions), array_keys($inventoried));
+pmAssert($missing === [], 'Permissions ohne Matrix-Zeile: ' . implode(',', $missing));
+// Rollen je Permission kommen aus der Matrix (Admin via '*'), Labor-Grenzen:
+foreach (array_keys($matrixPermissions) as $perm) {
+    pmAssert(hogcare_role_can('admin', $perm), "admin muss $perm koennen (eigener Tenant)");
+}
+pmAssert(!hogcare_role_can('labor', 'finder.view'), 'labor nie finder.view');
+pmAssert(!hogcare_role_can('labor', 'medication.order'), 'labor kein medication.order');
+pmAssert(!hogcare_role_can('labor', 'care.document'), 'labor kein care.document');
+pmAssert(!hogcare_role_can('labor', 'cases.view_all'), 'labor keine klinischen Listen/Faelle');
+// Fail-closed: leere/unbekannte Rolle, Legacy role_key, Cross-Tenant-Admin.
+pmAssert(hogcare_permissions_for_roles([]) === [], 'fail-closed leere Rolle');
+pmAssert(hogcare_permissions_for_roles(['gibtsnicht']) === [], 'fail-closed unbekannte Rolle');
+if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+    $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY)');
+    $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)');
+    $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)');
+    $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+    $db->exec('INSERT INTO tenants VALUES (1),(2)');
+    $db->exec('INSERT INTO users VALUES (1,1),(2,1)');
+    // Admin nur im eigenen Tenant; Legacy role_key='admin' ohne Rollen: nichts.
+    $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1,NULL,NULL),(2,1,2,'admin',1,NULL,NULL)");
+    $db->exec("INSERT INTO membership_roles VALUES (1,'admin')");
+    pmAssert(hogcare_can($db, 1, 1, 'export.run'), 'admin eigener Tenant');
+    pmAssert(!hogcare_can($db, 1, 2, 'export.run'), 'admin Cross-Tenant 404-Grenze');
+    pmAssert(!hogcare_can($db, 1, 2, 'dashboard.view'), 'admin Cross-Tenant kein Dashboard');
+    pmAssert(!hogcare_can($db, 2, 1, 'export.run'), 'legacy role_key keine Rechte');
+    pmAssert(!hogcare_can($db, 2, 1, 'dashboard.view'), 'legacy role_key kein Dashboard');
+}
+echo 'permission matrix tests ok (' . count($inventory) . ' endpoints, '
+    . count($matrixPermissions) . " permissions)\n";
