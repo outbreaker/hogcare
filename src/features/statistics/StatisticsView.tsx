@@ -82,7 +82,13 @@ export function formatCount(value: number | null | undefined): string {
 
 export function formatDays(value: number | null | undefined): string {
   return value === null || value === undefined
-    ? 'keine Daten' : `${decimalFormat.format(value)} Tage`;
+    ? 'keine Daten'
+    : `${decimalFormat.format(value)} ${value === 1 ? 'Tag' : 'Tage'}`;
+}
+
+/** Deutscher Singular nur bei genau 1, sonst Plural (auch bei 0). */
+export function pluralize(count: number, singular: string, plural: string): string {
+  return count === 1 ? singular : plural;
 }
 
 /** Quote 0..1 als Prozent; null (Nenner 0) ist unbekannt, nie 0 %. */
@@ -166,10 +172,21 @@ export function emptyStatisticsNote(data: StatisticsData): string {
       + 'keinem Zeitraum zugeordnet und stehen unten bei „Medikamente“.';
 }
 
-/** Client-Validierung des Zeitraums; leerer String = gültig. */
+/** Client-Validierung des Zeitraums; leerer String = gültig.
+ *  Spiegelt die API (statistics-lib.php): höchstens fünf Kalenderjahre,
+ *  also Ende spätestens Beginn + 5 Jahre − 1 Tag. Zu lange Zeiträume sind
+ *  damit Formularfehler (Validierungs-Banner), kein Ladefehler mit Retry. */
 export function validateStatisticsRange(from: string, to: string): string {
   if (!from || !to) return 'Bitte Beginn und Ende des Zeitraums angeben.';
   if (from > to) return 'Der Beginn darf nicht nach dem Ende liegen.';
+  const [year, month, day] = from.split('-').map(Number);
+  // UTC-Rechnung ohne Zeitzonen-Verschiebung; Überlauf wie in PHP
+  // (29.02. + 5 Jahre = 01.03.), danach −1 Tag wie in der API.
+  const maxTo = new Date(Date.UTC(year + 5, month - 1, day));
+  maxTo.setUTCDate(maxTo.getUTCDate() - 1);
+  if (to > maxTo.toISOString().slice(0, 10)) {
+    return 'Der Zeitraum ist zu lang (höchstens 5 Jahre).';
+  }
   return '';
 }
 
@@ -355,12 +372,12 @@ export function StatisticsView({ tenantId, stations }: {
         <section className="card">
           <h3>Aufnahmen</h3>
           <p className="big">{formatCount(data.admissions.total)}</p>
-          <p>Aufnahme im Zeitraum</p>
+          <p>{pluralize(data.admissions.total, 'Aufnahme', 'Aufnahmen')} im Zeitraum</p>
         </section>
         <section className="card">
           <h3>Abschlüsse</h3>
           <p className="big">{formatCount(data.closures.total)}</p>
-          <p>Abschluss im Zeitraum</p>
+          <p>{pluralize(data.closures.total, 'Abschluss', 'Abschlüsse')} im Zeitraum</p>
         </section>
         <section className="card">
           <h3>Auswilderungsquote</h3>
@@ -377,7 +394,7 @@ export function StatisticsView({ tenantId, stations }: {
           <p>{data.lengthOfStayDays.calculable === 0
             ? 'unbekannt: keine berechenbaren abgeschlossenen Fälle'
             : `aus ${formatCount(data.lengthOfStayDays.calculable)} `
-              + 'abgeschlossenen Fällen'}</p>
+              + `abgeschlossenen ${pluralize(data.lengthOfStayDays.calculable, 'Fall', 'Fällen')}`}</p>
         </section>
         <section className="card">
           <h3>Kosten</h3>
@@ -439,7 +456,8 @@ export function StatisticsView({ tenantId, stations }: {
           : `Fälle mit Diagnose: ${formatCount(data.diagnoses.casesWithDiagnosis)}`}</p>
         {data.diagnoses.byDiagnosis.length > 0 && <ul className="statistics-bars">
           {data.diagnoses.byDiagnosis.map(row => <BarRow key={row.label}
-            label={`${row.label} (${formatCount(row.entryCount)} Einträge)`}
+            label={`${row.label} (${formatCount(row.entryCount)} `
+              + `${pluralize(row.entryCount, 'Eintrag', 'Einträge')})`}
             count={row.caseCount} max={diagnosisMax} />)}
         </ul>}
         {(data.diagnoses.freeTextOnlyEntries > 0 || data.diagnoses.unknownEntries > 0) &&

@@ -9,7 +9,7 @@ try {
   const {
     formatCount, formatDays, formatPercent, monthLabel, formatPeriodDate,
     presetRange, statisticsUrl, isEmptyStatistics, closureLabel,
-    validateStatisticsRange, emptyStatisticsNote,
+    validateStatisticsRange, emptyStatisticsNote, pluralize,
   } = await server.ssrLoadModule('/src/features/statistics/StatisticsView.tsx');
 
   // Gezählte 0 bleibt 0, fehlende Datenbasis bleibt „keine Daten“.
@@ -18,11 +18,20 @@ try {
   assert.equal(formatCount(null), 'keine Daten');
   assert.equal(formatCount(undefined), 'keine Daten');
   assert.equal(formatDays(0), '0 Tage');
+  assert.equal(formatDays(1), '1 Tag');
   assert.equal(formatDays(12.5), '12,5 Tage');
   assert.equal(formatDays(null), 'keine Daten');
   assert.equal(formatPercent(0).replace(/\u00a0/g, ' '), '0 %');
   assert.equal(formatPercent(0.625).replace(/\u00a0/g, ' '), '62,5 %');
   assert.equal(formatPercent(null), 'keine Daten');
+
+  // Singular nur bei genau 1, Plural bei 0 und >1.
+  assert.equal(pluralize(1, 'Aufnahme', 'Aufnahmen'), 'Aufnahme');
+  assert.equal(pluralize(21, 'Aufnahme', 'Aufnahmen'), 'Aufnahmen');
+  assert.equal(pluralize(0, 'Abschluss', 'Abschlüsse'), 'Abschlüsse');
+  assert.equal(pluralize(6, 'Abschluss', 'Abschlüsse'), 'Abschlüsse');
+  assert.equal(pluralize(1, 'Eintrag', 'Einträge'), 'Eintrag');
+  assert.equal(pluralize(2, 'Eintrag', 'Einträge'), 'Einträge');
 
   assert.equal(monthLabel('2026-01'), 'Januar 2026');
   assert.equal(monthLabel('kaputt'), 'kaputt');
@@ -54,6 +63,19 @@ try {
     'Der Beginn darf nicht nach dem Ende liegen.');
   assert.equal(validateStatisticsRange('2026-01-01', '2026-01-01'), '');
   assert.equal(validateStatisticsRange('2026-01-01', '2026-12-27'), '');
+  // 5-Jahres-Maximum wie die API: [Beginn, Beginn + 5 Jahre), Ende also
+  // spätestens Beginn + 5 Jahre − 1 Tag; darüber Formularfehler statt 422.
+  assert.equal(validateStatisticsRange('2021-01-01', '2025-12-31'), '');
+  assert.equal(validateStatisticsRange('2021-01-01', '2026-01-01'),
+    'Der Zeitraum ist zu lang (höchstens 5 Jahre).');
+  assert.equal(validateStatisticsRange('2021-06-15', '2026-06-14'), '');
+  assert.equal(validateStatisticsRange('2021-06-15', '2026-06-15'),
+    'Der Zeitraum ist zu lang (höchstens 5 Jahre).');
+  // Schaltjahr: 29.02.2024 + 5 Jahre läuft wie in PHP auf 01.03.2029 über,
+  // spätestes Ende daher 28.02.2029.
+  assert.equal(validateStatisticsRange('2024-02-29', '2029-02-28'), '');
+  assert.equal(validateStatisticsRange('2024-02-29', '2029-03-01'),
+    'Der Zeitraum ist zu lang (höchstens 5 Jahre).');
 
   const empty = {
     admissions: { total: 0 }, closures: { total: 0 },
@@ -110,6 +132,14 @@ try {
   assert.match(view, /Alle Stationen/);
   assert.match(view, /Laufendes Jahr/);
   assert.match(view, /Auswilderungsquote/);
+  // Karten-Beschriftungen und Diagnose-Einträge mit Singular/Plural,
+  // keine fest verdrahteten Singular-/Pluralformen mehr.
+  assert.match(view, /pluralize\(data\.admissions\.total, 'Aufnahme', 'Aufnahmen'\)/);
+  assert.match(view, /pluralize\(data\.closures\.total, 'Abschluss', 'Abschlüsse'\)/);
+  assert.match(view, /pluralize\(row\.entryCount, 'Eintrag', 'Einträge'\)/);
+  assert.doesNotMatch(view, /<p>Aufnahme im Zeitraum<\/p>/);
+  assert.doesNotMatch(view, /<p>Abschluss im Zeitraum<\/p>/);
+  assert.doesNotMatch(view, /\} Einträge\)/);
   assert.match(view, /Verweildauer \(Median\)/);
   assert.match(view, /Kosten/);
   // Kosten-Wert null darf nicht als 0 gerendert werden.
@@ -128,6 +158,11 @@ try {
     new URL('../src/features/statistics/statistics.css', import.meta.url), 'utf8');
   assert.match(css, /@media\(max-width:640px\)[\s\S]*\.statistics-filter-fields\{grid-template-columns:1fr\}/);
   assert.match(css, /@media\(max-width:640px\)[\s\S]*\.cards\.statistics-cards\{grid-template-columns:1fr\}/);
+  // Kartenüberschriften („Auswilderungsquote“) nicht mitten im Wort
+  // umbrechen: globales overflow-wrap:anywhere überschreiben,
+  // nur deutsche Silbentrennung zulassen.
+  assert.match(css,
+    /\.statistics-cards \.card h3\{overflow-wrap:normal;word-break:normal;hyphens:auto\}/);
   console.log('statistics ui tests ok');
 } finally {
   await server.close();

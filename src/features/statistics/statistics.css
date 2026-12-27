@@ -14,6 +14,10 @@
 .statistics-state button{min-height:44px}
 .statistics-scope{margin:0;font-weight:700;color:var(--green)}
 .cards.statistics-cards{margin-top:0}
+/* Kartenüberschriften nicht mitten im Wort umbrechen (globales
+   .content{overflow-wrap:anywhere} überschreiben); lange deutsche
+   Komposita wie „Auswilderungsquote“ nur an Silbengrenzen trennen. */
+.statistics-cards .card h3{overflow-wrap:normal;word-break:normal;hyphens:auto}
 .statistics-cards .card p{margin:.2em 0}
 .statistics-section{margin:0;display:grid;gap:14px}
 .statistics-section h3,.statistics-section h4,.statistics-section p{margin:0}
