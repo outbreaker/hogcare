@@ -144,7 +144,7 @@ function hogcare_statistics(PDO $db, array $actor, array $period, ?int $stationI
     // Diagnosen: wirksame Eintraege (Kettenkopf, kein Void) mit
     // occurred_at im Zeitraum, gruppiert nur ueber Katalog-Label.
     $stmt = $db->prepare(
-        "SELECT e.case_id, e.list_label_snapshot, e.free_text
+        "SELECT e.case_id, e.occurred_at, e.list_label_snapshot, e.free_text
          FROM case_clinical_entries e JOIN cases c ON c.tenant_id = e.tenant_id AND c.id = e.case_id
          WHERE e.tenant_id = ? AND e.entry_type = 'diagnosis' AND e.entry_kind <> 'void'
            AND e.occurred_at >= ? AND e.occurred_at < ?
@@ -154,6 +154,7 @@ function hogcare_statistics(PDO $db, array $actor, array $period, ?int $stationI
     );
     $stmt->execute(array_merge([$tenantId, $period['start'], $period['end']], $stationParam));
     $diagnoses = []; $diagnosisCases = []; $freeTextOnly = 0; $unknownDiagnosis = 0;
+    $diagnosesByMonth = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $label = trim((string)($row['list_label_snapshot'] ?? ''));
         if ($label === '') {
@@ -165,6 +166,13 @@ function hogcare_statistics(PDO $db, array $actor, array $period, ?int $stationI
         $diagnoses[$label]['entryCount']++;
         $diagnoses[$label]['cases'][(int)$row['case_id']] = true;
         $diagnosisCases[(int)$row['case_id']] = true;
+        // Haeufigkeit ueber Zeit: unterschiedliche Faelle je Monat und
+        // Diagnose (occurred_at, Europe/Berlin-Wandzeit). Derselbe Fall
+        // zaehlt je Monat/Diagnose nur einmal, kann aber in mehreren
+        // Monaten/Diagnosen vorkommen. Monate ohne Katalog-Diagnose
+        // fehlen (keine erfundene 0).
+        $month = substr((string)$row['occurred_at'], 0, 7);
+        $diagnosesByMonth[$month][$label][(int)$row['case_id']] = true;
     }
     $byDiagnosis = [];
     foreach ($diagnoses as $entry) {
@@ -172,6 +180,16 @@ function hogcare_statistics(PDO $db, array $actor, array $period, ?int $stationI
             'entryCount' => $entry['entryCount']];
     }
     usort($byDiagnosis, static fn($a, $b) => $b['caseCount'] <=> $a['caseCount'] ?: strcmp($a['label'], $b['label']));
+    ksort($diagnosesByMonth);
+    $diagnosisMonths = [];
+    foreach ($diagnosesByMonth as $month => $labels) {
+        $rows = [];
+        foreach ($labels as $label => $cases) {
+            $rows[] = ['label' => $label, 'caseCount' => count($cases)];
+        }
+        usort($rows, static fn($a, $b) => $b['caseCount'] <=> $a['caseCount'] ?: strcmp($a['label'], $b['label']));
+        $diagnosisMonths[] = ['month' => $month, 'byDiagnosis' => $rows];
+    }
 
     // Medikamente: wirksame Gabe-Ereignisse (Korrekturkette angewendet,
     // Void ausgenommen), administeredAt im Zeitraum (Europe/Berlin).
@@ -273,6 +291,12 @@ function hogcare_statistics(PDO $db, array $actor, array $period, ?int $stationI
             'status' => 'available',
             'casesWithDiagnosis' => count($diagnosisCases),
             'byDiagnosis' => $byDiagnosis,
+            'byMonthCounting' => 'distinct_cases_per_month_and_diagnosis',
+            'byMonthNote' => 'Unterschiedliche Fälle je Monat und Diagnose '
+                . '(wirksame Diagnose, occurred_at Europe/Berlin); derselbe Fall '
+                . 'zählt je Monat und Diagnose nur einmal und kann in mehreren '
+                . 'Monaten/Diagnosen vorkommen. Monate ohne Katalog-Diagnose fehlen.',
+            'byMonth' => $diagnosisMonths,
             'freeTextOnlyEntries' => $freeTextOnly,
             'unknownEntries' => $unknownDiagnosis,
         ],

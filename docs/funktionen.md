@@ -379,7 +379,9 @@ beschrieben, dann umgesetzt.
   Aggregate je Verein/Station/Zeitraum (Europe/Berlin, beide Daten
   inklusiv): Aufnahmen je Monat/Station, Abschlüsse/Auswilderungsquote,
   Verweildauer abgeschlossener Fälle, wirksame Diagnosen (nur
-  Katalog-Label, kein Freitext) und wirksame Medikations-Gaben.
+  Katalog-Label, kein Freitext), Diagnosen-Häufigkeit je Monat
+  (unterschiedliche Fälle je Monat/Diagnose, Monate ohne
+  Katalog-Diagnose fehlen statt 0) und wirksame Medikations-Gaben.
   Nur Stationsleitung/Stationspersonal (Admin über `*`), Labor und
   Päppler erhalten 403, fremde Vereine/Stationen 404, keine
   Finder-Personendaten. Kosten werden noch nicht erfasst und als
