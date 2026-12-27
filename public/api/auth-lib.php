@@ -109,6 +109,35 @@ function hogcare_save_mobile_nav_order(PDO $db, int $userId, int $tenantId, ?arr
         throw $e;
     }
 }
+
+/** Vorhandene Branding-Werte (#37) je Verein (#15): ohne Zeile in
+ * tenant_branding null, damit die statische branding.json wirksam
+ * bleibt und nicht von Demo-Werten ueberschrieben wird. Tabelle kann
+ * in Alt-/Test-Schemata fehlen: dann ebenfalls null statt Fehler,
+ * damit me.php nie am Branding scheitert. */
+function hogcare_tenant_branding(PDO $db, int $tenantId, string $tenantName): ?array {
+    try {
+        $stmt = $db->prepare('SELECT product_name, title, tagline, logo, color_primary,
+            color_dark, color_accent, color_border, color_background
+            FROM tenant_branding WHERE tenant_id = ?');
+        $stmt->execute([$tenantId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    } catch (PDOException) {
+        return null;
+    }
+    if (!$row) { return null; }
+    return [
+        'clubName' => $tenantName,
+        'productName' => (string)$row['product_name'],
+        'title' => (string)$row['title'],
+        'tagline' => (string)$row['tagline'],
+        'logo' => (string)$row['logo'],
+        'colors' => ['primary' => (string)$row['color_primary'],
+            'dark' => (string)$row['color_dark'], 'accent' => (string)$row['color_accent'],
+            'border' => (string)$row['color_border'],
+            'background' => (string)$row['color_background']],
+    ];
+}
 function hogcare_user_payload(PDO $db, array $user): array {
     $stmt = $db->prepare(
         'SELECT t.id, t.slug, t.name, m.id AS membership_id, m.mobile_nav_order
@@ -163,6 +192,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
             ], $teams->fetchAll()),
             'inviteTeams' => $inviteTeams,
             'mobileNavOrder' => hogcare_mobile_nav_order_decode($row['mobile_nav_order'] ?? null),
+            'branding' => hogcare_tenant_branding($db, $tenantId, (string)$row['name']),
         ];
     }
     return [
