@@ -57,6 +57,30 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('de-DE');
 }
 
+// Druckmodus am body, damit Fallakte und Boxenetikett nicht
+// gegenseitig ihre Druckansicht verdrängen (beide window.print).
+// Ohne Modus (Strg+P in der Akte) gilt die Fallakte.
+export function printWithMode(mode: 'cases-printing-file' | 'cases-printing-labels') {
+  document.body.classList.remove('cases-printing-file', 'cases-printing-labels');
+  document.body.classList.add(mode);
+  const media = window.matchMedia('print');
+  const cleanup = () => {
+    document.body.classList.remove(mode);
+    media.removeEventListener('change', onMediaChange);
+  };
+  const onMediaChange = (event: MediaQueryListEvent) => {
+    if (!event.matches) cleanup();
+  };
+  window.addEventListener('afterprint', cleanup, { once: true });
+  media.addEventListener('change', onMediaChange);
+  window.print();
+}
+
+export function formatPrintDate(date = new Date()) {
+  return date.toLocaleDateString('de-DE',
+    { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
 export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onCloseCase, renderHistory }: {
   tenant: Tenant; roles: string[]; csrfToken: string;
@@ -331,7 +355,15 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
       <button type="button" className="ghost" onClick={onCloseCase}>
         ← {caseReturnLabel(returnTo)}</button>
       <h2 ref={detailHeadingRef} tabIndex={-1}>Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
+      {detail && <button type="button" className="ghost cases-print-button"
+        onClick={() => printWithMode('cases-printing-file')}>
+        Fallakte drucken</button>}
     </div>
+    {detail && <header className="cases-print-header" aria-hidden="true">
+      <strong>Fallakte {detail.caseNumber}</strong>
+      <span>{detail.stationName ? `Station: ${detail.stationName} · ` : ''}
+        Druckdatum: {formatPrintDate()}</span>
+    </header>}
     <section className="cases-label-section" aria-live="polite">
       {detailError ? <>
         <p className="error" role="alert">{detailError}</p>
@@ -375,6 +407,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           status={detail.status} isAssignedToMe={detail.isAssignedToMe}
           assignment={detail.assignment} />
         {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen')}
+        <div className="cases-label-block">
         <h3>Boxenetikett</h3>
         <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Hinweise
           werden nicht gespeichert.</p>
@@ -405,8 +438,10 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
                 : <span className="cases-label-qr-placeholder" role="status">QR-Code wird erstellt …</span>}
             </article>)}
         </div>
-        <button type="button" onClick={() => window.print()} disabled={!qrImage}>
+        <button type="button" onClick={() => printWithMode('cases-printing-labels')}
+          disabled={!qrImage}>
           Etiketten drucken</button>
+        </div>
       </>}
     </section>
     <div className="cases-detail-head">
