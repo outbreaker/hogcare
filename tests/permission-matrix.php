@@ -7,9 +7,11 @@ declare(strict_types=1);
  * Permission-Literalen, Rollen-Helper-Zuordnungen (ausdruecklich
  * keine Permission-Pruefung), Objektgrenze, Fehlercodes und
  * Negativtest-Referenz. Der Test scannt public/api/*.php und
- * schlaegt fehl, wenn ein neuer Endpoint, eine neue Aktion/Methode,
- * eine neue Permission-Nutzung in einem bestehenden Endpoint oder
- * ein neuer Fehlercode ohne Matrix-Zeile auftaucht, eine
+ * schlaegt fehl, wenn ein neuer Endpoint, eine neue Aktion (nur
+ * Request-Dispatcher, keine Lib-internen Aliase) oder Methode,
+ * eine Permission-Nutzung ohne Eintrag in der zentralen Matrix
+ * oder ohne Inventar-Zeile, ein neuer Fehlercode ohne Matrix-Zeile
+ * oder eine von der Doku-Tabelle abweichende Zeile auftaucht, eine
  * Matrix-Permission nicht abgedeckt ist oder die
  * Negativtest-Referenz keine echte Assertion ist.
  * Keine Rechte-/Verhaltensänderung.
@@ -44,7 +46,7 @@ $inventory = [
     ['endpoint' => 'stations.php', 'methods' => ['GET', 'PATCH', 'POST'], 'actions' => [], 'permissions' => ['stations.admin', 'stations.view'], 'roleHelpers' => ['kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin)' => ['stations.manage']], 'boundary' => 'tenant', 'errors' => [400, 401, 403, 404, 405, 409, 422], 'negativeTest' => ['tests/stations.php', 'cross-tenant update 404']],
     ['endpoint' => 'statistics.php', 'methods' => ['GET'], 'actions' => [], 'permissions' => ['statistics.view'], 'roleHelpers' => [], 'boundary' => 'tenant', 'errors' => [401, 403, 404, 405, 422, 500], 'negativeTest' => ['tests/statistics.php', 'labor 403']],
     ['endpoint' => 'tasks.php', 'methods' => ['GET'], 'actions' => [], 'permissions' => ['cases.view_all', 'cases.view_assigned'], 'roleHelpers' => ['kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion)' => ['tasks.assign']], 'boundary' => 'tenant+case-assignment', 'errors' => [401, 403, 404, 405, 422, 500], 'negativeTest' => ['tests/tasks.php', 'DTO enthält keine Finder-Daten']],
-    ['endpoint' => 'teams.php', 'methods' => ['GET', 'POST'], 'actions' => ['add', 'addMember', 'create', 'remove', 'removeMember', 'rename', 'setActive', 'setMemberRole', 'setRole'], 'permissions' => ['cases.view_all', 'teams.manage', 'teams.view'], 'roleHelpers' => ['eigene Teammitgliedschaft (own-Join in hogcare_teams_list)' => ['teams.view_own']], 'boundary' => 'tenant+team', 'errors' => [400, 401, 403, 404, 405, 409, 422], 'negativeTest' => ['tests/teams.php', 'Paeppler darf kein Team anlegen']],
+    ['endpoint' => 'teams.php', 'methods' => ['GET', 'POST'], 'actions' => ['addMember', 'create', 'removeMember', 'rename', 'setActive', 'setMemberRole'], 'permissions' => ['cases.view_all', 'teams.manage', 'teams.view'], 'roleHelpers' => ['eigene Teammitgliedschaft (own-Join in hogcare_teams_list)' => ['teams.view_own']], 'boundary' => 'tenant+team', 'errors' => [400, 401, 403, 404, 405, 409, 422], 'negativeTest' => ['tests/teams.php', 'Paeppler darf kein Team anlegen']],
 ];
 
 // --- Scan: Endpoints, Methoden, Aktionen, Permissions, Fehlercodes ---
@@ -60,13 +62,19 @@ foreach (glob($apiDir . '/*.php') as $file) {
     $src = (string)file_get_contents($file);
     // Aktionen/Permissions/Fehler koennen in der gleichnamigen Lib stehen.
     $lib = $apiDir . '/' . substr($name, 0, -4) . '-lib.php';
-    $scan = $src . (is_file($lib) ? (string)file_get_contents($lib) : '');
+    $libSrc = is_file($lib) ? (string)file_get_contents($lib) : '';
+    $scan = $src . $libSrc;
     preg_match_all("/'(GET|POST|PUT|PATCH|DELETE)'/", $src, $m);
     $methods = array_values(array_unique($m[1])); sort($methods);
+    // Aktionen nur aus dem Request-Dispatcher: Endpoint-Datei plus
+    // negierte Allowlist-Validierung in der Lib (medication/members,
+    // wo die Lib die Request-Aktion validiert). Lib-interne Aliase
+    // (z. B. teams add/remove/setRole hinter addMember/removeMember/
+    // setMemberRole) sind keine API-Aktionen und zaehlen nicht.
     $actions = [];
-    preg_match_all("/\\\$action === '([A-Za-z0-9_-]+)'/", $scan, $m);
+    preg_match_all("/\\\$action === '([A-Za-z0-9_-]+)'/", $src, $m);
     $actions = array_merge($actions, $m[1]);
-    preg_match_all("/action'\] \?\? null\) === '([A-Za-z0-9_-]+)'/", $scan, $m);
+    preg_match_all("/action'\] \?\? null\) === '([A-Za-z0-9_-]+)'/", $src, $m);
     $actions = array_merge($actions, $m[1]);
     if (preg_match_all('/match \(\$action\) \{(.*?)\n    \};/s', $src, $blocks)) {
         foreach ($blocks[1] as $block) {
@@ -80,27 +88,52 @@ foreach (glob($apiDir . '/*.php') as $file) {
             $actions = array_merge($actions, $m[1]);
         }
     }
-    preg_match_all('/in_array\(\$action, \[(.*?)\]/s', $scan, $lists);
+    preg_match_all('/in_array\(\$action, \[(.*?)\]/s', $src, $lists);
+    foreach ($lists[1] as $list) {
+        preg_match_all("/'([A-Za-z0-9_-]+)'/", $list, $m);
+        $actions = array_merge($actions, $m[1]);
+    }
+    // Lib-Dispatcher: nur die negierte Allowlist der Request-Aktion
+    // (!in_array($action, [...], true) mit Fehlerpfad), keine
+    // internen $action-Vergleiche oder Teil-Listen der Lib.
+    preg_match_all('/!in_array\(\$action, \[(.*?)\], true\)/s', $libSrc, $lists);
     foreach ($lists[1] as $list) {
         preg_match_all("/'([A-Za-z0-9_-]+)'/", $list, $m);
         $actions = array_merge($actions, $m[1]);
     }
     // Default-Aktion: POST ohne action ist ein eigener Pfad statt
     // 'Ungueltige Aktion' (invitation-accept: Beitritt ohne action).
-    if (str_contains($scan, "['action'] ?? null) ===")
-        && !str_contains($scan, 'Ungültige Aktion')) {
+    $hasActionPreview = str_contains($src, "['action'] ?? null) ===");
+    $rejectsInvalidAction = str_contains($src, 'Ungültige Aktion');
+    if ($hasActionPreview && !$rejectsInvalidAction) {
         $actions[] = '(default)';
     }
     $actions = array_values(array_unique($actions)); sort($actions);
-    // Permission-Literale je Endpoint+Lib: neue Nutzung in einem
-    // bestehenden Endpoint muss in dessen Zeile auftauchen.
+    // Permission-Literale aus dem Code sammeln (nicht aus der Matrix
+    // ableiten): Literale in Permission-Pruefkontexten ( *_can(...),
+    // $has(...), in_array(..., $permissions), *_write_actor(...),
+    // $requiredPermission-Zuweisung). Eine neue Permission im Code,
+    // die noch nicht in der zentralen Matrix steht, faellt hier auf;
+    // eine neue Nutzung in einem bestehenden Endpoint muss in dessen
+    // Inventar-Zeile auftauchen (Abgleich unten).
     $permissions = [];
-    foreach (array_keys($matrixPermissions) as $perm) {
-        if (str_contains($scan, "'$perm'") || str_contains($scan, "\"$perm\"")) {
-            $permissions[] = $perm;
-        }
+    $permPatterns = [
+        '/\b\w*_can\([^;]*?[\'"]([a-z]+\.[a-z_]+)[\'"]/s',
+        '/\$has\([\'"]([a-z]+\.[a-z_]+)[\'"]\)/',
+        '/in_array\([\'"]([a-z]+\.[a-z_]+)[\'"],\s*\$permissions/',
+        '/\b\w*_write_actor\([^;]*?[\'"]([a-z]+\.[a-z_]+)[\'"]/s',
+        '/\$requiredPermission\s*=[^;]*?[\'"]([a-z]+\.[a-z_]+)[\'"]/s',
+        '/\$requiredPermission\s*=[^;]*?:\s*[\'"]([a-z]+\.[a-z_]+)[\'"]/s',
+    ];
+    foreach ($permPatterns as $pattern) {
+        preg_match_all($pattern, $scan, $m);
+        $permissions = array_merge($permissions, $m[1]);
     }
-    sort($permissions);
+    $permissions = array_values(array_unique($permissions)); sort($permissions);
+    foreach ($permissions as $perm) {
+        pmAssert(isset($matrixPermissions[$perm]),
+            "$name Permission $perm im Code, fehlt in zentraler Matrix (permissions-lib.php)");
+    }
     // Fehlercode-Literale: hogcare_respond(..., NNN), Exception('...', NNN)
     // sowie geteilte Helper (require_method 405, require_json 400,
     // require_auth 401, require_csrf 403).
@@ -109,7 +142,8 @@ foreach (glob($apiDir . '/*.php') as $file) {
     $errors = array_merge($errors, array_map('intval', $m[1]));
     preg_match_all("/Exception\('[^']*',\s*([45]\d\d)\)/", $scan, $m);
     $errors = array_merge($errors, array_map('intval', $m[1]));
-    foreach (['hogcare_require_method' => 405, 'hogcare_require_json_request' => 400,
+    foreach (['hogcare_require_method_any' => 405, 'hogcare_require_method' => 405,
+              'hogcare_require_json_request' => 400,
               'hogcare_require_auth' => 401, 'hogcare_require_csrf' => 403] as $helper => $code) {
         if (str_contains($scan, $helper . '(')) { $errors[] = $code; }
     }
@@ -118,6 +152,23 @@ foreach (glob($apiDir . '/*.php') as $file) {
         'permissions' => $permissions, 'errors' => $errors];
 }
 ksort($endpoints);
+
+// Auch geteilte Libs (auth-lib, bootstrap, fremde *-lib) duerfen keine
+// Permission pruefen, die nicht in der zentralen Matrix steht.
+foreach (glob($apiDir . '/*.php') as $file) {
+    if (basename($file) === 'permissions-lib.php') { continue; }
+    $code = (string)file_get_contents($file);
+    foreach (['/\b\w*_can\([^;]*?[\'"]([a-z]+\.[a-z_]+)[\'"]/s',
+              '/\$has\([\'"]([a-z]+\.[a-z_]+)[\'"]\)/',
+              '/in_array\([\'"]([a-z]+\.[a-z_]+)[\'"],\s*\$permissions/',
+              '/\b\w*_write_actor\([^;]*?[\'"]([a-z]+\.[a-z_]+)[\'"]/s'] as $pattern) {
+        preg_match_all($pattern, $code, $m);
+        foreach (array_unique($m[1]) as $perm) {
+            pmAssert(isset($matrixPermissions[$perm]),
+                basename($file) . " Permission $perm im Code, fehlt in zentraler Matrix");
+        }
+    }
+}
 
 // --- Abgleich Inventar <-> Code ---
 $byEndpoint = [];
@@ -175,15 +226,26 @@ foreach ($endpoints as $name => $found) {
     }
     pmAssert($onAssertionLine,
         "$name Negativtest-Referenz '$needle' ist keine Assertion in $testFile");
-    // Doku-Tabelle enthaelt jeden Endpoint mit seinen Permissions.
+    // Doku-Drift: die komplette Tabellenzeile (alle Spalten:
+    // Methoden, Aktionen, Permissions, Rollen-Helper, Objektgrenze,
+    // Fehlercodes, Negativtest) muss exakt dem Inventar entsprechen.
     $docLine = '';
     foreach (explode("\n", $docs) as $line) {
-        if (str_contains($line, "`$name`")) { $docLine = $line; break; }
+        if (str_contains($line, "`$name`")) { $docLine = trim($line); break; }
     }
     pmAssert($docLine !== '', "$name fehlt in docs/funktionen.md");
-    foreach ($row['permissions'] as $perm) {
-        pmAssert(str_contains($docLine, $perm), "$name Doku-Zeile ohne Permission $perm");
+    $cell = static fn(array $values): string => $values === [] ? '–' : implode(', ', $values);
+    $helpers = [];
+    foreach ($row['roleHelpers'] as $helper => $perms) {
+        $helpers[] = $perms === [] ? $helper : $helper . ' → ' . implode(', ', $perms);
     }
+    $expectedDocLine = '| `' . $name . '` | ' . $cell($row['methods'])
+        . ' | ' . $cell($row['actions']) . ' | ' . $cell($row['permissions'])
+        . ' | ' . ($helpers === [] ? '–' : implode('; ', $helpers))
+        . ' | ' . $row['boundary'] . ' | ' . $cell($row['errors'])
+        . ' | `' . $row['negativeTest'][0] . '` |';
+    pmAssert($docLine === $expectedDocLine,
+        "$name Doku-Zeile driftet vom Inventar:\n  Doku:     $docLine\n  Inventar: $expectedDocLine");
 }
 
 // --- Permissions: globale Abdeckung aller Matrix-Permissions ---
