@@ -110,8 +110,8 @@ export function auditMetadataEntries(
 }
 
 export function auditTimeLabel(createdAt: string): string {
-  // Gespeicherte Zeit unverändert anzeigen (keine Zeitzonen-Zusage der API),
-  // nur deutsches Format ohne Berlin-Umrechnung, auch bei Z/Offset-Suffix.
+  // API liefert naive Europe/Berlin-Wandzeit (Session-Zeitzone in
+  // bootstrap.php); exakt deutsch anzeigen, nie geraete-lokal umrechnen.
   return formatGermanStoredDateTime(createdAt, createdAt);
 }
 

@@ -202,7 +202,7 @@ function hogcare_retention_groups(array $cases, int $years, string $today): arra
 function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null): array {
     $tenantId = (int)$actor['tenantId'];
     $years = hogcare_retention_years($db, $tenantId);
-    $today ??= date('Y-m-d');
+    $today ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m-d');
     $cases = hogcare_retention_load_cases($db, $tenantId);
     $groups = hogcare_retention_groups($cases, $years, $today);
     $eligible = []; $blockedOpen = 0; $blockedFrist = 0; $ambiguousName = 0; $blockedAmbiguous = 0;
@@ -255,7 +255,7 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
  */
 function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today = null): array {
     $tenantId = (int)$actor['tenantId'];
-    $today ??= date('Y-m-d');
+    $today ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m-d');
     $db->beginTransaction();
     try {
         $fresh = hogcare_write_actor($db, $tenantId, (int)$actor['membershipId'], (int)$actor['userId']);

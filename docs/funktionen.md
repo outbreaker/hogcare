@@ -13,11 +13,11 @@ beschrieben, dann umgesetzt.
   formatiert (`de-DE`, Europe/Berlin): TT.MM.JJJJ, HH:MM (24 Stunden),
   deutsche Monats- und Wochentagsnamen, keine US-Reihenfolge.
   Naive API-Wandzeiten bleiben exakt, Zeitpunkte mit Offset werden in
-  Berlin dargestellt. Ausnahme Audit-Log: Dessen gespeicherte Zeit hat
-  keine Zeitzonen-Zusage der API; sie wird nur deutsch formatiert und
-  unverändert angezeigt, nicht als Europe/Berlin-Wandzeit behauptet
-  und nicht umgerechnet. Native Datums-/Zeitfelder tragen `lang="de-DE"`
-  und einen deutschen Format-Hinweis; ihre innere Reihenfolge rendert
+  Berlin dargestellt. Die API setzt PHP- und MySQL-Session-Zeitzone
+  auf Europe/Berlin, damit auch TIMESTAMP-Werte (Zuweisung, Verlauf,
+  Audit-Log, Einladungen) als Berliner Wandzeit ausgegeben werden und
+  nicht am Hosting-Default hängen. Native Datums-/Zeitfelder tragen
+  `lang="de-DE"` und einen deutschen Format-Hinweis; ihre innere Reihenfolge rendert
   der Browser trotzdem in seiner eigenen UI-Locale, das lässt sich
   per HTML nicht erzwingen. Beispielverein: Demo e.V.
 
@@ -414,8 +414,8 @@ beschrieben, dann umgesetzt.
   Keyset-Pagination. Nur mit Recht `audit.view`
   (Stationsleitung/Admin), Labor und andere Rollen erhalten 403,
   fremde Vereine 404. Datumsfilter (`from`/`to`, inklusiv) wirken
-  auf die gespeicherte Zeit von `created_at` (TIMESTAMP ohne
-  gesetzte Session-Zeitzone, keine Europe/Berlin-Zusage). Metadaten
+  auf `created_at` als Europe/Berlin-Wandzeit (API-Session-Zeitzone
+  Europe/Berlin). Metadaten
   werden allowlist-sicher ausgegeben, keine Finder-Personendaten,
   keine Secrets/Tokens. Die UI bietet Filter Aktion/Zeitraum/
   Objekttyp/Objekt-ID/Akteur-ID (kein Stationsfilter, API gibt

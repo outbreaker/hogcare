@@ -1,5 +1,9 @@
 <?php
 declare(strict_types=1);
+// App-Zeitzone ist Europe/Berlin: Naive API-/DB-Wandzeiten (DATETIME
+// und, per Session-Zeitzone unten, TIMESTAMP) sind Berliner Ortszeit,
+// unabhaengig von PHP-/DB-Server-Defaults des Hostings.
+date_default_timezone_set('Europe/Berlin');
 // Gemeinsamer Einstieg für API-Endpunkte. Konfiguration per Umgebung oder
 // hogcare-config.php im App-Verzeichnis; eine Datei im Parent bleibt kompatibel.
 (function (): void {
@@ -70,10 +74,52 @@ function hogcare_db(): PDO {
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]
         );
+        hogcare_mysql_berlin_session($connection);
         return $connection;
     } catch (PDOException) {
         hogcare_respond(['error' => 'Datenbank ist gerade nicht erreichbar.'], 500);
     }
+}
+/**
+ * MySQL-TIMESTAMP wird intern als UTC gespeichert und in der
+ * Session-Zeitzone ausgegeben. Ohne gesetzte Session hinge jede naive
+ * API-Zeit (Zuweisung, Verlauf, Audit, Einladung, ...) am
+ * Hosting-Default und die UI wuerde sie faelschlich als
+ * Europe/Berlin-Wandzeit anzeigen. Benannte Zone bevorzugen (DST je
+ * Zeitpunkt); fehlt die MySQL-Zeitzonen-Tabelle auf dem Hosting,
+ * aktuelles Berliner Offset als Fallback, statt die API zu brechen.
+ */
+function hogcare_mysql_berlin_session(PDO $connection): void {
+    try {
+        $connection->exec("SET time_zone = 'Europe/Berlin'");
+        return;
+    } catch (PDOException) {
+        // Weiter mit Offset-Fallback unten.
+    }
+    $offset = (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
+        ->format('P');
+    $connection->exec("SET time_zone = '$offset'");
+}
+/**
+ * Naive DB-Zeit als Epoch lesen: MySQL liefert TIMESTAMP in der
+ * Berlin-Session (oben), SQLite CURRENT_TIMESTAMP dagegen in UTC.
+ * Ohne diese Unterscheidung liefe eine Session um das Offset zu
+ * frueh oder zu spaet ab, je nach Hosting-/Treiber-Default.
+ */
+function hogcare_db_timestamp_epoch(PDO $db, string $value): ?int {
+    $zone = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+        ? new DateTimeZone('UTC')
+        : new DateTimeZone('Europe/Berlin');
+    try {
+        $parsed = new DateTimeImmutable($value, $zone);
+    } catch (Throwable) {
+        return null;
+    }
+    $errors = DateTimeImmutable::getLastErrors();
+    if ($errors !== false && ($errors['warning_count'] || $errors['error_count'])) {
+        return null;
+    }
+    return $parsed->getTimestamp();
 }
 function hogcare_request_data(): array {
     $body = file_get_contents('php://input');

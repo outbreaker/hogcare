@@ -283,8 +283,12 @@ function hogcare_session_identity(PDO $db): ?array {
     $row = $stmt->fetch();
     if (!$row || (int)$row['is_active'] !== 1) { return null; }
     $now = time();
-    if (strtotime((string)$row['expires_at']) <= $now) { return null; }
-    $lastSeen = $row['last_seen_at'] ? strtotime((string)$row['last_seen_at']) : strtotime((string)$row['expires_at']) - HOGCARE_SESSION_DAYS * 86400;
+    $expiresAt = hogcare_db_timestamp_epoch($db, (string)$row['expires_at']);
+    if ($expiresAt === null || $expiresAt <= $now) { return null; }
+    $lastSeen = $row['last_seen_at']
+        ? hogcare_db_timestamp_epoch($db, (string)$row['last_seen_at'])
+        : $expiresAt - HOGCARE_SESSION_DAYS * 86400;
+    if ($lastSeen === null) { return null; }
     if ($lastSeen <= $now - HOGCARE_SESSION_IDLE_HOURS * 3600) { return null; }
     return ['userId' => (int)$row['id'], 'email' => (string)$row['email'],
         'sessionId' => (int)$row['session_id'], 'csrfHash' => (string)$row['csrf_hash'],
@@ -312,8 +316,12 @@ function hogcare_current_session(PDO $db): ?array {
         return null;
     }
     $now = time();
-    if (strtotime((string)$row['expires_at']) <= $now) { return null; }
-    $lastSeen = $row['last_seen_at'] ? strtotime((string)$row['last_seen_at']) : strtotime((string)$row['expires_at']) - HOGCARE_SESSION_DAYS * 86400;
+    $expiresAt = hogcare_db_timestamp_epoch($db, (string)$row['expires_at']);
+    if ($expiresAt === null || $expiresAt <= $now) { return null; }
+    $lastSeen = $row['last_seen_at']
+        ? hogcare_db_timestamp_epoch($db, (string)$row['last_seen_at'])
+        : $expiresAt - HOGCARE_SESSION_DAYS * 86400;
+    if ($lastSeen === null) { return null; }
     if ($lastSeen <= $now - HOGCARE_SESSION_IDLE_HOURS * 3600) { return null; }
     if ($lastSeen <= $now - 300) {
         $db->prepare('UPDATE auth_sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?')

@@ -12,11 +12,11 @@ require_once __DIR__ . '/auth-lib.php';
  * - Nur Ereignisse des eigenen Vereins (tenant_id), neueste zuerst,
  *   Keyset-Pagination ueber (created_at, id) statt OFFSET.
  * - Zeitraum [from, to] als Daten (JJJJ-MM-TT), beide inklusiv,
- *   beide optional. audit_events.created_at ist TIMESTAMP ohne
- *   gesetzte Session-Zeitzone; der Filter vergleicht daher die
- *   gespeicherte Zeit gegen [from 00:00, to+1 Tag 00:00) und macht
- *   keine Europe/Berlin-Zusage. createdAt wird unveraendert als
- *   gespeicherte Zeit ausgegeben.
+ *   beide optional. audit_events.created_at ist TIMESTAMP; die
+ *   API-Verbindung setzt die Session-Zeitzone auf Europe/Berlin
+ *   (bootstrap.php), der Filter vergleicht daher Berliner Daten
+ *   gegen [from 00:00, to+1 Tag 00:00). createdAt ist naive
+ *   Europe/Berlin-Wandzeit wie alle anderen API-Zeiten.
  * - Keine PII/Secrets: Metadaten werden beim Lesen erneut durch
  *   hogcare_audit_sanitize_metadata() (Allowlist) geschickt, damit
  *   auch Alt-/Fremdwerte keine Freitexte, Finder-Daten oder Tokens
