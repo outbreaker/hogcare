@@ -352,7 +352,7 @@ beschrieben, dann umgesetzt.
   Validierung deutsch inkl. HogCare-Pflicht und Kontrast-Gate,
   Audit `branding.updated` nur mit Feldnamen, Labor/Päppler/
   Stationsleitung 403, fremder Verein 404. Nach Login gewinnt ein
-  gespeichertes Tenant-Branding aus `me.php` über die statische Datei;
+  gespeichertes Tenant-Branding aus `api/me.php` über die statische Datei;
   ohne Zeile liefert der Server `null` und die statische
   `branding.json` bleibt wirksam (keine Demo-Werte darüber). Das
   Formular ist dann mit den wirksamen statischen Werten vorbefüllt
