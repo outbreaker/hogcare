@@ -28,25 +28,33 @@ function dateLabel(date: string) {
   return match ? `${match[3]}.${match[2]}.${match[1]}` : date;
 }
 
-export function MembersList({ members, viewerId, isAdmin, onAction }: {
-  members: Member[]; viewerId: number; isAdmin: boolean;
-  onAction: (member: Member, action: Action) => void;
+export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, defaultExpanded = false }: {
+  member: Member; viewerId: number; isAdmin: boolean; activeAdmins: number;
+  onAction: (member: Member, action: Action) => void; defaultExpanded?: boolean;
 }) {
-  const activeAdmins = members.filter(member => member.isActive && member.roles.includes('admin')).length;
-  if (!members.length) return <p>Keine Mitglieder vorhanden.</p>;
-  return <ul className="admin-members">{members.map(member => {
-    const self = member.userId === viewerId;
-    const protectedAdmin = member.roles.includes('admin') && !isAdmin;
-    const lastAdmin = member.isActive && member.roles.includes('admin') && activeAdmins <= 1;
-    const reason = self ? 'Die eigene Mitgliedschaft kann hier nicht geändert werden.'
-      : protectedAdmin ? 'Nur Admins dürfen andere Admins verwalten.'
-        : lastAdmin ? 'Der letzte aktive Admin kann nicht deaktiviert oder vollständig offboardet werden.' : '';
-    return <li className="admin-member" key={member.id}>
-      <div className="admin-member-heading">
-        <div><h3>{member.displayName}</h3>{member.email && <p>{member.email}</p>}</div>
-        <span className="badge">{member.isOffboarded ? 'Ausgeschieden' : member.isActive ? 'Aktiv' : 'Deaktiviert'}</span>
-      </div>
-      <p>Rollen: {member.roles.map(role => roleLabels[role] ?? role).join(', ') || 'Keine'}</p>
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const detailsId = `admin-member-details-${member.id}`;
+  const self = member.userId === viewerId;
+  const protectedAdmin = member.roles.includes('admin') && !isAdmin;
+  const lastAdmin = member.isActive && member.roles.includes('admin') && activeAdmins <= 1;
+  const reason = self ? 'Die eigene Mitgliedschaft kann hier nicht geändert werden.'
+    : protectedAdmin ? 'Nur Admins dürfen andere Admins verwalten.'
+      : lastAdmin ? 'Der letzte aktive Admin kann nicht deaktiviert oder vollständig offboardet werden.' : '';
+  const status = member.isOffboarded ? 'Ausgeschieden' : member.isActive ? 'Aktiv' : 'Deaktiviert';
+  return <li className="admin-member">
+    <div className="admin-member-heading">
+      <div><h3>{member.displayName}</h3></div>
+      <span className="badge">{status}</span>
+    </div>
+    <p>Rollen: {member.roles.map(role => roleLabels[role] ?? role).join(', ') || 'Keine'}</p>
+    <p>Team: {member.teams.map(team => team.name).join(', ') || 'Kein Team'}</p>
+    <button type="button" className="ghost admin-member-toggle" aria-expanded={expanded}
+      aria-controls={detailsId} onClick={() => setExpanded(value => !value)}>
+      {expanded ? 'Details ausblenden' : 'Details anzeigen'}
+      <span aria-hidden="true">{expanded ? ' ▴' : ' ▾'}</span>
+    </button>
+    <div id={detailsId} className="admin-member-details" hidden={!expanded}>
+      {member.email && <p>E-Mail: {member.email}</p>}
       <div className="admin-handover">
         <h4>Übergabe prüfen</h4>
         <p>Diese Einträge werden durch die Statusänderung nicht automatisch übergeben.
@@ -81,8 +89,19 @@ export function MembersList({ members, viewerId, isAdmin, onAction }: {
         <button type="button" className="ghost" disabled={!!reason}
           onClick={() => onAction(member, 'offboard')}>Offboarding durchführen</button>
       </div>}
-    </li>;
-  })}</ul>;
+    </div>
+  </li>;
+}
+
+export function MembersList({ members, viewerId, isAdmin, onAction }: {
+  members: Member[]; viewerId: number; isAdmin: boolean;
+  onAction: (member: Member, action: Action) => void;
+}) {
+  const activeAdmins = members.filter(member => member.isActive && member.roles.includes('admin')).length;
+  if (!members.length) return <p>Keine Mitglieder vorhanden.</p>;
+  return <ul className="admin-members">{members.map(member =>
+    <MemberCard key={member.id} member={member} viewerId={viewerId} isAdmin={isAdmin}
+      activeAdmins={activeAdmins} onAction={onAction} />)}</ul>;
 }
 
 export default function MembersView({ tenantId, csrfToken, viewerId, isAdmin }: {

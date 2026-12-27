@@ -68,6 +68,9 @@ beschrieben, dann umgesetzt.
   historische Einträge bleiben über die Mitgliedschaft lesbar.
   Aktive Fälle und Schichten sowie Teamfunktionen müssen gesondert
   übergeben werden. Aufbewahrungsfristen bleiben in Issue #38 offen.
+  Die Mitgliederliste in der Verwaltung zeigt Karten standardmäßig
+  eingeklappt mit Name, Rollen, Status und Team; Details und
+  „Übergabe prüfen“ erscheinen erst nach dem Aufklappen.
   Ältere App-Versionen auf derselben Datenbank kennen das Pseudonym
   nicht und dürfen nach vollständigem Offboarding keinen Zugriff auf
   diese Datenbank behalten.
