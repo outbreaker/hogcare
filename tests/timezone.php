@@ -29,6 +29,8 @@ $winterUtc = hogcare_db_timestamp_epoch($sqlite, '2026-12-27 10:18:05');
 tzAssert($winterUtc === strtotime('2026-12-27T10:18:05Z'), 'SQLite naive Zeit ist UTC');
 tzAssert(hogcare_db_timestamp_epoch($sqlite, '2026-02-31 10:18:05') === null, 'ungueltige DB-Zeit null');
 tzAssert(hogcare_db_timestamp_epoch($sqlite, 'kaputt') === null, 'kaputte DB-Zeit null');
+tzAssert(hogcare_utc_timestamp_epoch('2026-07-01 22:30:00') === strtotime('2026-07-01T22:30:00Z'), 'naive TIMESTAMP-Zeit ist UTC, nicht Berlin');
+tzAssert(hogcare_utc_timestamp_epoch('2026-07-01T22:30:00Z') === strtotime('2026-07-01T22:30:00Z'), 'explizites Z bleibt UTC');
 
 // Echte MySQL-Pruefung nur im CI-Service: TIMESTAMP-Instant in UTC
 // schreiben, ueber hogcare_db() als Berliner Wandzeit lesen

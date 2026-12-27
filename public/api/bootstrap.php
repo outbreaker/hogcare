@@ -99,15 +99,16 @@ function hogcare_mark_utc_instants(mixed $value, ?string $key = null): mixed {
     return $value;
 }
 /**
- * Naive DB-Zeit als Epoch lesen: MySQL liefert TIMESTAMP in der
- * Berlin-Session (oben), SQLite CURRENT_TIMESTAMP dagegen in UTC.
- * Ohne diese Unterscheidung liefe eine Session um das Offset zu
- * frueh oder zu spaet ab, je nach Hosting-/Treiber-Default.
+ * Naive DB-Zeit als Epoch lesen: MySQL-Session ist UTC (oben),
+ * SQLite CURRENT_TIMESTAMP ebenfalls UTC.
  */
-function hogcare_db_timestamp_epoch(PDO $db, string $value): ?int {
-    $zone = new DateTimeZone('UTC'); // MySQL-Session UTC, SQLite UTC
+function hogcare_utc_timestamp_epoch(string $value): ?int {
+    // Naive DB-TIMESTAMP-Werte sind UTC (MySQL-Session +00:00, SQLite
+    // CURRENT_TIMESTAMP); explizite Offsets/Z bleiben massgeblich.
+    // Nicht strtotime(): PHP-Default ist Europe/Berlin und wuerde
+    // naive UTC-Werte um 1-2 Stunden verschieben.
     try {
-        $parsed = new DateTimeImmutable($value, $zone);
+        $parsed = new DateTimeImmutable($value, new DateTimeZone('UTC'));
     } catch (Throwable) {
         return null;
     }
@@ -116,6 +117,9 @@ function hogcare_db_timestamp_epoch(PDO $db, string $value): ?int {
         return null;
     }
     return $parsed->getTimestamp();
+}
+function hogcare_db_timestamp_epoch(PDO $db, string $value): ?int {
+    return hogcare_utc_timestamp_epoch($value);
 }
 function hogcare_request_data(): array {
     $body = file_get_contents('php://input');

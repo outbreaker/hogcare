@@ -102,6 +102,15 @@ assertTrue($empty['closures']['releaseRate']['value'] === null, 'leer quote null
 assertTrue($empty['costs']['value'] === null, 'leer kosten null');
 assertTrue($empty['diagnoses']['byMonth'] === [], 'leer diagnosen je monat keine erfundene 0');
 
+// recorded_at ist TIMESTAMP = naive UTC (MySQL-Session +00:00):
+// 2026-07-01 22:30 UTC ist in Berlin schon 2026-07-02 00:30 CEST,
+// die Anordnung zaehlt daher nicht zum 1., sondern zum 2. Juli.
+$stmt->execute([108, 1, 1, 'order', null, null, $order, '2026-07-01 22:30:00']);
+$july1 = hogcare_statistics($db, $actor, hogcare_statistics_period('2026-07-01', '2026-07-01'));
+assertTrue($july1['medications']['ordersCreatedInPeriod'] === 0, 'anordnung 22:30 UTC nicht am 1. juli berlin');
+$july2 = hogcare_statistics($db, $actor, hogcare_statistics_period('2026-07-02', '2026-07-02'));
+assertTrue($july2['medications']['ordersCreatedInPeriod'] === 1, 'anordnung 22:30 UTC am 2. juli berlin');
+
 // Rechte: Labor/Päppler 403, Cross-Tenant 404, Zeitraum 422.
 try { hogcare_statistics_actor($db, 2, 1); assertTrue(false, 'labor verboten'); }
 catch (HogcareStatisticsException $e) { assertTrue($e->status === 403, 'labor 403'); }
