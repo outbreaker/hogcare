@@ -110,6 +110,12 @@ beschrieben, dann umgesetzt.
   Fall öffnen); „Zurück“ führt zur Ausgangsansicht mit unveränderter
   Suche und Scrollposition, auch über Browser-Zurück. Speichern in der
   Akte navigiert nicht weg, der Listenkontext bleibt erhalten.
+- Die geöffnete Fallakte lässt sich über „Fallakte drucken“ im
+  Browser-Druckdialog druckoptimiert ausgeben (Kopf mit Fallnummer,
+  Station und Druckdatum; Navigation, Buttons und Formulare werden
+  ausgeblendet). Gedruckt wird nur bereits Sichtbares, ohne neue API;
+  Labor erhält darüber keine Finder-Daten. Boxenetiketten bleiben
+  ein eigener Druckmodus.
 - Diagnose, Befund, Behandlung, Wundversorgung und Kontrolle erscheinen als
   append-only Verlaufseinträge in der Fallakte (Fallliste → Fallakte öffnen).
   Korrekturen und Storno sind neue Einträge mit Grund; bei der Aufnahme kann

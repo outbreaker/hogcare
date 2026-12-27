@@ -51,7 +51,7 @@ assert.doesNotMatch(component, /\.finder\b/);
 const styles = readFileSync(new URL('../src/features/cases/cases.css', import.meta.url), 'utf8');
 assert.match(styles, /@media print/);
 assert.match(styles, /\.shell:has\(\.cases-label-preview\)>\*{display:none!important}/);
-assert.match(styles, /\.shell:has\(\.cases-label-preview\) \.content>\.cases-print-root/);
+assert.match(styles, /body\.cases-printing-labels \.shell:has\(\.cases-label-preview\) \.content \.cases-print-root/);
 assert.match(styles, /-webkit-line-clamp:2/);
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 assert.match(app, /function sampleLinkFromUrl\(\)/);
