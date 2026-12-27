@@ -11,6 +11,16 @@ beschrieben, dann umgesetzt.
 
 - Ein Verein kann mehrere Stationen betreiben; Start mit einer
   Intensivstation in Demo-Station. Jede Station hat eigene Fälle.
+  Umgesetzt und verifiziert (#15): Nur der Admin legt Stationen an,
+  bearbeitet und (de-)aktiviert sie; Stationsleitung und
+  Stationspersonal lesen sie, Päppler, Labor und Tierarzt nicht. Das
+  Stationskürzel ist je Verein case-insensitiv eindeutig (Konflikt
+  409, ungültiges Kürzel 422), fremde Stationen antworten mit 404,
+  und die letzte aktive Station kann nicht deaktiviert werden (409).
+  Eine zweite Station vergibt Fallnummern mit ihrem eigenen Kürzel
+  und eigenem Zähler, ohne die erste Station zu verändern; eine
+  deaktivierte Station ist kein Aufnahmeziel und verbraucht keinen
+  Zähler, nach Reaktivierung geht die Nummerierung lückenlos weiter.
 - Teams sind frei benennbar (aktuell regional), können stationsübergreifend
   sein und sind unabhängig von Rollen. Admin/Stationsleitung legen Teams
   und Teamleiter fest; jedes Team hat einen Stellvertreter.
