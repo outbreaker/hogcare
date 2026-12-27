@@ -92,10 +92,17 @@ export function normalizeBranding(input: unknown): Branding {
     border: color('border'), background: color('background'),
   };
   return {
-    clubName: text(raw.clubName, DEFAULT_BRANDING.clubName, 80),
+    // Laenge wie tenants.name (160), sonst wuerde ein langer Vereinsname
+    // aus der DB in der Anzeige gekuerzt.
+    clubName: text(raw.clubName, DEFAULT_BRANDING.clubName, 160),
     productName: /hogcare/i.test(productName) ? productName : DEFAULT_BRANDING.productName,
     title: /hogcare/i.test(title) ? title : DEFAULT_BRANDING.title,
-    tagline: text(raw.tagline, DEFAULT_BRANDING.tagline, 200),
+    // Leerer Untertitel ist ein gueltiger Wert (Admin-UI/Server lassen
+    // ihn zu) und darf nicht auf den Demo-Text zurueckfallen; nur ein
+    // fehlender/ungueltiger Wert nutzt den Standard.
+    tagline: typeof raw.tagline === 'string'
+      ? raw.tagline.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200)
+      : DEFAULT_BRANDING.tagline,
     logo,
     // Palette nur als Ganzes uebernehmen, wenn alle Textpaare lesbar
     // bleiben; sonst Demo-Palette statt einzelner unlesbarer Flaechen.
