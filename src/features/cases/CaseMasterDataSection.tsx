@@ -1,0 +1,249 @@
+import { useEffect, useState } from 'react';
+
+export type CaseFinder = {
+  name: string; findLocation: string; contact: string | null; deliveredBy: string | null;
+};
+export type MasterDataChange = {
+  changedFields: string[]; reason: string; actorName: string | null; createdAt: string;
+};
+export type ClosureType = { key: string; label: string };
+export type CaseMasterData = {
+  status: 'aktiv' | 'abgeschlossen';
+  closureLabel: string | null; closedAt: string | null; closedByName: string | null;
+  closureNote: string | null;
+  releaseRequestedAt: string | null; releaseRequestedByName: string | null;
+  intakeReason: string | null; weightGrams: number | null;
+  sex: string | null; ageClass: string | null;
+  condition: string | null; notes: string | null;
+  canClose: boolean; canEditMasterData: boolean; canMarkRelease: boolean;
+  masterDataVersion: number;
+  finder?: CaseFinder;
+  masterDataChanges?: MasterDataChange[];
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  intakeReason: 'Aufnahmegrund', weightGrams: 'Gewicht', sex: 'Geschlecht',
+  ageClass: 'Alter', condition: 'Zustand', notes: 'Notizen',
+};
+
+function formatDateTime(value: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value
+    : date.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
+  csrfToken, onCsrfToken, onChanged }: {
+  tenantId: number; caseId: number; detail: CaseMasterData;
+  closureTypes: ClosureType[]; csrfToken: string;
+  onCsrfToken: (token: string) => void; onChanged: () => void;
+}) {
+  const [intakeReason, setIntakeReason] = useState(detail.intakeReason ?? '');
+  const [weightGrams, setWeightGrams] = useState(
+    detail.weightGrams === null ? '' : String(detail.weightGrams));
+  const [sex, setSex] = useState(detail.sex ?? '');
+  const [ageClass, setAgeClass] = useState(detail.ageClass ?? '');
+  const [condition, setCondition] = useState(detail.condition ?? '');
+  const [notes, setNotes] = useState(detail.notes ?? '');
+  const [reason, setReason] = useState('');
+  const [closureType, setClosureType] = useState('');
+  const [closureNote, setClosureNote] = useState('');
+  const [closureConfirmed, setClosureConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    setIntakeReason(detail.intakeReason ?? '');
+    setWeightGrams(detail.weightGrams === null ? '' : String(detail.weightGrams));
+    setSex(detail.sex ?? '');
+    setAgeClass(detail.ageClass ?? '');
+    setCondition(detail.condition ?? '');
+    setNotes(detail.notes ?? '');
+  }, [detail.masterDataVersion, detail.intakeReason, detail.weightGrams,
+    detail.sex, detail.ageClass, detail.condition, detail.notes]);
+
+  async function post(payload: Record<string, unknown>, success: string) {
+    setBusy(true); setError(''); setNotice('');
+    const request = (token: string) => fetch('api/case-assignments.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1',
+        'X-CSRF-Token': token },
+      body: JSON.stringify({ tenantId, caseId, ...payload }),
+    });
+    try {
+      let response = await request(csrfToken);
+      let body = await response.json().catch(() => ({}));
+      if (response.status === 403 && body.code === 'csrf_invalid') {
+        const me = await fetch('api/me.php');
+        const fresh = await me.json().catch(() => ({}));
+        if (me.ok && fresh.csrfToken) {
+          onCsrfToken(fresh.csrfToken);
+          response = await request(fresh.csrfToken);
+          body = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) {
+        const failure = new Error(body.error || 'Die Aktion konnte nicht ausgeführt werden.');
+        (failure as Error & { code?: string }).code = body.code;
+        throw failure;
+      }
+      setNotice(success);
+      onChanged();
+      return true;
+    } catch (postError) {
+      setError(postError instanceof Error ? postError.message
+        : 'Die Aktion konnte nicht ausgeführt werden.');
+      const code = (postError as Error & { code?: string }).code;
+      if (code === 'master_data_changed' || code === 'case_closed') onChanged();
+      return false;
+    } finally { setBusy(false); }
+  }
+
+  const closed = detail.status === 'abgeschlossen';
+  return <section className="cases-master-data" aria-label="Stammdaten und Abschluss">
+    <h3>Stammdaten und Abschluss</h3>
+    {error && <p className="error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+
+    {detail.finder && <div className="cases-master-block">
+      <h4>Aufnahme und Fundort</h4>
+      <dl className="cases-detail">
+        <div><dt>Finder</dt><dd>{detail.finder.name}</dd></div>
+        <div><dt>Fundort</dt><dd>{detail.finder.findLocation}</dd></div>
+        {detail.finder.contact && <div><dt>Kontakt</dt><dd>{detail.finder.contact}</dd></div>}
+        {detail.finder.deliveredBy && <div><dt>Überbringer</dt><dd>{detail.finder.deliveredBy}</dd></div>}
+      </dl>
+    </div>}
+
+    <dl className="cases-detail">
+      {detail.sex && <div><dt>Geschlecht</dt><dd>{detail.sex}</dd></div>}
+      {detail.ageClass && <div><dt>Alter</dt><dd>{detail.ageClass}</dd></div>}
+      {detail.releaseRequestedAt && <div><dt>Auswilderung markiert</dt>
+        <dd>{formatDateTime(detail.releaseRequestedAt)}
+          {detail.releaseRequestedByName ? ` · ${detail.releaseRequestedByName}` : ''}
+          {!closed ? ' · wartet auf Abschluss durch die Station' : ''}</dd></div>}
+      {closed && <div><dt>Abgeschlossen</dt>
+        <dd>{detail.closureLabel ?? 'Abschluss'}
+          {detail.closedAt ? ` · ${formatDateTime(detail.closedAt)}` : ''}
+          {detail.closedByName ? ` · ${detail.closedByName}` : ''}</dd></div>}
+      {closed && detail.closureNote && <div><dt>Abschlussnotiz</dt><dd>{detail.closureNote}</dd></div>}
+    </dl>
+
+    {!closed && detail.canMarkRelease && <form className="cases-master-form"
+      onSubmit={event => {
+        event.preventDefault();
+        void post({ action: 'markRelease' },
+          'Auswilderung markiert. Der Fall bleibt aktiv, bis die Station ihn abschließt.');
+      }}>
+      <p>Die Auswilderung wurde durchgeführt. Die Station schließt den Fall danach ab.</p>
+      <button type="submit" disabled={busy}>Auswilderung durchgeführt markieren</button>
+    </form>}
+
+    {!closed && detail.canEditMasterData && <form className="cases-master-form"
+      onSubmit={event => {
+        event.preventDefault();
+        const weight = weightGrams.trim();
+        if (weight && !/^\d+$/.test(weight)) {
+          setError('Gewicht muss eine ganze Zahl in Gramm sein.'); return;
+        }
+        if (!reason.trim()) { setError('Änderungsgrund ist ein Pflichtfeld.'); return; }
+        const unchanged = (intakeReason.trim() || null) === detail.intakeReason
+          && (weight ? Number(weight) : null) === detail.weightGrams
+          && (sex.trim() || null) === detail.sex
+          && (ageClass.trim() || null) === detail.ageClass
+          && (condition.trim() || null) === detail.condition
+          && (notes.trim() || null) === detail.notes;
+        if (unchanged) { setError('Es wurden keine Stammdaten geändert.'); return; }
+        void post({
+          action: 'updateMasterData',
+          expectedVersion: detail.masterDataVersion,
+          reason: reason.trim(),
+          fields: {
+            intakeReason: intakeReason.trim() || null,
+            weightGrams: weight ? Number(weight) : null,
+            sex: sex.trim() || null,
+            ageClass: ageClass.trim() || null,
+            condition: condition.trim() || null,
+            notes: notes.trim() || null,
+          },
+        }, 'Stammdaten gespeichert.').then(saved => { if (saved) setReason(''); });
+      }}>
+      <h4>Stammdaten bearbeiten</h4>
+      <p className="muted">Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben unverändert.</p>
+      <div className="cases-master-fields">
+        <label>Aufnahmegrund
+          <input maxLength={255} value={intakeReason} disabled={busy}
+            onChange={event => setIntakeReason(event.target.value)} /></label>
+        <label>Gewicht bei Aufnahme (g)
+          <input inputMode="numeric" pattern="[0-9]*" value={weightGrams} disabled={busy}
+            onChange={event => setWeightGrams(event.target.value)} /></label>
+        <label>Geschlecht
+          <input maxLength={64} value={sex} disabled={busy}
+            onChange={event => setSex(event.target.value)} /></label>
+        <label>Alter
+          <input maxLength={64} value={ageClass} disabled={busy}
+            onChange={event => setAgeClass(event.target.value)} /></label>
+        <label className="wide">Zustand
+          <textarea rows={3} maxLength={2000} value={condition} disabled={busy}
+            onChange={event => setCondition(event.target.value)} /></label>
+        <label className="wide">Notizen
+          <textarea rows={3} maxLength={2000} value={notes} disabled={busy}
+            onChange={event => setNotes(event.target.value)} /></label>
+        <label className="wide">Änderungsgrund (Pflichtfeld)
+          <textarea required rows={2} maxLength={1000} value={reason} disabled={busy}
+            onChange={event => setReason(event.target.value)}
+            placeholder="Warum werden die Stammdaten korrigiert?" /></label>
+      </div>
+      <button type="submit" disabled={busy || !reason.trim()}>Stammdaten speichern</button>
+    </form>}
+
+    {detail.masterDataChanges && detail.masterDataChanges.length > 0 && <div>
+      <h4>Stammdaten-Historie</h4>
+      <ul className="cases-assignment-history">
+        {detail.masterDataChanges.map((change, index) => <li key={`${change.createdAt}-${index}`}>
+          <strong>{change.changedFields.map(field => FIELD_LABELS[field] ?? field).join(', ')}</strong>
+          {' · '}{formatDateTime(change.createdAt)}
+          {change.actorName ? ` · ${change.actorName}` : ''}
+          <br />Grund: {change.reason}
+        </li>)}
+      </ul>
+    </div>}
+
+    {!closed && detail.canClose && <form className="cases-master-form cases-close-form"
+      onSubmit={event => {
+        event.preventDefault();
+        if (!closureType) { setError('Bitte eine Abschlussart auswählen.'); return; }
+        if (!closureConfirmed) {
+          setError('Bitte bestätigen Sie die Folgen des Fallabschlusses.'); return;
+        }
+        void post({ action: 'close', closureType,
+          note: closureNote.trim() || null }, 'Fall abgeschlossen.');
+      }}>
+      <h4>Fall abschließen</h4>
+      <p>Mit dem Abschluss enden die aktuelle Zuweisung und die Platzbelegung.
+        Offene Meldungen werden zurückgezogen. Der Fall kann danach nicht mehr bearbeitet werden.</p>
+      <div className="cases-master-fields">
+        <label>Abschlussart
+          <select required value={closureType} disabled={busy}
+            onChange={event => setClosureType(event.target.value)}>
+            <option value="">Bitte auswählen</option>
+            {closureTypes.map(type =>
+              <option key={type.key} value={type.key}>{type.label}</option>)}
+          </select></label>
+        <label className="wide">Abschlussnotiz (optional)
+          <textarea rows={2} maxLength={2000} value={closureNote} disabled={busy}
+            onChange={event => setClosureNote(event.target.value)} /></label>
+      </div>
+      <label className="cases-close-confirm">
+        <input type="checkbox" checked={closureConfirmed} disabled={busy}
+          onChange={event => setClosureConfirmed(event.target.checked)} />
+        Ich verstehe, dass Zuweisung und Platzbelegung enden und der Fall danach
+        nicht mehr bearbeitet werden kann.
+      </label>
+      <button type="submit" disabled={busy || !closureType || !closureConfirmed}>
+        Fall endgültig abschließen</button>
+    </form>}
+  </section>;
+}

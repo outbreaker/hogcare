@@ -93,6 +93,19 @@ beschrieben, dann umgesetzt.
   eine aktive Phase über die Zuweisung. Die Phase (z. B. auf Station
   oder bei Päpplerin/Päppler) folgt aus der aktuellen Zuweisung und
   wird nicht doppelt gepflegt; Weiterpflege/Winterschlaf sind Phasen.
+- Umgesetzt (#24, Migration 028): Die Fallakte zeigt Aufnahme/Fundort
+  nur nach serverseitigem Zugriffsprädikat (Station/Admin oder aktuell
+  zugewiesene Päppler; Labor/Tierarzt nie). Stationsleitung,
+  Stationspersonal und Admin korrigieren Aufnahmegrund, Aufnahmegewicht,
+  Geschlecht, Alter, Zustand und Notizen aktiver Fälle mit Pflichtgrund;
+  Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben
+  unveränderlich. Versionierung verhindert stilles Überschreiben,
+  Grund/geänderte Felder/Akteur stehen in der Stammdaten-Historie,
+  Audit enthält nur Feld-Codes. Zugewiesene Außenpäppler markieren die
+  durchgeführte Auswilderung, der Fall bleibt aktiv; die Station
+  schließt ihn mit Abschlussart und optionaler Notiz ab, wodurch
+  Zuweisung/Platzbelegung enden und offene Meldungen zurückgezogen
+  werden. Abgeschlossene Fälle sind nicht mehr bearbeitbar.
 - Boxen aktuell mit Namen beschriftet; Boxen-/Raum-/Gehegenummern und
   Kapazitäten können kommen und werden vorbereitet.
 
