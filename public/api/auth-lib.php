@@ -46,7 +46,7 @@ function hogcare_set_session_cookie(string $token, int $expires): void {
 function hogcare_clear_session_cookie(): void {
     hogcare_set_session_cookie('', time() - 3600);
 }
-const HOGCARE_MOBILE_NAV_VIEWS = ['uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams', 'schichten', 'verwaltung'];
+const HOGCARE_MOBILE_NAV_VIEWS = ['uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams', 'schichten', 'statistik', 'verwaltung'];
 /** Gespeicherte Reihenfolge sicher lesen: nur bekannte Schluessel, ohne Duplikate; korrupt = Standard (null). */
 function hogcare_mobile_nav_order_decode(?string $raw): ?array {
     if ($raw === null || trim($raw) === '') { return null; }
