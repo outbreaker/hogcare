@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { MembersList } = await server.ssrLoadModule('/src/features/admin/MembersView.tsx');
+  const { MembersList, MemberCard } = await server.ssrLoadModule('/src/features/admin/MembersView.tsx');
   const member = (overrides = {}) => ({
     id: 2, userId: 2, displayName: 'Testperson', email: 'test@example.invalid',
     isActive: true, isOffboarded: false, canReactivate: true, roles: ['stationspersonal'],
@@ -17,7 +17,27 @@ try {
   const render = (members, props = {}) => renderToStaticMarkup(React.createElement(MembersList, {
     members, viewerId: 1, isAdmin: true, onAction: () => {}, ...props,
   }));
-  const active = render([member()]);
+  const renderCard = (m, props = {}) => renderToStaticMarkup(React.createElement(MemberCard, {
+    member: m, viewerId: 1, isAdmin: true, activeAdmins: 1, onAction: () => {}, defaultExpanded: true, ...props,
+  }));
+  const closed = render([member()]);
+  assert.match(closed, /Testperson/);
+  assert.match(closed, /Rollen: Stationspersonal/);
+  assert.match(closed, />Aktiv</);
+  assert.match(closed, /Team: Team Nord/);
+  assert.match(closed, /aria-expanded="false"/);
+  assert.match(closed, /aria-controls="admin-member-details-2"/);
+  assert.match(closed, />Details anzeigen/);
+  // Details-Element wird immer gerendert, damit aria-controls nie ins Leere zeigt;
+  // eingeklappt ist es per hidden ausgeblendet (nicht sichtbar/fokussierbar).
+  assert.match(closed, /<div id="admin-member-details-2" class="admin-member-details" hidden="">/);
+  assert.match(closed, /Übergabe prüfen/);
+  const active = renderCard(member());
+  assert.match(active, /aria-expanded="true"/);
+  assert.match(active, /<div id="admin-member-details-2" class="admin-member-details">/);
+  assert.doesNotMatch(active, /admin-member-details" hidden/);
+  assert.match(active, />Details ausblenden/);
+  assert.match(active, /Übergabe prüfen/);
   assert.match(active, />Aktiv</);
   assert.match(active, />Deaktivieren<\/button>/);
   assert.match(active, />Offboarding durchführen<\/button>/);
@@ -25,32 +45,37 @@ try {
   for (const text of ['2026-TEST-1', '31.12.2026', 'Frühdienst', 'Team Nord', 'Teamleitung']) {
     assert.ok(active.includes(text), text);
   }
-  const inactive = render([member({ isActive: false })]);
+  const inactive = renderCard(member({ isActive: false }));
   assert.match(inactive, />Deaktiviert</);
   assert.match(inactive, />Reaktivieren<\/button>/);
   assert.match(inactive, />Offboarding durchführen<\/button>/);
   assert.match(inactive, /Teamfunktionen sind derzeit inaktiv/);
-  const offboarded = render([member({ userId: null, isActive: false, isOffboarded: true, email: null, roles: [] })]);
+  const offboarded = renderCard(member({ userId: null, isActive: false, isOffboarded: true, email: null, roles: [] }));
   assert.match(offboarded, />Ausgeschieden</);
-  assert.doesNotMatch(offboarded, /<button/);
+  assert.doesNotMatch(offboarded, />Deaktivieren<\/button>|>Reaktivieren<\/button>|>Offboarding durchführen<\/button>/);
   assert.match(offboarded, /2026-TEST-1/);
   assert.match(offboarded, /Team Nord/);
   assert.match(offboarded, /Teamfunktionen sind beendet/);
   assert.match(render([]), /Keine Mitglieder vorhanden/);
-  const self = render([member({ userId: 1 })]);
+  const self = renderCard(member({ userId: 1 }));
   assert.match(self, /eigene Mitgliedschaft/);
   assert.match(self, /disabled="">Deaktivieren/);
   assert.match(self, /disabled="">Offboarding durchführen/);
-  const lastAdmin = render([member({ roles: ['admin'] })]);
+  const lastAdmin = renderCard(member({ roles: ['admin'] }));
   assert.match(lastAdmin, /letzte aktive Admin/);
   assert.match(lastAdmin, /disabled="">Offboarding durchführen/);
-  const manager = render([member({ roles: ['admin'], isActive: false })], { isAdmin: false });
+  const manager = renderCard(member({ roles: ['admin'], isActive: false }), { isAdmin: false });
   assert.match(manager, /Nur Admins/);
   assert.doesNotMatch(manager, />Reaktivieren<\/button>/);
-  const unavailable = render([member({ isActive: false, canReactivate: false })]);
+  const unavailable = renderCard(member({ isActive: false, canReactivate: false }));
   assert.match(unavailable, /Reaktivierung ist derzeit nicht möglich/);
   assert.doesNotMatch(unavailable, />Reaktivieren<\/button>/);
-  assert.doesNotMatch(render([member({ roles: ['admin'] }), member({ id: 3, userId: 3, roles: ['admin'] })]), /letzte aktive Admin/);
+  assert.doesNotMatch(renderCard(member({ roles: ['admin'] }), { activeAdmins: 2 }), /letzte aktive Admin/);
+  const css = await (await import('node:fs/promises')).readFile('src/features/admin/admin.css', 'utf8');
+  assert.match(css, /\.admin-member-toggle\{min-height:44px/);
+  assert.match(css, /\.admin-member-toggle:focus-visible\{outline:3px/);
+  assert.match(css, /\.admin-member-details\[hidden\]\{display:none\}/);
+  assert.match(css, /@media\(max-width:640px\)\{\.admin-member-toggle\{width:100%\}\}/);
   console.log('members UI tests ok');
 } finally {
   await server.close();

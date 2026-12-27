@@ -41,3 +41,9 @@
 .admin-retention-actions button{min-height:44px}
 .admin-retention form button{min-height:44px}
 @media(max-width:640px){.admin-retention-actions button{flex:1 1 100%}}
+.admin-member p{margin:6px 0}
+.admin-member-toggle{min-height:44px;margin-top:8px}
+.admin-member-toggle:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.admin-member-details{margin-top:12px}
+.admin-member-details[hidden]{display:none}
+@media(max-width:640px){.admin-member-toggle{width:100%}}
