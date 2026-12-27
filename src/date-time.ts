@@ -26,24 +26,53 @@ export const BERLIN_TIME_ZONE = 'Europe/Berlin';
 // Date-Parser fallen.
 const NAIVE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,]\d{1,6})?)?)?$/;
 
+// Zeitpunkt mit Offset/Z. Auch hier validieren: new Date() normalisiert
+// ungültige Komponenten still (2026-02-31T…Z wird zum 03.03.).
+const WITH_OFFSET = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,]\d{1,9})?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
 type Parsed = { date: Date; naive: boolean } | null;
 
+// Ungültige Komponenten (2026-02-31, 24:00) normalisiert Date.UTC still;
+// dann lieber kein Datum als ein erfundenes.
+function componentsValid(parts: (string | undefined)[]): boolean {
+  const [year, month, day, hour, minute, second] = parts.map(
+    part => Number(part ?? 0),
+  );
+  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day
+    && date.getUTCHours() === hour
+    && date.getUTCMinutes() === minute
+    && date.getUTCSeconds() === second;
+}
+
 function parseValue(value: string): Parsed {
-  const naive = NAIVE.exec(value.trim());
+  const trimmed = value.trim();
+  const naive = NAIVE.exec(trimmed);
   if (naive) {
-    const date = new Date(Date.UTC(
-      Number(naive[1]), Number(naive[2]) - 1, Number(naive[3]),
-      Number(naive[4] ?? 0), Number(naive[5] ?? 0), Number(naive[6] ?? 0),
-    ));
-    // Ungültige Komponenten (2026-02-31) normalisiert Date.UTC still;
-    // dann lieber kein Datum als ein erfundenes.
-    if (date.getUTCFullYear() !== Number(naive[1])
-      || date.getUTCMonth() !== Number(naive[2]) - 1
-      || date.getUTCDate() !== Number(naive[3])
-      || date.getUTCHours() !== Number(naive[4] ?? 0)
-      || date.getUTCMinutes() !== Number(naive[5] ?? 0)
-      || date.getUTCSeconds() !== Number(naive[6] ?? 0)) return null;
-    return { date, naive: true };
+    if (!componentsValid(naive.slice(1, 7))) return null;
+    return {
+      date: new Date(Date.UTC(
+        Number(naive[1]), Number(naive[2]) - 1, Number(naive[3]),
+        Number(naive[4] ?? 0), Number(naive[5] ?? 0), Number(naive[6] ?? 0),
+      )),
+      naive: true,
+    };
+  }
+  const withOffset = WITH_OFFSET.exec(trimmed);
+  if (withOffset) {
+    if (!componentsValid(withOffset.slice(1, 7))) return null;
+    const offset = withOffset[7];
+    if (!/^z$/i.test(offset)) {
+      const digits = offset.slice(1).replace(':', '');
+      const offsetHours = Number(digits.slice(0, 2));
+      const offsetMinutes = Number(digits.slice(2, 4) || 0);
+      if (offsetHours > 14 || offsetMinutes > 59
+        || (offsetHours === 14 && offsetMinutes > 0)) return null;
+    }
+    const date = new Date(trimmed.replace(',', '.'));
+    return Number.isNaN(date.getTime()) ? null : { date, naive: false };
   }
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : { date, naive: false };
@@ -95,6 +124,23 @@ export function formatGermanDateTime(
     ...(options.timeZoneName ? { timeZoneName: 'short' as const } : {}),
   }, fallback);
   return options.withUhr && text !== fallback ? `${text} Uhr` : text;
+}
+
+/**
+ * Gespeicherte Zeit ohne Zeitzonen-Zusage (Audit-Log): Wandzeit exakt
+ * deutsch anzeigen, nie nach Europe/Berlin umrechnen – auch dann nicht,
+ * wenn der Wert ein Z/Offset-Suffix trägt. Ungültig bleibt der Rohwert.
+ */
+export function formatGermanStoredDateTime(
+  value: string | null | undefined,
+  fallback = '',
+): string {
+  if (value === null || value === undefined || value === '') return fallback;
+  const withOffset = WITH_OFFSET.exec(value.trim());
+  const wallTime = withOffset
+    ? value.trim().slice(0, value.trim().length - withOffset[7].length).trim()
+    : value;
+  return formatGermanDateTime(wallTime, { fallback, withUhr: true });
 }
 
 /** Mittleres deutsches Datum mit Uhrzeit, z. B. 27.12.2026, 14:30. */

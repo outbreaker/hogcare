@@ -8,7 +8,7 @@ const server = await createServer({ server: { middlewareMode: true }, appType: '
 try {
   const {
     GERMAN_LOCALE, BERLIN_TIME_ZONE, formatGermanDate, formatGermanDateTime,
-    formatGermanDateTimeMedium, formatGermanTime, formatGermanMonth,
+    formatGermanStoredDateTime, formatGermanDateTimeMedium, formatGermanTime, formatGermanMonth,
     formatGermanWeekdayDate, berlinTodayInput, berlinDateTimeInput,
     formatGermanNumber, formatGermanPercent,
   } = await server.ssrLoadModule('/src/date-time.ts');
@@ -52,8 +52,25 @@ try {
   assert.equal(formatGermanMonth('2026-03'), 'März 2026');
   assert.equal(formatGermanMonth('2026-12'), 'Dezember 2026');
   assert.equal(formatGermanWeekdayDate('2026-12-27'), 'Sonntag, 27. Dezember 2026');
-  // Ungültig wird nicht erfunden.
+  // Ungültig wird nicht erfunden – auch nicht mit Z/Offset, wo
+  // new Date() sonst still normalisiert (31.02. -> 03.03.).
   assert.equal(formatGermanDate('2026-02-31', '–'), '–');
+  assert.equal(formatGermanDateTime('2026-02-31T10:00:00Z', { fallback: 'x' }), 'x');
+  assert.equal(formatGermanDate('2026-04-31T10:00:00+02:00', '–'), '–');
+  assert.equal(formatGermanDateTime('2026-13-01T10:00:00Z', { fallback: 'x' }), 'x');
+  assert.equal(formatGermanDateTime('2026-12-27T24:00:00Z', { fallback: 'x' }), 'x');
+  assert.equal(formatGermanTime('2026-02-29T10:00:00+05:00', { fallback: 'x' }), 'x');
+  assert.equal(formatGermanDateTime('2026-12-27T10:00:00+15:00', { fallback: 'x' }), 'x');
+  // Gültiger Offset wird weiter in Berlin dargestellt.
+  assert.equal(formatGermanDateTime('2026-12-27T10:00:00+05:00'), '27.12.2026, 06:00');
+  assert.equal(formatGermanDateTime('2028-02-29T10:00:00Z'), '29.02.2028, 11:00');
+  // Gespeicherte Audit-Zeit: Wandzeit exakt, nie Berlin-Umrechnung,
+  // auch bei Z/Offset-Suffix; ungültig bleibt der Rohwert.
+  assert.equal(formatGermanStoredDateTime('2026-12-27 10:18:05'), '27.12.2026, 10:18 Uhr');
+  assert.equal(formatGermanStoredDateTime('2026-12-27T10:18:05Z'), '27.12.2026, 10:18 Uhr');
+  assert.equal(formatGermanStoredDateTime('2026-12-27T10:18:05+05:00'),
+    '27.12.2026, 10:18 Uhr');
+  assert.equal(formatGermanStoredDateTime('2026-02-31T10:18:05Z', 'roh'), 'roh');
   assert.equal(formatGermanDateTime('kaputt', { fallback: 'kaputt' }), 'kaputt');
   assert.equal(formatGermanDate(null, '–'), '–');
   assert.equal(formatGermanMonth('2026-13'), '2026-13');

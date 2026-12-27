@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './admin.css';
-import { formatGermanDateTime } from '../../date-time';
+import { formatGermanStoredDateTime } from '../../date-time';
 
 // Audit-Lese-UI (Issue #20) auf der bestehenden API aus PR #137:
 // GET api/audit.php?tenantId=&from=&to=&action=&entityType=&entityId=
@@ -111,8 +111,8 @@ export function auditMetadataEntries(
 
 export function auditTimeLabel(createdAt: string): string {
   // Gespeicherte Zeit unverändert anzeigen (keine Zeitzonen-Zusage der API),
-  // nur deutsches Format ohne Umrechnung.
-  return formatGermanDateTime(createdAt, { fallback: createdAt, withUhr: true });
+  // nur deutsches Format ohne Berlin-Umrechnung, auch bei Z/Offset-Suffix.
+  return formatGermanStoredDateTime(createdAt, createdAt);
 }
 
 export function auditActorLabel(event: AuditEvent): string {
