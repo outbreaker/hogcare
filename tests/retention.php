@@ -182,7 +182,6 @@ foreach ([
     "INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)",
     "INSERT INTO membership_roles VALUES (1,'stationsleitung')",
     "INSERT INTO tenant_retention_settings (tenant_id, deletion_enabled) VALUES (1, 1)",
- "INSERT INTO tenant_retention_settings (tenant_id, deletion_enabled) VALUES (1, 1)",
     "INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES (1,1,'DEMO-1','abgeschlossen','2020-01-01')",
     "INSERT INTO case_contact_details (tenant_id,case_id,name,email) VALUES (1,1,'Demo','demo@example.org')",
 ] as $sql) { $db2->exec($sql); }

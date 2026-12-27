@@ -88,11 +88,14 @@ function hogcare_retention_deletion_enabled(PDO $db, int $tenantId): bool {
 
 function hogcare_retention_years(PDO $db, int $tenantId): int {
     // Kein stiller Default bei Schema-/Verbindungsfehlern: nur eine
-    // fehlende Zeile bedeutet Default 2 (Copilot #120).
+    // fehlende Zeile bedeutet Default 2 (Copilot #120). Eine Zeile,
+    // die nur die tenantbezogene Aktivierung (deletion_enabled) setzt,
+    // darf die Frist nicht auf 0 zuruecksetzen: NULL heisst ebenfalls
+    // Default 2 (Produktion: NOT NULL DEFAULT 2, Migration 023).
     $stmt = $db->prepare('SELECT retention_years FROM tenant_retention_settings WHERE tenant_id = ?');
     $stmt->execute([$tenantId]);
     $v = $stmt->fetchColumn();
-    return $v === false ? 2 : max(0, min(30, (int)$v));
+    return ($v === false || $v === null) ? 2 : max(0, min(30, (int)$v));
 }
 
 function hogcare_retention_update(PDO $db, array $actor, mixed $years): array {
