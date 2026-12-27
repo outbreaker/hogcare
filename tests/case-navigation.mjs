@@ -97,6 +97,10 @@ assert.match(app, /returnReloadCounter=\{caseListReturnReload\}/);
 assert.match(app, /onCreated=\{\(\) => setCaseListReturnReload\(value => value \+ 1\)\}/);
 assert.match(app, /resetForm\(\); onBack\(\); \}\}>Abbrechen<\/button>/);
 assert.match(app, /if \(!visible\) \{ setContactEditorOpen\(false\); if \(createdNumber\) resetForm\(\); \}/);
+// Copilot #145: Akte über offener Aufnahme ersetzt den gepushten
+// Aufnahme-Eintrag (replaceState) statt einen weiteren zu pushen,
+// damit kein stale Intake-Eintrag unter der Akte zurückbleibt.
+assert.match(app, /const intakeEntryUnderneath = intakePushedRef\.current;[\s\S]*?if \(intakeEntryUnderneath\) \{\s*window\.history\.replaceState\(caseHistoryState/);
 assert.match(app, /parseCaseHistoryState\(event\.state\)/);
 assert.match(app, /parseIntakeHistoryState\(event\.state\)/);
 assert.match(cases, /returnReloadCounter !== initialReturnReloadRef\.current/);

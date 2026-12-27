@@ -1285,11 +1285,22 @@ export default function App() {
     if (viewRef.current !== 'fallaufnahme') {
       caseScrollRef.current = { view: returnTo, y: window.scrollY };
     }
+    // Akte über offener Aufnahme (Etikett-Link): den gepushten
+    // Aufnahme-Eintrag durch den Akten-Eintrag ersetzen statt einen
+    // weiteren zu pushen. Sonst bliebe der Aufnahme-Eintrag unter der
+    // Akte liegen und Browser-Zurück nach Wegnavigieren würde das
+    // Formular unerwartet wieder öffnen (Copilot-Fund #145).
+    const intakeEntryUnderneath = intakePushedRef.current;
     setIntakeTarget(null); intakePushedRef.current = false;
     setCaseTarget({ tenantId: caseTenantId, caseId, returnTo });
     setView('fallakte');
-    window.history.pushState(caseHistoryState(caseTenantId, caseId, returnTo), '',
-      window.location.pathname + window.location.search);
+    if (intakeEntryUnderneath) {
+      window.history.replaceState(caseHistoryState(caseTenantId, caseId, returnTo), '',
+        window.location.pathname + window.location.search);
+    } else {
+      window.history.pushState(caseHistoryState(caseTenantId, caseId, returnTo), '',
+        window.location.pathname + window.location.search);
+    }
     casePushedRef.current = true;
     window.scrollTo(0, 0);
   }, []);
