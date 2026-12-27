@@ -328,7 +328,14 @@ beschrieben, dann umgesetzt.
 - Statistiken Pflicht: Aufnahmen pro Monat/Jahr, Verweildauer,
   Auswilderungsquote, Todesursachen, Diagnosen Häufigkeit/Zeit, Kosten,
   ehrenamtliche Stunden, Operationen, Medikamente.
-- Statistik-API (Grundlage, Issue #39, noch keine UI):
+- Statistik (Issue #39, API aus PR #126 plus UI): Die Statistik-Ansicht
+  (nur mit Recht `statistics.view`) bietet Zeitraum-Filter mit
+  Vorauswahl (laufendes/letztes Jahr, letzte 30 Tage) und
+  Station-Filter (alle Stationen oder eine Station) und zeigt
+  Aufnahmen, Abschlüsse/Auswilderungsquote, Verweildauer, Diagnosen,
+  Medikamente und Kosten mit Lade-, Leer- und Fehlerzustand.
+  Fehlende Datenbasis erscheint als „keine Daten/unbekannt“, nie als
+  echte 0. Grundlage ist die Statistik-API:
   `GET api/statistics.php?tenantId=&stationId=&from=&to=` liefert
   Aggregate je Verein/Station/Zeitraum (Europe/Berlin, beide Daten
   inklusiv): Aufnahmen je Monat/Station, Abschlüsse/Auswilderungsquote,

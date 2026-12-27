@@ -12,6 +12,7 @@ hierher verschoben.
 | `lab/` | C | Proben und Laborbefunde |
 | `admin/` | D | Plattform, Demo, Verwaltung |
 | `shifts/` | E | Schichtkalender und Vertretung |
+| `statistics/` | – | Statistik-Ansicht auf bestehender API (#39) |
 
 Konventionen:
 
