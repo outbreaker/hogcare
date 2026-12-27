@@ -397,14 +397,14 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 
 | Endpoint | Methoden | Aktionen | Permissions (Code-Literale) | Rollen-Helper (keine Permission-Prüfung) | Objektgrenze | Fehlercodes | Negativtest |
 |---|---|---|---|---|---|---|---|
-| `audit.php` | GET | – | audit.view | – | tenant | 400, 401, 403, 404, 405, 422, 500 | `tests/audit-read.php` |
+| `audit.php` | GET | – | audit.view | – | tenant | 401, 403, 404, 405, 422, 500 | `tests/audit-read.php` |
 | `case-alerts.php` | GET, POST | create, decide, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
 | `case-assignments.php` | GET, POST | assign, close, decline, markRelease, unassign | cases.assign, cases.close, cases.view_all, cases.view_assigned, finder.view | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
 | `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | `tests/clinical.php` |
 | `case-contacts.php` | DELETE, GET, PUT | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 500 | `tests/case-contacts.php` |
 | `case-history.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | `tests/history-access.php` |
 | `cases.php` | POST | – | cases.create, finder.view | – | tenant+station | 400, 401, 403, 404, 405, 409, 500 | `tests/cases.php` |
-| `clinical-lists.php` | GET, POST | – | – | hogcare_clinical_can_manage (Rollen: admin/stationsleitung) | tenant | 400, 401, 403, 404, 405 | `tests/clinical.php` |
+| `clinical-lists.php` | GET, POST | – | – | hogcare_clinical_can_manage (Rollen: admin/stationsleitung) | tenant | 400, 401, 403, 404, 405, 500 | `tests/clinical.php` |
 | `export.php` | GET | – | export.run, finder.view | – | tenant | 401, 403, 404, 405, 422, 500 | `tests/export.php` |
 | `feeding-plan.php` | GET, POST | – | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | `tests/feeding-plan.php` |
 | `health.php` | – | – | – | – | public | – | `tests/health.php` |
@@ -416,11 +416,11 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `me.php` | GET, POST | – | – | hogcare_current_session (aktive Mitgliedschaft) → dashboard.view | own-session+tenant | 400, 401, 403, 404, 405, 422, 500 | `tests/auth.php` |
 | `medication.php` | GET, POST | correct, event, grant, order, revise, revoke, stop | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; Rollen-Check medication-lib (Station/Tierarzt anordnen, Paeppler nur geben) → medication.order | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | `tests/medication.php` |
 | `members.php` | GET, POST | deactivate, offboard, password_reset_link, reactivate | – | hogcare_members_actor (Rollen: admin/stationsleitung) → members.manage, roles.assign | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/members.php` |
-| `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422 | `tests/password-reset.php` |
-| `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own | – | tenant+own | 400, 401, 403, 404, 405, 409, 422 | `tests/places.php` |
+| `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422, 500 | `tests/password-reset.php` |
+| `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/places.php` |
 | `retention.php` | GET, POST | – | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 422, 500 | `tests/retention.php` |
 | `shifts.php` | GET, POST | assign, create, deactivate, join, leave, remove, substitute, update | shifts.assign, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/shifts.php` |
-| `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422 | `tests/stations.php` |
+| `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/stations.php` |
 | `statistics.php` | GET | – | statistics.view | – | tenant | 401, 403, 404, 405, 422, 500 | `tests/statistics.php` |
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | `tests/tasks.php` |
-| `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422 | `tests/teams.php` |
+| `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
