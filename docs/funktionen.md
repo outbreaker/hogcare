@@ -136,7 +136,18 @@ beschrieben, dann umgesetzt.
   Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben
   unveränderlich. Versionierung verhindert stilles Überschreiben,
   Grund/geänderte Felder/Akteur stehen in der Stammdaten-Historie,
-  Audit enthält nur Feld-Codes. Zugewiesene Außenpäppler markieren die
+  Audit enthält nur Feld-Codes. Rollback (#20, Migration 032):
+  Station/Admin stellen den Stand vor einer Historien-Änderung als
+  neue Aktion mit Pflichtgrund wieder her; die Historie bleibt
+  append-only und zeigt Alt-/Neu-Werte, Autor, Zeitpunkt und Grund,
+  das Audit nur Feld-Codes und Änderungs-IDs (keine Werte, kein
+  Grund, keine Finder-Daten). Optimistic Locking wie beim
+  Bearbeiten (veraltete Version 409, abgeschlossener Fall 409,
+  fremder Fall/fremde Änderung 404, Labor/Päppler 403). Replay nur
+  bei nachweisbar bereits ausgeführtem identischem Rollback;
+  Altzeilen ohne Werte-Snapshot und fachlich ungültige Snapshots
+  sind nicht wiederherstellbar (409, fail-closed).
+  Zugewiesene Außenpäppler markieren die
   durchgeführte Auswilderung, der Fall bleibt aktiv; die Station
   schließt ihn mit Abschlussart und optionaler Notiz ab, wodurch
   Zuweisung/Platzbelegung enden und offene Meldungen zurückgezogen
@@ -492,7 +503,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 |---|---|---|---|---|---|---|---|---|---|
 | `audit.php` | GET | – | audit.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/audit-read.php` |
 | `case-alerts.php` | GET, POST | create, decide, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
-| `case-assignments.php` | GET, POST | assign, close, decline, markRelease, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
+| `case-assignments.php` | GET, POST | assign, close, decline, markRelease, rollbackMasterData, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
 | `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
 | `case-contacts.php` | DELETE, PUT | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |
 | `case-history.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/history-access.php` |
