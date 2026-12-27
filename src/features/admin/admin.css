@@ -47,3 +47,10 @@
 .admin-member-details{margin-top:12px}
 .admin-member-details[hidden]{display:none}
 @media(max-width:640px){.admin-member-toggle{width:100%}}
+.admin-branding{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;align-items:end}
+.admin-branding label{display:grid;gap:6px;min-width:0}
+.admin-branding input{min-width:0;min-height:44px}
+.admin-branding-color{display:flex;gap:8px;align-items:center}
+.admin-branding-color input[type=color]{width:52px;flex:none;padding:2px}
+.admin-branding-color input:not([type=color]){flex:1}
+@media(max-width:640px){.admin-branding{grid-template-columns:1fr}.admin-branding button{width:100%}}
