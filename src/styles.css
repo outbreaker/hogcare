@@ -64,7 +64,9 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 .bottom-nav{display:none}
 @media(max-width:900px){.shell{grid-template-columns:180px minmax(0,1fr)}.sidebar{padding:20px 10px}.nav-item{padding:12px 10px}}
 .intake-form{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
-.intake-form .wide{grid-column:1/-1}.intake-form button{justify-self:start;min-height:48px}
+.intake-form .wide{grid-column:1/-1}
+.intake-actions{display:flex;gap:12px;flex-wrap:wrap}
+@media(max-width:640px){.intake-actions{display:grid}.intake-actions button{width:100%}}.intake-form button{justify-self:start;min-height:48px}
 @media(max-width:640px){
   .intake-form{grid-template-columns:1fr}
   .intake-form button{width:100%}
