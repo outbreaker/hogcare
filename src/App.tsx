@@ -18,8 +18,9 @@ import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation, MobileNavOrderEditor, orderMobileNavItems } from './MobileNavigation';
 import {
-  caseHistoryState, resolveCasePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
-  type CaseReturnView, type CaseTarget,
+  caseHistoryState, intakeHistoryState, intakeReturnLabel, resolveCasePopState,
+  parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
+  type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
 
 type Health = { status: string; app: string; tenant: string };
@@ -64,7 +65,7 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'statistik' | 'verwaltung' | 'einstellungen';
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'fallaufnahme' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'statistik' | 'verwaltung' | 'einstellungen';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'cases.view_assigned' },
@@ -444,8 +445,9 @@ const emptyIntake = (): IntakeFields => ({
   condition: '', notes: '',
 });
 
-function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
+function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack, onCreated }: {
   tenant: Tenant; csrfToken: string; onCsrfToken: (token: string) => void;
+  visible: boolean; returnTo: IntakeReturnView; onBack: () => void; onCreated: () => void;
 }) {
   const [fields, setFields] = useState<IntakeFields>(emptyIntake);
   const activeStations = tenant.stations.filter(s => s.isActive !== false);
@@ -461,6 +463,33 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
   const [contactSaving, setContactSaving] = useState(false);
   const [contactError, setContactError] = useState('');
   const contactTriggerRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (visible) headingRef.current?.focus(); }, [visible]);
+  const resetForm = useCallback(() => {
+    setFields(emptyIntake()); setErrors({}); setGeneralError(''); setContact(null);
+    setCreatedCaseId(null); setCreatedNumber(''); setContactEditorOpen(false);
+    setContactError(''); setContactErrors({}); setDiagnosisId(''); setDiagnosisText('');
+    setClinicalError(''); setClinicalKey(newClinicalKey());
+    setIdempotencyKey(newIdempotencyKey());
+  }, []);
+  // Erfolg nur auf der Formularseite zeigen: Verlassen setzt zurück,
+  // damit Wiederöffnen kein altes Ergebnis mit Kontakt-PII zeigt.
+  // Entwurf ohne Erfolg bleibt dagegen erhalten.
+  useEffect(() => {
+    if (!visible) { setContactEditorOpen(false); if (createdNumber) resetForm(); }
+  }, [visible, createdNumber, resetForm]);
+  // Unberührtes Formular bekommt beim Öffnen eine frische Aufnahmezeit.
+  useEffect(() => {
+    if (!visible || createdNumber || contact || diagnosisId || diagnosisText) return;
+    setFields(current => Object.entries(current).every(([key, value]) =>
+      key === 'intakeAt' || value === '')
+      ? { ...current, intakeAt: nowLocal() } : current);
+  }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (stationId === null || !activeStations.some(station => station.id === stationId)) {
+      setStationId(activeStations[0]?.id ?? null);
+    }
+  }, [tenant.stations]); // eslint-disable-line react-hooks/exhaustive-deps
   const [clinicalLists, setClinicalLists] = useState<ClinicalListItem[]>([]);
   const [diagnosisId, setDiagnosisId] = useState('');
   const [diagnosisText, setDiagnosisText] = useState('');
@@ -552,6 +581,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
       }
       setCreatedNumber(data.case?.caseNumber ?? '');
       setCreatedCaseId(caseId);
+      onCreated();
       setContact(contactFromApi(data.case?.contactPerson));
       if (diagnosisId || diagnosisText.trim()) {
         await saveInitialDiagnosis(caseId);
@@ -625,11 +655,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
   }
 
   if (activeStations.length === 0) {
-    return <section className="card"><h2>Fall aufnehmen</h2>
+    return <section className="card"><button type="button" className="ghost" disabled={submitting} onClick={onBack}>← {intakeReturnLabel(returnTo)}</button><h2 ref={headingRef} tabIndex={-1}>Fall aufnehmen</h2>
       <p>Für diesen Verein ist keine aktive Station verfügbar.</p></section>;
   }
   if (createdNumber) {
-    return <section className="card" aria-live="polite"><h2>Fall aufgenommen</h2>
+    return <section className="card" aria-live="polite"><h2 ref={headingRef} tabIndex={-1}>Fall aufgenommen</h2>
       <p>Fallnummer</p><p className="big case-number">{createdNumber}</p>
       <ContactSummary contact={contact} busy={contactSaving} error={contactError}
         onEdit={openContactEditor}
@@ -644,16 +674,13 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
           onClick={() => { if (createdCaseId !== null) void saveInitialDiagnosis(createdCaseId); }}>
           {clinicalSaving ? 'Speichert …' : 'Erstdiagnose erneut speichern'}</button>
       </>}
-      <button type="button" onClick={() => {
-        setFields(emptyIntake()); setErrors({}); setGeneralError(''); setContact(null);
-        setCreatedCaseId(null); setContactEditorOpen(false); setContactError('');
-        setDiagnosisId(''); setDiagnosisText(''); setClinicalError('');
-        setClinicalKey(newClinicalKey());
-        setCreatedNumber(''); setIdempotencyKey(newIdempotencyKey());
-      }}>Weiteren Fall aufnehmen</button></section>;
+      <button type="button" disabled={contactSaving || clinicalSaving} onClick={() => {
+        resetForm(); window.requestAnimationFrame(() => headingRef.current?.focus());
+      }}>Weiteren Fall aufnehmen</button>
+      <button type="button" className="ghost" disabled={contactSaving || clinicalSaving} onClick={onBack}>← {intakeReturnLabel(returnTo)}</button></section>;
   }
-  return <section className="card intake-card"><div className="section-heading">
-    <div><p className="eyebrow">Neue Aufnahme</p><h2>Fall aufnehmen</h2>
+  return <section className="card intake-card"><button type="button" className="ghost" disabled={submitting} onClick={onBack}>← {intakeReturnLabel(returnTo)}</button><div className="section-heading">
+    <div><p className="eyebrow">Neue Aufnahme</p><h2 ref={headingRef} tabIndex={-1}>Fall aufnehmen</h2>
       <p>Beginnen Sie mit den Angaben zur Aufnahme. Weitere Informationen können Sie ergänzen, soweit sie bekannt sind.</p></div>
     <span className="badge">* Pflichtangaben</span>
   </div>
@@ -724,8 +751,9 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken }: {
         </div>
       </section>
       {generalError && <p className="error wide" role="alert">{generalError}</p>}
-      <button type="submit" disabled={submitting}>
+      <div className="intake-actions"><button type="submit" disabled={submitting}>
         {submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'}</button>
+      <button type="button" className="ghost" disabled={submitting} onClick={() => { resetForm(); onBack(); }}>Abbrechen</button></div>
     </form>
     <ContactEditor open={contactEditorOpen} initialValue={contact} externalErrors={contactErrors}
         onCancel={closeContactEditor} onSave={persistContact} />
@@ -1113,16 +1141,25 @@ export default function App() {
   // Fallakte als eigene Ansicht (Issue #130) mit Rückkehrziel und
   // Scrollposition der Ausgangsansicht (Fallliste oder Tagesliste).
   const [caseTarget, setCaseTarget] = useState<CaseTarget | null>(null);
+  const [intakeTarget, setIntakeTarget] = useState<IntakeTarget | null>(null);
+  const [caseListReturnReload, setCaseListReturnReload] = useState(0);
   // Erhöht sich bei jeder Rückkehr aus der Fallakte zur Tagesliste,
   // damit die gemountet bleibende Tagesliste inkl. Fütterungs-
   // übersicht still neu lädt.
   const [taskListReturnReload, setTaskListReturnReload] = useState(0);
-  const caseScrollRef = useRef<{ view: CaseReturnView; y: number } | null>(null);
+  const caseScrollRef = useRef<{ view: CaseReturnView | IntakeReturnView; y: number } | null>(null);
   const casePushedRef = useRef(false);
   const caseTargetRef = useRef<CaseTarget | null>(null);
   caseTargetRef.current = caseTarget;
+  const intakePushedRef = useRef(false);
+  const intakeTargetRef = useRef<IntakeTarget | null>(null);
+  intakeTargetRef.current = intakeTarget;
   const tenantIdRef = useRef<number | null>(null);
   tenantIdRef.current = tenantId;
+  const viewRef = useRef<View>('uebersicht');
+  viewRef.current = view;
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
   const [sampleLabelTarget, setSampleLabelTarget] = useState(sampleLinkFromUrl);
   const [sampleLabelLinkDenied, setSampleLabelLinkDenied] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -1247,11 +1284,25 @@ export default function App() {
   }, [inviteToken]);
 
   const openCase = useCallback((caseTenantId: number, caseId: number, returnTo: CaseReturnView) => {
-    caseScrollRef.current = { view: returnTo, y: window.scrollY };
+    if (viewRef.current !== 'fallaufnahme') {
+      caseScrollRef.current = { view: returnTo, y: window.scrollY };
+    }
+    // Akte über offener Aufnahme (Etikett-Link): den gepushten
+    // Aufnahme-Eintrag durch den Akten-Eintrag ersetzen statt einen
+    // weiteren zu pushen. Sonst bliebe der Aufnahme-Eintrag unter der
+    // Akte liegen und Browser-Zurück nach Wegnavigieren würde das
+    // Formular unerwartet wieder öffnen (Copilot-Fund #145).
+    const intakeEntryUnderneath = intakePushedRef.current;
+    setIntakeTarget(null); intakePushedRef.current = false;
     setCaseTarget({ tenantId: caseTenantId, caseId, returnTo });
     setView('fallakte');
-    window.history.pushState(caseHistoryState(caseTenantId, caseId, returnTo), '',
-      window.location.pathname + window.location.search);
+    if (intakeEntryUnderneath) {
+      window.history.replaceState(caseHistoryState(caseTenantId, caseId, returnTo), '',
+        window.location.pathname + window.location.search);
+    } else {
+      window.history.pushState(caseHistoryState(caseTenantId, caseId, returnTo), '',
+        window.location.pathname + window.location.search);
+    }
     casePushedRef.current = true;
     window.scrollTo(0, 0);
   }, []);
@@ -1268,6 +1319,25 @@ export default function App() {
     if (casePushedRef.current) { window.history.back(); return; }
     if (caseTargetRef.current) closeCaseTo(caseTargetRef.current.returnTo);
   }, [closeCaseTo]);
+  const openIntake = useCallback((intakeTenantId: number, returnTo: IntakeReturnView) => {
+    if (intakeTargetRef.current) return;
+    caseScrollRef.current = { view: returnTo, y: window.scrollY };
+    setCaseTarget(null); casePushedRef.current = false;
+    setIntakeTarget({ tenantId: intakeTenantId, returnTo });
+    setView('fallaufnahme');
+    window.history.pushState(intakeHistoryState(intakeTenantId, returnTo), '',
+      window.location.pathname + window.location.search);
+    intakePushedRef.current = true;
+    window.scrollTo(0, 0);
+  }, []);
+  const closeIntakeTo = useCallback((returnTo: IntakeReturnView) => {
+    setIntakeTarget(null);
+    setView(returnTo);
+  }, []);
+  const closeIntake = useCallback(() => {
+    if (intakePushedRef.current) { window.history.back(); return; }
+    if (intakeTargetRef.current) closeIntakeTo(intakeTargetRef.current.returnTo);
+  }, [closeIntakeTo]);
   const leaveCaseViaNavigation = useCallback(() => {
     // Hauptnavigation/Vereinswechsel weg von der offenen Akte: den
     // gepushten History-Eintrag konsumieren, sonst öffnet
@@ -1278,34 +1348,75 @@ export default function App() {
     }
     setCaseTarget(null);
     casePushedRef.current = false;
+    if (intakePushedRef.current) {
+      window.history.replaceState(null, '',
+        window.location.pathname + window.location.search);
+    }
+    setIntakeTarget(null);
+    intakePushedRef.current = false;
     caseScrollRef.current = null;
   }, []);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
+      // Dispatch nach State-Inhalt: Case- und Intake-Einträge können
+      // übereinander liegen (Etikett-Link aus offener Aufnahme).
+      if (parseCaseHistoryState(event.state)) {
+        const result = resolveCasePopState(event.state, caseTargetRef.current, tenantIdRef.current);
+        if (result.action === 'open') {
+          const savedScroll = scrollToSaveOnPopOpen(
+            caseTargetRef.current, result.target, window.scrollY);
+          if (savedScroll && viewRef.current !== 'fallaufnahme') caseScrollRef.current = savedScroll;
+          setIntakeTarget(null); intakePushedRef.current = false;
+          setCaseTarget(result.target);
+          setView('fallakte');
+          casePushedRef.current = true;
+          window.scrollTo(0, 0);
+        }
+        return;
+      }
+      if (parseIntakeHistoryState(event.state)) {
+        const intakeResult = resolveIntakePopState(
+          event.state, intakeTargetRef.current, tenantIdRef.current);
+        if (intakeResult.action === 'open') {
+          const targetTenant = userRef.current?.tenants
+            .find(tenant => tenant.id === intakeResult.target.tenantId);
+          if (!targetTenant || !can(targetTenant, 'cases.create')) {
+            setIntakeTarget(null); intakePushedRef.current = false;
+            setView('uebersicht');
+            return;
+          }
+          if (!intakeTargetRef.current && viewRef.current !== 'fallakte') {
+            caseScrollRef.current = { view: intakeResult.target.returnTo, y: window.scrollY };
+          }
+          setCaseTarget(null); casePushedRef.current = false;
+          setIntakeTarget(intakeResult.target);
+          setView('fallaufnahme');
+          intakePushedRef.current = true;
+          window.scrollTo(0, 0);
+        }
+        return;
+      }
+      if (intakeTargetRef.current) {
+        intakePushedRef.current = false;
+        closeIntakeTo(intakeTargetRef.current.returnTo);
+        return;
+      }
       const result = resolveCasePopState(event.state, caseTargetRef.current, tenantIdRef.current);
-      if (result.action === 'open') {
-        const savedScroll = scrollToSaveOnPopOpen(
-          caseTargetRef.current, result.target, window.scrollY);
-        if (savedScroll) caseScrollRef.current = savedScroll;
-        setCaseTarget(result.target);
-        setView('fallakte');
-        casePushedRef.current = true;
-        window.scrollTo(0, 0);
-      } else if (result.action === 'close') {
+      if (result.action === 'close') {
         casePushedRef.current = false;
         closeCaseTo(result.returnTo);
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [closeCaseTo]);
+  }, [closeCaseTo, closeIntakeTo]);
   useEffect(() => {
     // Scrollposition der Ausgangsansicht wiederherstellen. Die
     // Tagesliste lädt ihre Zeilen asynchron, deshalb bis ~3 s warten,
     // bis das Dokument hoch genug für die Zielposition ist. Scrollt
     // der Nutzer selbst, bricht die Wiederherstellung ab.
     const saved = caseScrollRef.current;
-    if (!saved || caseTarget !== null || view !== saved.view) return;
+    if (!saved || caseTarget !== null || intakeTarget !== null || view !== saved.view) return;
     caseScrollRef.current = null;
     let cancelled = false;
     let timer = 0;
@@ -1346,7 +1457,7 @@ export default function App() {
       window.removeEventListener('keydown', onUserScroll);
       window.removeEventListener('scroll', onScroll);
     };
-  }, [view, caseTarget]);
+  }, [view, caseTarget, intakeTarget]);
 
   useEffect(() => {
     if (!user || !labelTarget) return;
@@ -1752,11 +1863,13 @@ export default function App() {
   }
   const activeView = view === 'einstellungen' || nav.some(item => item.view === view)
     || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
+    || (view === 'fallaufnahme' && intakeTarget !== null && intakeTarget.tenantId === tenant.id && can(tenant, 'cases.create'))
     || (view === 'faelle' && (labelTarget !== null || labelLinkDenied))
     || (view === 'labor' && (sampleLabelTarget !== null || sampleLabelLinkDenied))
     ? view : 'uebersicht';
   // In der Fallakte bleibt der Ausgangsbereich in der Navigation aktiv.
-  const navView = activeView === 'fallakte' && caseTarget ? caseTarget.returnTo : activeView;
+  const navView = activeView === 'fallakte' && caseTarget ? caseTarget.returnTo
+    : activeView === 'fallaufnahme' && intakeTarget ? intakeTarget.returnTo : activeView;
   const station = tenant.stations.find(s => s.isActive !== false) ?? tenant.stations[0];
 
   return <div className="shell">
@@ -1787,7 +1900,7 @@ export default function App() {
     <div className="content">
       <header className="topbar">
         <div><p className="eyebrow">{station ? `${station.name} · ${station.code}` : tenant.name}</p>
-          <h1>{activeView === 'fallakte' ? 'Fallakte' : activeView === 'einstellungen' ? 'Einstellungen' : NAV.find(item => item.view === activeView)?.label}</h1></div>
+          <h1>{activeView === 'fallakte' ? 'Fallakte' : activeView === 'fallaufnahme' ? 'Fall aufnehmen' : activeView === 'einstellungen' ? 'Einstellungen' : NAV.find(item => item.view === activeView)?.label}</h1></div>
         <div className="topbar-actions">
           {user.tenants.length > 1 && <label className="tenant-select">Verein
             <select value={tenant.id} onChange={e => {
@@ -1841,8 +1954,8 @@ export default function App() {
           <div><p className="eyebrow">Ihr Arbeitsbereich</p>
             <h2>Willkommen, {user.displayName}</h2>
             <p>Hier finden Sie Ihren Überblick für {station?.name ?? tenant.name}.</p></div>
-          {can(tenant, 'cases.create') && nav.some(item => item.view === 'faelle') &&
-            <button type="button" onClick={() => setView('faelle')}>Fall aufnehmen</button>}
+          {can(tenant, 'cases.create') &&
+            <button type="button" onClick={() => openIntake(tenant.id, 'uebersicht')}>Neuen Fall aufnehmen</button>}
         </section>
         <div className="cards">
           <section className="card"><h2>Station</h2>
@@ -1873,12 +1986,15 @@ export default function App() {
             returnReloadCounter={taskListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
         </div>}
-      {(activeView === 'faelle' || activeView === 'fallakte') && <>
+      {(activeView === 'faelle' || activeView === 'fallakte' || activeView === 'fallaufnahme') && <>
         {!labelLinkDenied && can(tenant, 'cases.view_assigned')
-          && <CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}
+          && <div hidden={activeView === 'fallaufnahme'}><CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}
             csrfToken={csrfToken} onCsrfToken={setCsrfToken}
             detailCaseId={activeView === 'fallakte' ? caseTarget?.caseId ?? null : null}
             returnTo={caseTarget?.returnTo ?? 'faelle'}
+            canCreate={can(tenant, 'cases.create')}
+            onCreateCase={() => openIntake(tenant.id, 'faelle')}
+            returnReloadCounter={caseListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'faelle')}
             onCloseCase={closeCase}
             renderHistory={(caseId, closed) => <>
@@ -1891,19 +2007,22 @@ export default function App() {
               <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
                 tenantId={tenant.id} caseId={caseId} closed={closed}
                 roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-            </>} />}
+            </>} /></div>}
         {activeView === 'faelle' && labelLinkDenied && <section className="card empty" role="alert">
           <h2>Keine Berechtigung</h2>
           <p>Sie dürfen diese Fallakte nicht öffnen.</p>
         </section>}
-        {!labelLinkDenied && (can(tenant, 'cases.create')
-          ? <div hidden={activeView !== 'faelle'}>
-              <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-            </div>
-          : activeView === 'faelle' && !can(tenant, 'cases.view_assigned')
-            && <section className="card empty"><h2>Fälle</h2>
-            <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>)}
+        {!labelLinkDenied && activeView === 'faelle' && !can(tenant, 'cases.create')
+          && !can(tenant, 'cases.view_assigned')
+          && <section className="card empty"><h2>Fälle</h2>
+            <p>Noch keine Fälle sichtbar. Päppler sehen nur zugeordnete Fälle, Station und Leitung alle.</p></section>}
       </>}
+      {can(tenant, 'cases.create') && <div hidden={activeView !== 'fallaufnahme'}>
+        <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+          visible={activeView === 'fallaufnahme'}
+          returnTo={intakeTarget?.returnTo ?? 'faelle'} onBack={closeIntake}
+          onCreated={() => setCaseListReturnReload(value => value + 1)} />
+      </div>}
       {activeView === 'labor' && sampleLabelLinkDenied
         ? <section className="card empty" role="alert">
           <h2>Keine Berechtigung</h2>

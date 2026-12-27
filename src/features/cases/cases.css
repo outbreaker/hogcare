@@ -28,6 +28,9 @@
 /* Boxenetiketten mit QR-Code (Issue #36). */
 .cases-view{display:grid;gap:16px}
 .cases-view>h2,.cases-label-section h3{margin:0}
+.cases-list-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.cases-list-head h2{margin:0}
+@media(max-width:640px){.cases-list-head button{width:100%}}
 .cases-view>label{max-width:520px}
 .cases-list li{align-items:center;flex-wrap:wrap}
 .cases-list li>div{display:grid;gap:4px;overflow-wrap:anywhere}
@@ -112,3 +115,10 @@
 .cases-close-confirm{display:flex;gap:10px;align-items:flex-start}
 .cases-close-confirm input{flex:none;margin-top:3px;width:20px;height:20px}
 @media(max-width:640px){.cases-master-form>button{width:100%}}
+/* Falllisten-Filter und Kennzahlen (Issue #23). */
+.cases-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px;align-items:end}
+.cases-filters>*{min-width:0}
+.cases-filters input,.cases-filters select{width:100%;min-width:0}
+.cases-filters button{min-height:44px}
+.cases-summary{border:1px solid var(--sage);border-radius:10px;padding:12px}
+@media(max-width:640px){.cases-filters{grid-template-columns:1fr}.cases-filters button{width:100%}}

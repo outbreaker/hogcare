@@ -65,7 +65,7 @@ assert.match(app, /addEventListener\('hashchange', onHashChange\)/);
 assert.match(app, /setLabelTarget\(null\)/);
 assert.match(app, /Sie dürfen diese Fallakte nicht öffnen/);
 assert.match(app, /!labelLinkDenied && can\(tenant, 'cases\.view_assigned'\)/);
-assert.match(app, /!labelLinkDenied && \(can\(tenant, 'cases\.create'\)/);
+assert.match(app, /can\(tenant, 'cases\.create'\) && <div hidden=\{activeView !== 'fallaufnahme'\}>/);
 assert.match(app, /setLabelLinkDenied\(false\); setView\(item\.view\)/);
 
 const lab = readFileSync(new URL('../src/features/lab/LabView.tsx', import.meta.url), 'utf8');
