@@ -6,6 +6,10 @@ import { ClinicalSection } from './ClinicalCases';
 import { MedicationSection } from './MedicationSection';
 import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
 import { CaseMasterDataSection, type CaseMasterData, type ClosureType } from './CaseMasterDataSection';
+import {
+  buildCaseListQuery, hasActiveCaseFilters, mergeCasePages,
+  CASE_LIST_PAGE_SIZE, type CaseListCursor, type CaseListFilters,
+} from './case-list.js';
 import './cases.css';
 
 type CaseSummary = {
@@ -18,6 +22,8 @@ type CaseSummary = {
   phaseLabel: string | null;
   memberName: string | null;
   placeName: string | null;
+  placeCapacity: number | null;
+  placeOccupied: number | null;
   lastDecline: { memberName: string | null; reason: string | null; endedAt: string } | null;
 };
 // Fallakte aus dem Detail-Endpunkt (serverseitig berechtigt). Finder-
@@ -35,6 +41,16 @@ type CaseDetail = CaseMasterData & {
   isAssignedToMe: boolean;
 };
 type Tenant = { id: number };
+type CaseListSummary = {
+  total: number; active: number; unassignedActive: number;
+  placeCapacity: number; placeOccupied: number; placeFree: number;
+};
+type CaseListStation = { id: number; name: string; code: string; isActive: boolean };
+type CaseListResponse = {
+  cases: CaseSummary[]; nextCursor: CaseListCursor | null;
+  summary: CaseListSummary | null; canViewAll: boolean;
+  stations: CaseListStation[];
+};
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -65,12 +81,30 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   const [detailError, setDetailError] = useState('');
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<CaseListFilters>({
+    search: '', status: '', stationId: '', assignment: '',
+  });
+  const [summary, setSummary] = useState<CaseListSummary | null>(null);
+  const [stations, setStations] = useState<CaseListStation[]>([]);
+  const [nextCursor, setNextCursor] = useState<CaseListCursor | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const listGeneration = useRef(0);
   const generation = useRef(0);
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (detailCaseId !== null) detailHeadingRef.current?.focus();
   }, [detailCaseId]);
+
+  // Suche serverseitig mit Debounce; Filterwechsel setzt die
+  // Pagination zurueck (erster Seitenlauf unten).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setFilters(previous => previous.search === search.trim()
+        ? previous : { ...previous, search: search.trim() });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const [listReload, setListReload] = useState(0);
   const previousDetailRef = useRef<number | null>(null);
@@ -85,30 +119,69 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   }, [detailCaseId]);
 
   useEffect(() => {
-    let cancelled = false;
+    const current = ++listGeneration.current;
     const silent = listReload > 0;
     // Fehler immer zurücksetzen: Ein stiller Reload nach einer
     // fehlgeschlagenen Initialanfrage darf deren Meldung nicht
     // stehen lassen, wenn er erfolgreich war.
     setError('');
     if (!silent) setLoading(true);
-    fetch(`api/case-assignments.php?tenantId=${tenant.id}&limit=200`)
+    // Stiller Reload nach Rückkehr aus der Akte lädt die bereits
+    // sichtbare Menge (bis zur API-Obergrenze) neu, damit Suche,
+    // Filter und Scrollposition erhalten bleiben.
+    const limit = silent
+      ? Math.min(200, Math.max(CASE_LIST_PAGE_SIZE, cases.length))
+      : CASE_LIST_PAGE_SIZE;
+    fetch(buildCaseListQuery(tenant.id, filters, null, limit))
       .then(async response => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'Fälle konnten nicht geladen werden.');
-        return data.cases as CaseSummary[];
+        return data as CaseListResponse;
       })
-      .then(rows => { if (!cancelled) setCases(rows); })
+      .then(data => {
+        if (listGeneration.current !== current) return;
+        setCases(data.cases ?? []);
+        setNextCursor(data.nextCursor ?? null);
+        setSummary(data.summary ?? null);
+        setStations(data.stations ?? []);
+      })
       .catch(loadError => {
-        if (!cancelled) setError(loadError instanceof Error
+        if (listGeneration.current === current) setError(loadError instanceof Error
           ? loadError.message : 'Fälle konnten nicht geladen werden.');
       })
       // Auch stiller Reload beendet den Ladezustand: Läuft die
       // initiale Anfrage noch, wird sie durch den Reload abgebrochen
       // und würde loading sonst nie zurücksetzen.
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [tenant.id, listReload]);
+      .finally(() => { if (listGeneration.current === current) setLoading(false); });
+    // cases.length nur fuer die Reload-Menge, kein eigener Trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenant.id, listReload, filters]);
+
+  async function loadMoreCases() {
+    if (!nextCursor || loadingMore) return;
+    const current = listGeneration.current;
+    setLoadingMore(true);
+    setError('');
+    try {
+      const response = await fetch(buildCaseListQuery(tenant.id, filters, nextCursor));
+      const data = await response.json().catch(() => ({})) as Partial<CaseListResponse>
+        & { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Weitere Fälle konnten nicht geladen werden.');
+      if (listGeneration.current !== current) return;
+      setCases(previous => mergeCasePages(previous, data.cases ?? []));
+      setNextCursor(data.nextCursor ?? null);
+      if (data.summary !== undefined) setSummary(data.summary);
+      if (data.stations) setStations(data.stations);
+    } catch (loadError) {
+      if (listGeneration.current === current) setError(loadError instanceof Error
+        ? loadError.message : 'Weitere Fälle konnten nicht geladen werden.');
+    } finally {
+      // Immer zuruecksetzen: Bei Filterwechsel waehrend des Ladens
+      // wuerde der Generation-Guard den Button sonst dauerhaft
+      // deaktiviert lassen.
+      setLoadingMore(false);
+    }
+  }
 
   useEffect(() => {
     const current = ++generation.current;
@@ -148,9 +221,11 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
     return () => { cancelled = true; };
   }, [qrUrl]);
 
-  const visibleCases = cases.filter(item =>
-    `${item.caseNumber} ${item.stationName} ${item.placeName ?? ''}`
-      .toLocaleLowerCase('de-DE').includes(search.trim().toLocaleLowerCase('de-DE')));
+  const filtersActive = hasActiveCaseFilters(filters);
+  // Zuweisungsfilter nur fuer view_all-Rollen; Paeppler sehen
+  // serverseitig ohnehin nur eigene Faelle. Server entscheidet.
+  const canViewAll = roles.some(role =>
+    ['admin', 'stationsleitung', 'stationspersonal', 'tierarzt'].includes(role));
 
   useEffect(() => {
     setLabelName('Igel');
@@ -160,18 +235,65 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
 
   if (detailCaseId === null) return <section className="card cases-view">
     <h2>Fallübersicht</h2>
+    {summary && <dl className="cases-detail cases-summary" aria-label="Bestand und Kapazität im Verein">
+      <div><dt>Aktive Fälle</dt><dd>{summary.active}</dd></div>
+      <div><dt>Nicht zugewiesen</dt><dd>{summary.unassignedActive}</dd></div>
+      <div><dt>Fälle gesamt</dt><dd>{summary.total}</dd></div>
+      <div><dt>Plätze frei</dt><dd>{summary.placeFree} von {summary.placeCapacity}</dd></div>
+    </dl>}
     {error && <p className="error" role="alert">{error}</p>}
-    <label>Fälle suchen
-      <input type="search" value={search} onChange={event => setSearch(event.target.value)}
-        placeholder="Fallnummer, Station oder Platz" /></label>
+    <div className="cases-filters">
+      <label>Fälle suchen
+        <input type="search" value={search} onChange={event => setSearch(event.target.value)}
+          placeholder="Fallnummer, Person, Platz, Status oder Phase" /></label>
+      <label>Status
+        <select value={filters.status}
+          onChange={event => setFilters(previous => ({
+            ...previous, status: event.target.value as CaseListFilters['status'],
+          }))}>
+          <option value="">Alle</option>
+          <option value="aktiv">Aktiv</option>
+          <option value="abgeschlossen">Abgeschlossen</option>
+        </select></label>
+      <label>Station
+        <select value={filters.stationId}
+          onChange={event => setFilters(previous => ({
+            ...previous, stationId: event.target.value,
+          }))}>
+          <option value="">Alle Stationen</option>
+          {filters.stationId && !stations.some(station => String(station.id) === filters.stationId)
+            && <option value={filters.stationId}>Gewählte Station</option>}
+          {stations.map(station => <option key={station.id} value={station.id}>
+            {station.name}{station.isActive ? '' : ' (deaktiviert)'}</option>)}
+        </select></label>
+      {canViewAll && <label>Zuweisung
+        <select value={filters.assignment}
+          onChange={event => setFilters(previous => ({
+            ...previous, assignment: event.target.value as CaseListFilters['assignment'],
+          }))}>
+          <option value="">Alle</option>
+          <option value="mine">Mir zugewiesen</option>
+          <option value="unassigned">Nicht zugewiesen</option>
+          <option value="assigned">Zugewiesen</option>
+        </select></label>}
+      {filtersActive && <button type="button" className="ghost"
+        onClick={() => {
+          setSearch('');
+          setFilters({ search: '', status: '', stationId: '', assignment: '' });
+        }}>Filter zurücksetzen</button>}
+    </div>
     {loading ? <p role="status">Fälle werden geladen …</p>
-      : cases.length === 0 ? <p>Noch keine Fälle vorhanden.</p>
+      : cases.length === 0 ? <p>{filtersActive
+          ? 'Keine passenden Fälle gefunden.'
+          : 'Noch keine Fälle vorhanden.'}</p>
       : <>
           <ul className="rows cases-list">
-            {visibleCases.map(item => <li key={item.id}>
+            {cases.map(item => <li key={item.id}>
               <div><strong>{item.caseNumber}</strong>
                 <span>{item.stationName} · {formatDate(item.intakeAt)}
-                  {item.placeName ? ` · ${item.placeName}` : ''}</span>
+                  {item.placeName ? ` · ${item.placeName}` : ''}
+                  {item.placeName && item.placeCapacity !== null
+                    ? ` (${item.placeOccupied ?? 0}/${item.placeCapacity} belegt)` : ''}</span>
                 <span>{item.memberName
                   ? `${item.phaseLabel ?? 'Zugewiesen'}: ${item.memberName}`
                   : 'Nicht zugewiesen'}
@@ -185,8 +307,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
                 Fall öffnen</button>
             </li>)}
           </ul>
-          {cases.length === 200 && <p className="muted">Es werden höchstens 200 Fälle angezeigt.</p>}
-          {visibleCases.length === 0 && <p>Keine passenden Fälle gefunden.</p>}
+          {nextCursor && <button type="button" className="ghost"
+            disabled={loadingMore} onClick={() => void loadMoreCases()}>
+            {loadingMore ? 'Weitere Fälle werden geladen …' : 'Weitere Fälle laden'}</button>}
         </>}
   </section>;
 
