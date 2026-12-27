@@ -28,6 +28,9 @@
 /* Boxenetiketten mit QR-Code (Issue #36). */
 .cases-view{display:grid;gap:16px}
 .cases-view>h2,.cases-label-section h3{margin:0}
+.cases-list-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.cases-list-head h2{margin:0}
+@media(max-width:640px){.cases-list-head button{width:100%}}
 .cases-view>label{max-width:520px}
 .cases-list li{align-items:center;flex-wrap:wrap}
 .cases-list li>div{display:grid;gap:4px;overflow-wrap:anywhere}
