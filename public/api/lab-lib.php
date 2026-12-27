@@ -128,6 +128,17 @@ function hogcare_lab_can_process(array $row, array $caps): bool {
 function hogcare_lab_dto(array $row, array $caps, int $membershipId, string $now): array {
     $status = (string)$row['status'];
     $process = hogcare_lab_can_process($row, $caps);
+    // Sichtbarkeits-Gruende (nur Codes, keine Personendaten): Die UI
+    // erklaert damit Zusatzrollen-Kontext, ohne neue Rechte zu geben.
+    $visibilityReasons = [];
+    if ($caps['manage']) { $visibilityReasons[] = 'station'; }
+    if ($caps['labor'] && hogcare_lab_row_visible_to_lab($row, $now)) { $visibilityReasons[] = 'labor'; }
+    if ($caps['submit']
+        && (int)($row['submitted_by_membership_id'] ?? 0) === $membershipId
+        && ($row['case_status'] ?? null) === 'aktiv'
+        && (int)($row['active_assignment_membership_id'] ?? 0) === $membershipId) {
+        $visibilityReasons[] = 'eigene_einreichung';
+    }
     $iso = static fn($v): ?string => $v === null ? null : str_replace(' ', 'T', (string)$v);
     return [
         'id' => (int)$row['id'],
@@ -156,6 +167,7 @@ function hogcare_lab_dto(array $row, array $caps, int $membershipId, string $now
         'canFinding' => $process && $status === 'angenommen',
         'canReject' => $process && $status === 'angenommen',
         'canCancel' => $caps['manage'] && in_array($status, ['erstellt', 'angenommen'], true),
+        'visibilityReasons' => $visibilityReasons,
     ];
 }
 
