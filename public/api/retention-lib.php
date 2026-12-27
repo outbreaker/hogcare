@@ -40,18 +40,23 @@ function hogcare_retention_keys(array $row, string $type = 'contact'): array {
     return array_values(array_unique($keys));
 }
 /** Personen-Knoten je Datensatz: Finder und Kontaktperson sind
- * getrennte Identitaeten und duerfen nie unioniert werden. */
+ * getrennte Identitaeten und duerfen nie unioniert werden.
+ * Bereits anonymisierte Finder (Migration 029) sind kein Knoten mehr:
+ * ihre Platzhalter sind keine Personendaten und duerfen weder als
+ * mehrdeutige Gruppe zaehlen noch erneut verarbeitet werden. */
 function hogcare_retention_nodes(array $case): array {
     $nodes = [];
     $finder = ['finder_name' => $case['finder_name'] ?? null, 'finder_contact' => $case['finder_contact'] ?? null,
         'find_location' => $case['find_location'] ?? null, 'delivered_by' => $case['delivered_by'] ?? null];
-    if (array_filter($finder, static fn($v) => hogcare_retention_norm($v) !== '')) {
-        $nodes[] = ['case' => $case, 'keys' => hogcare_retention_keys(['finder_contact' => $finder['finder_contact']], 'finder')];
+    if (empty($case['finder_anonymized_at'])
+        && array_filter($finder, static fn($v) => hogcare_retention_norm($v) !== '')) {
+        $nodes[] = ['type' => 'finder', 'case' => $case,
+            'keys' => hogcare_retention_keys(['finder_contact' => $finder['finder_contact']], 'finder')];
     }
     $contact = [];
     foreach (['name','street','postal_code','city','phone','mobile','email','relationship','note'] as $f) { $contact[$f] = $case[$f] ?? null; }
     if (array_filter($contact, static fn($v) => hogcare_retention_norm($v) !== '')) {
-        $nodes[] = ['case' => $case, 'keys' => hogcare_retention_keys($contact)];
+        $nodes[] = ['type' => 'contact', 'case' => $case, 'keys' => hogcare_retention_keys($contact)];
     }
     return $nodes;
 }
@@ -69,13 +74,28 @@ function hogcare_retention_actor(PDO $db, int $userId, int $tenantId): array {
     return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id, 'roles' => $roles];
 }
 
+/** Echte Loeschung ist tenantbezogen explizit zu aktivieren
+ * (tenant_retention_settings.deletion_enabled, Migration 029/030).
+ * Fehlende Zeile/0 = aus: neue und echte Vereine sind standardmaessig
+ * nicht aktiviert, nur explizit aktivierte (Demo e.V.) duerfen
+ * loeschen. false blendet den Button aus und blockiert die Aktion. */
+function hogcare_retention_deletion_enabled(PDO $db, int $tenantId): bool {
+    $stmt = $db->prepare(
+        'SELECT deletion_enabled FROM tenant_retention_settings WHERE tenant_id = ?');
+    $stmt->execute([$tenantId]);
+    return (int)$stmt->fetchColumn() === 1;
+}
+
 function hogcare_retention_years(PDO $db, int $tenantId): int {
     // Kein stiller Default bei Schema-/Verbindungsfehlern: nur eine
-    // fehlende Zeile bedeutet Default 2 (Copilot #120).
+    // fehlende Zeile bedeutet Default 2 (Copilot #120). Eine Zeile,
+    // die nur die tenantbezogene Aktivierung (deletion_enabled) setzt,
+    // darf die Frist nicht auf 0 zuruecksetzen: NULL heisst ebenfalls
+    // Default 2 (Produktion: NOT NULL DEFAULT 2, Migration 023).
     $stmt = $db->prepare('SELECT retention_years FROM tenant_retention_settings WHERE tenant_id = ?');
     $stmt->execute([$tenantId]);
     $v = $stmt->fetchColumn();
-    return $v === false ? 2 : max(0, min(30, (int)$v));
+    return ($v === false || $v === null) ? 2 : max(0, min(30, (int)$v));
 }
 
 function hogcare_retention_update(PDO $db, array $actor, mixed $years): array {
@@ -107,18 +127,13 @@ function hogcare_retention_update(PDO $db, array $actor, mixed $years): array {
     return hogcare_retention_dry_run($db, $actor);
 }
 
-/**
- * Dry-Run ohne PII: Kontakte/Finder werden aktenuebergreifend gruppiert.
- * Eine Gruppe ist nur loeschfaehig, wenn alle verknuepften Akten
- * abgeschlossen sind und jede Frist ueberschritten ist. Keine Loeschung.
- */
-function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null): array {
-    $tenantId = $actor['tenantId'];
-    $years = hogcare_retention_years($db, $tenantId);
-    $today ??= date('Y-m-d');
+/** Alle Akten des Vereins mit Finder-/Kontaktzeilen, ohne PII-Ausgabe
+ * nach aussen: die Zeilen dienen nur Gruppierung und Loeschung. */
+function hogcare_retention_load_cases(PDO $db, int $tenantId): array {
     $stmt = $db->prepare(
         'SELECT c.id, c.case_number, c.status, c.closed_at,
                 f.finder_name, f.finder_contact, f.find_location, f.delivered_by,
+                f.anonymized_at AS finder_anonymized_at,
                 k.name, k.street, k.postal_code, k.city, k.phone, k.mobile, k.email, k.relationship, k.note
          FROM cases c
          LEFT JOIN case_finder_details f ON f.tenant_id = c.tenant_id AND f.case_id = c.id
@@ -126,7 +141,16 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
          WHERE c.tenant_id = ? AND (f.case_id IS NOT NULL OR k.case_id IS NOT NULL)
          ORDER BY c.id');
     $stmt->execute([$tenantId]);
-    $cases = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/**
+ * Aktenuebergreifende Gruppen (PR #120): starke Schluessel unionieren
+ * nur innerhalb Finder bzw. Kontakt. Loeschfaehig ist eine Gruppe nur,
+ * wenn jeder Knoten einen starken Schluessel hat, alle verknuepften
+ * Akten abgeschlossen sind und jede Frist ueberschritten ist.
+ */
+function hogcare_retention_groups(array $cases, int $years, string $today): array {
     $nodes = [];
     foreach ($cases as $case) { foreach (hogcare_retention_nodes($case) as $node) { $nodes[] = $node; } }
     $parent = [];
@@ -141,32 +165,61 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
             else { $seen[$key] = $i; }
         }
     }
+    $grouped = [];
+    foreach ($nodes as $i => $node) { $grouped[$find($i)][] = $node; }
     $groups = [];
-    foreach ($nodes as $i => $node) { $groups[$find($i)][] = $node; }
-    $eligible = []; $blockedOpen = 0; $blockedFrist = 0; $ambiguousName = 0; $blockedAmbiguous = 0;
-    foreach ($groups as $group) {
+    foreach ($grouped as $groupNodes) {
         // Jeder Knoten ohne starken Schluessel (Name-, Adress- oder
         // Notiz-only) bleibt manuell/mehrdeutig, nie loeschfaehig.
         $ambiguous = false;
-        foreach ($group as $node) { if ($node['keys'] === []) { $ambiguous = true; break; } }
-        if ($ambiguous) { $ambiguousName++; }
+        foreach ($groupNodes as $node) { if ($node['keys'] === []) { $ambiguous = true; break; } }
         $byCase = [];
-        foreach ($group as $node) { $byCase[(int)$node['case']['id']] = $node['case']; }
+        foreach ($groupNodes as $node) { $byCase[(int)$node['case']['id']] = $node['case']; }
         $groupCases = array_values($byCase);
         $open = false; $expired = true;
         foreach ($groupCases as $case) {
             if (($case['status'] ?? '') !== 'abgeschlossen') { $open = true; }
             if (!hogcare_retention_case_expired($case, $years, $today)) { $expired = false; }
         }
-        if (!$open && $expired && !$ambiguous) {
-            $eligible[] = ['caseNumbers' => array_map(static fn($c) => (string)$c['case_number'], $groupCases),
-                'caseCount' => count($groupCases)];
-        } elseif ($open) { $blockedOpen++; } elseif ($expired && $ambiguous) { $blockedAmbiguous++; } else { $blockedFrist++; }
+        $groups[] = [
+            'type' => $groupNodes[0]['type'],
+            'nodes' => $groupNodes,
+            'cases' => $groupCases,
+            'ambiguous' => $ambiguous,
+            'open' => $open,
+            'expired' => $expired,
+            'eligible' => !$open && $expired && !$ambiguous,
+        ];
+    }
+    return $groups;
+}
+
+/**
+ * Dry-Run ohne PII: zeigt nur Fallnummern und Zaehlwerte der Gruppen.
+ * Diese Antwort loescht nichts; die echte Loeschung ist
+ * hogcare_retention_delete_eligible().
+ */
+function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null): array {
+    $tenantId = (int)$actor['tenantId'];
+    $years = hogcare_retention_years($db, $tenantId);
+    $today ??= date('Y-m-d');
+    $cases = hogcare_retention_load_cases($db, $tenantId);
+    $groups = hogcare_retention_groups($cases, $years, $today);
+    $eligible = []; $blockedOpen = 0; $blockedFrist = 0; $ambiguousName = 0; $blockedAmbiguous = 0;
+    foreach ($groups as $group) {
+        if ($group['ambiguous']) { $ambiguousName++; }
+        if ($group['eligible']) {
+            $eligible[] = ['type' => $group['type'],
+                'caseNumbers' => array_map(static fn($c) => (string)$c['case_number'], $group['cases']),
+                'caseCount' => count($group['cases'])];
+        } elseif ($group['open']) { $blockedOpen++; }
+        elseif ($group['expired'] && $group['ambiguous']) { $blockedAmbiguous++; }
+        else { $blockedFrist++; }
     }
     return [
         'retentionYears' => $years,
         'dryRun' => true,
-        'deletionEnabled' => false,
+        'deletionEnabled' => hogcare_retention_deletion_enabled($db, $tenantId),
         'groupCount' => count($groups),
         'caseCount' => count($cases),
         'eligibleGroupCount' => count($eligible),
@@ -176,5 +229,122 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
         'ambiguousNameGroupCount' => $ambiguousName,
         'blockedAmbiguousGroupCount' => $blockedAmbiguous,
         'eligible' => $eligible,
+    ];
+}
+
+/**
+ * Echte Loeschung/Anonymisierung nur der loeschfaehigen Gruppen
+ * (Issue #38, Rest-Slice auf PR #120). Alles in einer Transaktion:
+ * Vereins-Sperre ueber hogcare_write_actor (serialisiert mit allen
+ * Schreibpfaden wie Aufnahme, Abschluss und Kontaktpflege), Rechte
+ * frisch geprueft, betroffene Zeilen FOR UPDATE, Gruppen danach unter
+ * Sperre neu berechnet. Schlaegt ein Schritt fehl, bleibt alles
+ * unveraendert (keine Teiländerung). Idempotent: ein zweiter Lauf
+ * findet keine loeschfaehige Gruppe mehr und aendert nichts.
+ *
+ * Kontakt-Gruppen: Kontaktzeile wird echt geloescht, der Tombstone
+ * (contact_payload_state -> 2, auch aus 0 bei manuell/Seed angelegten
+ * Kontakten ohne Aufnahme-Payload) verhindert, dass ein
+ * Aufnahme-Replay oder Demo-Seed die Daten wieder anlegt.
+ * Finder-Gruppen: Die Finder-Zeile bleibt als anonymisierte Huelle
+ * (Name/Fundort NOT NULL, Akte laedt Kontakt nur mit Finder-Zeile);
+ * Name/Fundort werden Platzhalter, Kontakt/Ueberbringer NULL,
+ * anonymized_at (Migration 029) markiert die Anonymisierung.
+ * Fallakte, Verlauf und Audit-Historie bleiben bestehen; das Audit
+ * dieser Aktion enthaelt nur Zaehlwerte/Codes, keine Personendaten.
+ */
+function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today = null): array {
+    $tenantId = (int)$actor['tenantId'];
+    $today ??= date('Y-m-d');
+    $db->beginTransaction();
+    try {
+        $fresh = hogcare_write_actor($db, $tenantId, (int)$actor['membershipId'], (int)$actor['userId']);
+        $can = false;
+        foreach (($fresh['roles'] ?? []) as $role) { $can = $can || hogcare_role_can($role, 'privacy.retention'); }
+        if ($fresh === null || !$can) { throw new HogcareRetentionException('Dafür fehlt die Berechtigung.', 403); }
+        // Aktivierung tenantbezogen und unter Vereins-Sperre frisch
+        // pruefen: nicht aktivierte Vereine loeschen nie (409).
+        if (!hogcare_retention_deletion_enabled($db, $tenantId)) {
+            throw new HogcareRetentionException('Löschung ist für diesen Verein nicht aktiviert.', 409);
+        }
+        $years = hogcare_retention_years($db, $tenantId);
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            // Sperrreihenfolge wie alle Schreibpfade: Verein (oben),
+            // dann Akten, Finder- und Kontaktzeilen je aufsteigend.
+            foreach ([
+                'SELECT c.id FROM cases c WHERE c.tenant_id = ?
+                   AND (EXISTS (SELECT 1 FROM case_finder_details f
+                                 WHERE f.tenant_id = c.tenant_id AND f.case_id = c.id)
+                     OR EXISTS (SELECT 1 FROM case_contact_details k
+                                 WHERE k.tenant_id = c.tenant_id AND k.case_id = c.id))
+                   ORDER BY c.id FOR UPDATE',
+                'SELECT case_id FROM case_finder_details WHERE tenant_id = ? ORDER BY case_id FOR UPDATE',
+                'SELECT case_id FROM case_contact_details WHERE tenant_id = ? ORDER BY case_id FOR UPDATE',
+            ] as $lockSql) {
+                $lockStmt = $db->prepare($lockSql);
+                $lockStmt->execute([$tenantId]);
+                $lockStmt->fetchAll(PDO::FETCH_COLUMN);
+            }
+        }
+        $cases = hogcare_retention_load_cases($db, $tenantId);
+        $groups = hogcare_retention_groups($cases, $years, $today);
+        $finderGroups = 0; $contactGroups = 0;
+        $finderCases = []; $contactCases = [];
+        foreach ($groups as $group) {
+            if (!$group['eligible']) { continue; }
+            if ($group['type'] === 'finder') { $finderGroups++; } else { $contactGroups++; }
+            foreach ($group['cases'] as $case) {
+                $caseId = (int)$case['id'];
+                if ($group['type'] === 'finder') {
+                    $stmt = $db->prepare(
+                        "UPDATE case_finder_details
+                         SET finder_name = 'Anonymisiert', find_location = 'Anonymisiert',
+                             finder_contact = NULL, delivered_by = NULL,
+                             anonymized_at = CURRENT_TIMESTAMP
+                         WHERE tenant_id = ? AND case_id = ? AND anonymized_at IS NULL");
+                    $stmt->execute([$tenantId, $caseId]);
+                    if ($stmt->rowCount() !== 1) {
+                        throw new HogcareRetentionException('Aufbewahrung konnte nicht verarbeitet werden.', 500);
+                    }
+                    $finderCases[$caseId] = true;
+                } else {
+                    $stmt = $db->prepare(
+                        'DELETE FROM case_contact_details WHERE tenant_id = ? AND case_id = ?');
+                    $stmt->execute([$tenantId, $caseId]);
+                    if ($stmt->rowCount() !== 1) {
+                        throw new HogcareRetentionException('Aufbewahrung konnte nicht verarbeitet werden.', 500);
+                    }
+                    $db->prepare(
+                        'UPDATE cases SET contact_payload_state = 2
+                         WHERE tenant_id = ? AND id = ?'
+                    )->execute([$tenantId, $caseId]);
+                    $contactCases[$caseId] = true;
+                }
+            }
+        }
+        $groupCount = $finderGroups + $contactGroups;
+        $caseIds = $finderCases + $contactCases;
+        if ($groupCount > 0) {
+            hogcare_audit_log($db, $tenantId, (int)$actor['userId'], 'privacy.retention.deleted',
+                'tenant', $tenantId, [
+                    'group_count' => $groupCount,
+                    'case_count' => count($caseIds),
+                    'finder_group_count' => $finderGroups,
+                    'contact_group_count' => $contactGroups,
+                    'finder_case_count' => count($finderCases),
+                    'contact_case_count' => count($contactCases),
+                    'retention_years' => $years,
+                ]);
+        }
+        $db->commit();
+    } catch (Throwable $e) { if ($db->inTransaction()) { $db->rollBack(); } throw $e; }
+    return [
+        'deletedGroupCount' => $groupCount,
+        'deletedCaseCount' => count($caseIds),
+        'finderGroupCount' => $finderGroups,
+        'contactGroupCount' => $contactGroups,
+        'finderCaseCount' => count($finderCases),
+        'contactCaseCount' => count($contactCases),
+        'summary' => hogcare_retention_dry_run($db, $actor, $today),
     ];
 }

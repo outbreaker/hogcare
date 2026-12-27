@@ -5,12 +5,12 @@
 -- Keine Passwoerter: password_hash bleibt NULL, damit ist kein Login
 -- moeglich. Bewusst kein Demo-Admin, damit der Bootstrap-Admin der
 -- einzige Admin bleibt und weiter angelegt werden kann.
--- Benoetigt alle Migrationen bis einschliesslich 019. Serielle Ausfuehrung:
+-- Benoetigt alle Migrationen bis einschliesslich 029. Serielle Ausfuehrung:
 -- kein paralleler Seed oder App-Schreibzugriff waehrend des Seed-Laufs.
 -- Erneuter Lauf: Seed ist idempotent und loescht nichts (Ausnahme:
 -- Admin-Rolle einer Demo-Person). Er ergaenzt fehlende Zeilen und
 -- stellt nur die per ON DUPLICATE KEY UPDATE genannten Felder sowie
--- Finder-Daten vollstaendig wieder her; vorhandene Plaetze und
+-- Finder-Daten vollstaendig wieder her (anonymisierte Retention-Huellen nie); vorhandene Plaetze und
 -- Faelle werden nicht ueberschrieben. Vollstaendiges Zuruecksetzen
 -- nur ueber isolierte DB/Snapshot oder separat autorisiertes
 -- Entfernen der Demo-Zeilen in FK-Reihenfolge + Seed; nie PROD.
@@ -259,7 +259,15 @@ JOIN (
 WHERE c.case_number_year = 2026
   AND c.intake_reason = 'Demo-Aufnahme'
   AND c.notes = 'Nur Demo-Daten'
-ON DUPLICATE KEY UPDATE finder_name=VALUES(finder_name), find_location=VALUES(find_location), finder_contact=VALUES(finder_contact), delivered_by=VALUES(delivered_by);
+-- Retention-Anonymisierung (anonymized_at, Migration 029) gewinnt
+-- immer gegen den Seed-Reset: Eine anonymisierte Finder-Huelle wird
+-- nie mit Demo-Personendaten wiederhergestellt, sondern bleibt bzw.
+-- wird erneut auf die Platzhalter gezwungen.
+ON DUPLICATE KEY UPDATE
+  finder_name=IF(anonymized_at IS NULL, VALUES(finder_name), 'Anonymisiert'),
+  find_location=IF(anonymized_at IS NULL, VALUES(find_location), 'Anonymisiert'),
+  finder_contact=IF(anonymized_at IS NULL, VALUES(finder_contact), NULL),
+  delivered_by=IF(anonymized_at IS NULL, VALUES(delivered_by), NULL);
 -- Counter nie zuruecksetzen (GREATEST), sonst vergibt die Aufnahme
 -- eine Demo-Seq erneut. Folge: naechste echte Test-Aufnahme in der
 -- Demo-Station 2026 startet bei 9903; das ist im Demo-Mandanten ok.

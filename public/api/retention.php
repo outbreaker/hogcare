@@ -17,6 +17,11 @@ try {
     $tenantId = is_int($data['tenantId'] ?? null) ? $data['tenantId'] : 0;
     if ($tenantId < 1) { hogcare_respond(['error' => 'Verein fehlt.'], 422); }
     $actor = hogcare_retention_actor($db, (int)$session['user']['id'], $tenantId);
+    $action = is_string($data['action'] ?? null) ? $data['action'] : '';
+    if ($action === 'delete_eligible') {
+        hogcare_respond(hogcare_retention_delete_eligible($db, $actor));
+    }
+    if ($action !== '') { hogcare_respond(['error' => 'Unbekannte Aktion.'], 422); }
     hogcare_respond(hogcare_retention_update($db, $actor, $data['retentionYears'] ?? null));
 } catch (HogcareRetentionException $e) {
     hogcare_respond(['error' => $e->getMessage()], $e->status);
