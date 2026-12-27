@@ -88,6 +88,7 @@ try {
             'nextCursor' => $result['nextCursor'],
             'summary' => $result['summary'],
             'canViewAll' => $result['canViewAll'],
+            'stations' => $result['stations'],
             'candidates' => hogcare_case_assignment_candidates($db, $tenantId, $roles),
         ]);
     }

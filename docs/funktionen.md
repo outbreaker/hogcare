@@ -87,6 +87,18 @@ beschrieben, dann umgesetzt.
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
   mandantenbezogen. Deaktivierte Einträge bleiben historisch erhalten.
+- Umgesetzt (#23): Die Fallliste filtert serverseitig nach Suche
+  (Fallnummer, Aufnahmegrund, verantwortliche Person, Platz, Station,
+  Status, Phase und Abschlussart), Status, Station und Zuweisung
+  (mir zugewiesen/nicht zugewiesen/zugewiesen, nur mit
+  `cases.view_all`) und lädt seitenweise per Keyset-Cursor
+  („Weitere Fälle laden“) statt höchstens 200 Zeilen clientseitig zu
+  filtern. Zeilen zeigen Station, Platz mit Belegung, Phase und
+  verantwortliche Person bzw. „Nicht zugewiesen“, nie Finder-Daten.
+  Bestand (aktive/nicht zugewiesene/gesamt) und freie aktive
+  Platzkapazität des Vereins sehen nur `cases.view_all`-Rollen;
+  Päppler sehen nur eigene Fälle ohne Vereinskennzahlen, Labor
+  bekommt die Liste nicht (403 ohne Daten).
 - Die Fallakte ist eine eigene Ansicht (Fallliste oder Tagesliste →
   Fall öffnen); „Zurück“ führt zur Ausgangsansicht mit unveränderter
   Suche und Scrollposition, auch über Browser-Zurück. Speichern in der
