@@ -336,8 +336,12 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
  * Labor/Tierarzt ohne view_all bzw. Zuweisung bekommen 403 ohne Daten
  * (Tierarzt hat view_all und sieht die Liste ohne Finder).
  * Filter: status, stationId, assignment (mine|unassigned|assigned),
- * search (Fallnummer/Aufnahmegrund/Person/Platz), limit/offset oder
- * cursorIntakeAt/cursorCaseId fuer stabile absteigende Keyset-Seiten.
+ * search (Fallnummer/Aufnahmegrund/Person/Platz/Station/Status/
+ * Phase/Abschlussart), limit/offset oder cursorIntakeAt/
+ * cursorCaseId fuer stabile absteigende Keyset-Seiten. summary
+ * (Bestand + aktive Platzkapazitaet) nur view_all; stations sind
+ * die Filteroptionen (view_all: alle Vereinsstationen, Paeppler:
+ * nur Stationen eigener aktiver Zuweisungen).
  */
 function hogcare_case_list(
     PDO $db, int $tenantId, int $membershipId, array $roles, array $filters = []
@@ -401,9 +405,22 @@ function hogcare_case_list(
         // '!' als Escape-Zeichen: Backslash waere in MySQL-String-
         // Literalen mehrdeutig, SQLite-Tests wuerden das nicht sehen.
         $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search) . '%';
+        // Status/Phase/Abschlussart zusaetzlich als deutsches Label
+        // durchsuchbar (CASE ist MySQL- und SQLite-kompatibel), damit
+        // "abgeschlossen", "Innenpflege" oder "Auswilderung" treffen.
         $where[] = "(c.case_number LIKE ? ESCAPE '!' OR c.intake_reason LIKE ? ESCAPE '!'"
-            . " OR COALESCE(m.offboard_label, u.display_name) LIKE ? ESCAPE '!' OR p.name LIKE ? ESCAPE '!')";
-        array_push($params, $like, $like, $like, $like);
+            . " OR COALESCE(m.offboard_label, u.display_name) LIKE ? ESCAPE '!' OR p.name LIKE ? ESCAPE '!'"
+            . " OR s.name LIKE ? ESCAPE '!' OR s.code LIKE ? ESCAPE '!'"
+            . " OR c.status LIKE ? ESCAPE '!' OR c.closure_type LIKE ? ESCAPE '!'"
+            . " OR CASE a.phase WHEN 'station' THEN 'Station'"
+            . " WHEN 'innen' THEN 'Innenpflege' WHEN 'aussen' THEN 'Außenpflege'"
+            . " WHEN 'tierarzt' THEN 'Tierarzt' ELSE '' END LIKE ? ESCAPE '!'"
+            . " OR CASE c.closure_type WHEN 'auswilderung' THEN 'Auswilderung'"
+            . " WHEN 'euthanasie' THEN 'Euthanasie'"
+            . " WHEN 'rueckgabe_finder' THEN 'Rückgabe an Finder'"
+            . " WHEN 'tod' THEN 'Tod' WHEN 'verlegung' THEN 'Verlegung'"
+            . " WHEN 'tierarzt' THEN 'Übergabe an Tierarzt' ELSE '' END LIKE ? ESCAPE '!')";
+        array_push($params, $like, $like, $like, $like, $like, $like, $like, $like, $like, $like);
     }
     $limit = max(1, min(200, (int)($filters['limit'] ?? 100)));
     $offset = max(0, (int)($filters['offset'] ?? 0));
@@ -455,6 +472,8 @@ function hogcare_case_list(
             'memberName' => $row['member_name'] === null ? null : (string)$row['member_name'],
             'placeId' => $row['place_id'] === null ? null : (int)$row['place_id'],
             'placeName' => $row['place_name'] === null ? null : (string)$row['place_name'],
+            'placeCapacity' => $row['place_capacity'] === null ? null : (int)$row['place_capacity'],
+            'placeOccupied' => $row['place_occupied'] === null ? null : (int)$row['place_occupied'],
             // Ablehnungs-Rueckmeldung nur fuer die Station
             // (cases.assign) und nur solange unzugeordnet.
             'lastDecline' => $row['assignment_id'] === null
@@ -483,19 +502,60 @@ function hogcare_case_list(
         );
         $sum->execute([$tenantId]);
         $row = $sum->fetch(PDO::FETCH_ASSOC) ?: [];
+        // Kapazitaet nur aktive Plaetze des Vereins (Stations- und
+        // eigene Plaetze), rein aggregiert ohne Personenbezug.
+        $cap = $db->prepare(
+            'SELECT COALESCE(SUM(capacity), 0) AS capacity,
+                    COALESCE(SUM(occupied_count), 0) AS occupied
+             FROM places WHERE tenant_id = ? AND is_active = 1'
+        );
+        $cap->execute([$tenantId]);
+        $capRow = $cap->fetch(PDO::FETCH_ASSOC) ?: [];
+        $placeCapacity = (int)($capRow['capacity'] ?? 0);
+        $placeOccupied = (int)($capRow['occupied'] ?? 0);
         $summary = [
             'total' => (int)($row['total'] ?? 0),
             'active' => (int)($row['active'] ?? 0),
             'unassignedActive' => (int)($row['unassigned'] ?? 0),
+            'placeCapacity' => $placeCapacity,
+            'placeOccupied' => $placeOccupied,
+            'placeFree' => max(0, $placeCapacity - $placeOccupied),
         ];
     }
+    // Stationen als Filteroptionen: view_all sieht alle Stationen
+    // des Vereins (auch deaktivierte, fuer historische Faelle),
+    // Paeppler nur Stationen ihrer aktuell zugewiesenen Faelle.
+    if ($canViewAll) {
+        $stationStmt = $db->prepare(
+            'SELECT id, name, code, is_active FROM stations
+             WHERE tenant_id = ? ORDER BY name, id'
+        );
+        $stationStmt->execute([$tenantId]);
+    } else {
+        $stationStmt = $db->prepare(
+            'SELECT DISTINCT s.id, s.name, s.code, s.is_active
+             FROM stations s
+             JOIN cases c ON c.station_id = s.id AND c.tenant_id = s.tenant_id
+             JOIN case_assignments a ON a.case_id = c.id AND a.tenant_id = c.tenant_id
+              AND a.ended_at IS NULL AND a.membership_id = ?
+             WHERE s.tenant_id = ? ORDER BY s.name, s.id'
+        );
+        $stationStmt->execute([$membershipId, $tenantId]);
+    }
+    $stations = array_map(static fn(array $row): array => [
+        'id' => (int)$row['id'],
+        'name' => (string)$row['name'],
+        'code' => (string)$row['code'],
+        'isActive' => (bool)(int)$row['is_active'],
+    ], $stationStmt->fetchAll(PDO::FETCH_ASSOC));
     $lastCase = $cases === [] ? null : $cases[count($cases) - 1];
     $nextCursor = $hasNextPage && $lastCase !== null ? [
         'cursorIntakeAt' => $lastCase['intakeAt'],
         'cursorCaseId' => $lastCase['id'],
     ] : null;
     return ['cases' => $cases, 'nextCursor' => $nextCursor,
-        'summary' => $summary, 'canViewAll' => $canViewAll];
+        'summary' => $summary, 'canViewAll' => $canViewAll,
+        'stations' => $stations];
 }
 
 /**

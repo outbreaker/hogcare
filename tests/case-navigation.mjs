@@ -144,7 +144,7 @@ assert.match(app, /<TaskList tenantId=\{tenant\.id\}\s*returnReloadCounter=\{tas
 assert.match(tasks, /returnReloadCounter: number;/);
 assert.match(tasks, /\}, \[tenantId, attempt, returnReloadCounter\]\);/);
 // Copilot R2: stiller Listen-Reload beendet den Ladezustand.
-assert.match(cases, /\.finally\(\(\) => \{ if \(!cancelled\) setLoading\(false\); \}\);/);
+assert.match(cases, /\.finally\(\(\) => \{ if \(listGeneration\.current === current\) setLoading\(false\); \}\);/);
 assert.doesNotMatch(cases, /!cancelled && !silent/);
 // Copilot: stiller Reload löscht eine veraltete Fehlermeldung der
 // Initialanfrage, nur der Ladezustand bleibt an `silent` gekoppelt.

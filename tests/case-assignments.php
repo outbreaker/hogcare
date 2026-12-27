@@ -493,6 +493,37 @@ assertTrue(count(hogcare_case_list($db,1,1,$roles(1),['limit'=>1])['cases']) ===
     && count(hogcare_case_list($db,1,1,$roles(1),['limit'=>1,'offset'=>1])['cases']) === 1, 'list pagination');
 $list = hogcare_case_list($db,1,1,$roles(1),['search'=>'DEMO-0002','status'=>'abgeschlossen']);
 assertTrue(count($list['cases']) === 1 && !str_contains(json_encode($list), 'Demo Finder'), 'list search no finder');
+// #23: Suche trifft Status/Abschlussart/Station als deutsches Label,
+// Summary traegt aktive Platzkapazitaet nur fuer view_all, Stationen
+// sind Filteroptionen ohne Fremdverein, DTO traegt Platzbelegung.
+assertTrue(count(hogcare_case_list($db,1,1,$roles(1),['search'=>'Verlegung'])['cases']) === 1,
+    'list search closure label');
+assertTrue(count(hogcare_case_list($db,1,1,$roles(1),['search'=>'abgeschlossen'])['cases']) >= 1
+    && array_reduce(hogcare_case_list($db,1,1,$roles(1),['search'=>'abgeschlossen'])['cases'],
+        static fn(bool $ok, array $row): bool => $ok && $row['status'] === 'abgeschlossen', true),
+    'list search status label only closed');
+assertTrue(count(hogcare_case_list($db,1,1,$roles(1),['search'=>'Demo-Station'])['cases']) >= 1,
+    'list search station name');
+assertTrue(count(hogcare_case_list($db,1,1,$roles(1),['search'=>'Fremde Station'])['cases']) === 0,
+    'list search foreign station empty');
+$summaryList = hogcare_case_list($db,1,1,$roles(1));
+assertTrue($summaryList['summary']['placeCapacity'] === 7
+    && $summaryList['summary']['placeFree']
+        === $summaryList['summary']['placeCapacity'] - $summaryList['summary']['placeOccupied'],
+    'summary active place capacity');
+assertTrue(array_column($summaryList['stations'], 'id') === [1, 3],
+    'station filter options tenant only');
+$carerList = hogcare_case_list($db,1,3,$roles(3));
+assertTrue($carerList['summary'] === null
+    && array_diff(array_column($carerList['stations'], 'id'), [1, 3]) === [],
+    'carer no summary, stations only own assignments');
+assertTrue(array_key_exists('placeCapacity', $summaryList['cases'][0])
+    && array_key_exists('placeOccupied', $summaryList['cases'][0]),
+    'list DTO place occupancy keys');
+expectError(fn() => hogcare_case_list($db,1,1,$roles(1),['status'=>'offen']),
+    422, 'status_invalid', 'invalid status filter rejected');
+expectError(fn() => hogcare_case_list($db,1,1,$roles(1),['assignment'=>'alle']),
+    422, 'assignment_invalid', 'invalid assignment filter rejected');
 // Audit: Zuweisung/Ablehnung/Abschluss ohne Freitext-Gruende.
 $audit = $db->query('SELECT action, metadata FROM audit_events')->fetchAll(PDO::FETCH_ASSOC);
 $actions = array_column($audit, 'action');
