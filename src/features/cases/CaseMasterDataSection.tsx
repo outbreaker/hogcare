@@ -1,10 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export type CaseFinder = {
   name: string; findLocation: string; contact: string | null; deliveredBy: string | null;
 };
+export type MasterDataValues = {
+  intakeReason: string | null; weightGrams: number | null;
+  sex: string | null; ageClass: string | null;
+  condition: string | null; notes: string | null;
+};
 export type MasterDataChange = {
+  id: number | null; kind: string;
   changedFields: string[]; reason: string; actorName: string | null; createdAt: string;
+  previousValues: MasterDataValues | null; newValues: MasterDataValues | null;
+  resultVersion: number | null; rolledBackChangeId: number | null;
+  canRollback: boolean;
 };
 export type ClosureType = { key: string; label: string };
 export type CaseMasterData = {
@@ -25,6 +34,11 @@ const FIELD_LABELS: Record<string, string> = {
   intakeReason: 'Aufnahmegrund', weightGrams: 'Gewicht', sex: 'Geschlecht',
   ageClass: 'Alter', condition: 'Zustand', notes: 'Notizen',
 };
+
+function formatMasterValue(field: string, value: string | number | null) {
+  if (value === null || value === '') return '—';
+  return field === 'weightGrams' ? `${value} g` : String(value);
+}
 
 function formatDateTime(value: string | null) {
   if (!value) return '';
@@ -53,6 +67,32 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [rollbackChangeId, setRollbackChangeId] = useState<number | null>(null);
+  const [rollbackReason, setRollbackReason] = useState('');
+  const rollbackButtons = useRef(new Map<number, HTMLButtonElement>());
+  const rollbackReasons = useRef(new Map<number, HTMLTextAreaElement>());
+  const pendingRollbackFocus = useRef<number | null>(null);
+
+  // Nach Reload (Erfolg/409) steht die Historie neu im DOM; Fokus
+  // dann auf den zugehoerigen Wiederherstellen-Button zurueckgeben
+  // statt ihn auf <body> fallen zu lassen.
+  useEffect(() => {
+    if (pendingRollbackFocus.current !== null) {
+      rollbackButtons.current.get(pendingRollbackFocus.current)?.focus();
+      pendingRollbackFocus.current = null;
+    }
+  }, [detail.masterDataVersion, detail.masterDataChanges]);
+
+  function closeRollback(changeId: number) {
+    setRollbackChangeId(null); setRollbackReason('');
+    pendingRollbackFocus.current = changeId;
+    rollbackButtons.current.get(changeId)?.focus();
+    // Ohne folgenden Reload (Abbrechen) darf der gemerkte Fokus
+    // nicht spaeter unvermittelt zurueckspringen.
+    setTimeout(() => {
+      if (pendingRollbackFocus.current === changeId) pendingRollbackFocus.current = null;
+    }, 3000);
+  }
 
   useEffect(() => {
     setIntakeReason(detail.intakeReason ?? '');
@@ -64,7 +104,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   }, [detail.masterDataVersion, detail.intakeReason, detail.weightGrams,
     detail.sex, detail.ageClass, detail.condition, detail.notes]);
 
-  async function post(payload: Record<string, unknown>, success: string) {
+  async function post(payload: Record<string, unknown>, success: string,
+    onConflict?: () => void) {
     setBusy(true); setError(''); setNotice('');
     const request = (token: string) => fetch('api/case-assignments.php', {
       method: 'POST',
@@ -86,7 +127,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       }
       if (!response.ok) {
         const failure = new Error(body.error || 'Die Aktion konnte nicht ausgeführt werden.');
-        (failure as Error & { code?: string }).code = body.code;
+        (failure as Error & { code?: string; status?: number }).code = body.code;
+        (failure as Error & { code?: string; status?: number }).status = response.status;
         throw failure;
       }
       setNotice(success);
@@ -96,6 +138,11 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       setError(postError instanceof Error ? postError.message
         : 'Die Aktion konnte nicht ausgeführt werden.');
       const code = (postError as Error & { code?: string }).code;
+      const status = (postError as Error & { status?: number }).status;
+      // 409: Formularstand ist veraltet; Aufrufer schliesst sein
+      // Formular, damit nicht gegen die neue Version weitergesendet
+      // wird. Danach frischen Stand laden.
+      if (status === 409) onConflict?.();
       if (code === 'master_data_changed' || code === 'case_closed') onChanged();
       return false;
     } finally { setBusy(false); }
@@ -199,15 +246,89 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       <button type="submit" disabled={busy || !reason.trim()}>Stammdaten speichern</button>
     </form>}
 
-    {detail.masterDataChanges && detail.masterDataChanges.length > 0 && <div>
+    {detail.masterDataChanges && <div>
       <h4>Stammdaten-Historie</h4>
+      {detail.masterDataChanges.length === 0
+        && <p className="muted">Noch keine Stammdaten-Änderungen.</p>}
       <ul className="cases-assignment-history">
-        {detail.masterDataChanges.map((change, index) => <li key={`${change.createdAt}-${index}`}>
-          <strong>{change.changedFields.map(field => FIELD_LABELS[field] ?? field).join(', ')}</strong>
+        {detail.masterDataChanges.map((change, index) => {
+          const changeId = change.id;
+          const context = `Änderung vom ${formatDateTime(change.createdAt)}`
+            + ` (${change.changedFields.map(field => FIELD_LABELS[field] ?? field).join(', ')})`;
+          return <li key={changeId ?? `${change.createdAt}-${index}`}>
+          <strong>{change.kind === 'rollback' ? 'Wiederherstellung: ' : ''}
+            {change.changedFields.map(field => FIELD_LABELS[field] ?? field).join(', ')}</strong>
           {' · '}{formatDateTime(change.createdAt)}
           {change.actorName ? ` · ${change.actorName}` : ''}
           <br />Grund: {change.reason}
-        </li>)}
+          {change.previousValues && change.newValues && change.changedFields.map(field =>
+            <span key={field}><br />{FIELD_LABELS[field] ?? field}:{' '}
+              {formatMasterValue(field,
+                change.previousValues?.[field as keyof MasterDataValues] ?? null)}
+              {' → '}
+              {formatMasterValue(field,
+                change.newValues?.[field as keyof MasterDataValues] ?? null)}</span>)}
+          {!closed && detail.canEditMasterData && change.canRollback && changeId !== null
+            && <><br />
+              <button type="button" className="cases-rollback-button" disabled={busy}
+                ref={node => {
+                  if (node) rollbackButtons.current.set(changeId, node);
+                  else rollbackButtons.current.delete(changeId);
+                }}
+                aria-expanded={rollbackChangeId === changeId}
+                aria-controls={`cases-rollback-form-${changeId}`}
+                aria-label={`Stand vor ${context} wiederherstellen`}
+                onClick={() => {
+                  if (rollbackChangeId === changeId) closeRollback(changeId);
+                  else {
+                    setRollbackChangeId(changeId); setRollbackReason('');
+                    requestAnimationFrame(() =>
+                      rollbackReasons.current.get(changeId)?.focus());
+                  }
+                }}>
+                Stand vor dieser Änderung wiederherstellen</button></>}
+          {!closed && detail.canEditMasterData && change.canRollback
+            && changeId !== null && <form id={`cases-rollback-form-${changeId}`}
+              hidden={rollbackChangeId !== changeId}
+              className="cases-master-form cases-rollback-form"
+              aria-label={`Wiederherstellung: Stand vor ${context}`}
+              onSubmit={event => {
+                event.preventDefault();
+                if (!rollbackReason.trim()) {
+                  setError('Wiederherstellungsgrund ist ein Pflichtfeld.'); return;
+                }
+                void post({
+                  action: 'rollbackMasterData', changeId,
+                  expectedVersion: detail.masterDataVersion,
+                  reason: rollbackReason.trim(),
+                }, 'Früherer Stammdaten-Stand wiederhergestellt.',
+                () => closeRollback(changeId))
+                  .then(saved => { if (saved) closeRollback(changeId); });
+              }}>
+              <p>Die Stammdaten werden auf den Stand vor dieser Änderung zurückgesetzt.
+                Das ist eine neue Änderung mit eigenem Grund; die Historie bleibt vollständig erhalten.</p>
+              <label>Wiederherstellungsgrund (Pflichtfeld)
+                <textarea required rows={2} maxLength={1000} value={rollbackReason}
+                  disabled={busy}
+                  ref={node => {
+                    if (node) rollbackReasons.current.set(changeId, node);
+                    else rollbackReasons.current.delete(changeId);
+                  }}
+                  aria-label={`Wiederherstellungsgrund für Stand vor ${context} (Pflichtfeld)`}
+                  onChange={event => setRollbackReason(event.target.value)}
+                  placeholder="Warum wird der frühere Stand wiederhergestellt?" /></label>
+              <div className="cases-rollback-actions">
+                <button type="submit" disabled={busy || !rollbackReason.trim()}
+                  aria-label={`Wiederherstellung ausführen: Stand vor ${context}`}>
+                  Wiederherstellung ausführen</button>
+                <button type="button" disabled={busy}
+                  aria-label={`Wiederherstellung abbrechen: Stand vor ${context}`}
+                  onClick={() => closeRollback(changeId)}>
+                  Abbrechen</button>
+              </div>
+            </form>}
+        </li>;
+        })}
       </ul>
     </div>}
 

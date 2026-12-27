@@ -16,8 +16,13 @@ try {
     canClose: true, canEditMasterData: true, canMarkRelease: false, masterDataVersion: 2,
     finder: { name: 'Demo Finder', findLocation: 'Demo-Ort',
       contact: 'demo@example.invalid', deliveredBy: null },
-    masterDataChanges: [{ changedFields: ['notes'], reason: 'Demo Korrektur',
-      actorName: 'Demo Personal', createdAt: '2026-12-27T09:00:00' }],
+    masterDataChanges: [{ id: 7, kind: 'update', changedFields: ['notes', 'weightGrams'],
+      reason: 'Demo Korrektur', actorName: 'Demo Personal', createdAt: '2026-12-27T09:00:00',
+      previousValues: { intakeReason: 'Demo Grund', weightGrams: 600, sex: 'weiblich',
+        ageClass: 'adult', condition: 'Demo Zustand', notes: 'Demo alte Notiz' },
+      newValues: { intakeReason: 'Demo Grund', weightGrams: 650, sex: 'weiblich',
+        ageClass: 'adult', condition: 'Demo Zustand', notes: 'Demo Notiz' },
+      resultVersion: 2, rolledBackChangeId: null, canRollback: true }],
   };
   const base = { tenantId: 1, caseId: 2,
     closureTypes: [{ key: 'auswilderung', label: 'Auswilderung' },
@@ -33,12 +38,31 @@ try {
   assert.match(station, /Änderungsgrund \(Pflichtfeld\)/);
   assert.match(station, /Stammdaten-Historie/);
   assert.match(station, /Grund: Demo Korrektur/);
+  assert.match(station, /Notizen: Demo alte Notiz → Demo Notiz/);
+  assert.match(station, /Gewicht: 600 g → 650 g/);
+  assert.match(station, /Stand vor dieser Änderung wiederherstellen/);
+  // Disclosure: Button steuert das (versteckt gerenderte) Formular,
+  // Labels nennen die konkrete Aenderung statt nur "dieser".
+  assert.match(station, /aria-expanded="false"/);
+  assert.match(station, /aria-controls="cases-rollback-form-7"/);
+  assert.match(station, /id="cases-rollback-form-7" hidden=""/);
+  assert.match(station, /aria-label="Stand vor Änderung vom [^"]*\(Notizen, Gewicht\) wiederherstellen"/);
+  assert.match(station, /aria-label="Wiederherstellungsgrund für Stand vor Änderung vom/);
   assert.match(station, /Fall abschließen/);
   assert.match(station, /Abschlussart/);
   assert.match(station, /Auswilderung/);
   assert.match(station, /Zuweisung und Platzbelegung enden/);
   assert.match(station, /Fall endgültig abschließen/);
   assert.doesNotMatch(station, /Tierarzt/);
+
+  // Berechtigte Sicht ohne Eintraege: Historie mit Leerzustand.
+  // Ohne masterDataChanges (keine Berechtigung) bleibt sie versteckt.
+  const emptyHistory = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
+    ...base, detail: { ...detail, masterDataChanges: [] },
+  }));
+  assert.match(emptyHistory, /Stammdaten-Historie/);
+  assert.match(emptyHistory, /Noch keine Stammdaten-Änderungen\./);
+  assert.doesNotMatch(emptyHistory, /Stand vor dieser Änderung wiederherstellen/);
 
   const carer = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
     ...base,
@@ -50,6 +74,8 @@ try {
   assert.doesNotMatch(carer, /Stammdaten bearbeiten/);
   assert.doesNotMatch(carer, /Fall abschließen/);
   assert.doesNotMatch(carer, /Stammdaten-Historie/);
+  assert.doesNotMatch(carer, /Noch keine Stammdaten-Änderungen/);
+  assert.doesNotMatch(carer, /wiederherstellen/);
 
   const vet = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
     ...base,
@@ -57,6 +83,8 @@ try {
       finder: undefined, masterDataChanges: undefined },
   }));
   assert.doesNotMatch(vet, /Demo Finder/);
+  assert.doesNotMatch(vet, /Stammdaten-Historie/);
+  assert.doesNotMatch(vet, /Noch keine Stammdaten-Änderungen/);
   assert.doesNotMatch(vet, /Aufnahme und Fundort/);
   assert.doesNotMatch(vet, /Stammdaten bearbeiten/);
 
@@ -71,12 +99,24 @@ try {
   assert.match(closed, /Demo Abschluss/);
   assert.doesNotMatch(closed, /Stammdaten bearbeiten/);
   assert.doesNotMatch(closed, /Fall endgültig abschließen/);
+  assert.doesNotMatch(closed, /Stand vor dieser Änderung wiederherstellen/);
 
   const component = readFileSync('src/features/cases/CaseMasterDataSection.tsx', 'utf8');
   const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
   assert.match(cases, /<CaseMasterDataSection/);
   assert.match(cases, /closureTypes/);
   assert.match(component, /action: 'updateMasterData'/);
+  assert.match(component, /action: 'rollbackMasterData'/);
+  assert.match(component, /Wiederherstellungsgrund \(Pflichtfeld\)/);
+  assert.match(component, /Historie bleibt vollständig erhalten/);
+  assert.match(component, /aria-expanded=\{rollbackChangeId === changeId\}/);
+  assert.match(component, /aria-controls=\{`cases-rollback-form-\$\{changeId\}`\}/);
+  // 409 schliesst das Rollback-Formular (kein Weitersenden gegen
+  // die neue Version) und gibt den Fokus an den Button zurueck.
+  assert.match(component, /if \(status === 409\) onConflict\?\.\(\)/);
+  assert.match(component, /\(\) => closeRollback\(changeId\)/);
+  assert.match(component, /rollbackButtons\.current\.get\(changeId\)\?\.focus\(\)/);
+  assert.match(component, /rollbackReasons\.current\.get\(changeId\)\?\.focus\(\)/);
   assert.match(component, /expectedVersion: detail\.masterDataVersion/);
   assert.match(component, /action: 'close'/);
   assert.match(component, /action: 'markRelease'/);

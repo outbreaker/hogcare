@@ -158,7 +158,13 @@
 .cases-master-form>button{justify-self:start;min-height:44px}
 .cases-close-confirm{display:flex;gap:10px;align-items:flex-start}
 .cases-close-confirm input{flex:none;margin-top:3px;width:20px;height:20px}
-@media(max-width:640px){.cases-master-form>button{width:100%}}
+.cases-rollback-button{margin-top:8px;min-height:44px}
+.cases-rollback-form{margin-top:10px}
+.cases-rollback-form[hidden]{display:none}
+.cases-rollback-form textarea{width:100%;min-width:0}
+.cases-rollback-actions{display:flex;gap:10px;flex-wrap:wrap}
+.cases-rollback-actions button{min-height:44px}
+@media(max-width:640px){.cases-master-form>button,.cases-rollback-button,.cases-rollback-actions button{width:100%}}
 /* Falllisten-Filter und Kennzahlen (Issue #23). */
 .cases-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px;align-items:end}
 .cases-filters>*{min-width:0}

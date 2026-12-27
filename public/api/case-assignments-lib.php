@@ -208,6 +208,70 @@ function hogcare_case_membership_name(PDO $db, int $tenantId, mixed $membershipI
     return $name === false || $name === null ? null : (string)$name;
 }
 
+function hogcare_case_master_data_has_snapshots(PDO $db): bool {
+    // Snapshot-faehig nur mit ALLEN fuenf Spalten aus Migration 032.
+    // Fehlt eine (vor 032 oder Teil-Migration), bleibt das Detail
+    // lesbar und Rollback ist nicht verfuegbar (409 statt Fake);
+    // ein SELECT auf die fehlende Spalte darf nie laufen.
+    // WeakMap statt spl_object_id: Objekt-IDs werden nach dem
+    // Zerstoeren einer PDO-Verbindung wiederverwendet und koennten
+    // sonst den Schema-Stand einer fremden Verbindung liefern.
+    static $cache = null;
+    $cache ??= new WeakMap();
+    if (isset($cache[$db])) { return $cache[$db]; }
+    $columns = ['change_kind', 'previous_values', 'new_values',
+        'result_version', 'rolled_back_change_id'];
+    $marks = implode(',', array_fill(0, count($columns), '?'));
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $stmt = $db->prepare(
+            "SELECT COUNT(*) FROM pragma_table_info('case_master_data_changes') WHERE name IN ($marks)"
+        );
+        $stmt->execute($columns);
+    } else {
+        $stmt = $db->prepare(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME IN ($marks)"
+        );
+        $stmt->execute(['case_master_data_changes', ...$columns]);
+    }
+    return $cache[$db] = (int)$stmt->fetchColumn() === count($columns);
+}
+
+function hogcare_case_master_data_snapshot(mixed $json): ?array {
+    // Fachlich wie updateMasterData validieren, sonst fail-closed
+    // null (Detail zeigt keinen Rollback, Rollback antwortet 409):
+    // genau die sechs Stammdaten-Felder (keine Zusatz-/Finder-Keys),
+    // Textlimits/Trimmen wie hogcare_case_assignment_text, Gewicht
+    // ganze Zahl 1..100000 oder null. Ein manipulierter oder
+    // veralteter Snapshot darf keine Werte in den Fall schreiben,
+    // die der normale Schreibpfad ablehnen wuerde.
+    if (!is_string($json) || $json === '') { return null; }
+    $values = json_decode($json, true);
+    if (!is_array($values)) { return null; }
+    $limits = [
+        'intakeReason' => 255, 'sex' => 64, 'ageClass' => 64,
+        'condition' => 2000, 'notes' => 2000,
+    ];
+    foreach (array_keys($values) as $key) {
+        if ($key !== 'weightGrams' && !array_key_exists($key, $limits)) { return null; }
+    }
+    $weight = $values['weightGrams'] ?? null;
+    if (!array_key_exists('weightGrams', $values)
+        || ($weight !== null && (!is_int($weight) || $weight < 1 || $weight > 100000))) {
+        return null;
+    }
+    $snapshot = ['intakeReason' => null, 'weightGrams' => $weight,
+        'sex' => null, 'ageClass' => null, 'condition' => null, 'notes' => null];
+    foreach ($limits as $key => $max) {
+        if (!array_key_exists($key, $values)) { return null; }
+        $value = $values[$key];
+        if ($value === null) { continue; }
+        if (!is_string($value) || mb_strlen(trim($value)) > $max) { return null; }
+        $snapshot[$key] = trim($value) === '' ? null : trim($value);
+    }
+    return $snapshot;
+}
+
 function hogcare_case_master_data_changes(PDO $db, int $tenantId, int $caseId): array {
     // Vor Migration 028 (Bestandstests/alte Preview auf gemeinsamer
     // Test-DB) gibt es die Historie noch nicht; Detail bleibt lesbar.
@@ -223,8 +287,12 @@ function hogcare_case_master_data_changes(PDO $db, int $tenantId, int $caseId): 
         $exists = $stmt->fetchColumn();
     }
     if ((int)$exists === 0) { return []; }
+    $snapshots = hogcare_case_master_data_has_snapshots($db);
+    $extra = $snapshots
+        ? ', c.id, c.change_kind, c.previous_values, c.new_values, c.result_version, c.rolled_back_change_id'
+        : '';
     $stmt = $db->prepare(
-        'SELECT c.changed_fields, c.reason, c.created_at,
+        'SELECT c.changed_fields, c.reason, c.created_at' . $extra . ',
                 COALESCE(m.offboard_label, u.display_name) AS actor_name
          FROM case_master_data_changes c
          JOIN tenant_memberships m ON m.tenant_id = c.tenant_id AND m.id = c.actor_membership_id
@@ -232,13 +300,25 @@ function hogcare_case_master_data_changes(PDO $db, int $tenantId, int $caseId): 
          WHERE c.tenant_id = ? AND c.case_id = ? ORDER BY c.created_at DESC, c.id DESC LIMIT 50'
     );
     $stmt->execute([$tenantId, $caseId]);
-    return array_map(static function (array $row): array {
+    return array_map(static function (array $row) use ($snapshots): array {
         $fields = json_decode((string)$row['changed_fields'], true);
+        $previous = $snapshots ? hogcare_case_master_data_snapshot($row['previous_values'] ?? null) : null;
         return [
+            'id' => $snapshots ? (int)$row['id'] : null,
+            'kind' => $snapshots ? (string)($row['change_kind'] ?? 'update') : 'update',
             'changedFields' => is_array($fields) ? array_values(array_filter($fields, 'is_string')) : [],
             'reason' => (string)$row['reason'],
             'actorName' => $row['actor_name'] === null ? null : (string)$row['actor_name'],
             'createdAt' => str_replace(' ', 'T', (string)$row['created_at']),
+            // Alt/Neu nur hier (Station/Admin), nie Finder-Felder;
+            // Audit traegt weiter nur Feld-Codes und IDs.
+            'previousValues' => $previous,
+            'newValues' => $snapshots ? hogcare_case_master_data_snapshot($row['new_values'] ?? null) : null,
+            'resultVersion' => $snapshots && ($row['result_version'] ?? null) !== null
+                ? (int)$row['result_version'] : null,
+            'rolledBackChangeId' => $snapshots && ($row['rolled_back_change_id'] ?? null) !== null
+                ? (int)$row['rolled_back_change_id'] : null,
+            'canRollback' => $previous !== null,
         ];
     }, $stmt->fetchAll(PDO::FETCH_ASSOC));
 }
@@ -1068,6 +1148,87 @@ function hogcare_case_decline(
 }
 
 
+function hogcare_case_master_data_current(array $case): array {
+    return [
+        'intakeReason' => $case['intake_reason'] === null ? null : (string)$case['intake_reason'],
+        'weightGrams' => $case['weight_grams'] === null ? null : (int)$case['weight_grams'],
+        'sex' => $case['sex'] === null ? null : (string)$case['sex'],
+        'ageClass' => $case['age_class'] === null ? null : (string)$case['age_class'],
+        'condition' => $case['condition_notes'] === null ? null : (string)$case['condition_notes'],
+        'notes' => $case['notes'] === null ? null : (string)$case['notes'],
+    ];
+}
+
+/**
+ * Gemeinsamer Schreibpfad fuer Stammdaten-Aenderung und Rollback
+ * (#20): Fallzeile per Optimistic Locking fortschreiben, neue
+ * append-only Historienzeile mit Alt/Neu/Autor/Grund und Audit nur
+ * mit Feld-Codes/IDs (keine Werte, kein Grund, keine Finder-PII).
+ * Aufrufer haelt Transaktion und hat Rechte/Status/Version geprueft.
+ */
+function hogcare_case_master_data_write(
+    PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, int $caseId,
+    array $current, int $version, array $values, string $reason,
+    string $kind, ?int $rolledBackChangeId
+): int {
+    $changed = [];
+    foreach ($values as $key => $value) {
+        if ($current[$key] !== $value) { $changed[] = $key; }
+    }
+    $stmt = $db->prepare(
+        'UPDATE cases SET intake_reason = ?, weight_grams = ?, sex = ?, age_class = ?,
+                condition_notes = ?, notes = ?, master_data_version = master_data_version + 1
+         WHERE tenant_id = ? AND id = ? AND status = \'aktiv\' AND master_data_version = ?'
+    );
+    $stmt->execute([
+        $values['intakeReason'], $values['weightGrams'], $values['sex'], $values['ageClass'],
+        $values['condition'], $values['notes'], $tenantId, $caseId, $version,
+    ]);
+    if ($stmt->rowCount() !== 1) {
+        throw new HogcareCaseAssignmentException(
+            'Die Stammdaten wurden inzwischen geändert. Bitte laden Sie die Fallakte neu.',
+            409, 'master_data_changed'
+        );
+    }
+    if (hogcare_case_master_data_has_snapshots($db)) {
+        $db->prepare(
+            'INSERT INTO case_master_data_changes
+                (tenant_id, case_id, actor_membership_id, reason, changed_fields,
+                 change_kind, previous_values, new_values, result_version, rolled_back_change_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $tenantId, $caseId, $actorMembershipId, $reason,
+            json_encode($changed, JSON_UNESCAPED_SLASHES), $kind,
+            json_encode($current, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            json_encode($values, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            $version + 1, $rolledBackChangeId,
+        ]);
+    } else {
+        $db->prepare(
+            'INSERT INTO case_master_data_changes
+                (tenant_id, case_id, actor_membership_id, reason, changed_fields)
+             VALUES (?, ?, ?, ?, ?)'
+        )->execute([
+            $tenantId, $caseId, $actorMembershipId, $reason,
+            json_encode($changed, JSON_UNESCAPED_SLASHES),
+        ]);
+    }
+    $changeId = (int)$db->lastInsertId();
+    $auditFields = array_map(static fn(string $field): string => match ($field) {
+        'intakeReason' => 'intake_reason', 'weightGrams' => 'weight_grams',
+        'ageClass' => 'age_class', default => $field,
+    }, $changed);
+    $metadata = ['changed_fields' => $auditFields, 'changed_count' => count($changed),
+        'change_id' => $changeId];
+    if ($rolledBackChangeId !== null) {
+        $metadata['rolled_back_change_id'] = $rolledBackChangeId;
+    }
+    hogcare_audit_log($db, $tenantId, $actorUserId,
+        $kind === 'rollback' ? 'case.master_data_rolled_back' : 'case.master_data_updated',
+        'case', $caseId, $metadata);
+    return $version + 1;
+}
+
 /**
  * Stammdaten bearbeiten (#24): nur Station/Admin (cases.create),
  * nur aktive Faelle, Fallnummer/Station/Aufnahmezeit/Finder bleiben
@@ -1136,14 +1297,7 @@ function hogcare_case_update_master_data(
         if ($case === null) {
             throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
         }
-        $current = [
-            'intakeReason' => $case['intake_reason'] === null ? null : (string)$case['intake_reason'],
-            'weightGrams' => $case['weight_grams'] === null ? null : (int)$case['weight_grams'],
-            'sex' => $case['sex'] === null ? null : (string)$case['sex'],
-            'ageClass' => $case['age_class'] === null ? null : (string)$case['age_class'],
-            'condition' => $case['condition_notes'] === null ? null : (string)$case['condition_notes'],
-            'notes' => $case['notes'] === null ? null : (string)$case['notes'],
-        ];
+        $current = hogcare_case_master_data_current($case);
         $version = max(1, (int)($case['master_data_version'] ?? 1));
         if (($case['status'] ?? 'aktiv') !== 'aktiv') {
             throw new HogcareCaseAssignmentException(
@@ -1160,42 +1314,131 @@ function hogcare_case_update_master_data(
                 409, 'master_data_changed'
             );
         }
-        $changed = [];
-        foreach ($values as $key => $value) {
-            if ($current[$key] !== $value) { $changed[] = $key; }
+        $newVersion = hogcare_case_master_data_write(
+            $db, $tenantId, $actorMembershipId, $actorUserId, $caseId,
+            $current, $version, $values, $reason, 'update', null
+        );
+        $db->commit();
+        return ['caseId' => $caseId, 'masterDataVersion' => $newVersion, 'replayed' => false];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+
+/**
+ * Rollback Fall-Stammdaten (#20): frueheren Stand (previous_values
+ * einer Historienzeile) als NEUE Aktion mit Pflichtgrund
+ * wiederherstellen. Historie bleibt append-only, nichts wird
+ * geloescht oder umgeschrieben. Nur Station/Admin (cases.create)
+ * wie Bearbeiten, nur aktive Faelle (abgeschlossen 409),
+ * Optimistic Locking ueber expectedVersion (veraltet 409),
+ * fremder Fall/fremde Historienzeile 404. Zeilen vor Migration
+ * 032 ohne Werte-Snapshot oder mit fachlich ungueltigem Snapshot:
+ * 409 statt erfundener Werte. Replay nur bei nachweisbar bereits
+ * ausgefuehrtem identischem Rollback (Historienzeile mit
+ * rolled_back_change_id, Ergebnisversion = aktuelle Version =
+ * expectedVersion + 1, Zielwerten = aktuellem Stand und
+ * identischem Pflichtgrund); steht der Zielstand nur zufaellig
+ * schon im Fall oder weicht der Grund ab, ist eine abweichende
+ * expectedVersion ein 409 statt eines falschen Replays.
+ */
+function hogcare_case_rollback_master_data(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    if (!hogcare_cases_roles_can($actorRoles, 'cases.create')) {
+        throw new HogcareCaseAssignmentException(
+            'Sie dürfen keine Stammdaten wiederherstellen.', 403, 'master_data_forbidden'
+        );
+    }
+    $caseId = $data['caseId'] ?? null;
+    $changeId = $data['changeId'] ?? null;
+    $expectedVersion = $data['expectedVersion'] ?? null;
+    $reason = hogcare_case_assignment_text($data['reason'] ?? null, 1000, 'Wiederherstellungsgrund', true);
+    if (!is_int($caseId) || $caseId < 1 || !is_int($changeId) || $changeId < 1
+        || !is_int($expectedVersion) || $expectedVersion < 1) {
+        throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'master_data_invalid');
+    }
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
+        if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.create')) {
+            throw new HogcareCaseAssignmentException(
+                'Sie dürfen keine Stammdaten wiederherstellen.', 403, 'master_data_forbidden'
+            );
+        }
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        if ($case === null) {
+            throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        if (($case['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareCaseAssignmentException(
+                'Abgeschlossene Fälle können nicht mehr bearbeitet werden.', 409, 'case_closed'
+            );
+        }
+        if (!hogcare_case_master_data_has_snapshots($db)) {
+            throw new HogcareCaseAssignmentException(
+                'Für diese Änderung liegt kein wiederherstellbarer Stand vor.',
+                409, 'master_data_rollback_unavailable'
+            );
         }
         $stmt = $db->prepare(
-            'UPDATE cases SET intake_reason = ?, weight_grams = ?, sex = ?, age_class = ?,
-                    condition_notes = ?, notes = ?, master_data_version = master_data_version + 1
-             WHERE tenant_id = ? AND id = ? AND status = \'aktiv\' AND master_data_version = ?'
+            'SELECT previous_values FROM case_master_data_changes
+             WHERE tenant_id = ? AND case_id = ? AND id = ? LIMIT 1'
         );
-        $stmt->execute([
-            $values['intakeReason'], $values['weightGrams'], $values['sex'], $values['ageClass'],
-            $values['condition'], $values['notes'], $tenantId, $caseId, $expectedVersion,
-        ]);
-        if ($stmt->rowCount() !== 1) {
+        $stmt->execute([$tenantId, $caseId, $changeId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            throw new HogcareCaseAssignmentException(
+                'Änderung nicht gefunden.', 404, 'master_data_change_not_found'
+            );
+        }
+        $target = hogcare_case_master_data_snapshot($row['previous_values'] ?? null);
+        if ($target === null) {
+            throw new HogcareCaseAssignmentException(
+                'Für diese Änderung liegt kein wiederherstellbarer Stand vor.',
+                409, 'master_data_rollback_unavailable'
+            );
+        }
+        $current = hogcare_case_master_data_current($case);
+        $version = max(1, (int)($case['master_data_version'] ?? 1));
+        if ($version !== $expectedVersion) {
+            // Replay nur, wenn genau dieser Rollback nachweisbar
+            // schon lief: eigene Historienzeile auf diese Aenderung,
+            // ihre Ergebnisversion ist die aktuelle Fallversion
+            // (also expectedVersion + 1), ihre Zielwerte sind der
+            // aktuelle Stand und ihr Pflichtgrund ist identisch
+            // (beide Seiten getrimmt gespeichert bzw. geprueft).
+            // Gleicher Stand allein beweist nichts (kann von einer
+            // anderen Aenderung stammen), abweichender Grund ist
+            // ein Konflikt statt Replay.
+            if ($current === $target && $version === $expectedVersion + 1) {
+                $stmt = $db->prepare(
+                    "SELECT reason, new_values FROM case_master_data_changes
+                     WHERE tenant_id = ? AND case_id = ? AND change_kind = 'rollback'
+                       AND rolled_back_change_id = ? AND result_version = ?"
+                );
+                $stmt->execute([$tenantId, $caseId, $changeId, $version]);
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $done) {
+                    if ((string)($done['reason'] ?? '') === $reason
+                        && hogcare_case_master_data_snapshot($done['new_values'] ?? null) === $target) {
+                        $db->commit();
+                        return ['caseId' => $caseId, 'masterDataVersion' => $version,
+                            'replayed' => true];
+                    }
+                }
+            }
             throw new HogcareCaseAssignmentException(
                 'Die Stammdaten wurden inzwischen geändert. Bitte laden Sie die Fallakte neu.',
                 409, 'master_data_changed'
             );
         }
-        $db->prepare(
-            'INSERT INTO case_master_data_changes
-                (tenant_id, case_id, actor_membership_id, reason, changed_fields)
-             VALUES (?, ?, ?, ?, ?)'
-        )->execute([
-            $tenantId, $caseId, $actorMembershipId, $reason,
-            json_encode($changed, JSON_UNESCAPED_SLASHES),
-        ]);
-        $auditFields = array_map(static fn(string $field): string => match ($field) {
-            'intakeReason' => 'intake_reason', 'weightGrams' => 'weight_grams',
-            'ageClass' => 'age_class', default => $field,
-        }, $changed);
-        hogcare_audit_log($db, $tenantId, $actorUserId, 'case.master_data_updated', 'case', $caseId, [
-            'changed_fields' => $auditFields, 'changed_count' => count($changed),
-        ]);
+        $newVersion = hogcare_case_master_data_write(
+            $db, $tenantId, $actorMembershipId, $actorUserId, $caseId,
+            $current, $version, $target, $reason, 'rollback', $changeId
+        );
         $db->commit();
-        return ['caseId' => $caseId, 'masterDataVersion' => $version + 1, 'replayed' => false];
+        return ['caseId' => $caseId, 'masterDataVersion' => $newVersion, 'replayed' => false];
     } catch (Throwable $e) {
         if ($db->inTransaction()) { $db->rollBack(); }
         throw $e;
