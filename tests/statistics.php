@@ -33,7 +33,8 @@ $db->exec("INSERT INTO case_clinical_entries VALUES
   (3,1,2,'diagnosis','normal','2026-01-20 10:00:00',NULL,'geheimer Freitext',NULL),
   (4,1,3,'diagnosis','normal','2026-01-04 10:00:00','Parasiten',NULL,NULL),
   (5,1,4,'diagnosis','normal','2026-02-02 10:00:00','Parasiten',NULL,NULL),
-  (6,2,5,'diagnosis','normal','2026-01-10 10:00:00','Parasiten',NULL,NULL)");
+  (6,2,5,'diagnosis','normal','2026-01-10 10:00:00','Parasiten',NULL,NULL),
+  (7,1,3,'diagnosis','normal','2026-01-15 10:00:00','Parasiten',NULL,NULL)");
 // Medikamente: Gabe am 31.1. 23:30 UTC ist in Berlin schon Februar.
 $order = json_encode(['name' => 'Demo-Medikament']);
 $event = static fn(string $at, string $status): string => json_encode(['administeredAt' => $at, 'status' => $status]);
@@ -62,6 +63,20 @@ assertTrue($stats['lengthOfStayDays']['median'] === 7.0, 'verweildauer median');
 assertTrue($stats['diagnoses']['casesWithDiagnosis'] === 3, 'diagnose faelle');
 assertTrue($stats['diagnoses']['byDiagnosis'][0]['label'] === 'Lungenwürmer', 'korrektur ist wirksam');
 assertTrue($stats['diagnoses']['freeTextOnlyEntries'] === 1, 'freitext nur gezaehlt');
+// Haeufigkeit ueber Zeit: unterschiedliche Faelle je Monat/Diagnose,
+// doppelter Eintrag desselben Falls im selben Monat zaehlt einmal.
+assertTrue($stats['diagnoses']['byMonthCounting'] === 'distinct_cases_per_month_and_diagnosis', 'zaehlweise benannt');
+assertTrue($stats['diagnoses']['byMonth'] === [['month' => '2026-01', 'byDiagnosis' => [
+  ['label' => 'Lungenwürmer', 'caseCount' => 1],
+  ['label' => 'Parasiten', 'caseCount' => 1],
+]]], 'diagnosen je monat unterschiedliche faelle');
+$twoMonths = hogcare_statistics($db, $actor, hogcare_statistics_period('2026-01-01', '2026-02-28'));
+assertTrue(array_column($twoMonths['diagnoses']['byMonth'], 'month') === ['2026-01', '2026-02'], 'diagnosen zwei monate');
+assertTrue($twoMonths['diagnoses']['byMonth'][1]['byDiagnosis'] === [['label' => 'Parasiten', 'caseCount' => 1]], 'diagnosen februar');
+$stationDiag = hogcare_statistics($db, $actor, $period, 2);
+assertTrue($stationDiag['diagnoses']['byMonth'] === [['month' => '2026-01', 'byDiagnosis' => [
+  ['label' => 'Parasiten', 'caseCount' => 1],
+]]], 'diagnosen stationsfilter');
 assertTrue(!str_contains(json_encode($stats), 'geheimer Freitext'), 'kein freitext in statistik');
 assertTrue($stats['medications']['administrations']['total'] === 3, 'gaben januar berlin');
 assertTrue($stats['medications']['administrations']['unknownStatus'] === 1, 'unbekannter status in total');
@@ -85,6 +100,7 @@ assertTrue($empty['admissions']['total'] === 0, 'leer aufnahmen 0');
 assertTrue($empty['lengthOfStayDays']['median'] === null, 'leer median null');
 assertTrue($empty['closures']['releaseRate']['value'] === null, 'leer quote null');
 assertTrue($empty['costs']['value'] === null, 'leer kosten null');
+assertTrue($empty['diagnoses']['byMonth'] === [], 'leer diagnosen je monat keine erfundene 0');
 
 // Rechte: Labor/Päppler 403, Cross-Tenant 404, Zeitraum 422.
 try { hogcare_statistics_actor($db, 2, 1); assertTrue(false, 'labor verboten'); }

@@ -144,6 +144,15 @@ try {
   assert.doesNotMatch(view, /<p>Aufnahme im Zeitraum<\/p>/);
   assert.doesNotMatch(view, /<p>Abschluss im Zeitraum<\/p>/);
   assert.doesNotMatch(view, /\} Einträge\)/);
+  // Diagnosen-Häufigkeit über Zeit: unterschiedliche Fälle je
+  // Monat/Diagnose, Zählweise benannt, leer = keine Daten statt 0.
+  assert.match(view, /Diagnosen je Monat/);
+  assert.match(view, /unterschiedliche Fälle je/);
+  assert.match(view, /Monate ohne Katalog-Diagnose werden nicht als/);
+  assert.match(view, /data\.diagnoses\.byMonth\.length === 0/);
+  assert.match(view, /Keine Daten: keine Katalog-Diagnosen im Zeitraum gezählt/);
+  assert.match(view, /monthLabel\(month\.month\)/);
+  assert.match(view, /pluralize\(row\.caseCount, 'Fall', 'Fälle'\)/);
   assert.match(view, /Verweildauer \(Median\)/);
   assert.match(view, /Kosten/);
   // Kosten-Wert null darf nicht als 0 gerendert werden.

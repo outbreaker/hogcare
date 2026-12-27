@@ -39,6 +39,8 @@ export type StatisticsData = {
   diagnoses: {
     cohort: string; status: string; casesWithDiagnosis: number;
     byDiagnosis: { label: string; caseCount: number; entryCount: number }[];
+    byMonthCounting: string; byMonthNote: string;
+    byMonth: { month: string; byDiagnosis: { label: string; caseCount: number }[] }[];
     freeTextOnlyEntries: number; unknownEntries: number;
   };
   medications: {
@@ -281,6 +283,9 @@ export function StatisticsView({ tenantId, stations }: {
   const monthMax = data ? Math.max(0, ...data.admissions.byMonth.map(row => row.count)) : 0;
   const diagnosisMax = data
     ? Math.max(0, ...data.diagnoses.byDiagnosis.map(row => row.caseCount)) : 0;
+  const diagnosisMonthMax = data
+    ? Math.max(0, ...data.diagnoses.byMonth.flatMap(month =>
+      month.byDiagnosis.map(row => row.caseCount))) : 0;
   const medicationMax = data
     ? Math.max(0, ...data.medications.administrations.byMedication.map(row => row.eventCount)) : 0;
 
@@ -462,6 +467,24 @@ export function StatisticsView({ tenantId, stations }: {
               + `${pluralize(row.entryCount, 'Eintrag', 'Einträge')})`}
             count={row.caseCount} max={diagnosisMax} />)}
         </ul>}
+        <h4>Diagnosen je Monat</h4>
+        <p className="statistics-hint">Gezählt werden unterschiedliche Fälle je
+          Monat und Diagnose (wirksame Diagnose im Zeitraum). Derselbe Fall zählt
+          je Monat und Diagnose nur einmal und kann in mehreren Monaten oder
+          Diagnosen vorkommen. Monate ohne Katalog-Diagnose werden nicht als
+          0 gezeigt.</p>
+        {data.diagnoses.byMonth.length === 0
+          ? <p>Keine Daten: keine Katalog-Diagnosen im Zeitraum gezählt.</p>
+          : data.diagnoses.byMonth.map(month => <div key={month.month}>
+            <h5>{monthLabel(month.month)}</h5>
+            <ul className="statistics-bars">
+              {month.byDiagnosis.map(row => <BarRow
+                key={`${month.month}-${row.label}`}
+                label={`${row.label} (${formatCount(row.caseCount)} `
+                  + `${pluralize(row.caseCount, 'Fall', 'Fälle')})`}
+                count={row.caseCount} max={diagnosisMonthMax} />)}
+            </ul>
+          </div>)}
         {(data.diagnoses.freeTextOnlyEntries > 0 || data.diagnoses.unknownEntries > 0) &&
           <p className="statistics-hint">
             Ohne Katalog-Diagnose: {formatCount(data.diagnoses.freeTextOnlyEntries)} nur
