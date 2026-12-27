@@ -66,6 +66,9 @@ $endpoint = (string)file_get_contents(__DIR__ . '/../public/api/case-clinical.ph
 $listsEndpoint = (string)file_get_contents(__DIR__ . '/../public/api/clinical-lists.php');
 assertClinical(str_contains($endpoint, "'GET', 'POST'"), 'clinical endpoint supports GET and POST');
 assertClinical(str_contains($listsEndpoint, 'hogcare_clinical_can_manage'), 'list endpoint checks management role');
+assertClinical(!hogcare_clinical_can_manage(['labor']), 'labor cannot manage clinical lists');
+assertClinical(!hogcare_clinical_can_manage(['stationspersonal']), 'personal cannot manage clinical lists');
+assertClinical(hogcare_clinical_can_manage(['stationsleitung']), 'leitung can manage clinical lists');
 assertClinical(!str_contains($endpoint, "'PATCH'") && !str_contains($endpoint, "'DELETE'"), 'clinical endpoint is append-only');
 assertClinical(str_contains($migration, 'list_label_snapshot'), 'label snapshot column exists');
 assertClinical(str_contains($endpoint, "'replayed'") && str_contains($endpoint, '? 200 : 201'), 'replay returns 200 with flag');
