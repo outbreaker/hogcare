@@ -28,4 +28,4 @@
 .admin-audit-meta dt{font-weight:700}
 .admin-audit-meta dd{margin:0;overflow-wrap:anywhere}
 .admin-audit-pagination{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
-@media(max-width:640px){.admin-audit-filter-actions button,.admin-audit-pagination button{flex:1 1 100%}.admin-audit-pagination span{flex:1 1 100%;text-align:center}}
+@media(max-width:640px){.admin-audit-filters{grid-template-columns:1fr}.admin-audit-filter-actions button,.admin-audit-pagination button{flex:1 1 100%}.admin-audit-pagination span{flex:1 1 100%;text-align:center}}

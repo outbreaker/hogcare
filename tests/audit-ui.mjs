@@ -94,6 +94,11 @@ try {
   assert.match(view, /disabled=\{loading \|\| !hasMore\}/);
   assert.match(view, /requestGuard\.current\.begin\(\)/);
   assert.match(view, /isCurrent\(requestId\)/);
+  // Mobil (≤640px): Audit-Filter einspaltig statt auto-fit-Mehrspalten.
+  const css = await readFile(
+    new URL('../src/features/admin/admin.css', import.meta.url), 'utf8');
+  assert.match(css,
+    /@media\(max-width:640px\)\{\.admin-audit-filters\{grid-template-columns:1fr\}/);
   console.log('audit UI tests ok');
 } finally {
   await server.close();
