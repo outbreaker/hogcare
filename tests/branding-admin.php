@@ -87,4 +87,31 @@ expectStatus(fn() => hogcare_branding_update($db, $actor,
     [...$valid, 'tagline' => '', 'clubName' => str_repeat('A', 161)]), 422, 'clubname 161');
 assertTrue($db->query('SELECT name FROM tenants WHERE id = 1')->fetchColumn() === $longName, 'clubname 161 keine teilaenderung');
 
+// Legacy-Schema ohne tenant_branding (Migration 031 nicht gelaufen):
+// null, damit die statische branding.json wirksam bleibt.
+$legacy = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+assertTrue(hogcare_tenant_branding($legacy, 1, 'Demo e.V.') === null, 'fehlende legacy-tabelle null');
+
+// Echte DB-Fehler duerfen nicht zu null werden: Tabelle vorhanden,
+// aber Spalten fehlen -> PDOException erreicht die Fehleroberflaeche.
+$broken = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$broken->exec("CREATE TABLE tenant_branding (tenant_id INTEGER PRIMARY KEY)");
+try {
+    hogcare_tenant_branding($broken, 1, 'Demo e.V.');
+    assertTrue(false, 'kaputtes schema keine exception');
+} catch (PDOException $e) {
+    assertTrue(!hogcare_tenant_branding_table_missing($e), 'kaputtes schema kein legacy-fall');
+}
+
+// MySQL-Fehlercodes der fehlenden Tabelle erkennen, andere nicht.
+$mysqlMissing = new PDOException("Table 'demo.tenant_branding' doesn't exist");
+$mysqlMissing->errorInfo = ['42S02', 1146, "Table 'demo.tenant_branding' doesn't exist"];
+assertTrue(hogcare_tenant_branding_table_missing($mysqlMissing), 'mysql 42S02/1146 legacy');
+$mysqlColumn = new PDOException("Unknown column 'product_name' in 'field list'");
+$mysqlColumn->errorInfo = ['42S22', 1054, "Unknown column 'product_name' in 'field list'"];
+assertTrue(!hogcare_tenant_branding_table_missing($mysqlColumn), 'mysql 42S22 kein legacy');
+$generic = new PDOException('Connection refused');
+$generic->errorInfo = ['HY000', 2002, 'Connection refused'];
+assertTrue(!hogcare_tenant_branding_table_missing($generic), 'verbindungsfehler kein legacy');
+
 echo "branding admin tests ok\n";

@@ -110,11 +110,24 @@ function hogcare_save_mobile_nav_order(PDO $db, int $userId, int $tenantId, ?arr
     }
 }
 
+/** Nur die fehlende Legacy-Tabelle (Migration 031 noch nicht
+ * gelaufen) ist ein erwarteter Zustand: MySQL meldet SQLSTATE
+ * 42S02 / Treiber-Code 1146, SQLite "no such table". Jede andere
+ * PDOException (fehlende Spalte, Verbindungs-/Rechtefehler) ist ein
+ * echter Fehler und darf nicht als "kein Branding" verschwinden. */
+function hogcare_tenant_branding_table_missing(PDOException $e): bool {
+    $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+    $driverCode = (int)($e->errorInfo[1] ?? 0);
+    return $sqlState === '42S02' || $driverCode === 1146
+        || str_contains($e->getMessage(), 'no such table: tenant_branding');
+}
+
 /** Vorhandene Branding-Werte (#37) je Verein (#15): ohne Zeile in
  * tenant_branding null, damit die statische branding.json wirksam
- * bleibt und nicht von Demo-Werten ueberschrieben wird. Tabelle kann
- * in Alt-/Test-Schemata fehlen: dann ebenfalls null statt Fehler,
- * damit me.php nie am Branding scheitert. */
+ * bleibt und nicht von Demo-Werten ueberschrieben wird. Fehlt die
+ * Tabelle in Alt-/Test-Schemata ganz, ebenfalls null. Echte
+ * DB-Fehler werden weitergereicht (Fehleroberflaeche der Endpunkte,
+ * z. B. 500 in branding.php), nie still zu null. */
 function hogcare_tenant_branding(PDO $db, int $tenantId, string $tenantName): ?array {
     try {
         $stmt = $db->prepare('SELECT product_name, title, tagline, logo, color_primary,
@@ -122,7 +135,8 @@ function hogcare_tenant_branding(PDO $db, int $tenantId, string $tenantName): ?a
             FROM tenant_branding WHERE tenant_id = ?');
         $stmt->execute([$tenantId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    } catch (PDOException) {
+    } catch (PDOException $e) {
+        if (!hogcare_tenant_branding_table_missing($e)) { throw $e; }
         return null;
     }
     if (!$row) { return null; }
