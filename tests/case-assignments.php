@@ -31,7 +31,10 @@ assertTrue(!str_contains($m014, 'DROP TABLE') && !str_contains($m014, 'DROP COLU
 $m028 = (string)file_get_contents(__DIR__ . '/../database/migrations/028_case_master_data.sql');
 foreach (['master_data_version', 'CREATE TABLE IF NOT EXISTS case_master_data_changes',
     'information_schema.COLUMNS', 'FOREIGN KEY (tenant_id, case_id)',
-    'FOREIGN KEY (tenant_id, actor_membership_id)'] as $needle) {
+    'FOREIGN KEY (tenant_id, actor_membership_id)', 'LOCK TABLES case_master_data_changes WRITE',
+    'trg_case_master_change_no_update', 'trg_case_master_change_no_delete',
+    'BEFORE UPDATE ON case_master_data_changes', 'BEFORE DELETE ON case_master_data_changes',
+    'case_master_data_changes is append-only', 'UNLOCK TABLES'] as $needle) {
     assertTrue(str_contains($m028, $needle), "028 contains $needle");
 }
 assertTrue(!str_contains($m028, 'DROP TABLE') && !str_contains($m028, 'DROP COLUMN'), '028 additive');
@@ -484,6 +487,10 @@ expectError(fn() => hogcare_case_update_master_data($db,1,1,$roles(1),1,[
     'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo zu spaet',
     'fields'=>array_merge($masterFields, ['notes'=>'Demo nach Abschluss'])]),
     409,'case_closed','closed case master data locked');
+expectError(fn() => hogcare_case_update_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo Replay nach Abschluss',
+    'fields'=>$masterFields]),
+    409,'case_closed','closed case identical values are not replay');
 foreach (['case.assigned','case.assignment_declined','case.closed','case.release_requested','case.master_data_updated'] as $action) {
     assertTrue(in_array($action, $actions, true), "audit $action");
 }

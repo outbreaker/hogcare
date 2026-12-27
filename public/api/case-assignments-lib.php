@@ -1082,14 +1082,14 @@ function hogcare_case_update_master_data(
             'notes' => $case['notes'] === null ? null : (string)$case['notes'],
         ];
         $version = max(1, (int)($case['master_data_version'] ?? 1));
-        if ($current === $values) {
-            $db->commit();
-            return ['caseId' => $caseId, 'masterDataVersion' => $version, 'replayed' => true];
-        }
         if (($case['status'] ?? 'aktiv') !== 'aktiv') {
             throw new HogcareCaseAssignmentException(
                 'Abgeschlossene Fälle können nicht mehr bearbeitet werden.', 409, 'case_closed'
             );
+        }
+        if ($current === $values) {
+            $db->commit();
+            return ['caseId' => $caseId, 'masterDataVersion' => $version, 'replayed' => true];
         }
         if ($version !== $expectedVersion) {
             throw new HogcareCaseAssignmentException(

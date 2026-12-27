@@ -22,3 +22,20 @@ CREATE TABLE IF NOT EXISTS case_master_data_changes (
   CONSTRAINT fk_case_master_change_actor_tenant FOREIGN KEY (tenant_id, actor_membership_id)
     REFERENCES tenant_memberships(tenant_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Append-only wie 015: Grund und geaenderte Felder sind Historie und
+-- duerfen weder geaendert noch geloescht werden. Schreibsperre fuer
+-- den Trigger-Tausch, damit kein App-Traffic in der Luecke zwischen
+-- DROP und CREATE TRIGGER schreibt.
+LOCK TABLES case_master_data_changes WRITE;
+DROP TRIGGER IF EXISTS trg_case_master_change_no_update;
+DROP TRIGGER IF EXISTS trg_case_master_change_no_delete;
+CREATE TRIGGER trg_case_master_change_no_update
+  BEFORE UPDATE ON case_master_data_changes
+  FOR EACH ROW
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_master_data_changes is append-only';
+CREATE TRIGGER trg_case_master_change_no_delete
+  BEFORE DELETE ON case_master_data_changes
+  FOR EACH ROW
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'case_master_data_changes is append-only';
+UNLOCK TABLES;
