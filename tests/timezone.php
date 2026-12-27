@@ -16,6 +16,7 @@ tzAssert(date_default_timezone_get() === 'Europe/Berlin', 'PHP default timezone 
 $bootstrap = (string)file_get_contents(__DIR__ . '/../public/api/bootstrap.php');
 tzAssert(str_contains($bootstrap, "SET time_zone = 'Europe/Berlin'"), 'MySQL session timezone Europe/Berlin');
 tzAssert(str_contains($bootstrap, 'hogcare_mysql_berlin_session($connection)'), 'hogcare_db setzt Session-Zeitzone');
+tzAssert(!str_contains($bootstrap, "SET time_zone = '$"), 'kein festes Offset-Fallback (DST)');
 
 $sqlite = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 // Dieselbe naive Wandzeit: SQLite = UTC, MySQL-Session = Berlin

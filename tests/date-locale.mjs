@@ -71,6 +71,8 @@ try {
   assert.equal(formatGermanStoredDateTime('2026-12-27T10:18:05+05:00'),
     '27.12.2026, 10:18 Uhr');
   assert.equal(formatGermanStoredDateTime('2026-02-31T10:18:05Z', 'roh'), 'roh');
+  assert.equal(formatGermanStoredDateTime('2026-12-27T10:18:05+15:00', 'roh'), 'roh');
+  assert.equal(formatGermanStoredDateTime('2026-12-27T10:18:05+14:01', 'roh'), 'roh');
   assert.equal(formatGermanDateTime('kaputt', { fallback: 'kaputt' }), 'kaputt');
   assert.equal(formatGermanDate(null, '–'), '–');
   assert.equal(formatGermanMonth('2026-13'), '2026-13');

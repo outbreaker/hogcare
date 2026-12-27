@@ -47,6 +47,14 @@ function componentsValid(parts: (string | undefined)[]): boolean {
     && date.getUTCSeconds() === second;
 }
 
+function offsetValid(offset: string): boolean {
+  if (/^z$/i.test(offset)) return true;
+  const digits = offset.slice(1).replace(':', '');
+  const hours = Number(digits.slice(0, 2));
+  const minutes = Number(digits.slice(2, 4) || 0);
+  return hours <= 14 && minutes <= 59 && !(hours === 14 && minutes > 0);
+}
+
 function parseValue(value: string): Parsed {
   const trimmed = value.trim();
   const naive = NAIVE.exec(trimmed);
@@ -63,14 +71,7 @@ function parseValue(value: string): Parsed {
   const withOffset = WITH_OFFSET.exec(trimmed);
   if (withOffset) {
     if (!componentsValid(withOffset.slice(1, 7))) return null;
-    const offset = withOffset[7];
-    if (!/^z$/i.test(offset)) {
-      const digits = offset.slice(1).replace(':', '');
-      const offsetHours = Number(digits.slice(0, 2));
-      const offsetMinutes = Number(digits.slice(2, 4) || 0);
-      if (offsetHours > 14 || offsetMinutes > 59
-        || (offsetHours === 14 && offsetMinutes > 0)) return null;
-    }
+    if (!offsetValid(withOffset[7])) return null;
     const date = new Date(trimmed.replace(',', '.'));
     return Number.isNaN(date.getTime()) ? null : { date, naive: false };
   }
@@ -137,6 +138,7 @@ export function formatGermanStoredDateTime(
 ): string {
   if (value === null || value === undefined || value === '') return fallback;
   const withOffset = WITH_OFFSET.exec(value.trim());
+  if (withOffset && !offsetValid(withOffset[7])) return fallback;
   const wallTime = withOffset
     ? value.trim().slice(0, value.trim().length - withOffset[7].length).trim()
     : value;

@@ -87,18 +87,19 @@ function hogcare_db(): PDO {
  * Hosting-Default und die UI wuerde sie faelschlich als
  * Europe/Berlin-Wandzeit anzeigen. Benannte Zone bevorzugen (DST je
  * Zeitpunkt); fehlt die MySQL-Zeitzonen-Tabelle auf dem Hosting,
- * aktuelles Berliner Offset als Fallback, statt die API zu brechen.
+ * hart fehlschlagen statt festes Offset: Ein Verbindungs-Offset
+ * wuerde Sommer-/Winter-TIMESTAMPs um eine Stunde falsch lesen.
  */
 function hogcare_mysql_berlin_session(PDO $connection): void {
     try {
         $connection->exec("SET time_zone = 'Europe/Berlin'");
         return;
-    } catch (PDOException) {
-        // Weiter mit Offset-Fallback unten.
+    } catch (PDOException $e) {
+        // Kein festes Offset als Fallback (DST-Fehler je Datum).
+        // hogcare_db() faengt PDOException und antwortet 500;
+        // Hosting muss MySQL-Zeitzonen-Tabellen bereitstellen.
+        throw $e;
     }
-    $offset = (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
-        ->format('P');
-    $connection->exec("SET time_zone = '$offset'");
 }
 /**
  * Naive DB-Zeit als Epoch lesen: MySQL liefert TIMESTAMP in der
