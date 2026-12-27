@@ -198,6 +198,23 @@ if ($finderMutation->rowCount() !== 1) {
     fwrite(STDERR, "Demo-Seed: Finder-Mutation für Reset-Test fehlgeschlagen.\n");
     exit(1);
 }
+// Retention-Anonymisierung darf der Seed nie rueckgaengig machen
+// (Copilot PR #151): anonymisierte Huelle mit Marker, daneben
+// versehentlich wieder vorhandene Personendaten.
+$anonymizedMutation = $db->prepare(
+    "UPDATE case_finder_details f
+     JOIN cases c ON c.id = f.case_id
+     JOIN tenants t ON t.id = c.tenant_id
+     SET f.finder_name = 'Wiederhergestellt', f.find_location = 'Wiederhergestellter Ort',
+         f.finder_contact = 'wieder@example.invalid', f.delivered_by = 'Wiederhergestellt',
+         f.anonymized_at = CURRENT_TIMESTAMP
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9902'"
+);
+$anonymizedMutation->execute();
+if ($anonymizedMutation->rowCount() !== 1) {
+    fwrite(STDERR, "Demo-Seed: Anonymisierungs-Mutation für Retention-Test fehlgeschlagen.\n");
+    exit(1);
+}
 // Eine fremde aktive Zuweisung und ein kollidierender Proben-Key
 // duerfen beim erneuten Seed nicht ueberschrieben werden.
 $db->exec(
@@ -339,6 +356,31 @@ if ($finderRow !== [
     fwrite(STDERR, "Demo-Seed: Finder-Daten nicht vollständig zurückgesetzt.\n");
     exit(1);
 }
+$anonymizedRow = $db->query(
+    "SELECT f.finder_name, f.find_location, f.finder_contact, f.delivered_by,
+            f.anonymized_at IS NOT NULL AS anonymized
+     FROM case_finder_details f
+     JOIN cases c ON c.id = f.case_id
+     JOIN tenants t ON t.id = c.tenant_id
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9902'"
+)->fetch();
+if ($anonymizedRow !== false) { $anonymizedRow['anonymized'] = (int)$anonymizedRow['anonymized']; }
+if ($anonymizedRow !== [
+    'finder_name' => 'Anonymisiert', 'find_location' => 'Anonymisiert',
+    'finder_contact' => null, 'delivered_by' => null, 'anonymized' => 1,
+]) {
+    fwrite(STDERR, "Demo-Seed: anonymisierte Finder-Hülle wurde wiederhergestellt.\n");
+    exit(1);
+}
+// Nur in dieser isolierten CI-Datenbank die Testmutation zuruecknehmen.
+$db->exec(
+    "UPDATE case_finder_details f
+     JOIN cases c ON c.id = f.case_id
+     JOIN tenants t ON t.id = c.tenant_id
+     SET f.finder_name = 'Demo Finder', f.find_location = 'Demo-Fundort',
+         f.finder_contact = NULL, f.delivered_by = NULL, f.anonymized_at = NULL
+     WHERE t.slug = 'demo-ev' AND c.idempotency_key = 'demo-case-9902'"
+);
 foreach ($demoCounts as $key => $sql) {
     if ((int)$db->query($sql)->fetchColumn() !== $expectedDemoCounts[$key]) {
         fwrite(STDERR, "Demo-Seed ist nach Reset-Test nicht idempotent: $key\n");

@@ -95,7 +95,7 @@ Nicht in PROD proben. Reihenfolge:
 
 ## Demo-Seed ausfuehren und zuruecksetzen
 
-Nur CI/DEV, nie PROD: zuerst alle Migrationen bis mindestens 019
+Nur CI/DEV, nie PROD: zuerst alle Migrationen bis mindestens 029
 anwenden, danach `mysql ... < database/seed-demo.sql` seriell ausfuehren.
 Der Seed wird **nicht** automatisch beim Vorschau-Deploy ausgefuehrt.
 Auf der gemeinsamen Test-DB nur nach Freigabe und ohne gleichzeitige

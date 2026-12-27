@@ -71,7 +71,7 @@ assertTrue(!str_contains(json_encode($deleted), 'example.org'), 'loeschantwort o
 $contactCases = array_map('intval', $db->query('SELECT case_id FROM case_contact_details ORDER BY case_id')->fetchAll(PDO::FETCH_COLUMN));
 assertTrue($contactCases === [3, 4, 5, 8], 'nur loeschfaehige kontakte geloescht, mehrdeutig/offen/fremder verein bleiben');
 assertTrue((int)$db->query('SELECT contact_payload_state FROM cases WHERE id = 1')->fetchColumn() === 2, 'tombstone verhindert replay');
-assertTrue((int)$db->query('SELECT contact_payload_state FROM cases WHERE id = 2')->fetchColumn() === 0, 'zustand ohne intake unveraendert');
+assertTrue((int)$db->query('SELECT contact_payload_state FROM cases WHERE id = 2')->fetchColumn() === 2, 'tombstone auch ohne intake (seed/manuell), kein seed-restore');
 $finder10 = $db->query('SELECT * FROM case_finder_details WHERE case_id = 10')->fetch(PDO::FETCH_ASSOC);
 assertTrue($finder10['finder_name'] === 'Anonymisiert' && $finder10['find_location'] === 'Anonymisiert'
   && $finder10['finder_contact'] === null && $finder10['delivered_by'] === null

@@ -242,9 +242,10 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
  * unveraendert (keine Teiländerung). Idempotent: ein zweiter Lauf
  * findet keine loeschfaehige Gruppe mehr und aendert nichts.
  *
- * Kontakt-Gruppen: Kontaktzeile wird echt geloescht, der bestehende
- * Tombstone (contact_payload_state 1 -> 2) verhindert, dass ein
- * Aufnahme-Replay die Daten wieder anlegt.
+ * Kontakt-Gruppen: Kontaktzeile wird echt geloescht, der Tombstone
+ * (contact_payload_state -> 2, auch aus 0 bei manuell/Seed angelegten
+ * Kontakten ohne Aufnahme-Payload) verhindert, dass ein
+ * Aufnahme-Replay oder Demo-Seed die Daten wieder anlegt.
  * Finder-Gruppen: Die Finder-Zeile bleibt als anonymisierte Huelle
  * (Name/Fundort NOT NULL, Akte laedt Kontakt nur mit Finder-Zeile);
  * Name/Fundort werden Platzhalter, Kontakt/Ueberbringer NULL,
@@ -314,8 +315,7 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
                         throw new HogcareRetentionException('Aufbewahrung konnte nicht verarbeitet werden.', 500);
                     }
                     $db->prepare(
-                        'UPDATE cases SET contact_payload_state =
-                            CASE WHEN contact_payload_state = 1 THEN 2 ELSE contact_payload_state END
+                        'UPDATE cases SET contact_payload_state = 2
                          WHERE tenant_id = ? AND id = ?'
                     )->execute([$tenantId, $caseId]);
                     $contactCases[$caseId] = true;

@@ -353,7 +353,7 @@ beschrieben, dann umgesetzt.
   (`deletion_enabled`, Standard aus; nur Demo e.V. aktiviert), sonst
   kein Button und Server 409. Offene Akten, laufende Fristen und mehrdeutige Gruppen
   blockieren; Fallakten, Verlauf und Audit-Historie bleiben bestehen, das
-  Audit enthält nur Zählwerte.
+  Audit enthält nur Zählwerte. Weder Aufnahme-Replay noch Demo-Seed stellen per Retention gelöschte Kontakt- oder anonymisierte Finder-Daten wieder her (Tombstone bzw. `anonymized_at`).
 - Finder können optional E-Mail abgeben und später Status-Infos erhalten.
 - Behördliche Vorgaben werden nachgeliefert und müssen eingearbeitet werden.
 - Export/Löschen/Anonymisieren nur Stationsleitung; Vier-Augen optional
