@@ -144,7 +144,8 @@ beschrieben, dann umgesetzt.
   Grund, keine Finder-Daten). Optimistic Locking wie beim
   Bearbeiten (veraltete Version 409, abgeschlossener Fall 409,
   fremder Fall/fremde Änderung 404, Labor/Päppler 403). Replay nur
-  bei nachweisbar bereits ausgeführtem identischem Rollback;
+  bei nachweisbar bereits ausgeführtem identischem Rollback
+  (inkl. identischem Pflichtgrund, sonst 409);
   Altzeilen ohne Werte-Snapshot und fachlich ungültige Snapshots
   sind nicht wiederherstellbar (409, fail-closed).
   Zugewiesene Außenpäppler markieren die

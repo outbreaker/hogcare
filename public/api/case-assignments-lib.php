@@ -1338,8 +1338,9 @@ function hogcare_case_update_master_data(
  * 409 statt erfundener Werte. Replay nur bei nachweisbar bereits
  * ausgefuehrtem identischem Rollback (Historienzeile mit
  * rolled_back_change_id, Ergebnisversion = aktuelle Version =
- * expectedVersion + 1 und Zielwerten = aktuellem Stand); steht
- * der Zielstand nur zufaellig schon im Fall, ist eine abweichende
+ * expectedVersion + 1, Zielwerten = aktuellem Stand und
+ * identischem Pflichtgrund); steht der Zielstand nur zufaellig
+ * schon im Fall oder weicht der Grund ab, ist eine abweichende
  * expectedVersion ein 409 statt eines falschen Replays.
  */
 function hogcare_case_rollback_master_data(
@@ -1405,18 +1406,22 @@ function hogcare_case_rollback_master_data(
             // Replay nur, wenn genau dieser Rollback nachweisbar
             // schon lief: eigene Historienzeile auf diese Aenderung,
             // ihre Ergebnisversion ist die aktuelle Fallversion
-            // (also expectedVersion + 1) und ihre Zielwerte sind
-            // der aktuelle Stand. Gleicher Stand allein beweist
-            // nichts (kann von einer anderen Aenderung stammen).
+            // (also expectedVersion + 1), ihre Zielwerte sind der
+            // aktuelle Stand und ihr Pflichtgrund ist identisch
+            // (beide Seiten getrimmt gespeichert bzw. geprueft).
+            // Gleicher Stand allein beweist nichts (kann von einer
+            // anderen Aenderung stammen), abweichender Grund ist
+            // ein Konflikt statt Replay.
             if ($current === $target && $version === $expectedVersion + 1) {
                 $stmt = $db->prepare(
-                    "SELECT new_values FROM case_master_data_changes
+                    "SELECT reason, new_values FROM case_master_data_changes
                      WHERE tenant_id = ? AND case_id = ? AND change_kind = 'rollback'
                        AND rolled_back_change_id = ? AND result_version = ?"
                 );
                 $stmt->execute([$tenantId, $caseId, $changeId, $version]);
                 foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $done) {
-                    if (hogcare_case_master_data_snapshot($done['new_values'] ?? null) === $target) {
+                    if ((string)($done['reason'] ?? '') === $reason
+                        && hogcare_case_master_data_snapshot($done['new_values'] ?? null) === $target) {
                         $db->commit();
                         return ['caseId' => $caseId, 'masterDataVersion' => $version,
                             'replayed' => true];

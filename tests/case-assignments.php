@@ -267,6 +267,13 @@ assertTrue(hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
     'rollback retry replay');
 assertTrue((int)$db->query('SELECT COUNT(*) FROM case_master_data_changes WHERE case_id=2')->fetchColumn() === 3,
     'rollback replay no second history row');
+// Gleicher Rollback mit abweichendem Pflichtgrund ist kein Replay,
+// sondern Konflikt 409 ohne neue Historienzeile (Copilot #158).
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>3,'reason'=>'Demo anderer Grund']),
+    409,'master_data_changed','rollback replay with other reason is conflict');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_master_data_changes WHERE case_id=2')->fetchColumn() === 3,
+    'rollback reason conflict no second history row');
 expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
     'caseId'=>2,'changeId'=>1,'expectedVersion'=>3,'reason'=>'Demo stale']),
     409,'master_data_changed','rollback stale version');
