@@ -6,6 +6,7 @@
 // Browser-Zurück/Vorwärts dieselbe Ansicht wiederherstellt.
 
 export const CASE_RETURN_VIEWS = ['faelle', 'tagesliste'];
+export const INTAKE_RETURN_VIEWS = ['faelle', 'uebersicht'];
 
 export function caseReturnLabel(returnTo) {
   return returnTo === 'tagesliste' ? 'Zurück zur Tagesliste' : 'Zurück zur Fallliste';
@@ -63,4 +64,27 @@ export function scrollRestoreStep({ savedY, documentHeight, viewportHeight, elap
 export function scrollToSaveOnPopOpen(currentTarget, target, scrollY) {
   if (currentTarget || !target) return null;
   return { view: target.returnTo, y: scrollY };
+}
+
+/** Fallaufnahme als eigene Formularseite (Issue #144). */
+export function intakeReturnLabel(returnTo) {
+  return returnTo === 'uebersicht' ? 'Zurück zur Übersicht' : 'Zurück zur Fallliste';
+}
+export function parseIntakeHistoryState(state) {
+  const target = state && typeof state === 'object' ? state.hogcareIntake : null;
+  if (!target || typeof target !== 'object') return null;
+  const { tenantId, returnTo } = target;
+  if (!Number.isInteger(tenantId) || tenantId < 1) return null;
+  if (!INTAKE_RETURN_VIEWS.includes(returnTo)) return null;
+  return { tenantId, returnTo };
+}
+export function intakeHistoryState(tenantId, returnTo) {
+  return { hogcareIntake: { tenantId, returnTo } };
+}
+export function resolveIntakePopState(state, currentTarget, currentTenantId) {
+  const target = parseIntakeHistoryState(state);
+  if (target && target.tenantId !== currentTenantId) return { action: 'none' };
+  if (target) return { action: 'open', target };
+  if (currentTarget) return { action: 'close', returnTo: currentTarget.returnTo };
+  return { action: 'none' };
 }
