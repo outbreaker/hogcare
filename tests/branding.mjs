@@ -54,9 +54,10 @@ assert.match(health, /branding\/branding\.json/);
 assert.match(health, /'Demo e\.V\.'/);
 assert.match(health, /stripos\(\$clean, 'hogcare'\)/);
 // Health-API nutzt dieselben Limits wie das Frontend (productName 40,
-// clubName 80), sonst meldet sie einen anderen Namen als Login/Sidebar.
+// clubName 160 wie tenants.name), sonst meldet sie einen anderen
+// Namen als Login/Sidebar.
 assert.match(health, /'productName' => \[&\$app, 40\]/);
-assert.match(health, /'clubName' => \[&\$tenant, 80\]/);
+assert.match(health, /'clubName' => \[&\$tenant, 160\]/);
 // Deploy-Artefakt: Branding-Dateien sind freigegeben, die Anleitung
 // bleibt im Repo und wird nicht deployed (Preview-Deploy #90).
 const guard = readFileSync('scripts/check-deploy-artifact.sh', 'utf8');

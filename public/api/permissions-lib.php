@@ -25,7 +25,7 @@ const HOGCARE_PERMISSIONS = [
     // stations.admin bewusst nur hier: Stationen anlegen/deaktivieren
     // und Kuerzel aendern ist Admin-Sache (#15); Stationsleitung hat
     // stations.manage fuer den spaeteren Stationsbetrieb.
-    'admin' => ['*', 'dashboard.view', 'stations.admin'],
+    'admin' => ['*', 'dashboard.view', 'stations.admin', 'branding.manage'],
     // Statistik (#39): nur Stationsleitung/-personal (+ Admin via *);
     // Labor und Paeppler bekommen keine Vereinsstatistik.
     // Plaetze (#32): eigene Plaetze selbst pflegen, Stationsleitung alle;

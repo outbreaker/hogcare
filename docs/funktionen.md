@@ -150,7 +150,19 @@ beschrieben, dann umgesetzt.
   Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben
   unveränderlich. Versionierung verhindert stilles Überschreiben,
   Grund/geänderte Felder/Akteur stehen in der Stammdaten-Historie,
-  Audit enthält nur Feld-Codes. Zugewiesene Außenpäppler markieren die
+  Audit enthält nur Feld-Codes. Rollback (#20, Migration 032):
+  Station/Admin stellen den Stand vor einer Historien-Änderung als
+  neue Aktion mit Pflichtgrund wieder her; die Historie bleibt
+  append-only und zeigt Alt-/Neu-Werte, Autor, Zeitpunkt und Grund,
+  das Audit nur Feld-Codes und Änderungs-IDs (keine Werte, kein
+  Grund, keine Finder-Daten). Optimistic Locking wie beim
+  Bearbeiten (veraltete Version 409, abgeschlossener Fall 409,
+  fremder Fall/fremde Änderung 404, Labor/Päppler 403). Replay nur
+  bei nachweisbar bereits ausgeführtem identischem Rollback
+  (inkl. identischem Pflichtgrund, sonst 409);
+  Altzeilen ohne Werte-Snapshot und fachlich ungültige Snapshots
+  sind nicht wiederherstellbar (409, fail-closed).
+  Zugewiesene Außenpäppler markieren die
   durchgeführte Auswilderung, der Fall bleibt aktiv; die Station
   schließt ihn mit Abschlussart und optionaler Notiz ab, wodurch
   Zuweisung/Platzbelegung enden und offene Meldungen zurückgezogen
@@ -357,8 +369,25 @@ beschrieben, dann umgesetzt.
   die Werte zur Laufzeit (Login, Sidebar, Browser-Titel, Theme-Farben
   als CSS-Variablen), die Health-API liest dieselbe Datei; ungültige
   oder fehlende Werte fallen auf die Demo-Werte zurück. Ein Fork ändert
-  nur diesen Ordner, ohne Codeeingriff oder neuen Build. Admin-UI mit
-  Upload folgt später.
+  nur diesen Ordner, ohne Codeeingriff oder neuen Build.
+- Admin-UI (Issue #15): Ein Admin (`branding.manage`, nur Admin)
+  ändert in der Verwaltung Vereinsname (`tenants.name`) und die
+  vorhandenen Branding-Werte (Produktname, Titel, Untertitel,
+  Logo-Pfad ohne Upload, fünf Theme-Farben) je Verein serverseitig
+  (`api/branding.php`, Tabelle `tenant_branding`, Migration 031).
+  Validierung deutsch inkl. HogCare-Pflicht und Kontrast-Gate,
+  Audit `branding.updated` nur mit Feldnamen, Labor/Päppler/
+  Stationsleitung 403, fremder Verein 404. Nach Login gewinnt ein
+  gespeichertes Tenant-Branding aus `api/me.php` über die statische Datei;
+  ohne Zeile liefert der Server `null` und die statische
+  `branding.json` bleibt wirksam (keine Demo-Werte darüber). Das
+  Formular ist dann mit den wirksamen statischen Werten vorbefüllt
+  (Vereinsname aus den Vereinsdaten, Titel bei Bedarf daraus
+  abgeleitet) und benennt das ehrlich; erst Speichern legt die Zeile
+  an. Nach Logout/Vereinswechsel gilt wieder das statische Branding.
+  Vereinsname bis 160 Zeichen (wie `tenants.name`), Untertitel darf
+  leer bleiben, Audit nur bei echter Änderung. Kein Logo-Upload,
+  keine Farberkennung, keine neue Vereinsanlage.
 
 ## Datenschutz, Auth, Export, Statistik
 
@@ -481,8 +510,8 @@ beschrieben, dann umgesetzt.
   eindeutig bleiben. Ein bestehendes Kürzel wird nur mit ausdrücklicher
   Bestätigung geändert; unveränderte Alt-Kürzel (z. B. mit Bindestrich
   aus der Migration) bleiben exakt erhalten.
-- Der Vereinsname wird in der Verwaltung nur angezeigt; Branding und
-  weitere Stammdaten folgen getrennt (Issue #37).
+- Der Vereinsname und das Branding werden in der Verwaltung nur von
+  einem Admin geändert (Issue #15, siehe Branding oben).
 - Mehrfachrollen je Mitgliedschaft: Admin, Stationsleitung, Stationspersonal,
   Innenpäppler, Außenpäppler, Labor, Tierarzt. Die Berechtigungsmatrix
   wird serverseitig geprüft (`public/api/permissions-lib.php`); die UI
@@ -505,8 +534,9 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | Endpoint | Methoden | Aktionen | Permissions (Code-Literale) | Rollen-Helper (keine Permission-Prüfung) | Objektgrenze | Fehlercodes | Abhängigkeits-Permissions | Abhängigkeits-Fehlercodes | Negativtest |
 |---|---|---|---|---|---|---|---|---|---|
 | `audit.php` | GET | – | audit.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/audit-read.php` |
+| `branding.php` | GET, POST | – | branding.manage | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/branding-admin.php` |
 | `case-alerts.php` | GET, POST | create, decide, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
-| `case-assignments.php` | GET, POST | assign, close, decline, markRelease, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
+| `case-assignments.php` | GET, POST | assign, close, decline, markRelease, rollbackMasterData, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
 | `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
 | `case-contacts.php` | DELETE, PUT | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |
 | `case-history.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/history-access.php` |

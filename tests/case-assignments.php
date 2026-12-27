@@ -38,6 +38,13 @@ foreach (['master_data_version', 'CREATE TABLE IF NOT EXISTS case_master_data_ch
     assertTrue(str_contains($m028, $needle), "028 contains $needle");
 }
 assertTrue(!str_contains($m028, 'DROP TABLE') && !str_contains($m028, 'DROP COLUMN'), '028 additive');
+$m032 = (string)file_get_contents(__DIR__ . '/../database/migrations/032_case_master_data_rollback.sql');
+foreach (['change_kind', 'previous_values', 'new_values', 'result_version',
+    'rolled_back_change_id', 'information_schema.COLUMNS'] as $needle) {
+    assertTrue(str_contains($m032, $needle), "032 contains $needle");
+}
+assertTrue(!str_contains($m032, 'DROP TABLE') && !str_contains($m032, 'DROP COLUMN')
+    && !str_contains($m032, 'finder'), '032 additive, no finder columns');
 // Recovery im Migrations-Runner muss die 028-Tabelle kennen, sonst
 // meldet er Erfolg, waehrend die Historie veraenderbar bleibt.
 $migrate = (string)file_get_contents(__DIR__ . '/../database/migrate.php');
@@ -83,7 +90,9 @@ $db->exec("CREATE TABLE case_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, 
 $db->exec('CREATE UNIQUE INDEX uq_assignment_active_case ON case_assignments (tenant_id, case_id) WHERE ended_at IS NULL');
 $db->exec('CREATE TABLE case_master_data_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
   case_id INTEGER NOT NULL, actor_membership_id INTEGER NOT NULL, reason TEXT NOT NULL,
-  changed_fields TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
+  changed_fields TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  change_kind TEXT NOT NULL DEFAULT \'update\', previous_values TEXT, new_values TEXT,
+  result_version INTEGER, rolled_back_change_id INTEGER)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
@@ -225,7 +234,183 @@ expectError(fn() => hogcare_case_update_master_data($db,1,2,$roles(2),2,[
 $masterAudit = $db->query("SELECT metadata FROM audit_events WHERE action='case.master_data_updated'")->fetchColumn();
 assertTrue(json_decode((string)$masterAudit, true) === [
     'changed_fields'=>['intake_reason','weight_grams','sex','age_class','condition','notes'],
-    'changed_count'=>6], 'master audit codes only, no reason/free text');
+    'changed_count'=>6,'change_id'=>1], 'master audit codes only, no reason/free text');
+
+// Rollback Stammdaten (#20): frueherer Stand als neue Aktion mit
+// Pflichtgrund, Historie append-only, Optimistic Locking.
+$detail = hogcare_case_detail($db,1,2,$roles(2),2);
+assertTrue($detail['masterDataChanges'][0]['canRollback']
+    && $detail['masterDataChanges'][0]['previousValues']['notes'] === null
+    && $detail['masterDataChanges'][0]['newValues'] === $masterFields
+    && $detail['masterDataChanges'][0]['resultVersion'] === 2
+    && $detail['masterDataChanges'][0]['kind'] === 'update',
+    'master history carries old/new snapshot');
+$secondFields = array_merge($masterFields, ['notes'=>'Demo zweite Notiz','weightGrams'=>700]);
+hogcare_case_update_master_data($db,1,2,$roles(2),2,[
+    'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo zweite Korrektur','fields'=>$secondFields]);
+$secondChangeId = (int)$db->query('SELECT MAX(id) FROM case_master_data_changes WHERE case_id=2')->fetchColumn();
+$rollback = hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>3,'reason'=>'Demo Rollback-Grund']);
+assertTrue($rollback === ['caseId'=>2,'masterDataVersion'=>4,'replayed'=>false], 'master rollback applied');
+$detail = hogcare_case_detail($db,1,2,$roles(2),2);
+assertTrue($detail['notes'] === 'Demo Notiz' && $detail['weightGrams'] === 650
+    && $detail['masterDataVersion'] === 4, 'rollback restores previous values');
+assertTrue(count($detail['masterDataChanges']) === 3
+    && $detail['masterDataChanges'][0]['kind'] === 'rollback'
+    && $detail['masterDataChanges'][0]['rolledBackChangeId'] === $secondChangeId
+    && $detail['masterDataChanges'][0]['reason'] === 'Demo Rollback-Grund'
+    && $detail['masterDataChanges'][0]['previousValues'] === $secondFields
+    && $detail['masterDataChanges'][0]['newValues'] === $masterFields,
+    'rollback is new append-only history row with old/new/reason');
+assertTrue(hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>3,'reason'=>'Demo Rollback-Grund'])['replayed'],
+    'rollback retry replay');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_master_data_changes WHERE case_id=2')->fetchColumn() === 3,
+    'rollback replay no second history row');
+// Gleicher Rollback mit abweichendem Pflichtgrund ist kein Replay,
+// sondern Konflikt 409 ohne neue Historienzeile (Copilot #158).
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>3,'reason'=>'Demo anderer Grund']),
+    409,'master_data_changed','rollback replay with other reason is conflict');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_master_data_changes WHERE case_id=2')->fetchColumn() === 3,
+    'rollback reason conflict no second history row');
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>1,'expectedVersion'=>3,'reason'=>'Demo stale']),
+    409,'master_data_changed','rollback stale version');
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>4,'reason'=>'']),
+    422,'field_required','rollback reason required');
+expectError(fn() => hogcare_case_rollback_master_data($db,1,5,$roles(5),5,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>4,'reason'=>'Demo verboten']),
+    403,'master_data_forbidden','labor cannot rollback master data');
+expectError(fn() => hogcare_case_rollback_master_data($db,1,3,$roles(3),3,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>4,'reason'=>'Demo verboten']),
+    403,'master_data_forbidden','carer cannot rollback master data');
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>3,'changeId'=>$secondChangeId,'expectedVersion'=>1,'reason'=>'Demo fremd']),
+    404,'case_not_found','foreign case rollback hidden');
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>999,'expectedVersion'=>4,'reason'=>'Demo fremd']),
+    404,'master_data_change_not_found','foreign change rollback hidden');
+assertTrue(hogcare_case_detail($db,1,5,$roles(5),2) === null
+    && !str_contains(json_encode($detail['masterDataChanges']), 'Demo Finder'),
+    'labor no case/history, history no finder data');
+$rollbackAudit = $db->query("SELECT metadata FROM audit_events WHERE action='case.master_data_rolled_back'")->fetchColumn();
+assertTrue(json_decode((string)$rollbackAudit, true) === [
+    'changed_fields'=>['weight_grams','notes'],'changed_count'=>2,
+    'change_id'=>3,'rolled_back_change_id'=>$secondChangeId],
+    'rollback audit codes/ids only, no values/reason/finder');
+// Bestandszeile ohne Snapshot (vor 032): 409 statt erfundener Werte.
+$db->exec("INSERT INTO case_master_data_changes (tenant_id,case_id,actor_membership_id,reason,changed_fields)
+  VALUES (1,2,2,'Demo Altzeile','[\"notes\"]')");
+$legacyChangeId = (int)$db->lastInsertId();
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$legacyChangeId,'expectedVersion'=>4,'reason'=>'Demo alt']),
+    409,'master_data_rollback_unavailable','legacy change without snapshot not rollbackable');
+// Replay-Beweis: Zielstand steht schon im Fall, aber kein Rollback
+// auf diese Aenderung lief je (manuell gesetzte Historienzeile).
+// Abweichende expectedVersion ist 409, kein falsches Replay.
+$insertChange = $db->prepare('INSERT INTO case_master_data_changes
+  (tenant_id,case_id,actor_membership_id,reason,changed_fields,change_kind,
+   previous_values,new_values,result_version,rolled_back_change_id)
+  VALUES (1,2,2,?,?,?,?,?,?,?)');
+$insertChange->execute(['Demo manuell','["notes"]','update',
+    json_encode($masterFields), json_encode($secondFields), 4, null]);
+$manualChangeId = (int)$db->lastInsertId();
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$manualChangeId,'expectedVersion'=>3,'reason'=>'Demo falsch Replay']),
+    409,'master_data_changed','target already present without rollback proof is no replay');
+// Auch eine Rollback-Zeile mit falschen Zielwerten beweist nichts.
+$insertChange->execute(['Demo manuell Rollback','["notes"]','rollback',
+    json_encode($secondFields), json_encode($secondFields), 4, $manualChangeId]);
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$manualChangeId,'expectedVersion'=>3,'reason'=>'Demo falsch Replay']),
+    409,'master_data_changed','rollback row with other target values is no replay');
+// Aktuelle Version + Zielstand schon vorhanden: neue Aktion statt
+// Replay, danach ist der identische Retry nachweisbar Replay und
+// der aeltere Rollback (Ergebnisversion 4) ist ueberholt (409).
+$noopRollback = hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>4,'reason'=>'Demo Stand bestaetigt']);
+assertTrue($noopRollback === ['caseId'=>2,'masterDataVersion'=>5,'replayed'=>false],
+    'rollback at current version is new action, not replay');
+assertTrue(hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>4,'reason'=>'Demo Stand bestaetigt'])['replayed'],
+    'proven rollback retry replay');
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>3,'reason'=>'Demo Rollback-Grund']),
+    409,'master_data_changed','superseded rollback result is no replay');
+// Fachlich ungueltige Snapshots: fail-closed 409 wie
+// updateMasterData (Grenzen, Typen, Zusatz-Keys), Detail ohne
+// Rollback-Angebot. Fall 1 bleibt sonst unberuehrt (Version 1).
+$validSnapshot = ['intakeReason'=>'Demo Grund','weightGrams'=>600,'sex'=>'weiblich',
+    'ageClass'=>'adult','condition'=>'Demo Zustand','notes'=>'Demo Notiz'];
+$invalidSnapshots = [
+    'weight zero' => array_merge($validSnapshot, ['weightGrams'=>0]),
+    'weight too large' => array_merge($validSnapshot, ['weightGrams'=>100001]),
+    'weight string' => array_merge($validSnapshot, ['weightGrams'=>'600']),
+    'intake too long' => array_merge($validSnapshot, ['intakeReason'=>str_repeat('a', 256)]),
+    'sex too long' => array_merge($validSnapshot, ['sex'=>str_repeat('a', 65)]),
+    'notes too long' => array_merge($validSnapshot, ['notes'=>str_repeat('a', 2001)]),
+    'extra finder key' => array_merge($validSnapshot, ['finderName'=>'Demo Finder']),
+    'missing key' => array_diff_key($validSnapshot, ['notes'=>true]),
+];
+foreach ($invalidSnapshots as $label => $snapshot) {
+    $db->prepare('INSERT INTO case_master_data_changes
+        (tenant_id,case_id,actor_membership_id,reason,changed_fields,change_kind,previous_values)
+        VALUES (1,1,2,?,?,?,?)')
+        ->execute(['Demo ungueltig','["notes"]','update', json_encode($snapshot)]);
+    $invalidChangeId = (int)$db->lastInsertId();
+    expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+        'caseId'=>1,'changeId'=>$invalidChangeId,'expectedVersion'=>1,'reason'=>'Demo ungueltig']),
+        409,'master_data_rollback_unavailable',"invalid snapshot $label fail-closed");
+    $invalidDetail = hogcare_case_detail($db,1,1,$roles(1),1);
+    assertTrue($invalidDetail['masterDataChanges'][0]['canRollback'] === false
+        && $invalidDetail['masterDataChanges'][0]['previousValues'] === null,
+        "invalid snapshot $label not offered in detail");
+}
+assertTrue((int)$db->query('SELECT master_data_version FROM cases WHERE id=1')->fetchColumn() === 1,
+    'invalid snapshots changed nothing');
+// Teil-Schema (nicht alle fuenf 032-Spalten): Detail lesbar ohne
+// Rollback-Angebot, Rollback 409, kein SELECT auf fehlende Spalte.
+foreach ([['previous_values'],
+    ['change_kind','previous_values','new_values','result_version']] as $partialColumns) {
+    $partial = new PDO('sqlite::memory:', null, null,
+        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $partial->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY)');
+    $partial->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, display_name TEXT, is_active INTEGER)');
+    $partial->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER,
+      user_id INTEGER, is_active INTEGER, offboard_label TEXT, offboarded_at TEXT)');
+    $partial->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+    $partial->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, status TEXT,
+      master_data_version INTEGER, intake_reason TEXT, weight_grams INTEGER, sex TEXT,
+      age_class TEXT, condition_notes TEXT, notes TEXT)');
+    $partial->exec('CREATE TABLE case_master_data_changes (id INTEGER PRIMARY KEY, tenant_id INTEGER,
+      case_id INTEGER, actor_membership_id INTEGER, reason TEXT, changed_fields TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP, '
+      . implode(', ', array_map(static fn(string $c): string => "$c TEXT", $partialColumns)) . ')');
+    $partial->exec("INSERT INTO tenants VALUES (1)");
+    $partial->exec("INSERT INTO users VALUES (1,'Demo Leitung',1)");
+    $partial->exec('INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)');
+    $partial->exec("INSERT INTO membership_roles VALUES (1,'stationsleitung')");
+    $partial->exec("INSERT INTO cases VALUES (2,1,'aktiv',1,'Demo Grund',NULL,NULL,NULL,NULL,NULL)");
+    $partial->exec("INSERT INTO case_master_data_changes
+      (id,tenant_id,case_id,actor_membership_id,reason,changed_fields"
+      . (in_array('previous_values', $partialColumns, true) ? ',previous_values' : '')
+      . ") VALUES (1,1,2,1,'Demo Teil-Schema','[\"notes\"]'"
+      . (in_array('previous_values', $partialColumns, true)
+          ? ",'" . json_encode($validSnapshot) . "'" : '') . ')');
+    $partialChanges = hogcare_case_master_data_changes($partial, 1, 2);
+    assertTrue(count($partialChanges) === 1
+        && $partialChanges[0]['reason'] === 'Demo Teil-Schema'
+        && $partialChanges[0]['id'] === null
+        && $partialChanges[0]['canRollback'] === false
+        && $partialChanges[0]['previousValues'] === null,
+        'partial schema detail readable without rollback: ' . implode(',', $partialColumns));
+    expectError(fn() => hogcare_case_rollback_master_data($partial,1,1,['stationsleitung'],1,[
+        'caseId'=>2,'changeId'=>1,'expectedVersion'=>1,'reason'=>'Demo Teil-Schema']),
+        409,'master_data_rollback_unavailable',
+        'partial schema rollback 409: ' . implode(',', $partialColumns));
+}
 
 // Zuweisung an Innen mit eigenem Platz: Phase innen, Platz belegt, Finder fuer Zugewiesene.
 $result = hogcare_case_assign($db,1,2,$roles(2),2,[
@@ -476,8 +661,8 @@ $db->exec("UPDATE cases SET closure_type = 'tierarzt' WHERE id = 2");
 assertTrue(hogcare_case_detail($db,1,1,$roles(1),2)['closureLabel'] === 'Übergabe an Tierarzt',
     'legacy tierarzt closure label readable');
 $db->exec("UPDATE cases SET closure_type = 'verlegung' WHERE id = 2");
-assertTrue(!$detail['canEditMasterData'] && count($detail['masterDataChanges']) === 1
-    && $detail['masterDataChanges'][0]['reason'] === 'Demo Korrekturgrund',
+assertTrue(!$detail['canEditMasterData'] && count($detail['masterDataChanges']) === 7
+    && $detail['masterDataChanges'][6]['reason'] === 'Demo Korrekturgrund',
     'closed case master history stays readable for station/admin');
 assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),2)['masterDataChanges']),
     'closed case master history hidden from vet');
@@ -535,7 +720,10 @@ expectError(fn() => hogcare_case_update_master_data($db,1,1,$roles(1),1,[
     'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo Replay nach Abschluss',
     'fields'=>$masterFields]),
     409,'case_closed','closed case identical values are not replay');
-foreach (['case.assigned','case.assignment_declined','case.closed','case.release_requested','case.master_data_updated'] as $action) {
+expectError(fn() => hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'changeId'=>1,'expectedVersion'=>4,'reason'=>'Demo zu spaet']),
+    409,'case_closed','closed case rollback locked');
+foreach (['case.assigned','case.assignment_declined','case.closed','case.release_requested','case.master_data_updated','case.master_data_rolled_back'] as $action) {
     assertTrue(in_array($action, $actions, true), "audit $action");
 }
 assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text');

@@ -109,6 +109,49 @@ function hogcare_save_mobile_nav_order(PDO $db, int $userId, int $tenantId, ?arr
         throw $e;
     }
 }
+
+/** Nur die fehlende Legacy-Tabelle (Migration 031 noch nicht
+ * gelaufen) ist ein erwarteter Zustand: MySQL meldet SQLSTATE
+ * 42S02 / Treiber-Code 1146, SQLite "no such table". Jede andere
+ * PDOException (fehlende Spalte, Verbindungs-/Rechtefehler) ist ein
+ * echter Fehler und darf nicht als "kein Branding" verschwinden. */
+function hogcare_tenant_branding_table_missing(PDOException $e): bool {
+    $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+    $driverCode = (int)($e->errorInfo[1] ?? 0);
+    return $sqlState === '42S02' || $driverCode === 1146
+        || str_contains($e->getMessage(), 'no such table: tenant_branding');
+}
+
+/** Vorhandene Branding-Werte (#37) je Verein (#15): ohne Zeile in
+ * tenant_branding null, damit die statische branding.json wirksam
+ * bleibt und nicht von Demo-Werten ueberschrieben wird. Fehlt die
+ * Tabelle in Alt-/Test-Schemata ganz, ebenfalls null. Echte
+ * DB-Fehler werden weitergereicht (Fehleroberflaeche der Endpunkte,
+ * z. B. 500 in branding.php), nie still zu null. */
+function hogcare_tenant_branding(PDO $db, int $tenantId, string $tenantName): ?array {
+    try {
+        $stmt = $db->prepare('SELECT product_name, title, tagline, logo, color_primary,
+            color_dark, color_accent, color_border, color_background
+            FROM tenant_branding WHERE tenant_id = ?');
+        $stmt->execute([$tenantId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    } catch (PDOException $e) {
+        if (!hogcare_tenant_branding_table_missing($e)) { throw $e; }
+        return null;
+    }
+    if (!$row) { return null; }
+    return [
+        'clubName' => $tenantName,
+        'productName' => (string)$row['product_name'],
+        'title' => (string)$row['title'],
+        'tagline' => (string)$row['tagline'],
+        'logo' => (string)$row['logo'],
+        'colors' => ['primary' => (string)$row['color_primary'],
+            'dark' => (string)$row['color_dark'], 'accent' => (string)$row['color_accent'],
+            'border' => (string)$row['color_border'],
+            'background' => (string)$row['color_background']],
+    ];
+}
 function hogcare_user_payload(PDO $db, array $user): array {
     $stmt = $db->prepare(
         'SELECT t.id, t.slug, t.name, m.id AS membership_id, m.mobile_nav_order
@@ -163,6 +206,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
             ], $teams->fetchAll()),
             'inviteTeams' => $inviteTeams,
             'mobileNavOrder' => hogcare_mobile_nav_order_decode($row['mobile_nav_order'] ?? null),
+            'branding' => hogcare_tenant_branding($db, $tenantId, (string)$row['name']),
         ];
     }
     return [

@@ -7,6 +7,7 @@ import MembersView from './features/admin/MembersView';
 import RetentionView from './features/admin/RetentionView';
 import AuditView from './features/admin/AuditView';
 import ExportView from './features/admin/ExportView';
+import BrandingView from './features/admin/BrandingView';
 import CasesView from './features/cases/CasesView';
 import {
   loadClinicalLists, newClinicalKey, postJson,
@@ -16,7 +17,7 @@ import HistoryView from './features/history/HistoryView';
 import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
 import CaseAlerts, { AlertsOverview } from './features/alerts/CaseAlerts';
-import { DEFAULT_BRANDING, applyBranding, loadBranding, type Branding } from './branding';
+import { DEFAULT_BRANDING, applyBranding, loadBranding, normalizeBranding, type Branding } from './branding';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation, MobileNavOrderEditor, orderMobileNavItems } from './MobileNavigation';
 import {
@@ -36,6 +37,7 @@ type Tenant = {
   roles: string[]; roleLabels: string[]; permissions: string[];
   stations: Station[]; teams: Team[]; inviteTeams: InviteTeam[];
   mobileNavOrder?: string[] | null;
+  branding?: Branding | null;
 };
 type Invitation = {
   id: number; email: string | null; roles: string[]; roleLabels: string[];
@@ -1040,8 +1042,8 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
     <section className="card">
       <h2>Verein</h2>
       <p className="big">{tenant.name}</p>
-      <p>Der Vereinsname wird hier nur angezeigt. Branding und weitere
-        Stammdaten folgen in einem eigenen Schritt.</p>
+      <p>Der Vereinsname wird im Branding-Abschnitt der Verwaltung
+        von einem Admin geändert.</p>
     </section>
     <section className="card" aria-live="polite">
       <h2>Stationen verwalten</h2>
@@ -1183,6 +1185,10 @@ export default function App() {
   const [inviteNeedsLogin, setInviteNeedsLogin] = useState(
     () => !inviteTokenFromUrl() && storedInvite().needsLogin);
   const [branding, setBranding] = useState<Branding>(DEFAULT_BRANDING);
+  // Wirksames statisches Branding (branding.json) getrennt merken, damit
+  // Logout/Vereinswechsel ohne Tenant-Branding darauf zurueckfaellt statt
+  // das Branding des vorigen Vereins zu zeigen.
+  const [staticBranding, setStaticBranding] = useState<Branding>(DEFAULT_BRANDING);
   const [logoFailed, setLogoFailed] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
@@ -1219,12 +1225,24 @@ export default function App() {
     let cancelled = false;
     loadBranding().then(loaded => {
       if (cancelled) return;
-      setBranding(loaded);
-      setLogoFailed(false);
-      applyBranding(loaded);
+      // Nur als statische Basis merken; welcher Wert gilt, entscheidet
+      // der Tenant-Effekt unten (Tenant-Branding gewinnt, sonst statisch).
+      setStaticBranding(loaded);
     });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    // Tenant-Branding (#15) aus me.php gewinnt nach Login ueber die
+    // statische branding.json. Ohne Zeile liefert der Server null:
+    // dann gilt statisch. Das gilt auch nach Logout (user null) und
+    // beim Wechsel zu einem Verein ohne eigenes Branding, damit nie
+    // das Branding eines anderen Vereins stehen bleibt.
+    const active = user?.tenants.find(t => t.id === tenantId) ?? user?.tenants[0];
+    const loaded = active?.branding
+      ? normalizeBranding(active.branding) : staticBranding;
+    setBranding(loaded); setLogoFailed(false); applyBranding(loaded);
+  }, [user, tenantId, staticBranding]);
 
   useEffect(() => {
     fetch('api/health.php').then(r => { if (!r.ok) throw new Error('API nicht erreichbar'); return r.json(); })
@@ -1801,7 +1819,8 @@ export default function App() {
           ? <span className="brand-mark login-logo-fallback" aria-hidden="true">🦔</span>
           : <img className="login-logo" src={branding.logo} alt={`Logo ${branding.clubName}`}
               onError={() => setLogoFailed(true)} />}
-        <p className="eyebrow">{branding.productName}</p><h1>{branding.clubName}</h1><p>{branding.tagline}</p>
+        <p className="eyebrow">{branding.productName}</p><h1>{branding.clubName}</h1>
+        {branding.tagline && <p>{branding.tagline}</p>}
       </header>
       <section className="login-form-card" aria-live="polite">
         <h2>Anmelden</h2>
@@ -2082,6 +2101,18 @@ export default function App() {
           <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken} />}
         {can(tenant, 'audit.view') &&
           <AuditView key={`audit-${tenant.id}`} tenantId={tenant.id} />}
+        {can(tenant, 'branding.manage') &&
+          <BrandingView key={`branding-${tenant.id}`} tenantId={tenant.id}
+            tenantName={tenant.name} staticBranding={staticBranding} csrfToken={csrfToken}
+            onSaved={saved => {
+              setBranding(saved); setLogoFailed(false); applyBranding(saved);
+              // Gespeicherten Stand auch lokal uebernehmen, damit der
+              // Tenant-Effekt nicht auf alte/null-Werte zurueckfaellt,
+              // falls refreshUser() fehlschlaegt.
+              setUser(current => current ? { ...current, tenants: current.tenants.map(t =>
+                t.id === tenant.id ? { ...t, name: saved.clubName, branding: saved } : t) } : current);
+              void refreshUser();
+            }} />}
         {can(tenant, 'export.run') &&
           <ExportView key={`export-${tenant.id}`} tenantId={tenant.id}
             stations={tenant.stations} canFinder={can(tenant, 'finder.view')} />}
