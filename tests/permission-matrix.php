@@ -159,7 +159,7 @@ $inventory = [
     ['endpoint' => 'case-alerts.php', 'methods' => ['GET', 'POST'], 'actions' => ['create', 'decide', 'withdraw'], 'permissions' => ['cases.view_all', 'cases.view_assigned'], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned', 'finder.view']], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 422, 500], 'dependencies' => ['auth-lib.php', 'bootstrap.php', 'case-alerts-lib.php', 'case-alerts.php', 'case-assignments-lib.php', 'case-contacts-lib.php', 'cases-lib.php', 'permissions-lib.php', 'places-lib.php'], 'dependencyPermissions' => ['cases.assign', 'cases.close', 'cases.create', 'cases.view_all', 'cases.view_assigned', 'finder.view', 'members.invite', 'places.manage_all', 'places.manage_own'], 'dependencyErrors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/case-alerts.php', 'labor melden 404']],
     ['endpoint' => 'case-assignments.php', 'methods' => ['GET', 'POST'], 'actions' => ['assign', 'close', 'decline', 'markRelease', 'unassign', 'updateMasterData'], 'permissions' => ['cases.assign', 'cases.close', 'cases.create', 'cases.view_all', 'cases.view_assigned', 'finder.view'], 'roleHelpers' => [], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 422, 500], 'dependencies' => ['auth-lib.php', 'bootstrap.php', 'case-assignments-lib.php', 'case-assignments.php', 'case-contacts-lib.php', 'cases-lib.php', 'permissions-lib.php', 'places-lib.php'], 'dependencyPermissions' => ['cases.create', 'finder.view', 'members.invite', 'places.manage_all', 'places.manage_own'], 'dependencyErrors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/case-assignments.php', 'labor cannot access a case label']],
     ['endpoint' => 'case-clinical.php', 'methods' => ['GET', 'POST'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned'], 'hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie)' => ['care.document', 'vet.document']], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 500], 'dependencies' => ['auth-lib.php', 'bootstrap.php', 'case-assignments-lib.php', 'case-clinical-lib.php', 'case-clinical.php', 'case-contacts-lib.php', 'cases-lib.php', 'clinical-lists-lib.php', 'permissions-lib.php', 'places-lib.php'], 'dependencyPermissions' => ['cases.assign', 'cases.close', 'cases.create', 'cases.view_all', 'cases.view_assigned', 'finder.view', 'members.invite', 'places.manage_all', 'places.manage_own'], 'dependencyErrors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/clinical.php', 'carer cannot $kind foreign entry']],
-    ['endpoint' => 'case-contacts.php', 'methods' => ['DELETE', 'GET', 'PUT'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned', 'finder.view']], 'boundary' => 'tenant+case', 'errors' => [400, 401, 403, 404, 405, 500], 'dependencies' => ['auth-lib.php', 'bootstrap.php', 'case-assignments-lib.php', 'case-contacts-lib.php', 'case-contacts.php', 'cases-lib.php', 'permissions-lib.php', 'places-lib.php'], 'dependencyPermissions' => ['cases.assign', 'cases.close', 'cases.create', 'cases.view_all', 'cases.view_assigned', 'finder.view', 'members.invite', 'places.manage_all', 'places.manage_own'], 'dependencyErrors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/case-contacts.php', 'unassigned, labor, or cross-tenant case must be hidden']],
+    ['endpoint' => 'case-contacts.php', 'methods' => ['DELETE', 'PUT'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned', 'finder.view']], 'boundary' => 'tenant+case', 'errors' => [400, 401, 403, 404, 405, 500], 'dependencies' => ['auth-lib.php', 'bootstrap.php', 'case-assignments-lib.php', 'case-contacts-lib.php', 'case-contacts.php', 'cases-lib.php', 'permissions-lib.php', 'places-lib.php'], 'dependencyPermissions' => ['cases.assign', 'cases.close', 'cases.create', 'cases.view_all', 'cases.view_assigned', 'finder.view', 'members.invite', 'places.manage_all', 'places.manage_own'], 'dependencyErrors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/case-contacts.php', 'unassigned, labor, or cross-tenant case must be hidden']],
     ['endpoint' => 'case-history.php', 'methods' => ['GET', 'POST'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_case_access (case-assignments-lib)' => ['cases.view_all', 'cases.view_assigned'], 'hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie)' => ['care.document', 'vet.document']], 'boundary' => 'tenant+case-assignment', 'errors' => [400, 401, 403, 404, 405, 409, 500], 'dependencies' => ['auth-lib.php', 'bootstrap.php', 'case-assignments-lib.php', 'case-contacts-lib.php', 'case-history-lib.php', 'case-history.php', 'cases-lib.php', 'permissions-lib.php', 'places-lib.php'], 'dependencyPermissions' => ['cases.assign', 'cases.close', 'cases.create', 'cases.view_all', 'cases.view_assigned', 'finder.view', 'members.invite', 'places.manage_all', 'places.manage_own'], 'dependencyErrors' => [400, 401, 403, 404, 405, 409, 422, 500], 'negativeTest' => ['tests/history-access.php', 'foreign/lab 404']],
     ['endpoint' => 'cases.php', 'methods' => ['POST'], 'actions' => [], 'permissions' => ['cases.create', 'finder.view'], 'roleHelpers' => [], 'boundary' => 'tenant+station', 'errors' => [400, 401, 403, 404, 405, 409, 500], 'dependencies' => ['auth-lib.php', 'bootstrap.php', 'case-contacts-lib.php', 'cases-lib.php', 'cases.php', 'permissions-lib.php'], 'dependencyPermissions' => ['members.invite'], 'dependencyErrors' => [400, 401, 403, 405, 500], 'negativeTest' => ['tests/cases.php', 'foreign station hidden']],
     ['endpoint' => 'clinical-lists.php', 'methods' => ['GET', 'POST'], 'actions' => [], 'permissions' => [], 'roleHelpers' => ['hogcare_clinical_can_manage (Rollen: admin/stationsleitung)' => []], 'boundary' => 'tenant', 'errors' => [400, 401, 403, 404, 405, 500], 'dependencies' => ['auth-lib.php', 'bootstrap.php', 'clinical-lists-lib.php', 'clinical-lists.php', 'permissions-lib.php'], 'dependencyPermissions' => ['members.invite'], 'dependencyErrors' => [400, 401, 403, 405, 500], 'negativeTest' => ['tests/clinical.php', 'labor cannot manage clinical lists']],
@@ -220,8 +220,34 @@ foreach (glob($apiDir . '/*.php') as $file) {
     $lib = $apiDir . '/' . substr($name, 0, -4) . '-lib.php';
     $libSrc = is_file($lib) ? (string)file_get_contents($lib) : '';
     $scan = $src . $libSrc;
-    preg_match_all("/'(GET|POST|PUT|PATCH|DELETE)'/", $src, $m);
-    $methods = array_values(array_unique($m[1])); sort($methods);
+    // Methoden nur aus Dispatcher-Allowlists, nie aus beliebigen
+    // Verb-Literalen: Der Fallback $_SERVER['REQUEST_METHOD'] ?? 'GET'
+    // ist kein erlaubtes GET (case-contacts erlaubt nur PUT/DELETE).
+    $methods = [];
+    preg_match_all("/hogcare_require_method\\('(GET|POST|PUT|PATCH|DELETE)'\\)/", $src, $m);
+    $methods = array_merge($methods, $m[1]);
+    foreach (['/hogcare_require_method_any\\(\\[(.*?)\\]\\)/s',
+              '/!in_array\\(\\$method, \\[([^]]*)\\], true\\)/s'] as $pattern) {
+        if (preg_match_all($pattern, $src, $lists)) {
+            foreach ($lists[1] as $list) {
+                preg_match_all("/'(GET|POST|PUT|PATCH|DELETE)'/", $list, $m);
+                $methods = array_merge($methods, $m[1]);
+            }
+        }
+    }
+    // Negierte Einzelvergleiche als Allowlist (teams.php:
+    // $method !== 'GET' && $method !== 'POST' -> 405).
+    if (preg_match_all("/if \\(\\$method !== '(GET|POST|PUT|PATCH|DELETE)'/", $src, $m)) {
+        $methods = array_merge($methods, $m[1]);
+        preg_match_all("/&& \\$method !== '(GET|POST|PUT|PATCH|DELETE)'/", $src, $m);
+        $methods = array_merge($methods, $m[1]);
+    }
+    // Direkter Dispatcher-Vergleich (invitations.php GET-Liste vor
+    // require_method POST); der blosse ?? 'GET'-Fallback ohne
+    // Vergleich zaehlt weiterhin nicht.
+    preg_match_all("/REQUEST_METHOD'\\] \\?\\? 'GET'\\) === '(GET|POST|PUT|PATCH|DELETE)'/", $src, $m);
+    $methods = array_merge($methods, $m[1]);
+    $methods = array_values(array_unique($methods)); sort($methods);
     // Aktionen nur aus dem Request-Dispatcher: Endpoint-Datei plus
     // negierte Allowlist-Validierung in der Lib (medication/members,
     // wo die Lib die Request-Aktion validiert). Lib-interne Aliase
@@ -469,7 +495,11 @@ pmAssert(!hogcare_role_can('labor', 'cases.view_all'), 'labor keine klinischen L
 // Fail-closed: leere/unbekannte Rolle, Legacy role_key, Cross-Tenant-Admin.
 pmAssert(hogcare_permissions_for_roles([]) === [], 'fail-closed leere Rolle');
 pmAssert(hogcare_permissions_for_roles(['gibtsnicht']) === [], 'fail-closed unbekannte Rolle');
-if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+// Pflicht, kein Skip: Ohne pdo_sqlite blieben Tenant-/Legacy-/
+// Cross-Tenant-Rechtepruefungen ungeprueft, der Lauf meldete aber ok.
+pmAssert(in_array('sqlite', PDO::getAvailableDrivers(), true),
+    'pdo_sqlite fehlt: Tenant-/Legacy-/Cross-Tenant-Rechtepruefungen nicht ausfuehrbar');
+{
     $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
     $db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY)');
     $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)');
