@@ -38,6 +38,14 @@ foreach (['master_data_version', 'CREATE TABLE IF NOT EXISTS case_master_data_ch
     assertTrue(str_contains($m028, $needle), "028 contains $needle");
 }
 assertTrue(!str_contains($m028, 'DROP TABLE') && !str_contains($m028, 'DROP COLUMN'), '028 additive');
+// Recovery im Migrations-Runner muss die 028-Tabelle kennen, sonst
+// meldet er Erfolg, waehrend die Historie veraenderbar bleibt.
+$migrate = (string)file_get_contents(__DIR__ . '/../database/migrate.php');
+foreach (["'case_master_data_changes' => 'trg_case_master_change'",
+    'CREATE TRIGGER trg_case_master_change_no_update BEFORE UPDATE ON case_master_data_changes',
+    'CREATE TRIGGER trg_case_master_change_no_delete BEFORE DELETE ON case_master_data_changes'] as $needle) {
+    assertTrue(str_contains($migrate, $needle), "migrate recovery contains $needle");
+}
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "case assignment tests ok (sqlite skipped)\n"; exit(0); }
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
@@ -468,6 +476,11 @@ $db->exec("UPDATE cases SET closure_type = 'tierarzt' WHERE id = 2");
 assertTrue(hogcare_case_detail($db,1,1,$roles(1),2)['closureLabel'] === 'Übergabe an Tierarzt',
     'legacy tierarzt closure label readable');
 $db->exec("UPDATE cases SET closure_type = 'verlegung' WHERE id = 2");
+assertTrue(!$detail['canEditMasterData'] && count($detail['masterDataChanges']) === 1
+    && $detail['masterDataChanges'][0]['reason'] === 'Demo Korrekturgrund',
+    'closed case master history stays readable for station/admin');
+assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),2)['masterDataChanges']),
+    'closed case master history hidden from vet');
 assertTrue($detail['status'] === 'abgeschlossen' && $detail['closureType'] === 'verlegung'
     && $detail['assignment'] === null && $detail['history'][0]['endReason'] === 'abschluss', 'close ends assignment');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=1')->fetchColumn() === 0, 'close releases place');

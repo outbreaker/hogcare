@@ -110,7 +110,7 @@ function hogcare_case_active_assignment(PDO $db, int $tenantId, int $caseId, boo
  * und alle Aktionen. null = nicht sichtbar (Endpunkt antwortet 404,
  * Existenz wird nicht verraten).
  * @return ?array{case:array,assignment:?array,canViewAll:bool,isAssigned:bool,
- *                canFinder:bool,canAssign:bool,canClose:bool}
+ *                canFinder:bool,canAssign:bool,canClose:bool,canEditMasterData:bool,canViewMasterDataChanges:bool}
  */
 function hogcare_case_access(
     PDO $db, int $tenantId, int $membershipId, array $roles, int $caseId
@@ -143,6 +143,9 @@ function hogcare_case_access(
             && hogcare_cases_roles_can($roles, 'cases.close'),
         'canEditMasterData' => ($case['status'] ?? 'aktiv') === 'aktiv'
             && hogcare_cases_roles_can($roles, 'cases.create'),
+        // Historie bleibt fuer Station/Admin auch nach Abschluss lesbar;
+        // nur das Bearbeiten-Formular haengt am aktiven Status.
+        'canViewMasterDataChanges' => hogcare_cases_roles_can($roles, 'cases.create'),
     ];
 }
 
@@ -300,7 +303,7 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
             && ($case['release_requested_at'] ?? null) === null,
         'isAssignedToMe' => $access['isAssigned'],
     ];
-    if ($access['canEditMasterData']) {
+    if ($access['canViewMasterDataChanges']) {
         // Aenderungsgruende koennen Freitext enthalten: nur Station/Admin,
         // nicht zugewiesene Paeppler, Tierarzt oder Labor.
         $detail['masterDataChanges'] = hogcare_case_master_data_changes($db, $tenantId, $caseId);
