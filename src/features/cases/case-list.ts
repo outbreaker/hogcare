@@ -47,3 +47,25 @@ export function mergeCasePages<T extends { id: number }>(existing: T[], next: T[
   const seen = new Set(existing.map(item => item.id));
   return [...existing, ...next.filter(item => !seen.has(item.id))];
 }
+
+// Stiller Reload nach Rueckkehr aus der Akte: alle bereits
+// sichtbaren Seiten per Cursor erneut laden, auch ueber die
+// API-Obergrenze von 200 Zeilen hinaus, damit keine Faelle und
+// kein Listen-/Scrollkontext verloren gehen. loadPage liefert
+// eine Seite; gestoppt wird bei erreichter Zielmenge oder wenn
+// kein weiterer Cursor existiert (Bestand geschrumpft).
+export async function reloadCaseListPages<T extends { id: number }>(
+  targetCount: number,
+  loadPage: (cursor: CaseListCursor | null, limit: number) =>
+    Promise<{ cases: T[]; nextCursor: CaseListCursor | null }>,
+): Promise<{ cases: T[]; nextCursor: CaseListCursor | null }> {
+  const target = Math.max(CASE_LIST_PAGE_SIZE, targetCount);
+  let collected: T[] = [];
+  let cursor: CaseListCursor | null = null;
+  do {
+    const page = await loadPage(cursor, Math.min(200, target - collected.length));
+    collected = mergeCasePages(collected, page.cases);
+    cursor = page.nextCursor;
+  } while (collected.length < target && cursor !== null);
+  return { cases: collected, nextCursor: cursor };
+}

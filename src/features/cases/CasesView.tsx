@@ -7,7 +7,7 @@ import { MedicationSection } from './MedicationSection';
 import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
 import { CaseMasterDataSection, type CaseMasterData, type ClosureType } from './CaseMasterDataSection';
 import {
-  buildCaseListQuery, hasActiveCaseFilters, mergeCasePages,
+  buildCaseListQuery, hasActiveCaseFilters, mergeCasePages, reloadCaseListPages,
   CASE_LIST_PAGE_SIZE, type CaseListCursor, type CaseListFilters,
 } from './case-list.js';
 import './cases.css';
@@ -40,7 +40,7 @@ type CaseDetail = CaseMasterData & {
   canAssign: boolean;
   isAssignedToMe: boolean;
 };
-type Tenant = { id: number };
+type Tenant = { id: number; permissions: string[] };
 type CaseListSummary = {
   total: number; active: number; unassignedActive: number;
   placeCapacity: number; placeOccupied: number; placeFree: number;
@@ -127,17 +127,25 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
     setError('');
     if (!silent) setLoading(true);
     // Stiller Reload nach Rückkehr aus der Akte lädt die bereits
-    // sichtbare Menge (bis zur API-Obergrenze) neu, damit Suche,
-    // Filter und Scrollposition erhalten bleiben.
-    const limit = silent
-      ? Math.min(200, Math.max(CASE_LIST_PAGE_SIZE, cases.length))
-      : CASE_LIST_PAGE_SIZE;
-    fetch(buildCaseListQuery(tenant.id, filters, null, limit))
-      .then(async response => {
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || 'Fälle konnten nicht geladen werden.');
-        return data as CaseListResponse;
-      })
+    // sichtbare Menge seitenweise per Cursor neu (auch ueber 200
+    // Faelle hinaus), damit Suche, Filter und Scrollposition
+    // erhalten bleiben und keine Faelle wegfallen.
+    const loadPage = async (cursor: CaseListCursor | null, limit: number) => {
+      const response = await fetch(buildCaseListQuery(tenant.id, filters, cursor, limit));
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Fälle konnten nicht geladen werden.');
+      return data as CaseListResponse;
+    };
+    let lastPage: CaseListResponse | null = null;
+    const load = silent
+      ? reloadCaseListPages(cases.length, async (cursor, limit) => {
+          lastPage = await loadPage(cursor, limit);
+          return { cases: lastPage.cases ?? [], nextCursor: lastPage.nextCursor ?? null };
+        }).then(({ cases: reloaded, nextCursor: cursor }) => ({
+          ...(lastPage as CaseListResponse), cases: reloaded, nextCursor: cursor,
+        }))
+      : loadPage(null, CASE_LIST_PAGE_SIZE);
+    load
       .then(data => {
         if (listGeneration.current !== current) return;
         setCases(data.cases ?? []);
@@ -222,10 +230,11 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   }, [qrUrl]);
 
   const filtersActive = hasActiveCaseFilters(filters);
-  // Zuweisungsfilter nur fuer view_all-Rollen; Paeppler sehen
-  // serverseitig ohnehin nur eigene Faelle. Server entscheidet.
-  const canViewAll = roles.some(role =>
-    ['admin', 'stationsleitung', 'stationspersonal', 'tierarzt'].includes(role));
+  // Zuweisungsfilter nur mit cases.view_all aus tenant.permissions
+  // (UI-Quelle der Wahrheit wie App.can), keine hartkodierte
+  // Rollenliste; Paeppler sehen serverseitig nur eigene Faelle.
+  const canViewAll = tenant.permissions.includes('*')
+    || tenant.permissions.includes('cases.view_all');
 
   useEffect(() => {
     setLabelName('Igel');
