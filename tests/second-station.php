@@ -188,4 +188,18 @@ hogcare_station_write($db, 1, 1, 1,
     static fn() => hogcare_station_set_active($db, 1, 1, true, 1));
 assertTrue((int)$db->query('SELECT COUNT(*) FROM stations WHERE tenant_id = 1 AND is_active = 1')->fetchColumn() === 2,
     'both stations active again, nothing deleted');
+
+// Endpunkt-Ebene: cases.php bildet die DomainException der Lib
+// (station_not_found bei deaktivierter/fremder Station) auf HTTP 404 ab.
+// Fokussierte Source-Assertion im Bestand-Muster (tests/cases.php), damit
+// eine Regression im Mapping diesen Test rot macht.
+$casesEndpoint = (string)file_get_contents(__DIR__ . '/../public/api/cases.php');
+$domainCatch = strpos($casesEndpoint, 'catch (DomainException)');
+assertTrue($domainCatch !== false, 'cases endpoint catches DomainException');
+$domainBlock = substr($casesEndpoint, (int)$domainCatch, 200);
+assertTrue(str_contains($domainBlock,
+    "hogcare_respond(['error' => 'Verein oder Station nicht gefunden.'], 404);"),
+    'cases endpoint maps DomainException to 404');
+assertTrue($domainCatch < strpos($casesEndpoint, 'catch (PDOException'),
+    'DomainException mapping before PDO/Runtime mapping');
 echo "second station tests ok\n";
