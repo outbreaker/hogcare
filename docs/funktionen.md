@@ -87,6 +87,10 @@ beschrieben, dann umgesetzt.
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
   mandantenbezogen. Deaktivierte Einträge bleiben historisch erhalten.
+- Die Fallaufnahme ist eine eigene Formularseite (#144): Erst „Neuen
+  Fall aufnehmen“ in Fallliste oder Übersicht öffnet sie; unter der
+  Fallliste hängt kein Formular mehr. Zurück/Browser-Zurück führt zur
+  Ausgangsansicht mit Suche/Filter/Scroll, die Liste lädt still neu.
 - Die Fallakte ist eine eigene Ansicht (Fallliste oder Tagesliste →
   Fall öffnen); „Zurück“ führt zur Ausgangsansicht mit unveränderter
   Suche und Scrollposition, auch über Browser-Zurück. Speichern in der
