@@ -99,3 +99,16 @@
 .cases-assignment-history li{border:1px solid var(--sage);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}
 .cases-decline-note{color:#8a3b12!important;font-weight:600}
 @media(max-width:640px){.cases-assignment-actions button{width:100%}}
+
+/* Stammdaten, Finder und Fallabschluss (Issue #24). */
+.cases-master-data{border-top:1px solid var(--sage);padding-top:16px;display:grid;gap:12px;min-width:0}
+.cases-master-data h3,.cases-master-data h4,.cases-master-data p{margin:0}
+.cases-master-block,.cases-master-form{border:1px solid var(--sage);border-radius:10px;padding:14px;display:grid;gap:12px;min-width:0}
+.cases-master-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.cases-master-fields>*{min-width:0}
+.cases-master-fields .wide{grid-column:1/-1}
+.cases-master-fields input,.cases-master-fields select,.cases-master-fields textarea{width:100%;min-width:0}
+.cases-master-form>button{justify-self:start;min-height:44px}
+.cases-close-confirm{display:flex;gap:10px;align-items:flex-start}
+.cases-close-confirm input{flex:none;margin-top:3px;width:20px;height:20px}
+@media(max-width:640px){.cases-master-form>button{width:100%}}

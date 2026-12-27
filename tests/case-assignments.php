@@ -28,6 +28,24 @@ foreach (['CREATE TABLE IF NOT EXISTS case_assignments', 'GENERATED ALWAYS AS (I
     assertTrue(str_contains($m014, $needle), "014 contains $needle");
 }
 assertTrue(!str_contains($m014, 'DROP TABLE') && !str_contains($m014, 'DROP COLUMN'), '014 additive');
+$m028 = (string)file_get_contents(__DIR__ . '/../database/migrations/028_case_master_data.sql');
+foreach (['master_data_version', 'CREATE TABLE IF NOT EXISTS case_master_data_changes',
+    'information_schema.COLUMNS', 'FOREIGN KEY (tenant_id, case_id)',
+    'FOREIGN KEY (tenant_id, actor_membership_id)', 'LOCK TABLES case_master_data_changes WRITE',
+    'trg_case_master_change_no_update', 'trg_case_master_change_no_delete',
+    'BEFORE UPDATE ON case_master_data_changes', 'BEFORE DELETE ON case_master_data_changes',
+    'case_master_data_changes is append-only', 'UNLOCK TABLES'] as $needle) {
+    assertTrue(str_contains($m028, $needle), "028 contains $needle");
+}
+assertTrue(!str_contains($m028, 'DROP TABLE') && !str_contains($m028, 'DROP COLUMN'), '028 additive');
+// Recovery im Migrations-Runner muss die 028-Tabelle kennen, sonst
+// meldet er Erfolg, waehrend die Historie veraenderbar bleibt.
+$migrate = (string)file_get_contents(__DIR__ . '/../database/migrate.php');
+foreach (["'case_master_data_changes' => 'trg_case_master_change'",
+    'CREATE TRIGGER trg_case_master_change_no_update BEFORE UPDATE ON case_master_data_changes',
+    'CREATE TRIGGER trg_case_master_change_no_delete BEFORE DELETE ON case_master_data_changes'] as $needle) {
+    assertTrue(str_contains($migrate, $needle), "migrate recovery contains $needle");
+}
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "case assignment tests ok (sqlite skipped)\n"; exit(0); }
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
@@ -43,6 +61,7 @@ $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id I
   created_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
   status TEXT NOT NULL DEFAULT 'aktiv', closure_type TEXT, closed_at TEXT, closed_by_membership_id INTEGER,
   closure_note TEXT, release_requested_at TEXT, release_requested_by_membership_id INTEGER,
+  master_data_version INTEGER NOT NULL DEFAULT 1,
   UNIQUE(tenant_id, id), UNIQUE(tenant_id, case_number))");
 $db->exec('CREATE TABLE case_finder_details (tenant_id INTEGER NOT NULL, case_id INTEGER PRIMARY KEY, finder_name TEXT NOT NULL, find_location TEXT NOT NULL, finder_contact TEXT, delivered_by TEXT)');
 $db->exec('CREATE TABLE case_contact_details (tenant_id INTEGER NOT NULL, case_id INTEGER PRIMARY KEY,
@@ -62,6 +81,9 @@ $db->exec("CREATE TABLE case_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, 
   FOREIGN KEY (tenant_id, membership_id) REFERENCES tenant_memberships(tenant_id, id),
   FOREIGN KEY (tenant_id, place_id) REFERENCES places(tenant_id, id))");
 $db->exec('CREATE UNIQUE INDEX uq_assignment_active_case ON case_assignments (tenant_id, case_id) WHERE ended_at IS NULL');
+$db->exec('CREATE TABLE case_master_data_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
+  case_id INTEGER NOT NULL, actor_membership_id INTEGER NOT NULL, reason TEXT NOT NULL,
+  changed_fields TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
@@ -150,6 +172,60 @@ expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
     'caseId'=>2,'membershipId'=>4,'placeId'=>3,'expectedCurrentAssignmentId'=>null]),
     404,'member_not_found','offboarded not assignment target');
 $db->exec('UPDATE tenant_memberships SET offboarded_at = NULL, offboard_label = NULL WHERE id = 4');
+
+
+// Stammdaten (#24): nur Station/Admin, Version + Grund + Historie,
+// identischer Retry ist Replay, veralteter Stand 409 ohne Teiländerung.
+$masterFields = ['intakeReason'=>'Demo Korrektur','weightGrams'=>650,'sex'=>'weiblich',
+    'ageClass'=>'adult','condition'=>'Demo Zustand','notes'=>'Demo Notiz'];
+$master = hogcare_case_update_master_data($db,1,2,$roles(2),2,[
+    'caseId'=>2,'expectedVersion'=>1,'reason'=>'Demo Korrekturgrund','fields'=>$masterFields]);
+assertTrue($master === ['caseId'=>2,'masterDataVersion'=>2,'replayed'=>false], 'master data updated');
+$detail = hogcare_case_detail($db,1,2,$roles(2),2);
+assertTrue($detail['intakeReason'] === 'Demo Korrektur' && $detail['weightGrams'] === 650
+    && $detail['sex'] === 'weiblich' && $detail['masterDataVersion'] === 2
+    && $detail['canEditMasterData'] && $detail['canClose'], 'master detail station');
+assertTrue(count($detail['masterDataChanges']) === 1
+    && $detail['masterDataChanges'][0]['reason'] === 'Demo Korrekturgrund'
+    && $detail['masterDataChanges'][0]['actorName'] === 'Demo personal'
+    && in_array('intakeReason', $detail['masterDataChanges'][0]['changedFields'], true),
+    'master history with reason/actor/fields');
+assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),2)['masterDataChanges'])
+    && !hogcare_case_detail($db,1,7,$roles(7),2)['canEditMasterData'],
+    'vet no master edit/history');
+assertTrue(hogcare_case_update_master_data($db,1,2,$roles(2),2,[
+    'caseId'=>2,'expectedVersion'=>1,'reason'=>'Demo Korrekturgrund','fields'=>$masterFields])['replayed'],
+    'master retry replay despite old version');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_master_data_changes WHERE case_id=2')->fetchColumn() === 1,
+    'master replay no second history row');
+expectError(fn() => hogcare_case_update_master_data($db,1,2,$roles(2),2,[
+    'caseId'=>2,'expectedVersion'=>1,'reason'=>'Demo stale',
+    'fields'=>array_merge($masterFields, ['notes'=>'Demo stale'])]),
+    409,'master_data_changed','master stale version');
+expectError(fn() => hogcare_case_update_master_data($db,1,3,$roles(3),3,[
+    'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo verboten','fields'=>$masterFields]),
+    403,'master_data_forbidden','carer cannot edit master data');
+expectError(fn() => hogcare_case_update_master_data($db,1,5,$roles(5),5,[
+    'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo verboten','fields'=>$masterFields]),
+    403,'master_data_forbidden','labor cannot edit master data');
+expectError(fn() => hogcare_case_update_master_data($db,1,2,$roles(2),2,[
+    'caseId'=>3,'expectedVersion'=>1,'reason'=>'Demo fremd','fields'=>$masterFields]),
+    404,'case_not_found','foreign master data hidden');
+expectError(fn() => hogcare_case_update_master_data($db,1,2,$roles(2),2,[
+    'caseId'=>2,'expectedVersion'=>2,'reason'=>'','fields'=>$masterFields]),
+    422,'field_required','master reason required');
+expectError(fn() => hogcare_case_update_master_data($db,1,2,$roles(2),2,[
+    'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo Grund',
+    'fields'=>array_merge($masterFields, ['finderName'=>'Demo Finder'])]),
+    422,'master_data_invalid','finder not master-editable');
+expectError(fn() => hogcare_case_update_master_data($db,1,2,$roles(2),2,[
+    'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo Grund',
+    'fields'=>array_merge($masterFields, ['weightGrams'=>0])]),
+    422,'master_data_invalid','master weight validated');
+$masterAudit = $db->query("SELECT metadata FROM audit_events WHERE action='case.master_data_updated'")->fetchColumn();
+assertTrue(json_decode((string)$masterAudit, true) === [
+    'changed_fields'=>['intake_reason','weight_grams','sex','age_class','condition','notes'],
+    'changed_count'=>6], 'master audit codes only, no reason/free text');
 
 // Zuweisung an Innen mit eigenem Platz: Phase innen, Platz belegt, Finder fuer Zugewiesene.
 $result = hogcare_case_assign($db,1,2,$roles(2),2,[
@@ -400,6 +476,11 @@ $db->exec("UPDATE cases SET closure_type = 'tierarzt' WHERE id = 2");
 assertTrue(hogcare_case_detail($db,1,1,$roles(1),2)['closureLabel'] === 'Übergabe an Tierarzt',
     'legacy tierarzt closure label readable');
 $db->exec("UPDATE cases SET closure_type = 'verlegung' WHERE id = 2");
+assertTrue(!$detail['canEditMasterData'] && count($detail['masterDataChanges']) === 1
+    && $detail['masterDataChanges'][0]['reason'] === 'Demo Korrekturgrund',
+    'closed case master history stays readable for station/admin');
+assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),2)['masterDataChanges']),
+    'closed case master history hidden from vet');
 assertTrue($detail['status'] === 'abgeschlossen' && $detail['closureType'] === 'verlegung'
     && $detail['assignment'] === null && $detail['history'][0]['endReason'] === 'abschluss', 'close ends assignment');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=1')->fetchColumn() === 0, 'close releases place');
@@ -415,7 +496,15 @@ assertTrue(count($list['cases']) === 1 && !str_contains(json_encode($list), 'Dem
 // Audit: Zuweisung/Ablehnung/Abschluss ohne Freitext-Gruende.
 $audit = $db->query('SELECT action, metadata FROM audit_events')->fetchAll(PDO::FETCH_ASSOC);
 $actions = array_column($audit, 'action');
-foreach (['case.assigned','case.assignment_declined','case.closed','case.release_requested'] as $action) {
+expectError(fn() => hogcare_case_update_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo zu spaet',
+    'fields'=>array_merge($masterFields, ['notes'=>'Demo nach Abschluss'])]),
+    409,'case_closed','closed case master data locked');
+expectError(fn() => hogcare_case_update_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>2,'expectedVersion'=>2,'reason'=>'Demo Replay nach Abschluss',
+    'fields'=>$masterFields]),
+    409,'case_closed','closed case identical values are not replay');
+foreach (['case.assigned','case.assignment_declined','case.closed','case.release_requested','case.master_data_updated'] as $action) {
     assertTrue(in_array($action, $actions, true), "audit $action");
 }
 assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text');

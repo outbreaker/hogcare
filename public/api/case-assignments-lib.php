@@ -110,7 +110,7 @@ function hogcare_case_active_assignment(PDO $db, int $tenantId, int $caseId, boo
  * und alle Aktionen. null = nicht sichtbar (Endpunkt antwortet 404,
  * Existenz wird nicht verraten).
  * @return ?array{case:array,assignment:?array,canViewAll:bool,isAssigned:bool,
- *                canFinder:bool,canAssign:bool,canClose:bool}
+ *                canFinder:bool,canAssign:bool,canClose:bool,canEditMasterData:bool,canViewMasterDataChanges:bool}
  */
 function hogcare_case_access(
     PDO $db, int $tenantId, int $membershipId, array $roles, int $caseId
@@ -139,7 +139,13 @@ function hogcare_case_access(
         // aktuell zugewiesene Paeppler-Person. Labor/Tierarzt nie.
         'canFinder' => hogcare_cases_roles_can($roles, 'finder.view') || ($isAssigned && $isCarer),
         'canAssign' => hogcare_cases_roles_can($roles, 'cases.assign'),
-        'canClose' => hogcare_cases_roles_can($roles, 'cases.close'),
+        'canClose' => ($case['status'] ?? 'aktiv') === 'aktiv'
+            && hogcare_cases_roles_can($roles, 'cases.close'),
+        'canEditMasterData' => ($case['status'] ?? 'aktiv') === 'aktiv'
+            && hogcare_cases_roles_can($roles, 'cases.create'),
+        // Historie bleibt fuer Station/Admin auch nach Abschluss lesbar;
+        // nur das Bearbeiten-Formular haengt am aktiven Status.
+        'canViewMasterDataChanges' => hogcare_cases_roles_can($roles, 'cases.create'),
     ];
 }
 
@@ -190,6 +196,53 @@ function hogcare_case_label_detail(
     ];
 }
 
+function hogcare_case_membership_name(PDO $db, int $tenantId, mixed $membershipId): ?string {
+    if (!is_numeric($membershipId) || (int)$membershipId < 1) { return null; }
+    $stmt = $db->prepare(
+        'SELECT COALESCE(m.offboard_label, u.display_name) AS name
+         FROM tenant_memberships m JOIN users u ON u.id = m.user_id
+         WHERE m.tenant_id = ? AND m.id = ? LIMIT 1'
+    );
+    $stmt->execute([$tenantId, (int)$membershipId]);
+    $name = $stmt->fetchColumn();
+    return $name === false || $name === null ? null : (string)$name;
+}
+
+function hogcare_case_master_data_changes(PDO $db, int $tenantId, int $caseId): array {
+    // Vor Migration 028 (Bestandstests/alte Preview auf gemeinsamer
+    // Test-DB) gibt es die Historie noch nicht; Detail bleibt lesbar.
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $exists = $db->query(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'case_master_data_changes'"
+        )->fetchColumn();
+    } else {
+        $stmt = $db->prepare(
+            'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+        );
+        $stmt->execute(['case_master_data_changes']);
+        $exists = $stmt->fetchColumn();
+    }
+    if ((int)$exists === 0) { return []; }
+    $stmt = $db->prepare(
+        'SELECT c.changed_fields, c.reason, c.created_at,
+                COALESCE(m.offboard_label, u.display_name) AS actor_name
+         FROM case_master_data_changes c
+         JOIN tenant_memberships m ON m.tenant_id = c.tenant_id AND m.id = c.actor_membership_id
+         JOIN users u ON u.id = m.user_id
+         WHERE c.tenant_id = ? AND c.case_id = ? ORDER BY c.created_at DESC, c.id DESC LIMIT 50'
+    );
+    $stmt->execute([$tenantId, $caseId]);
+    return array_map(static function (array $row): array {
+        $fields = json_decode((string)$row['changed_fields'], true);
+        return [
+            'changedFields' => is_array($fields) ? array_values(array_filter($fields, 'is_string')) : [],
+            'reason' => (string)$row['reason'],
+            'actorName' => $row['actor_name'] === null ? null : (string)$row['actor_name'],
+            'createdAt' => str_replace(' ', 'T', (string)$row['created_at']),
+        ];
+    }, $stmt->fetchAll(PDO::FETCH_ASSOC));
+}
+
 /** Detail inkl. Historie; Finder nur wenn das Praedikat es erlaubt. */
 function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $roles, int $caseId): ?array {
     $access = hogcare_case_access($db, $tenantId, $membershipId, $roles, $caseId);
@@ -222,8 +275,11 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
         'closedAt' => ($case['closed_at'] ?? null) === null ? null
             : str_replace(' ', 'T', (string)$case['closed_at']),
         'closureNote' => ($case['closure_note'] ?? null) === null ? null : (string)$case['closure_note'],
+        'closedByName' => hogcare_case_membership_name($db, $tenantId, $case['closed_by_membership_id'] ?? null),
         'releaseRequestedAt' => ($case['release_requested_at'] ?? null) === null ? null
             : str_replace(' ', 'T', (string)$case['release_requested_at']),
+        'releaseRequestedByName' => hogcare_case_membership_name(
+            $db, $tenantId, $case['release_requested_by_membership_id'] ?? null),
         'intakeAt' => str_replace(' ', 'T', (string)$case['intake_at']),
         'intakeReason' => $case['intake_reason'] === null ? null : (string)$case['intake_reason'],
         'weightGrams' => $case['weight_grams'] === null ? null : (int)$case['weight_grams'],
@@ -240,8 +296,18 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
         'history' => $history,
         'canAssign' => $access['canAssign'],
         'canClose' => $access['canClose'],
+        'canEditMasterData' => $access['canEditMasterData'],
+        'masterDataVersion' => max(1, (int)($case['master_data_version'] ?? 1)),
+        'canMarkRelease' => ($case['status'] ?? 'aktiv') === 'aktiv'
+            && $access['isAssigned'] && in_array('aussenpaeppler', $roles, true)
+            && ($case['release_requested_at'] ?? null) === null,
         'isAssignedToMe' => $access['isAssigned'],
     ];
+    if ($access['canViewMasterDataChanges']) {
+        // Aenderungsgruende koennen Freitext enthalten: nur Station/Admin,
+        // nicht zugewiesene Paeppler, Tierarzt oder Labor.
+        $detail['masterDataChanges'] = hogcare_case_master_data_changes($db, $tenantId, $caseId);
+    }
     if ($access['canFinder']) {
         // Strukturell getrennt geladen, nie per Join in Liste/Detail.
         $finderStmt = $db->prepare(
@@ -937,6 +1003,141 @@ function hogcare_case_decline(
         if ($db->inTransaction()) {
             $db->rollBack();
         }
+        throw $e;
+    }
+}
+
+
+/**
+ * Stammdaten bearbeiten (#24): nur Station/Admin (cases.create),
+ * nur aktive Faelle, Fallnummer/Station/Aufnahmezeit/Finder bleiben
+ * unveraenderlich. Optimistic Locking ueber master_data_version
+ * (Migration 028); identischer Retry nach verlorener Antwort ist
+ * Replay statt 409. Grund + geaenderte Feldnamen stehen append-only
+ * in case_master_data_changes, Audit nur Feld-Codes/Anzahl.
+ */
+function hogcare_case_update_master_data(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    if (!hogcare_cases_roles_can($actorRoles, 'cases.create')) {
+        throw new HogcareCaseAssignmentException(
+            'Sie dürfen keine Stammdaten bearbeiten.', 403, 'master_data_forbidden'
+        );
+    }
+    $caseId = $data['caseId'] ?? null;
+    $expectedVersion = $data['expectedVersion'] ?? null;
+    $fields = $data['fields'] ?? null;
+    $reason = hogcare_case_assignment_text($data['reason'] ?? null, 1000, 'Änderungsgrund', true);
+    if (!is_int($caseId) || $caseId < 1 || !is_int($expectedVersion) || $expectedVersion < 1
+        || !is_array($fields)) {
+        throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'master_data_invalid');
+    }
+    $limits = [
+        'intakeReason' => 255, 'sex' => 64, 'ageClass' => 64,
+        'condition' => 2000, 'notes' => 2000,
+    ];
+    $values = [];
+    foreach ($limits as $key => $max) {
+        if (!array_key_exists($key, $fields)) {
+            throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'master_data_invalid');
+        }
+        $values[$key] = hogcare_case_assignment_text($fields[$key], $max, 'Stammdaten', false);
+    }
+    if (!array_key_exists('weightGrams', $fields)
+        || ($fields['weightGrams'] !== null
+            && (!is_int($fields['weightGrams']) || $fields['weightGrams'] < 1
+                || $fields['weightGrams'] > 100000))) {
+        throw new HogcareCaseAssignmentException(
+            'Gewicht muss eine ganze Zahl in Gramm sein.', 422, 'master_data_invalid'
+        );
+    }
+    // Gleiche Schluesselreihenfolge wie $current unten, damit der
+    // identische Retry per === als Replay erkannt wird.
+    $values = [
+        'intakeReason' => $values['intakeReason'],
+        'weightGrams' => $fields['weightGrams'],
+        'sex' => $values['sex'], 'ageClass' => $values['ageClass'],
+        'condition' => $values['condition'], 'notes' => $values['notes'],
+    ];
+    foreach (array_keys($fields) as $key) {
+        if (!array_key_exists($key, $values)) {
+            throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'master_data_invalid');
+        }
+    }
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
+        if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.create')) {
+            throw new HogcareCaseAssignmentException(
+                'Sie dürfen keine Stammdaten bearbeiten.', 403, 'master_data_forbidden'
+            );
+        }
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        if ($case === null) {
+            throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        $current = [
+            'intakeReason' => $case['intake_reason'] === null ? null : (string)$case['intake_reason'],
+            'weightGrams' => $case['weight_grams'] === null ? null : (int)$case['weight_grams'],
+            'sex' => $case['sex'] === null ? null : (string)$case['sex'],
+            'ageClass' => $case['age_class'] === null ? null : (string)$case['age_class'],
+            'condition' => $case['condition_notes'] === null ? null : (string)$case['condition_notes'],
+            'notes' => $case['notes'] === null ? null : (string)$case['notes'],
+        ];
+        $version = max(1, (int)($case['master_data_version'] ?? 1));
+        if (($case['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareCaseAssignmentException(
+                'Abgeschlossene Fälle können nicht mehr bearbeitet werden.', 409, 'case_closed'
+            );
+        }
+        if ($current === $values) {
+            $db->commit();
+            return ['caseId' => $caseId, 'masterDataVersion' => $version, 'replayed' => true];
+        }
+        if ($version !== $expectedVersion) {
+            throw new HogcareCaseAssignmentException(
+                'Die Stammdaten wurden inzwischen geändert. Bitte laden Sie die Fallakte neu.',
+                409, 'master_data_changed'
+            );
+        }
+        $changed = [];
+        foreach ($values as $key => $value) {
+            if ($current[$key] !== $value) { $changed[] = $key; }
+        }
+        $stmt = $db->prepare(
+            'UPDATE cases SET intake_reason = ?, weight_grams = ?, sex = ?, age_class = ?,
+                    condition_notes = ?, notes = ?, master_data_version = master_data_version + 1
+             WHERE tenant_id = ? AND id = ? AND status = \'aktiv\' AND master_data_version = ?'
+        );
+        $stmt->execute([
+            $values['intakeReason'], $values['weightGrams'], $values['sex'], $values['ageClass'],
+            $values['condition'], $values['notes'], $tenantId, $caseId, $expectedVersion,
+        ]);
+        if ($stmt->rowCount() !== 1) {
+            throw new HogcareCaseAssignmentException(
+                'Die Stammdaten wurden inzwischen geändert. Bitte laden Sie die Fallakte neu.',
+                409, 'master_data_changed'
+            );
+        }
+        $db->prepare(
+            'INSERT INTO case_master_data_changes
+                (tenant_id, case_id, actor_membership_id, reason, changed_fields)
+             VALUES (?, ?, ?, ?, ?)'
+        )->execute([
+            $tenantId, $caseId, $actorMembershipId, $reason,
+            json_encode($changed, JSON_UNESCAPED_SLASHES),
+        ]);
+        $auditFields = array_map(static fn(string $field): string => match ($field) {
+            'intakeReason' => 'intake_reason', 'weightGrams' => 'weight_grams',
+            'ageClass' => 'age_class', default => $field,
+        }, $changed);
+        hogcare_audit_log($db, $tenantId, $actorUserId, 'case.master_data_updated', 'case', $caseId, [
+            'changed_fields' => $auditFields, 'changed_count' => count($changed),
+        ]);
+        $db->commit();
+        return ['caseId' => $caseId, 'masterDataVersion' => $version + 1, 'replayed' => false];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
         throw $e;
     }
 }

@@ -5,6 +5,7 @@ import { caseReturnLabel, type CaseReturnView } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
 import { MedicationSection } from './MedicationSection';
 import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
+import { CaseMasterDataSection, type CaseMasterData, type ClosureType } from './CaseMasterDataSection';
 import './cases.css';
 
 type CaseSummary = {
@@ -20,19 +21,12 @@ type CaseSummary = {
   lastDecline: { memberName: string | null; reason: string | null; endedAt: string } | null;
 };
 // Fallakte aus dem Detail-Endpunkt (serverseitig berechtigt). Finder-
-// Daten werden hier bewusst nicht dargestellt, auch wenn die API sie
-// Berechtigten liefert.
-type CaseDetail = {
+// Daten liefert die API nur nach Zugriffspraedikat (Labor/Tierarzt nie)
+// und werden dann in der Stammdaten-Sektion dargestellt.
+type CaseDetail = CaseMasterData & {
   id: number;
   caseNumber: string;
-  status: 'aktiv' | 'abgeschlossen';
-  closureLabel: string | null;
-  closedAt: string | null;
   intakeAt: string;
-  intakeReason: string | null;
-  weightGrams: number | null;
-  condition: string | null;
-  notes: string | null;
   stationId: number;
   stationName: string | null;
   assignment: Assignment | null;
@@ -61,6 +55,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [candidates, setCandidates] = useState<Candidates>(null);
+  const [closureTypes, setClosureTypes] = useState<ClosureType[]>([]);
   const [qrImage, setQrImage] = useState('');
   const [labelName, setLabelName] = useState('Igel');
   const [labelHints, setLabelHints] = useState('');
@@ -127,11 +122,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
       .then(async response => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error('Fall nicht gefunden oder keine Berechtigung.');
-        return data as { case: CaseDetail; candidates: Candidates };
+        return data as { case: CaseDetail; candidates: Candidates; closureTypes?: ClosureType[] };
       })
       .then(record => {
         if (generation.current === current) {
           setDetail(record.case); setCandidates(record.candidates ?? null);
+          setClosureTypes(record.closureTypes ?? []);
         }
       })
       .catch(detailError => {
@@ -229,6 +225,10 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           candidates={candidates} canAssign={detail.canAssign}
           isAssignedToMe={detail.isAssignedToMe} csrfToken={csrfToken}
           onCsrfToken={onCsrfToken}
+          onChanged={() => setDetailAttempt(attempt => attempt + 1)} />
+        <CaseMasterDataSection key={`master-${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          caseId={detail.id} detail={detail} closureTypes={closureTypes}
+          csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           onChanged={() => setDetailAttempt(attempt => attempt + 1)} />
         <ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}

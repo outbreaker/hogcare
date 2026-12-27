@@ -136,7 +136,7 @@ function hogcare_audit_sanitize_metadata(array $metadata, int $depth = 0): array
             if (in_array($key, $codeKeys, true) || in_array($key, $numericKeys, true) || preg_match('/(^|_)(count|id)$/', $key)) {
                 $clean[$key] = $value;
             }
-        } elseif (is_array($value) && $depth === 0 && in_array($key, ['roles', 'previous_roles'], true)) {
+        } elseif (is_array($value) && $depth === 0 && in_array($key, ['roles', 'previous_roles', 'changed_fields'], true)) {
             $roles = array_values(array_filter($value, static fn($v) => is_string($v) && preg_match('/^[a-z][a-z0-9_]{0,49}$/', $v)));
             if ($roles !== []) { $clean[$key] = array_slice($roles, 0, 20); }
         }

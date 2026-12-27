@@ -7,7 +7,7 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * Fallliste/Detail und Zuweisung (Issues #18/#33, Grundlage #23/#24).
  * GET ?tenantId=[&caseId=|&status=&stationId=&assignment=&search=
  *      &limit=&offset=|&cursorIntakeAt=&cursorCaseId=]
- * POST {tenantId, action: assign|unassign|decline|close|markRelease, ...}
+ * POST {tenantId, action: assign|unassign|decline|close|markRelease|updateMasterData, ...}
  * Fremder Verein und nicht sichtbarer Fall: 404. Mitglied ohne
  * Fallrechte (z. B. nur Labor) in der Liste: 403 ohne Daten.
  * Finder-Daten nur im Detail und nur nach Zugriffspraedikat.
@@ -95,7 +95,7 @@ try {
     $action = $data['action'] ?? null;
     // Sichtbarkeits-Ordnung: Wer den Fall nicht sehen darf, bekommt
     // auch bei verbotenen Aktionen 404 statt 403 (keine Existenzinfo).
-    if (in_array($action, ['assign', 'unassign', 'close'], true)
+    if (in_array($action, ['assign', 'unassign', 'close', 'updateMasterData'], true)
         && is_int($data['caseId'] ?? null)
         && hogcare_case_access($db, $tenantId, $membershipId, $roles, (int)$data['caseId']) === null) {
         hogcare_respond(['error' => 'Fall nicht gefunden.', 'code' => 'case_not_found'], 404);
@@ -106,6 +106,7 @@ try {
         'decline' => hogcare_case_decline($db, $tenantId, $membershipId, $roles, $userId, $data),
         'close' => hogcare_case_close($db, $tenantId, $membershipId, $roles, $userId, $data),
         'markRelease' => hogcare_case_mark_release($db, $tenantId, $membershipId, $roles, $userId, $data),
+        'updateMasterData' => hogcare_case_update_master_data($db, $tenantId, $membershipId, $roles, $userId, $data),
         default => throw new HogcareCaseAssignmentException('Ungültige Aktion.', 422, 'action_invalid'),
     };
     $detail = is_int($data['caseId'] ?? null)
