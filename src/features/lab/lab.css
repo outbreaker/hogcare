@@ -27,13 +27,14 @@
 .lab-form-actions{display:flex;justify-content:flex-end}
 .lab-form-actions button{min-height:44px;min-width:200px}
 /* Probenkarten (#109): breiter, Status als Text-Badge plus Farbpunkt/Akzent. */
-.lab-cards{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));margin-top:0}
+/* Spezifität über globales .cards/.cards .card (styles.css lädt nach lab.css). */
+.cards.lab-cards{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));margin-top:0}
 .lab-sample-card{display:flex;flex-direction:column;gap:12px;min-width:0}
 .lab-sample-card p{margin:0}
-.lab-sample-card.lab-status-erstellt{border-top-color:#9db29d}
-.lab-sample-card.lab-status-angenommen{border-top-color:#5a7d3c}
-.lab-sample-card.lab-status-befundet{border-top-color:var(--lime)}
-.lab-sample-card.lab-status-abgelehnt,.lab-sample-card.lab-status-storniert{border-top-color:#b98a8a}
+.lab-cards .lab-sample-card.lab-status-erstellt{border-top-color:#9db29d}
+.lab-cards .lab-sample-card.lab-status-angenommen{border-top-color:#5a7d3c}
+.lab-cards .lab-sample-card.lab-status-befundet{border-top-color:var(--lime)}
+.lab-cards .lab-sample-card.lab-status-abgelehnt,.lab-cards .lab-sample-card.lab-status-storniert{border-top-color:#b98a8a}
 .lab-sample-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .lab-sample-head>div{min-width:0}
 .lab-sample-head h3{margin:2px 0 0;font-size:1.05rem;letter-spacing:-.01em;overflow-wrap:normal;word-break:normal;hyphens:none}
@@ -69,7 +70,7 @@
   .lab-case-search button{width:100%}
   .lab-sample-fields{grid-template-columns:1fr}
   .lab-form-actions button{width:100%}
-  .lab-cards{grid-template-columns:1fr}
+  .cards.lab-cards{grid-template-columns:1fr}
   .lab-sample-meta{grid-template-columns:1fr}
   .lab-sample-actions button{flex:1 1 auto}
   .lab-label-preview{grid-template-columns:1fr}

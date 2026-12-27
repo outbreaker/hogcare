@@ -39,6 +39,13 @@ try {
   assert.match(css, /\.lab-sample-meta dd\{[^}]*overflow-wrap:normal/);
   assert.doesNotMatch(css, /\.lab-sample-meta (dt|dd)\{[^}]*overflow-wrap:anywhere/);
   assert.match(css, /\.lab-sample-head h3\{[^}]*overflow-wrap:normal/);
+  // Spezifität (#142): styles.css lädt nach lab.css, globales
+  // .cards .card{border-top:…} darf den Status-Akzent nicht überschreiben.
+  for (const status of ['erstellt', 'angenommen', 'befundet', 'abgelehnt', 'storniert']) {
+    assert.match(css, new RegExp(`\\.lab-cards \\.lab-sample-card\\.lab-status-${status}[,{]`));
+  }
+  assert.doesNotMatch(css, /^\.lab-sample-card\.lab-status-/m);
+  assert.match(css, /\.cards\.lab-cards\{grid-template-columns:repeat\(auto-fit,minmax\(min\(340px,100%\),1fr\)\)/);
   console.log('lab ui tests ok');
 } finally {
   await server.close();
