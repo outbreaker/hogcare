@@ -90,7 +90,7 @@ function hogcare_mysql_utc_session(PDO $connection): void {
     $connection->exec("SET time_zone = '+00:00'");
 }
 function hogcare_mark_utc_instants(mixed $value, ?string $key = null): mixed {
-    static $instantKeys = ['createdAt','updatedAt','assignedAt','recordedAt','expiresAt','revokedAt','acceptedAt','decidedAt','endedAt','rejectedAt','releaseRequestedAt','lastLoginAt','lastSeenAt','created_at','updated_at','assigned_at','recorded_at','expires_at','revoked_at','accepted_at','decided_at','ended_at','rejected_at','release_requested_at'];
+    static $instantKeys = ['createdAt','updatedAt','assignedAt','recordedAt','expiresAt','revokedAt','acceptedAt','decidedAt','endedAt','releaseRequestedAt','lastLoginAt','lastSeenAt','created_at','updated_at','assigned_at','recorded_at','expires_at','revoked_at','accepted_at','decided_at','ended_at','release_requested_at'];
     if (is_array($value)) { $out=[]; foreach($value as $k=>$v){$out[$k]=hogcare_mark_utc_instants($v,is_string($k)?$k:null);} return $out; }
     if ($key!==null && in_array($key,$instantKeys,true) && is_string($value)
         && preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?$/',$value)) {
