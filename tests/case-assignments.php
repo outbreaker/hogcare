@@ -543,7 +543,10 @@ assertTrue($detail['phase'] === 'aussen' && count($detail['history']) === 2
     && $detail['history'][0]['endReason'] === 'uebergabe', 'handover history');
 // Auswilderung markieren nur zugewiesene Aussenperson, Abschluss nur Station.
 hogcare_case_mark_release($db,1,4,$roles(4),4,['caseId'=>1]);
-assertTrue(hogcare_case_detail($db,1,1,$roles(1),1)['releaseRequestedAt'] !== null, 'release marked');
+$releaseRequestedAt = hogcare_case_detail($db,1,1,$roles(1),1)['releaseRequestedAt'];
+assertTrue($releaseRequestedAt !== null && !str_ends_with($releaseRequestedAt, 'Z'), 'release marked as Berlin wall time without Z');
+$releaseEpoch = strtotime(str_replace('T', ' ', (string)$releaseRequestedAt) . ' Europe/Berlin');
+assertTrue($releaseEpoch !== false && abs(time() - $releaseEpoch) < 300, 'releaseRequestedAt is Berlin wall time, not UTC');
 expectError(fn() => hogcare_case_close($db,1,4,$roles(4),4,['caseId'=>1,'closureType'=>'auswilderung']),
     403,'close_forbidden','carer cannot close');
 // Tierarzt ist Phase, keine Abschlussart (#34): Abschluss damit wird
