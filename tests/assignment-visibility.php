@@ -246,3 +246,5 @@ expectVisError(fn() => hogcare_case_list($db, 1, 4, $roles(4)), 403, 'cases_forb
 assertVis(hogcare_case_detail($db, 1, 4, $roles(4), 1) === null, 'labor detail hidden after close');
 
 echo "assignment visibility tests ok\n";
+
+// Vorschau-Neuanstoß nach abgebrochenem Preview-Deploy.
