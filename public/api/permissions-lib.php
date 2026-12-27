@@ -106,8 +106,17 @@ function hogcare_membership_roles(PDO $db, int $membershipId, bool $forUpdate = 
  * Refresh a write actor under locks held until the caller commits.
  * Offboarding uses the same tenant -> membership -> user -> roles order.
  * Never authorize a mutation from the request's earlier role snapshot.
+ *
+ * Globale Sperrreihenfolge (#17): erst die Vereinszeile, dann alle
+ * beteiligten Mitgliedschaften (Akteur plus $alsoLockMembershipIds)
+ * in einer einzigen aufsteigend sortierten Sperre, danach User und
+ * Rollen des Akteurs. Alle Schreibpfade (Team, Fall, Meldung,
+ * Schicht) sperren die Vereinszeile zuerst und serialisieren damit
+ * je Verein; wer zusaetzliche Mitgliedschaften braucht, uebergibt
+ * sie hier statt sie spaeter einzeln zu sperren, damit nie Akteur A
+ * vor Ziel B und parallel Akteur B vor Ziel A gesperrt wird.
  */
-function hogcare_write_actor(PDO $db, int $tenantId, int $membershipId, ?int $userId = null): ?array {
+function hogcare_write_actor(PDO $db, int $tenantId, int $membershipId, ?int $userId = null, array $alsoLockMembershipIds = []): ?array {
     if (!$db->inTransaction()) {
         throw new LogicException('write_actor_requires_transaction');
     }
@@ -115,9 +124,18 @@ function hogcare_write_actor(PDO $db, int $tenantId, int $membershipId, ?int $us
     $stmt = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $lock);
     $stmt->execute([$tenantId]);
     if ($stmt->fetchColumn() === false) { return null; }
-    $stmt = $db->prepare('SELECT id, user_id, is_active, offboarded_at, offboard_label FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
-    $stmt->execute([$tenantId, $membershipId]);
-    $membership = $stmt->fetch(PDO::FETCH_ASSOC);
+    $lockIds = array_values(array_unique(array_map('intval', [$membershipId, ...$alsoLockMembershipIds])));
+    sort($lockIds);
+    $marks = implode(',', array_fill(0, count($lockIds), '?'));
+    $stmt = $db->prepare(
+        'SELECT id, user_id, is_active, offboarded_at, offboard_label FROM tenant_memberships'
+        . " WHERE tenant_id = ? AND id IN ($marks) ORDER BY id" . $lock
+    );
+    $stmt->execute([$tenantId, ...$lockIds]);
+    $membership = null;
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        if ((int)$row['id'] === $membershipId) { $membership = $row; }
+    }
     if (!$membership || (int)$membership['is_active'] !== 1
         || ($membership['offboarded_at'] ?? null) !== null
         || ($membership['offboard_label'] ?? null) !== null

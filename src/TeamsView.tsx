@@ -112,7 +112,9 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
   return <>
     <section className="card"><h2>Teams</h2>
       <p>Teams sind unabhängig von Rollen und können stationsübergreifend sein.
-        Ein Teamwechsel ändert keine Fallrechte.</p>
+        Ein Teamwechsel ändert keine Fallrechte. Entfernen und Deaktivieren
+        sind blockiert, solange aktive Fälle, offene Schichten oder offene
+        Aufgaben bestehen.</p>
       {error && <p className="error" role="alert">{error}</p>}
       {data.canCreate && <form className="team-form" onSubmit={async e => {
         e.preventDefault();

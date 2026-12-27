@@ -345,6 +345,35 @@ foreach (['shift.created', 'shift.updated', 'shift.assigned', 'shift.removed', '
     assertTrue(in_array($action, $auditActions, true), "$action recorded in audit log");
 }
 assertTrue(hogcare_shift_lock($db) === '', 'SQLite tests do not emit MySQL row-lock syntax');
+// #17: Anlagepfade sperren Akteur plus Ziel-/Ersatz-Mitgliedschaften
+// als eine aufsteigend sortierte Union (hogcare_write_actor), nie den
+// Akteur einzeln vor einem Ziel - sonst koennten parallele
+// Zuweisungen A->B und B->A verklemmen (Copilot-Fund PR #138).
+$shiftLib = (string)file_get_contents(__DIR__ . '/../public/api/shifts-lib.php');
+$permissionsLib = (string)file_get_contents(__DIR__ . '/../public/api/permissions-lib.php');
+assertTrue(str_contains($permissionsLib, 'array $alsoLockMembershipIds = []'),
+    'write_actor nimmt Zusatz-Mitgliedschaften fuer die Union-Sperre');
+assertTrue(str_contains($permissionsLib, 'sort($lockIds)')
+    && str_contains($permissionsLib, 'ORDER BY id'),
+    'Union-Sperre aufsteigend sortiert in einer Abfrage');
+assertTrue(!str_contains($shiftLib, 'hogcare_shift_lock_membership'),
+    'keine Einzel-Sperre der Ziel-Mitgliedschaft mehr');
+foreach (["hogcare_shift_write_actor(\$db, \$tenantId, \$actorMembershipId, \$actorUserId, 'shifts.assign', [\$memberId])",
+          "hogcare_shift_write_actor(\$db, \$tenantId, \$actorMembershipId, \$actorUserId, 'shifts.assign', [\$memberId, \$replacementId])"] as $call) {
+    assertTrue(str_contains($shiftLib, $call), "Union-Sperre im Anlagepfad: $call");
+}
+// Sperrreihenfolge: Union-Sperre (im write_actor) vor der Slot-Sperre,
+// sonst rutscht eine uncommittete Teilnahme an der Team-Blocker-
+// Zaehlung vorbei.
+foreach (['hogcare_shift_join', 'hogcare_shift_leave', 'hogcare_shift_assign',
+          'hogcare_shift_remove', 'hogcare_shift_substitute'] as $fn) {
+    $start = strpos($shiftLib, "function $fn(");
+    $body = substr($shiftLib, $start, strpos($shiftLib, "\nfunction ", $start) - $start);
+    $lockPos = strpos($body, 'hogcare_shift_write_actor');
+    $slotPos = strpos($body, 'hogcare_shift_slot($db, $tenantId, $slotId, true)');
+    assertTrue($lockPos !== false && $slotPos !== false && $lockPos < $slotPos,
+        "Mitgliedschafts-Sperre vor Slot-Sperre in $fn");
+}
 $systemTimezone = date_default_timezone_get();
 date_default_timezone_set('UTC');
 $berlinPast = new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin'));
