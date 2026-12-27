@@ -81,7 +81,7 @@ export function exportResultMessage(rowCount: number, includeFinder: boolean): s
   if (rowCount === 0) {
     return 'Keine Fälle für diese Auswahl gefunden. Die CSV-Datei enthält nur die Kopfzeile.';
   }
-  const cases = rowCount === 1 ? '1 Fall' : `${rowCount} Fälle`;
+  const cases = rowCount === 1 ? '1 Fall' : `${rowCount} Fällen`;
   return includeFinder
     ? `CSV mit ${cases} und Finder-Spalten wurde heruntergeladen. Bitte sicher aufbewahren.`
     : `CSV mit ${cases} wurde heruntergeladen.`;

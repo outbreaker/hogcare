@@ -40,8 +40,11 @@ try {
   assert.equal(countCsvDataRows('"Fallnummer"\r\n"2026-DEMO-0001"\r\n'), 1);
   assert.equal(countCsvDataRows('"Kopf"\n"a\nb";"x""y"\n"c"\n'), 2);
   assert.match(exportResultMessage(0, false), /Keine Fälle/);
-  assert.match(exportResultMessage(1, false), /1 Fall/);
-  assert.match(exportResultMessage(2, true), /2 Fälle und Finder-Spalten/);
+  assert.equal(exportResultMessage(1, false),
+    'CSV mit 1 Fall wurde heruntergeladen.');
+  assert.equal(exportResultMessage(22, false),
+    'CSV mit 22 Fällen wurde heruntergeladen.');
+  assert.match(exportResultMessage(2, true), /2 Fällen und Finder-Spalten/);
 
   // Einstieg nur export.run, Finder-Opt-in nur mit finder.view,
   // In-App-Bestätigung statt confirm(), deutsche Zustände.
