@@ -71,7 +71,11 @@ export function installSessionExpiryFetch(win) {
     const response = await originalFetch(...args);
     if (response.status === 401) {
       const input = args[0];
-      const url = typeof input === 'string' ? input : input?.url ?? '';
+      // fetch akzeptiert String, Request und URL; URL traegt href,
+      // Request traegt url.
+      const url = typeof input === 'string'
+        ? input
+        : typeof input?.href === 'string' ? input.href : input?.url ?? '';
       // Code aus einer Kopie lesen, Original-Body bleibt fuer den
       // Aufrufer ungelesen. Nicht-JSON (z. B. Proxy-401) zaehlt als
       // Session-401, ausser bei den ausgenommenen Endpunkten.

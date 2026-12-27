@@ -82,6 +82,19 @@ installSessionExpiryFetch(win2);
 await win2.fetch(new Request('https://hogcare.test.outbreaker.org/pr-149/api/lab.php'));
 assert.equal(win2.events.length, 1);
 
+// URL-Objekt statt String wird ebenfalls erkannt, ausgenommene
+// Endpunkte bleiben auch als URL ausgenommen.
+const win3 = fakeWindow([
+  jsonResponse(401, { error: 'Bitte melden Sie sich an.' }),
+  jsonResponse(401, { error: 'E-Mail oder Passwort ist nicht korrekt.' }),
+]);
+win3.listen();
+installSessionExpiryFetch(win3);
+await win3.fetch(new URL('api/cases.php', base));
+assert.equal(win3.events.length, 1);
+await win3.fetch(new URL('api/login.php', base), { method: 'POST' });
+assert.equal(win3.events.length, 1);
+
 // App-Anbindung: Handler vorhanden, veraltete Requests werden
 // ignoriert (Gleichstand zaehlt als veraltet, Millisekunden-
 // aufloesung von Date.now()), Interceptor vor dem Render installiert.
