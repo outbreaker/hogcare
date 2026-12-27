@@ -55,6 +55,12 @@ export function visibilityHint(sample: Pick<LabSample, 'visibilityReasons'>): st
   return labels.length ? `Sichtbar als: ${labels.join(' · ')}` : '';
 }
 
+/** Statusklasse fuer Badge/Kartenakzent; der Statustext bleibt immer sichtbar. */
+export function labStatusClass(status: string): string {
+  return ['erstellt', 'angenommen', 'befundet', 'abgelehnt', 'storniert'].includes(status)
+    ? `lab-status-${status}` : 'lab-status-erstellt';
+}
+
 type CaseOption = {
   id: number;
   caseNumber: string;
@@ -420,8 +426,11 @@ if (generation !== generationRef.current) return null;
       {notice && <p className="ok" role="status">{notice}</p>}
 
       {canCreate && (
-        <form className="card form-grid" onSubmit={create}>
+        <form className="card lab-create-form" onSubmit={create}>
           <h3>Probe anlegen</h3>
+          <fieldset className="lab-form-group">
+            <legend>Fall auswählen</legend>
+            <div className="lab-case-search">
           <label>
             Fall suchen (Fallnummer, Person oder Platz)
             <input value={caseSearch} placeholder="Suche eingeben und „Fälle suchen“ wählen"
@@ -431,6 +440,7 @@ if (generation !== generationRef.current) return null;
             onClick={() => { setCaseId(''); renewCreateKey(); void loadCases(generationRef.current, caseSearch); }}>
             Fälle suchen
           </button>
+            </div>
           <label>
             Fall
             <select required value={caseId} disabled={casesLoading || cases.length === 0}
@@ -460,6 +470,10 @@ if (generation !== generationRef.current) return null;
                 : 'Ihnen ist derzeit kein aktiver Fall zugewiesen.'}
             </p>
           )}
+          </fieldset>
+          <fieldset className="lab-form-group">
+            <legend>Probendaten</legend>
+            <div className="lab-sample-fields">
           <label>
             Ziel
             <select value={targetKind} disabled={!canManage}
@@ -482,41 +496,53 @@ if (generation !== generationRef.current) return null;
             <input type="datetime-local" value={collectedAt}
               onChange={event => { setCollectedAt(event.target.value); renewCreateKey(); }} />
           </label>
-          <button type="submit" disabled={saving || casesLoading || !caseId}>Probe anlegen</button>
+            </div>
+          </fieldset>
+          <div className="lab-form-actions">
+            <button type="submit" disabled={saving || casesLoading || !caseId}>Probe anlegen</button>
+          </div>
         </form>
       )}
 
       {(data?.samples.length ?? 0) === 0 && (
         <div className="card empty"><p>Keine Proben sichtbar.</p></div>
       )}
-      <div className="cards">
+      <div className="cards lab-cards">
         {(data?.samples ?? []).map(sample => (
-          <article className="card" key={sample.id}>
-            <p className="eyebrow">{sample.caseNumber}</p>
-            <h3>{sample.labelCode}</h3>
-            <p>
-              <span className="badge">{sample.sampleTypeLabel}</span>{' '}
-              <span className="badge">Ziel: {sample.targetLabel}</span>{' '}
-              <span className="badge">{sample.statusLabel}</span>
+          <article className={`card lab-sample-card ${labStatusClass(sample.status)}`} key={sample.id}>
+            <div className="lab-sample-head">
+              <div>
+                <p className="eyebrow">{sample.caseNumber}</p>
+                <h3>{sample.labelCode}</h3>
+              </div>
+              <span className={`badge lab-status-badge ${labStatusClass(sample.status)}`}>
+                <span className="lab-status-dot" aria-hidden="true" />
+                Status: {sample.statusLabel}
+              </span>
+            </div>
+            <p className="badges">
+              <span className="badge">{sample.sampleTypeLabel}</span>
+              <span className="badge">Ziel: {sample.targetLabel}</span>
             </p>
-            <p className="muted">
-              Entnommen: {formatDateTime(sample.collectedAt)} · Angenommen: {formatDateTime(sample.receivedAt)}
-              {sample.sex && <> · Geschlecht: {sample.sex}</>}
-              {sample.ageClass && <> · Alter: {sample.ageClass}</>}
-            </p>
+            <dl className="lab-sample-meta">
+              <div><dt>Entnommen</dt><dd>{formatDateTime(sample.collectedAt)}</dd></div>
+              <div><dt>Angenommen</dt><dd>{formatDateTime(sample.receivedAt)}</dd></div>
+              {sample.sex && <div><dt>Geschlecht</dt><dd>{sample.sex}</dd></div>}
+              {sample.ageClass && <div><dt>Alter</dt><dd>{sample.ageClass}</dd></div>}
+            </dl>
             {sample.finding && (
-              <p style={{ whiteSpace: 'pre-wrap' }}><strong>Befund</strong> ({formatDateTime(sample.findingAt)}): {sample.finding}</p>
+              <p className="lab-result" style={{ whiteSpace: 'pre-wrap' }}><strong>Befund</strong> ({formatDateTime(sample.findingAt)}): {sample.finding}</p>
             )}
-            {sample.recommendation && <p style={{ whiteSpace: 'pre-wrap' }}><strong>Empfehlung:</strong> {sample.recommendation}</p>}
+            {sample.recommendation && <p className="lab-result" style={{ whiteSpace: 'pre-wrap' }}><strong>Empfehlung:</strong> {sample.recommendation}</p>}
             {sample.rejectionReason && (
-              <p style={{ whiteSpace: 'pre-wrap' }}><strong>Abgelehnt</strong> ({formatDateTime(sample.rejectedAt)}): {sample.rejectionReason}</p>
+              <p className="lab-result lab-result-rejected" style={{ whiteSpace: 'pre-wrap' }}><strong>Abgelehnt</strong> ({formatDateTime(sample.rejectedAt)}): {sample.rejectionReason}</p>
             )}
             {sample.labVisibleUntil && (
               <p className="muted">Für das Labor lesbar bis {formatDateTime(sample.labVisibleUntil)}.</p>
             )}
-            {visibilityHint(sample) && <p className="muted">{visibilityHint(sample)}</p>}
+            {visibilityHint(sample) && <p className="muted lab-visibility">{visibilityHint(sample)}</p>}
 
-            <div className="place-actions">
+            <div className="place-actions lab-sample-actions">
               {sample.canReceive && (
                 <button type="button" disabled={saving}
                   onClick={() => void post({ action: 'receive', sampleId: sample.id }, 'Probe angenommen.')}>
@@ -560,7 +586,7 @@ if (generation !== generationRef.current) return null;
             )}
 
             {findingFor === sample.id && (
-              <form className="form-grid" onSubmit={event => {
+              <form className="form-grid lab-inline-form" onSubmit={event => {
                 event.preventDefault();
                 void post({ action: 'finding', sampleId: sample.id, finding, recommendation },
                   'Befund gespeichert.');
@@ -580,7 +606,7 @@ if (generation !== generationRef.current) return null;
             )}
 
             {rejectFor === sample.id && (
-              <form className="form-grid" onSubmit={event => {
+              <form className="form-grid lab-inline-form" onSubmit={event => {
                 event.preventDefault();
                 void post({ action: 'reject', sampleId: sample.id, reason: rejectReason },
                   'Probe abgelehnt. Die Station sieht den Grund.');
