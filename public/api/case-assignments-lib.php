@@ -1048,7 +1048,14 @@ function hogcare_case_update_master_data(
             'Gewicht muss eine ganze Zahl in Gramm sein.', 422, 'master_data_invalid'
         );
     }
-    $values['weightGrams'] = $fields['weightGrams'];
+    // Gleiche Schluesselreihenfolge wie $current unten, damit der
+    // identische Retry per === als Replay erkannt wird.
+    $values = [
+        'intakeReason' => $values['intakeReason'],
+        'weightGrams' => $fields['weightGrams'],
+        'sex' => $values['sex'], 'ageClass' => $values['ageClass'],
+        'condition' => $values['condition'], 'notes' => $values['notes'],
+    ];
     foreach (array_keys($fields) as $key) {
         if (!array_key_exists($key, $values)) {
             throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'master_data_invalid');
