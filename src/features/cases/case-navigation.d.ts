@@ -17,3 +17,15 @@ export function scrollRestoreStep(input: {
 export function scrollToSaveOnPopOpen(
   currentTarget: CaseTarget | null, target: CaseTarget, scrollY: number):
   { view: CaseReturnView; y: number } | null;
+export type IntakeReturnView = 'faelle' | 'uebersicht';
+export type IntakeTarget = { tenantId: number; returnTo: IntakeReturnView };
+export const INTAKE_RETURN_VIEWS: IntakeReturnView[];
+export function intakeReturnLabel(returnTo: IntakeReturnView): string;
+export function parseIntakeHistoryState(state: unknown): IntakeTarget | null;
+export function intakeHistoryState(tenantId: number, returnTo: IntakeReturnView):
+  { hogcareIntake: IntakeTarget };
+export function resolveIntakePopState(
+  state: unknown, currentTarget: IntakeTarget | null, currentTenantId: number | null):
+  { action: 'open'; target: IntakeTarget }
+  | { action: 'close'; returnTo: IntakeReturnView }
+  | { action: 'none' };
