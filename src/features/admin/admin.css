@@ -29,3 +29,11 @@
 .admin-audit-meta dd{margin:0;overflow-wrap:anywhere}
 .admin-audit-pagination{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
 @media(max-width:640px){.admin-audit-filters{grid-template-columns:1fr}.admin-audit-filter-actions button,.admin-audit-pagination button{flex:1 1 100%}.admin-audit-pagination span{flex:1 1 100%;text-align:center}}
+.admin-export-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;align-items:end;margin:16px 0}
+.admin-export-filters label{display:grid;gap:6px;min-width:0}
+.admin-export-filters input,.admin-export-filters select{min-width:0;min-height:44px}
+.admin-export-finder{grid-column:1/-1;display:flex!important;align-items:start;gap:10px;min-height:44px}
+.admin-export-finder input{width:22px;height:22px;flex:0 0 auto;margin-top:2px}
+.admin-export-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+.admin-export-actions button{min-height:44px}
+@media(max-width:640px){.admin-export-filters{grid-template-columns:1fr}.admin-export-actions button{flex:1 1 100%}}

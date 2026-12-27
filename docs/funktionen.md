@@ -399,7 +399,12 @@ beschrieben, dann umgesetzt.
   Standard-Spalten ohne Finder-Daten; Finder-Spalten nur ausdrücklich
   (`includeFinder=1`) und nur mit `finder.view`. Jeder Export wird im
   Audit-Log vermerkt (ohne Personendaten). UTF-8 mit BOM, Semikolon,
-  Formel-Präfixe werden neutralisiert. PDF/Excel und Export-UI folgen.
+  Formel-Präfixe werden neutralisiert. Die Export-UI in der
+  Verwaltung (nur mit `export.run` sichtbar, Server bleibt maßgeblich)
+  bietet Zeitraum-/Station-Filter und CSV-Download mit Lade-/Leer-/
+  Fehlerzustand; Finder-Spalten nur als ausdrückliches Opt-in mit
+  Warnhinweis und Bestätigung, Standard ohne Finder-PII. PDF/Excel
+  folgen.
 - Hilfebereich mit Videos und Einführungs-Guide später; Kontaktformular
   später; KI-Assistent ggf. später.
 

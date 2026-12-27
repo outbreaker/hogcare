@@ -8,3 +8,7 @@ Passwort-Reset und Dokumente erst nach dem Mail-/Storage-Gate
 (siehe `docs/architektur-und-betrieb.md`, Abschnitt „Welle 0“) und
 bewusst nicht vorregistriert.
 CSS: `admin.css` neben der Einstiegskomponente, Klassen mit Präfix `admin-`.
+
+CSV-Export-UI (`ExportView.tsx`, Issue #40) auf `api/export.php`:
+nur mit `export.run` sichtbar, Finder-Spalten nur als Opt-in mit
+`finder.view`, Warnhinweis und In-App-Bestätigung.
