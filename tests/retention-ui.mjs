@@ -1,0 +1,22 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const view = readFileSync('src/features/admin/RetentionView.tsx', 'utf8')
+  .replace(/^\/\/.*$/gm, '');
+assert.match(view, /action: 'delete_eligible'/, 'delete action');
+assert.match(view, /deletionEnabled/, 'deletionEnabled gate');
+assert.match(view, /admin-dialog/, 'in-app modal');
+assert.match(view, /cancelButtonRef\.current\?\.focus\(\)/, 'focus cancel');
+assert.match(view, /nicht rückgängig/, 'consequence note');
+assert.match(view, /nur Zählwerte/, 'audit counts only');
+// Dialog darf keine Dry-Run-Zahlen als bestaetigte Menge suggerieren:
+// der Server loescht alle beim Lauf loeschfaehigen Gruppen.
+const dialog = view.slice(view.indexOf('admin-retention-dialog-description'));
+assert.match(dialog, /Alle aktuell löschfähigen Personen-Gruppen/, 'dialog general scope');
+assert.match(dialog, /Server prüft die\s+Löschfähigkeit beim Lauf erneut/, 'dialog server recheck');
+assert.match(dialog, /Anzahl kann sich seit der\s+Vorschau geändert haben/, 'dialog count may differ');
+assert.doesNotMatch(dialog, /eligibleGroupCount|eligibleCaseCount/, 'dialog no dry-run counts');
+assert.doesNotMatch(view, /(?<![\w.])confirm\s*\(/, 'no native confirm');
+const css = readFileSync('src/features/admin/admin.css', 'utf8');
+assert.match(css, /admin-retention-actions button\{min-height:44px\}/, 'touch target');
+console.log('retention ui tests ok');

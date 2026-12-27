@@ -37,3 +37,7 @@
 .admin-export-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
 .admin-export-actions button{min-height:44px}
 @media(max-width:640px){.admin-export-filters{grid-template-columns:1fr}.admin-export-actions button{flex:1 1 100%}}
+.admin-retention-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.admin-retention-actions button{min-height:44px}
+.admin-retention form button{min-height:44px}
+@media(max-width:640px){.admin-retention-actions button{flex:1 1 100%}}

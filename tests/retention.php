@@ -15,34 +15,84 @@ $db->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)");
 $db->exec("CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)");
 $db->exec("CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)");
 $db->exec("CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER)");
-$db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT, closed_at TEXT)");
-$db->exec("CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, finder_contact TEXT, find_location TEXT, delivered_by TEXT)");
+$db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT, closed_at TEXT, contact_payload_state INTEGER NOT NULL DEFAULT 0)");
+$db->exec("CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, finder_contact TEXT, find_location TEXT, delivered_by TEXT, anonymized_at TEXT)");
+$db->exec("CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)");
 $db->exec("CREATE TABLE case_contact_details (tenant_id INTEGER, case_id INTEGER, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT, relationship TEXT, note TEXT)");
 $db->exec("INSERT INTO tenants VALUES (1),(2)");
 $db->exec("INSERT INTO users VALUES (1,1),(2,1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL),(2,1,2,1,NULL,NULL)");
 $db->exec("INSERT INTO membership_roles VALUES (1,'stationsleitung'),(2,'labor')");
 // Gruppe A: zwei alte Akten gleiche E-Mail -> loeschfaehig. Gleicher Name allein unioniert nicht.
-$db->exec("INSERT INTO cases VALUES (1,1,'DEMO-1','abgeschlossen','2020-05-01'),(2,1,'DEMO-2','abgeschlossen','2021-03-01'),
+$db->exec("INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES (1,1,'DEMO-1','abgeschlossen','2020-05-01'),(2,1,'DEMO-2','abgeschlossen','2021-03-01'),
   (3,1,'DEMO-3','abgeschlossen','2020-01-01'),(4,1,'DEMO-4','aktiv',NULL),(5,2,'DEMO-5','abgeschlossen','2020-01-01')");
 $db->exec("INSERT INTO case_contact_details (tenant_id,case_id,name,email) VALUES (1,1,'Demo A','demo@example.org'),
   (1,2,'Demo A','DEMO@example.org'),(1,3,'Demo B',NULL),(1,4,'demo b',NULL),
   (2,5,'Demo A','demo@example.org')");
-$db->exec("INSERT INTO cases VALUES (6,1,'DEMO-6','abgeschlossen','2020-01-01'),(7,1,'DEMO-7','abgeschlossen','2020-01-01'),(8,1,'DEMO-8','abgeschlossen','2020-01-01'),(9,1,'DEMO-9','abgeschlossen','2020-01-01')");
-$db->exec("INSERT INTO case_finder_details VALUES (1,6,'Alice','Ref 123456',NULL,NULL),(1,7,'Carol','Ref 123456',NULL,NULL)");
+$db->exec("INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES (6,1,'DEMO-6','abgeschlossen','2020-01-01'),(7,1,'DEMO-7','abgeschlossen','2020-01-01'),(8,1,'DEMO-8','abgeschlossen','2020-01-01'),(9,1,'DEMO-9','abgeschlossen','2020-01-01')");
+$db->exec("INSERT INTO case_finder_details (tenant_id,case_id,finder_name,finder_contact,find_location,delivered_by) VALUES (1,6,'Alice','Ref 123456',NULL,NULL),(1,7,'Carol','Ref 123456',NULL,NULL)");
 $db->exec("INSERT INTO case_contact_details (tenant_id,case_id,name,email) VALUES (1,6,'Bob','bob@example.org'),(1,7,'Bob','bob@example.org')");
 $db->exec("INSERT INTO case_contact_details (tenant_id,case_id,city,note) VALUES (1,8,'Demo-Stadt','nur Notiz')");
-$db->exec("INSERT INTO case_finder_details VALUES (1,9,'Dave','123456',NULL,NULL)");
+$db->exec("INSERT INTO case_finder_details (tenant_id,case_id,finder_name,finder_contact,find_location,delivered_by) VALUES (1,9,'Dave','123456',NULL,NULL)");
+
+// Finder-Gruppe loeschfaehig (10,11 gleiche E-Mail, alt+abgeschlossen),
+// durch offene Akte blockiert (12,13) und noch in Frist (14).
+$db->exec("INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES
+  (10,1,'DEMO-10','abgeschlossen','2020-01-01'),(11,1,'DEMO-11','abgeschlossen','2021-01-01'),
+  (12,1,'DEMO-12','abgeschlossen','2020-01-01'),(13,1,'DEMO-13','aktiv',NULL),
+  (14,1,'DEMO-14','abgeschlossen','2025-01-01')");
+$db->exec("INSERT INTO case_finder_details (tenant_id,case_id,finder_name,finder_contact,find_location,delivered_by) VALUES
+  (1,10,'Demo Finder','finder@example.org','Demo-Ort','Demo Ueberbringer'),
+  (1,11,'Demo Finder','FINDER@example.org','Demo-Ort',NULL),
+  (1,12,'Blockiert Finder','blockiert@example.org','Demo-Ort',NULL),
+  (1,13,'Blockiert Finder','blockiert@example.org','Demo-Ort',NULL),
+  (1,14,'Frist Finder','frist@example.org','Demo-Ort',NULL)");
+$db->exec("UPDATE cases SET contact_payload_state = 1 WHERE id = 1");
 
 $actor = hogcare_retention_actor($db, 1, 1);
 $dry = hogcare_retention_dry_run($db, $actor, '2026-01-01');
 assertTrue($dry['retentionYears'] === 2, 'default 2');
-assertTrue($dry['eligibleGroupCount'] === 2 && $dry['eligibleCaseCount'] === 4, 'finder/kontakt getrennt, kontaktgruppe loeschfaehig');
+assertTrue($dry['eligibleGroupCount'] === 3 && $dry['eligibleCaseCount'] === 6, 'finder/kontakt getrennt, loeschfaehige gruppen');
 assertTrue($dry['blockedAmbiguousGroupCount'] === 5, 'name/adresse/freitext-ziffern blockiert');
 assertTrue($dry['ambiguousNameGroupCount'] === 6, 'mehrdeutige gruppen');
-assertTrue($dry['blockedOpenGroupCount'] === 1, 'offene akte blockiert');
+assertTrue($dry['blockedOpenGroupCount'] === 2, 'offene akte blockiert');
+assertTrue($dry['blockedRetentionGroupCount'] === 1, 'frist blockiert');
 assertTrue(!str_contains(json_encode($dry), 'example.org'), 'dry-run ohne PII');
-assertTrue($dry['deletionEnabled'] === false, 'keine loeschung');
+assertTrue($dry['deletionEnabled'] === true, 'loeschung aktiviert');
+
+// Echte Loeschung/Anonymisierung nur der loeschfaehigen Gruppen.
+$deleted = hogcare_retention_delete_eligible($db, $actor, '2026-01-01');
+assertTrue($deleted['deletedGroupCount'] === 3 && $deleted['deletedCaseCount'] === 6, 'drei gruppen, sechs akten');
+assertTrue($deleted['contactGroupCount'] === 2 && $deleted['finderGroupCount'] === 1, 'kontakt/finder gruppen');
+assertTrue($deleted['contactCaseCount'] === 4 && $deleted['finderCaseCount'] === 2, 'kontakt/finder akten');
+assertTrue(!str_contains(json_encode($deleted), 'example.org'), 'loeschantwort ohne PII');
+$contactCases = array_map('intval', $db->query('SELECT case_id FROM case_contact_details ORDER BY case_id')->fetchAll(PDO::FETCH_COLUMN));
+assertTrue($contactCases === [3, 4, 5, 8], 'nur loeschfaehige kontakte geloescht, mehrdeutig/offen/fremder verein bleiben');
+assertTrue((int)$db->query('SELECT contact_payload_state FROM cases WHERE id = 1')->fetchColumn() === 2, 'tombstone verhindert replay');
+assertTrue((int)$db->query('SELECT contact_payload_state FROM cases WHERE id = 2')->fetchColumn() === 0, 'zustand ohne intake unveraendert');
+$finder10 = $db->query('SELECT * FROM case_finder_details WHERE case_id = 10')->fetch(PDO::FETCH_ASSOC);
+assertTrue($finder10['finder_name'] === 'Anonymisiert' && $finder10['find_location'] === 'Anonymisiert'
+  && $finder10['finder_contact'] === null && $finder10['delivered_by'] === null
+  && $finder10['anonymized_at'] !== null, 'finder anonymisiert mit marker');
+assertTrue($db->query('SELECT finder_name FROM case_finder_details WHERE case_id = 12')->fetchColumn() === 'Blockiert Finder', 'offene akte blockiert finder');
+assertTrue($db->query('SELECT finder_name FROM case_finder_details WHERE case_id = 14')->fetchColumn() === 'Frist Finder', 'frist blockiert finder');
+assertTrue($db->query('SELECT finder_name FROM case_finder_details WHERE case_id = 6')->fetchColumn() === 'Alice', 'mehrdeutiger finder bleibt');
+$audit = $db->query("SELECT metadata FROM audit_events WHERE action = 'privacy.retention.deleted'")->fetchAll(PDO::FETCH_COLUMN);
+assertTrue(count($audit) === 1, 'ein audit-eintrag');
+$auditMeta = json_decode((string)$audit[0], true);
+assertTrue($auditMeta === ['group_count' => 3, 'case_count' => 6, 'finder_group_count' => 1,
+  'contact_group_count' => 2, 'finder_case_count' => 2, 'contact_case_count' => 4,
+  'retention_years' => 2], 'audit nur zaehlwerte');
+assertTrue($deleted['summary']['eligibleGroupCount'] === 0, 'danach nichts loeschfaehig');
+// Idempotent: zweiter Lauf aendert nichts und auditiert nichts Neues.
+$again = hogcare_retention_delete_eligible($db, $actor, '2026-01-01');
+assertTrue($again['deletedGroupCount'] === 0 && $again['deletedCaseCount'] === 0, 'idempotent');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE action = 'privacy.retention.deleted'")->fetchColumn() === 1, 'kein zweites audit');
+// Labor darf auch direkt aufgerufen nicht loeschen (frische Rechtepruefung).
+try {
+    hogcare_retention_delete_eligible($db, ['userId' => 2, 'tenantId' => 1, 'membershipId' => 2, 'roles' => ['labor']], '2026-01-01');
+    assertTrue(false, 'labor loeschen verboten');
+} catch (HogcareRetentionException $e) { assertTrue($e->status === 403, 'labor loeschen 403'); }
 
 try { hogcare_retention_actor($db, 2, 1); assertTrue(false, 'labor verboten'); }
 catch (HogcareRetentionException $e) { assertTrue($e->status === 403, 'labor 403'); }
@@ -57,4 +107,64 @@ assertTrue(hogcare_retention_keys(['finder_contact'=>'a@example.org'],'finder') 
 $retentionEndpoint = file_get_contents(__DIR__.'/../public/api/retention.php');
 assertTrue(str_contains($retentionEndpoint,'catch (PDOException'), 'PDO JSON 500');
 assertTrue(str_contains($retentionEndpoint,'Aufbewahrung konnte nicht verarbeitet werden.'), 'PDO message method-neutral');
+// Konflikt: Fehler mitten in der Verarbeitung -> keine Teiländerung.
+$db2 = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+foreach ([
+ "CREATE TABLE tenants (id INTEGER PRIMARY KEY)",
+ "CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)",
+ "CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)",
+ "CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)",
+ "CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER)",
+ "CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT, closed_at TEXT, contact_payload_state INTEGER NOT NULL DEFAULT 1)",
+ "CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, finder_contact TEXT, find_location TEXT, delivered_by TEXT, anonymized_at TEXT)",
+ "CREATE TABLE case_contact_details (tenant_id INTEGER, case_id INTEGER, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT, relationship TEXT, note TEXT)",
+ "CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)",
+ "INSERT INTO tenants VALUES (1)", "INSERT INTO users VALUES (1,1)",
+ "INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)",
+ "INSERT INTO membership_roles VALUES (1,'stationsleitung')",
+ "INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES (1,1,'DEMO-1','abgeschlossen','2020-01-01'),(2,1,'DEMO-2','abgeschlossen','2020-01-01')",
+ "INSERT INTO case_contact_details (tenant_id,case_id,name,email) VALUES (1,1,'Demo A','demo@example.org'),(1,2,'Demo A','demo@example.org')",
+ "CREATE TRIGGER fail_second BEFORE DELETE ON case_contact_details WHEN OLD.case_id=2
+    BEGIN SELECT RAISE(ABORT, 'konflikt'); END",
+] as $sql) { $db2->exec($sql); }
+$actor2 = hogcare_retention_actor($db2, 1, 1);
+try { hogcare_retention_delete_eligible($db2, $actor2, '2026-01-01'); assertTrue(false, 'konflikt wirft'); }
+catch (Throwable $e) { assertTrue(!$db2->inTransaction(), 'konflikt rollback'); }
+assertTrue((int)$db2->query("SELECT COUNT(*) FROM case_contact_details")->fetchColumn() === 2,
+    'keine teilaenderung bei konflikt');
+assertTrue((int)$db2->query("SELECT COUNT(*) FROM audit_events")->fetchColumn() === 0,
+    'kein audit bei konflikt');
+
+$m29 = file_get_contents(__DIR__ . '/../database/migrations/029_retention_anonymized.sql');
+assertTrue(str_contains($m29, 'anonymized_at') && str_contains($m29, 'information_schema'),
+    'migration 029 idempotent');
+$m029 = file_get_contents(__DIR__ . '/../database/migrations/029_retention_anonymized.sql');
+assertTrue(str_contains($m029, 'anonymized_at') && str_contains($m029, 'case_finder_details'), 'migration 029');
+assertTrue(str_contains($retentionEndpoint, 'delete_eligible'), 'endpoint loesch-aktion');
+
+// Keine Teiländerung: fehlt die Audit-Tabelle, rollt die Transaktion
+// die bereits geloeschte Kontaktzeile zurueck.
+$db2 = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+foreach ([
+    "CREATE TABLE tenants (id INTEGER PRIMARY KEY)",
+    "CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)",
+    "CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)",
+    "CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)",
+    "CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER)",
+    "CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT, closed_at TEXT, contact_payload_state INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, finder_contact TEXT, find_location TEXT, delivered_by TEXT, anonymized_at TEXT)",
+    "CREATE TABLE case_contact_details (tenant_id INTEGER, case_id INTEGER, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT, relationship TEXT, note TEXT)",
+    "INSERT INTO tenants VALUES (1)",
+    "INSERT INTO users VALUES (1,1)",
+    "INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)",
+    "INSERT INTO membership_roles VALUES (1,'stationsleitung')",
+    "INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES (1,1,'DEMO-1','abgeschlossen','2020-01-01')",
+    "INSERT INTO case_contact_details (tenant_id,case_id,name,email) VALUES (1,1,'Demo','demo@example.org')",
+] as $sql) { $db2->exec($sql); }
+try {
+    hogcare_retention_delete_eligible($db2, hogcare_retention_actor($db2, 1, 1), '2026-01-01');
+    assertTrue(false, 'audit-fehler muss fehlschlagen');
+} catch (PDOException $e) {
+    assertTrue((int)$db2->query('SELECT COUNT(*) FROM case_contact_details')->fetchColumn() === 1, 'rollback ohne teilaenderung');
+}
 echo "retention tests ok\n";

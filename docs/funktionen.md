@@ -344,7 +344,14 @@ beschrieben, dann umgesetzt.
   zugeteilte Päpplerinnen/Päppler, Labor nie (eine Zusatzrolle Station
   wirkt nur über deren Sicht, nie über die Labor-Sicht). Fremde oder
   nicht zugängliche Fälle antworten mit 404. Aufbewahrung durch Admin
-  konfigurierbar, Default 2 Jahre.
+  konfigurierbar, Default 2 Jahre. Die Retention-Ansicht (nur
+  `privacy.retention`, Demo e.V.) zeigt löschfähige Finder-/Kontaktgruppen
+  aktenübergreifend; erst nach ausdrücklicher Bestätigung löscht der Server
+  unter Sperre und erneuter Prüfung Kontaktzeilen endgültig und anonymisiert
+  Finder-Name, Fundort, Kontakt und Überbringer (anonymisierte Hülle bleibt,
+  Migration 029). Offene Akten, laufende Fristen und mehrdeutige Gruppen
+  blockieren; Fallakten, Verlauf und Audit-Historie bleiben bestehen, das
+  Audit enthält nur Zählwerte.
 - Finder können optional E-Mail abgeben und später Status-Infos erhalten.
 - Behördliche Vorgaben werden nachgeliefert und müssen eingearbeitet werden.
 - Export/Löschen/Anonymisieren nur Stationsleitung; Vier-Augen optional
@@ -485,7 +492,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `members.php` | GET, POST | deactivate, offboard, password_reset_link, reactivate | – | hogcare_members_actor (Rollen: admin/stationsleitung) → members.manage, roles.assign | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/members.php` |
 | `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/password-reset.php` |
 | `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/places.php` |
-| `retention.php` | GET, POST | – | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
+| `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
 | `shifts.php` | GET, POST | assign, create, deactivate, join, leave, remove, substitute, update | shifts.assign, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
 | `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |
 | `statistics.php` | GET | – | statistics.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
