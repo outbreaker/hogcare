@@ -412,6 +412,12 @@ beschrieben, dann umgesetzt.
 - Sessions sind serverseitig widerrufbar (14 Tage absolut, 48 Stunden
   Inaktivität). Deaktivierte Personen oder Mitgliedschaften verlieren
   den Zugriff sofort, auch mit noch gültigem Cookie.
+- Läuft eine Sitzung während der Nutzung ab oder wird sie widerrufen,
+  erkennt die App das API-401 zentral und kehrt mit Hinweis zur
+  Anmeldung zurück, statt in der angemeldeten Ansicht lokale Fehler
+  wie „Bitte melden Sie sich an.“ zu zeigen. Falsche Zugangsdaten,
+  Token-Fehler und gültige Sitzungen ohne Verein bleiben davon
+  unberührt.
 - Kein öffentliches Registrieren und kein Demo-Passwort: Der erste
   Admin wird per CLI-Bootstrap angelegt (siehe Setup-Doku).
   Google-Login, Einladungen, Passwort-Reset und 2FA folgen.
