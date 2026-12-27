@@ -246,8 +246,10 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       <button type="submit" disabled={busy || !reason.trim()}>Stammdaten speichern</button>
     </form>}
 
-    {detail.masterDataChanges && detail.masterDataChanges.length > 0 && <div>
+    {detail.masterDataChanges && <div>
       <h4>Stammdaten-Historie</h4>
+      {detail.masterDataChanges.length === 0
+        && <p className="muted">Noch keine Stammdaten-Änderungen.</p>}
       <ul className="cases-assignment-history">
         {detail.masterDataChanges.map((change, index) => {
           const changeId = change.id;

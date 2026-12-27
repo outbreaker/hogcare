@@ -55,6 +55,15 @@ try {
   assert.match(station, /Fall endgültig abschließen/);
   assert.doesNotMatch(station, /Tierarzt/);
 
+  // Berechtigte Sicht ohne Eintraege: Historie mit Leerzustand.
+  // Ohne masterDataChanges (keine Berechtigung) bleibt sie versteckt.
+  const emptyHistory = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
+    ...base, detail: { ...detail, masterDataChanges: [] },
+  }));
+  assert.match(emptyHistory, /Stammdaten-Historie/);
+  assert.match(emptyHistory, /Noch keine Stammdaten-Änderungen\./);
+  assert.doesNotMatch(emptyHistory, /Stand vor dieser Änderung wiederherstellen/);
+
   const carer = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
     ...base,
     detail: { ...detail, canClose: false, canEditMasterData: false,
@@ -65,6 +74,7 @@ try {
   assert.doesNotMatch(carer, /Stammdaten bearbeiten/);
   assert.doesNotMatch(carer, /Fall abschließen/);
   assert.doesNotMatch(carer, /Stammdaten-Historie/);
+  assert.doesNotMatch(carer, /Noch keine Stammdaten-Änderungen/);
   assert.doesNotMatch(carer, /wiederherstellen/);
 
   const vet = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
@@ -73,6 +83,8 @@ try {
       finder: undefined, masterDataChanges: undefined },
   }));
   assert.doesNotMatch(vet, /Demo Finder/);
+  assert.doesNotMatch(vet, /Stammdaten-Historie/);
+  assert.doesNotMatch(vet, /Noch keine Stammdaten-Änderungen/);
   assert.doesNotMatch(vet, /Aufnahme und Fundort/);
   assert.doesNotMatch(vet, /Stammdaten bearbeiten/);
 
