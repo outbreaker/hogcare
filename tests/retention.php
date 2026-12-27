@@ -163,6 +163,13 @@ $m029 = file_get_contents(__DIR__ . '/../database/migrations/029_retention_anony
 assertTrue(str_contains($m029, 'anonymized_at') && str_contains($m029, 'case_finder_details'), 'migration 029');
 assertTrue(str_contains($m029, 'deletion_enabled') && str_contains($m029, 'DEFAULT 0')
     && str_contains($m029, "slug = 'demo-ev'"), 'migration 029 aktivierung nur demo, standard aus');
+// Regression: 029 war in der Shared-Test-DB schon aufgezeichnet, bevor
+// deletion_enabled in die Datei kam; 030 traegt die Spalte idempotent nach.
+$m030 = file_get_contents(__DIR__ . '/../database/migrations/030_retention_deletion_enabled.sql');
+assertTrue(str_contains($m030, 'information_schema.COLUMNS')
+    && str_contains($m030, 'ADD COLUMN deletion_enabled TINYINT UNSIGNED NOT NULL DEFAULT 0')
+    && str_contains($m030, "slug = 'demo-ev'"),
+    'migration 030 deletion_enabled nachtrag idempotent, nur demo aktiviert');
 assertTrue(str_contains($retentionEndpoint, 'delete_eligible'), 'endpoint loesch-aktion');
 
 // Keine Teiländerung: fehlt die Audit-Tabelle, rollt die Transaktion

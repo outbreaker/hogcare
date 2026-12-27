@@ -75,7 +75,7 @@ function hogcare_retention_actor(PDO $db, int $userId, int $tenantId): array {
 }
 
 /** Echte Loeschung ist tenantbezogen explizit zu aktivieren
- * (tenant_retention_settings.deletion_enabled, Migration 029).
+ * (tenant_retention_settings.deletion_enabled, Migration 029/030).
  * Fehlende Zeile/0 = aus: neue und echte Vereine sind standardmaessig
  * nicht aktiviert, nur explizit aktivierte (Demo e.V.) duerfen
  * loeschen. false blendet den Button aus und blockiert die Aktion. */
