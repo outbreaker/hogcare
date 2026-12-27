@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './admin.css';
+import { formatGermanDate } from '../../date-time';
 
 type Team = { id: number; name: string; teamRole: string };
 export type Member = {
@@ -23,10 +24,7 @@ const actionLabels: Record<Action, string> = {
   deactivate: 'Deaktivieren', reactivate: 'Reaktivieren', offboard: 'Offboarding durchführen', password_reset_link: 'Reset-Link erstellen',
 };
 
-function dateLabel(date: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
-  return match ? `${match[3]}.${match[2]}.${match[1]}` : date;
-}
+const dateLabel = (date: string) => formatGermanDate(date, date);
 
 export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, defaultExpanded = false }: {
   member: Member; viewerId: number; isAdmin: boolean; activeAdmins: number;

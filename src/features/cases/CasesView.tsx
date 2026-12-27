@@ -11,6 +11,7 @@ import {
   CASE_LIST_PAGE_SIZE, type CaseListCursor, type CaseListFilters,
 } from './case-list.js';
 import './cases.css';
+import { formatGermanDate } from '../../date-time';
 
 type CaseSummary = {
   id: number;
@@ -52,10 +53,7 @@ type CaseListResponse = {
   stations: CaseListStation[];
 };
 
-function formatDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('de-DE');
-}
+const formatDate = (value: string) => formatGermanDate(value);
 
 // Druckmodus am body, damit Fallakte und Boxenetikett nicht
 // gegenseitig ihre Druckansicht verdrängen (beide window.print).
@@ -77,8 +75,7 @@ export function printWithMode(mode: 'cases-printing-file' | 'cases-printing-labe
 }
 
 export function formatPrintDate(date = new Date()) {
-  return date.toLocaleDateString('de-DE',
-    { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return formatGermanDate(date);
 }
 
 export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,

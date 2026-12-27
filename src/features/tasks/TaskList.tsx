@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import './tasks.css';
+import {
+  formatGermanNumber, formatGermanTime, formatGermanWeekdayDate,
+} from '../../date-time';
 
 type Task = {
   caseId: number;
@@ -21,17 +24,13 @@ const statusLabels: Record<string, string> = {
 };
 
 export function displayTime(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Ungültige Uhrzeit'
-    : new Intl.DateTimeFormat('de-DE', {
-      hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin', timeZoneName: 'short',
-    }).format(date);
+  return formatGermanTime(value, { fallback: 'Ungültige Uhrzeit', timeZoneName: true });
 }
 
 export function displayDosage(value: string) {
   const dosage = Number(value);
   return Number.isFinite(dosage)
-    ? new Intl.NumberFormat('de-DE', { maximumFractionDigits: 6 }).format(dosage) : value;
+    ? formatGermanNumber(dosage, { maximumFractionDigits: 6 }) : value;
 }
 
 export function TaskList({ tenantId, returnReloadCounter, onOpenCase }: {
@@ -97,9 +96,7 @@ export function TaskList({ tenantId, returnReloadCounter, onOpenCase }: {
       : error ? <div role="alert"><p className="error">{error}</p>
         <button type="button" onClick={() => setAttempt(value => value + 1)}>Erneut laden</button></div>
         : <>
-          <p className="tasks-date">{date ? new Intl.DateTimeFormat('de-DE', {
-            weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin',
-          }).format(new Date(`${date}T12:00:00Z`)) : 'Heute'}</p>
+          <p className="tasks-date">{date ? formatGermanWeekdayDate(date) : 'Heute'}</p>
           {tasks.length === 0 ? <p>Heute sind keine Medikationsfälligkeiten vorhanden.</p>
             : <ul className="tasks-list">{tasks.map(task => <li
               key={`${task.caseId}:${task.orderId}:${task.versionId}:${task.dueAt}`}>

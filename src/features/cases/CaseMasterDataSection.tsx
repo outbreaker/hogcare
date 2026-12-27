@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatGermanDateTimeMedium } from '../../date-time';
 
 export type CaseFinder = {
   name: string; findLocation: string; contact: string | null; deliveredBy: string | null;
@@ -26,12 +27,8 @@ const FIELD_LABELS: Record<string, string> = {
   ageClass: 'Alter', condition: 'Zustand', notes: 'Notizen',
 };
 
-function formatDateTime(value: string | null) {
-  if (!value) return '';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value
-    : date.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
-}
+const formatDateTime = (value: string | null) =>
+  formatGermanDateTimeMedium(value, value ?? '');
 
 export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   csrfToken, onCsrfToken, onChanged }: {

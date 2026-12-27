@@ -25,6 +25,7 @@ import {
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
 import { SESSION_EXPIRED_EVENT } from './session.js';
+import { berlinDateTimeInput, formatGermanDate } from './date-time';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -57,11 +58,7 @@ const STATUS_LABELS: Record<Invitation['status'], string> = {
   open: 'Offen', accepted: 'Angenommen', revoked: 'Widerrufen', expired: 'Abgelaufen',
 };
 
-function formatDate(value: string) {
-  const date = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
-  return Number.isNaN(date.getTime()) ? '' :
-    date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
-}
+const formatDate = (value: string) => formatGermanDate(value);
 type User = { id: number; email: string; displayName: string; tenants: Tenant[] };
 type AuthResponse = { user: User; csrfToken: string };
 // Tenantlose Sitzung (gueltig, aber kein aktiver Verein): me.php
@@ -429,12 +426,7 @@ type IntakeFields = {
 function nowLocal(): string {
   // Das Backend liest intakeAt als Europe/Berlin-Wandzeit, daher den
   // Default unabhaengig von der Geraete-Zeitzone in Berlin erzeugen.
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date());
-  const p = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+  return berlinDateTimeInput();
 }
 function newIdempotencyKey(): string {
   // ANNAHME: crypto.randomUUID verfuegbar (moderne Browser, HTTPS);
@@ -694,7 +686,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
           {activeStations.map(s => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
         </select>{fieldError('stationId')}</label>
       <label>Datum/Uhrzeit der Aufnahme *
-        <input type="datetime-local" required value={fields.intakeAt} onChange={set('intakeAt')} />
+        <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={fields.intakeAt} onChange={set('intakeAt')} />
         {fieldError('intakeAt')}</label>
       <label>Finder *
         <input required autoComplete="off" value={fields.finderName} onChange={set('finderName')} />

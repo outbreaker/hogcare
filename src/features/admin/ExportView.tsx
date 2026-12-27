@@ -176,11 +176,11 @@ export default function ExportView({ tenantId, stations, canFinder }: {
       Export; sonst bitte den Zeitraum eingrenzen.</p>
     <form className="admin-export-filters" onSubmit={submit}>
       <label>Von
-        <input type="date" value={filters.from} max={filters.to || undefined}
+        <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={filters.from} max={filters.to || undefined}
           onChange={set('from')} />
       </label>
       <label>Bis
-        <input type="date" value={filters.to} min={filters.from || undefined}
+        <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={filters.to} min={filters.from || undefined}
           onChange={set('to')} />
       </label>
       <label>Station

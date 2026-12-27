@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { buildSampleQrUrl } from './sample-label-url.js';
 import './lab.css';
+import { formatGermanDateTimeMedium } from '../../date-time';
 
 /**
  * Labor/Proben (Issues #19, #30), Strang C.
@@ -100,37 +101,8 @@ function newIdempotencyKey(): string {
   return `key-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function formatDateTime(value: string | null): string {
-  if (!value) return '–';
-  // Die API liefert naive Europe/Berlin-Wandzeiten ohne Offset. Diese
-  // Komponenten duerfen nicht als Browser-lokale Zeit geparst werden,
-  // sonst verschiebt ein Geraet ausserhalb Deutschlands die Anzeige.
-  // Date.UTC + UTC-Formatierung erhaelt die Wandzeit exakt. Werte mit
-  // Offset/Z werden dagegen als Zeitpunkt in Berlin dargestellt.
-  const naive = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
-  const date = naive
-    ? new Date(Date.UTC(
-      Number(naive[1]), Number(naive[2]) - 1, Number(naive[3]),
-      Number(naive[4]), Number(naive[5]), Number(naive[6] ?? 0),
-    ))
-    : new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  // Ungueltige Komponenten wie 2026-02-31 wuerde Date.UTC normalisieren;
-  // dann lieber den Rohwert zeigen als ein erfundenes Datum.
-  if (naive && (
-    date.getUTCFullYear() !== Number(naive[1])
-    || date.getUTCMonth() !== Number(naive[2]) - 1
-    || date.getUTCDate() !== Number(naive[3])
-    || date.getUTCHours() !== Number(naive[4])
-    || date.getUTCMinutes() !== Number(naive[5])
-    || date.getUTCSeconds() !== Number(naive[6] ?? 0)
-  )) return value;
-  return date.toLocaleString('de-DE', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: naive ? 'UTC' : 'Europe/Berlin',
-  });
-}
+const formatDateTime = (value: string | null) =>
+  formatGermanDateTimeMedium(value, value ?? '–');
 
 export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampleId, onTargetOpened }: {
   tenantId: number;
@@ -493,7 +465,7 @@ if (generation !== generationRef.current) return null;
           </label>
           <label>
             Entnommen am (optional)
-            <input type="datetime-local" value={collectedAt}
+            <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" value={collectedAt}
               onChange={event => { setCollectedAt(event.target.value); renewCreateKey(); }} />
           </label>
             </div>

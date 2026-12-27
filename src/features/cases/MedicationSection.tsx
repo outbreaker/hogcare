@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 
 type Data = {
   name: string; dosage: string; unit: string; application: string; intervalMinutes: number;
@@ -29,10 +30,7 @@ export function medicationReasonRequired(kind: string, eventStatus: string) {
 }
 const emptyData = (): Data => ({ name: '', dosage: '', unit: '', application: '', intervalMinutes: 60,
   startsAt: '', endsAt: '', reason: '', weightGramsContext: null });
-const display = (value: string) => new Date(value).toLocaleString('de-DE', {
-  timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
-});
+const display = (value: string) => formatGermanDateTime(value, { timeZoneName: true });
 export function medicationFailure(status: number, body: { code?: string; warnings?: unknown },
   payload: Record<string, unknown>, previous: Warning[]): Pending | null {
   if (status === 409 && body.code === 'near_administration' && Array.isArray(body.warnings)
@@ -66,12 +64,7 @@ export function MedicationSubmitFeedback({ error, pending, saving, retry, edit }
   </>;
 }
 function localInput(date: Date) {
-  const parts = new Intl.DateTimeFormat('de-DE', {
-    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(date);
-  const p = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+  return berlinDateTimeInput(date);
 }
 export function medicationInstant(value: string, offset = '', shiftGap = false) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
@@ -339,11 +332,11 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       {writable && <form className="cases-medication-window" onSubmit={e => { e.preventDefault(); setAutomaticWindow(false);
         setWindowRange(windowInput); setRangeOffsets({ from: offsets.from, until: offsets.until }); }}>
         <p>Zeitraum bis zu 14 Tage; bei der Zeitumstellung kann eine Stunde hinzukommen.</p>
-        <label>Zeitraum von<input type="datetime-local" required value={windowInput.from}
+        <label>Zeitraum von<input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={windowInput.from}
           onChange={e => setWindowInput({ ...windowInput, from: e.target.value })} /></label>
         <OffsetChoice label="Zeitraum von" value={offsets.from}
           onChange={value => setOffsets({ ...offsets, from: value })} />
-        <label>Zeitraum bis<input type="datetime-local" required value={windowInput.until}
+        <label>Zeitraum bis<input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={windowInput.until}
           onChange={e => setWindowInput({ ...windowInput, until: e.target.value })} /></label>
         <OffsetChoice label="Zeitraum bis" value={offsets.until}
           onChange={value => setOffsets({ ...offsets, until: value })} />
@@ -402,10 +395,10 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
         <label>Einheit<input required maxLength={80} value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} /></label>
         <label>Art der Anwendung<input required maxLength={255} value={form.application} onChange={e => setForm({ ...form, application: e.target.value })} /></label>
         <label>Intervall in Minuten<input type="number" min="1" max="525600" required value={form.intervalMinutes} onChange={e => setForm({ ...form, intervalMinutes: Number(e.target.value) })} /></label>
-        <label>Beginn und Intervallanker<input type="datetime-local" required value={form.startsAt} onChange={e => setForm({ ...form, startsAt: e.target.value })} /></label>
+        <label>Beginn und Intervallanker<input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={form.startsAt} onChange={e => setForm({ ...form, startsAt: e.target.value })} /></label>
         <OffsetChoice label="Beginn" value={offsets.startsAt}
           onChange={value => setOffsets({ ...offsets, startsAt: value })} />
-        <label>Ende<input type="datetime-local" required value={form.endsAt} onChange={e => setForm({ ...form, endsAt: e.target.value })} /></label>
+        <label>Ende<input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={form.endsAt} onChange={e => setForm({ ...form, endsAt: e.target.value })} /></label>
         <OffsetChoice label="Ende" value={offsets.endsAt}
           onChange={value => setOffsets({ ...offsets, endsAt: value })} />
         <label>Kontextgewicht in Gramm (optional)<input type="number" min="1" max="100000" value={form.weightGramsContext ?? ''} onChange={e => setForm({ ...form, weightGramsContext: e.target.value ? Number(e.target.value) : null })} /></label>
@@ -416,7 +409,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       {(mode.kind === 'event' || mode.kind === 'correction') && <>
         <label>Status<select value={eventStatus} onChange={e => setEventStatus(e.target.value)}>
           {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <label>Zeitpunkt<input type="datetime-local" required value={at} onChange={e => setAt(e.target.value)} /></label>
+        <label>Zeitpunkt<input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={at} onChange={e => setAt(e.target.value)} /></label>
         <OffsetChoice label="Zeitpunkt" value={offsets.at}
           onChange={value => setOffsets({ ...offsets, at: value })} />
       </>}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 
 export type ClinicalListItem = {
   id: number; key: string; code: string; label: string;
@@ -26,45 +27,10 @@ export function newClinicalKey(): string {
 }
 
 export function nowLocalInput(): string {
-  const parts = new Intl.DateTimeFormat('de-DE', {
-    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date());
-  const p = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+  return berlinDateTimeInput();
 }
 
-function formatDateTime(value: string): string {
-  // Die API liefert naive Europe/Berlin-Wandzeiten ohne Offset. Diese
-  // Komponenten duerfen nicht als Browser-lokale Zeit geparst werden,
-  // sonst verschiebt ein Geraet ausserhalb Deutschlands die Anzeige.
-  // Date.UTC + UTC-Formatierung erhaelt die Wandzeit exakt (wie
-  // LabView). Werte mit Offset/Z werden als Zeitpunkt in Berlin
-  // dargestellt.
-  const naive = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
-  const date = naive
-    ? new Date(Date.UTC(
-      Number(naive[1]), Number(naive[2]) - 1, Number(naive[3]),
-      Number(naive[4]), Number(naive[5]), Number(naive[6] ?? 0),
-    ))
-    : new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  // Ungueltige Komponenten wie 2026-02-31 wuerde Date.UTC
-  // normalisieren; dann lieber den Rohwert zeigen.
-  if (naive && (
-    date.getUTCFullYear() !== Number(naive[1])
-    || date.getUTCMonth() !== Number(naive[2]) - 1
-    || date.getUTCDate() !== Number(naive[3])
-    || date.getUTCHours() !== Number(naive[4])
-    || date.getUTCMinutes() !== Number(naive[5])
-    || date.getUTCSeconds() !== Number(naive[6] ?? 0)
-  )) return value;
-  return date.toLocaleString('de-DE', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-    timeZone: naive ? 'UTC' : 'Europe/Berlin',
-  });
-}
+const formatDateTime = (value: string) => formatGermanDateTime(value, { fallback: value });
 
 async function readJson(response: Response): Promise<Record<string, unknown>> {
   return await response.json().catch(() => ({})) as Record<string, unknown>;
@@ -260,7 +226,7 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
           </select>
         </label>
         {entryKind !== 'void' && <label>Datum/Uhrzeit
-          <input type="datetime-local" required value={occurredAt}
+          <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={occurredAt}
             onChange={e => { setOccurredAt(e.target.value); edited(); }} />
         </label>}
         {entryKind !== 'void' && (entryType === 'diagnosis' || entryType === 'finding') &&

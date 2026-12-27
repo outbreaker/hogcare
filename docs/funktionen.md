@@ -7,6 +7,20 @@ beantwortete Fragenliste (92 Fragen); die Zuordnung steht in
 Änderungen an Funktionen werden zuerst hier und im zugehörigen Issue
 beschrieben, dann umgesetzt.
 
+## Datums-/Zeitformate
+
+- Alle sichtbaren Daten und Uhrzeiten werden zentral deutsch
+  formatiert (`de-DE`, Europe/Berlin): TT.MM.JJJJ, HH:MM (24 Stunden),
+  deutsche Monats- und Wochentagsnamen, keine US-Reihenfolge.
+  Naive API-Wandzeiten bleiben exakt, Zeitpunkte mit Offset werden in
+  Berlin dargestellt. Ausnahme Audit-Log: Dessen gespeicherte Zeit hat
+  keine Zeitzonen-Zusage der API; sie wird nur deutsch formatiert und
+  unverändert angezeigt, nicht als Europe/Berlin-Wandzeit behauptet
+  und nicht umgerechnet. Native Datums-/Zeitfelder tragen `lang="de-DE"`
+  und einen deutschen Format-Hinweis; ihre innere Reihenfolge rendert
+  der Browser trotzdem in seiner eigenen UI-Locale, das lässt sich
+  per HTML nicht erzwingen. Beispielverein: Demo e.V.
+
 ## Verein, Stationen, Teams
 
 - Ein Verein kann mehrere Stationen betreiben; Start mit einer

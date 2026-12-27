@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './feeding.css';
+import { formatGermanDateTime } from '../../date-time';
 
 export type FeedingPlanEntry = {
   id: number; entryKind: 'normal' | 'correction' | 'void';
@@ -30,8 +31,7 @@ export function formatAmount(value: string | null, unit: string | null) {
   return `${trimmed} ${units[unit ?? ''] ?? ''}`.trim();
 }
 export function formatPlanTime(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(value);
-  return match ? `${match[3]}.${match[2]}.${match[1]}, ${match[4]}:${match[5]}` : value;
+  return formatGermanDateTime(value, { fallback: value });
 }
 function planText(entry: FeedingPlanEntry) {
   if (entry.entryKind === 'void') return 'Als ungültig markiert';

@@ -1,3 +1,4 @@
+import { formatGermanDate } from '../../date-time';
 export type WeightPoint = { occurredAt: string; weightGrams: number };
 
 const WIDTH = 640;
@@ -5,8 +6,7 @@ const HEIGHT = 240;
 const PAD = { left: 56, right: 16, top: 16, bottom: 36 };
 
 export function formatWeightDate(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  return match ? `${match[3]}.${match[2]}.${match[1]}` : value;
+  return formatGermanDate(value, value);
 }
 
 /** Reine Kurven-Geometrie, testbar ohne DOM. Keine Schwellen/Farblogik. */
