@@ -325,7 +325,7 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
         {data.canManageAll
           ? ' Als Stationsleitung können Sie alle Plätze anpassen und Stationsplätze anlegen.'
           : ' Sie pflegen Ihre eigenen Plätze selbst.'}
-        {' '}Die Zuweisung von Fällen zu Plätzen folgt in einem späteren Schritt.</p>
+        {' '}Die Zuweisung von Fällen zu Personen und Plätzen erfolgt in der Fallakte.</p>
       {notice && <p className="ok" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {data.places.length === 0

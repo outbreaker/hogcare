@@ -345,7 +345,9 @@ function hogcare_case_list(
                    s.name AS station_name, s.code AS station_code,
                    a.id AS assignment_id, a.membership_id, a.place_id, a.phase,
                    COALESCE(m.offboard_label, u.display_name) AS member_name, p.name AS place_name,
-                   p.capacity AS place_capacity, p.occupied_count AS place_occupied
+                   p.capacity AS place_capacity, p.occupied_count AS place_occupied,
+                   d.decline_reason AS decline_reason, d.ended_at AS decline_ended_at,
+                   COALESCE(dm.offboard_label, du.display_name) AS decline_member_name
             FROM cases c
             JOIN stations s ON s.id = c.station_id AND s.tenant_id = c.tenant_id
             LEFT JOIN case_assignments a
@@ -353,6 +355,13 @@ function hogcare_case_list(
             LEFT JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = c.tenant_id
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id
+            LEFT JOIN case_assignments d
+              ON d.end_reason = \'ablehnung\'
+             AND d.id = (SELECT MAX(d2.id) FROM case_assignments d2
+                         WHERE d2.tenant_id = c.tenant_id AND d2.case_id = c.id
+                           AND d2.ended_at IS NOT NULL)
+            LEFT JOIN tenant_memberships dm ON dm.id = d.membership_id AND dm.tenant_id = c.tenant_id
+            LEFT JOIN users du ON du.id = dm.user_id
             WHERE ' . implode(' AND ', $where)
             // Eine Zeile mehr laden, damit nextCursor nur gesetzt wird,
             // wenn es wirklich eine weitere Seite gibt.
@@ -380,6 +389,17 @@ function hogcare_case_list(
             'memberName' => $row['member_name'] === null ? null : (string)$row['member_name'],
             'placeId' => $row['place_id'] === null ? null : (int)$row['place_id'],
             'placeName' => $row['place_name'] === null ? null : (string)$row['place_name'],
+            // Ablehnungs-Rueckmeldung nur fuer die Station
+            // (cases.assign) und nur solange unzugeordnet.
+            'lastDecline' => $row['assignment_id'] === null
+                && ($row['decline_ended_at'] ?? null) !== null
+                && hogcare_cases_roles_can($roles, 'cases.assign') ? [
+                    'memberName' => $row['decline_member_name'] === null
+                        ? null : (string)$row['decline_member_name'],
+                    'reason' => $row['decline_reason'] === null
+                        ? null : (string)$row['decline_reason'],
+                    'endedAt' => str_replace(' ', 'T', (string)$row['decline_ended_at']),
+                ] : null,
         ];
     }
     // Kennzahlen nur fuer view_all (Stationsleitung/-personal/Admin/
@@ -501,6 +521,26 @@ function hogcare_case_assignment_phase(array $targetRoles, ?array $place, mixed 
         }
         $derived = $place['owner_membership_id'] === null
             ? 'station' : (string)$place['location_kind'];
+        // Eigene Plaetze nur mit passender Innen-/Aussen-Rolle: Eine
+        // reine Innenpaepplerin darf nicht ueber einen eigenen
+        // Aussenplatz in die Aussen-Phase (und umgekehrt); die
+        // UI-Filterung allein ist keine Berechtigungsgrenze.
+        // Stationsplaetze (ohne Owner) bleiben Phase station.
+        if ($place['owner_membership_id'] !== null) {
+            $placeGroups = [];
+            if (in_array('innenpaeppler', $targetRoles, true)) {
+                $placeGroups[] = 'innen';
+            }
+            if (in_array('aussenpaeppler', $targetRoles, true)) {
+                $placeGroups[] = 'aussen';
+            }
+            if (!in_array($derived, $placeGroups, true)) {
+                throw new HogcareCaseAssignmentException(
+                    'Der Platz passt nicht zu den Rollen der Person (Innen-/Außenplatz).',
+                    422, 'phase_invalid'
+                );
+            }
+        }
     } else {
         $groups = [];
         if (in_array('stationsleitung', $targetRoles, true)
@@ -555,7 +595,16 @@ function hogcare_case_assignment_end(
  * ist Pflicht (null = bisher unzugeordnet): Zwei parallele Zuweisungen
  * ueberschreiben sich nicht still, die zweite bekommt 409 und laedt neu.
  * Identische Wiederholung (gleiche Person/Platz/Phase) ist ein Replay
- * ohne neue Historien-Zeile.
+ * ohne neue Historien-Zeile. Ausnahme Uebergabe-Info: Traegt die
+ * Anfrage handoverNote ausdruecklich (auch null = leeren) und passt
+ * expectedCurrentAssignmentId zur aktiven Zuweisung, wird die Notiz
+ * an derselben Zuweisung aktualisiert statt still verworfen; Platz-
+ * belegung und Historie bleiben unveraendert. expectedHandoverNote
+ * (Stand beim Laden des Formulars) schuetzt vor stillem Ueberschreiben
+ * einer inzwischen geaenderten Notiz (409). Ein Netzwerk-Retry des
+ * urspruenglichen Zuweisungs-Payloads (altes Expected) darf eine
+ * inzwischen geaenderte Notiz nicht zuruecksetzen: Abweichung = 409,
+ * identischer Payload bleibt Replay.
  */
 function hogcare_case_assign_tx(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
@@ -578,7 +627,13 @@ function hogcare_case_assign_tx(
             && !is_int($data['expectedCurrentAssignmentId']))) {
         throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'assign_invalid');
     }
+    // Fehlender Schluessel = Notiz nicht anfassen (Replay/Alt-Clients);
+    // ausdrueckliches null/leer = Notiz leeren.
+    $handoverNoteProvided = array_key_exists('handoverNote', $data);
     $handoverNote = hogcare_case_assignment_text($data['handoverNote'] ?? null, 2000, 'Übergabe-Info', false);
+    $expectedHandoverNoteProvided = array_key_exists('expectedHandoverNote', $data);
+    $expectedHandoverNote = hogcare_case_assignment_text(
+        $data['expectedHandoverNote'] ?? null, 2000, 'Übergabe-Info', false);
         $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
         $actorRoles = $actor['roles'] ?? [];
         if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.assign')) {
@@ -660,7 +715,31 @@ function hogcare_case_assign_tx(
         }
         $phase = hogcare_case_assignment_phase($targetRoles, $place, $data['phase'] ?? null);
         if ($possibleReplay && (string)$current['phase'] === $phase) {
-            return ['assignmentId' => $currentId, 'replayed' => true];
+            // Gleiche Zuweisung: kein neuer Historien-Eintrag, keine
+            // Platz-Reserve/-Freigabe (keine Ueberbuchung moeglich).
+            $currentNote = $current['handover_note'] === null
+                ? null : (string)$current['handover_note'];
+            if (!$handoverNoteProvided || $handoverNote === $currentNote) {
+                return ['assignmentId' => $currentId, 'replayed' => true, 'noteUpdated' => false];
+            }
+            if ($expectedMismatch
+                || ($expectedHandoverNoteProvided && $expectedHandoverNote !== $currentNote)) {
+                // Veralteter Retry/Formularstand: Notiz wurde inzwischen
+                // geaendert, nichts still zuruecksetzen/ueberschreiben.
+                throw new HogcareCaseAssignmentException(
+                    'Die Zuweisung wurde inzwischen geändert. Bitte neu laden.',
+                    409, 'assignment_changed'
+                );
+            }
+            $db->prepare(
+                'UPDATE case_assignments SET handover_note = ?
+                 WHERE id = ? AND tenant_id = ? AND ended_at IS NULL'
+            )->execute([$handoverNote, $currentId, $tenantId]);
+            hogcare_case_assignment_audit(
+                $db, $tenantId, $actorUserId, 'case.handover_note_updated', $caseId,
+                ['assignment_id' => $currentId]
+            );
+            return ['assignmentId' => $currentId, 'replayed' => false, 'noteUpdated' => true];
         }
         if ($expectedMismatch) {
             throw new HogcareCaseAssignmentException(
@@ -695,7 +774,7 @@ function hogcare_case_assign_tx(
             'place_id' => $placeId,
             'type' => $phase,
         ]);
-        return ['assignmentId' => $assignmentId, 'replayed' => false];
+        return ['assignmentId' => $assignmentId, 'replayed' => false, 'noteUpdated' => false];
 }
 
 /** Oeffentlicher Einstieg: eigene Transaktion um den Kern oben. */

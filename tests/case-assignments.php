@@ -89,11 +89,13 @@ $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year
          (3,2,2,'2026-12-24 12:00:00',2026,1,'2026-FREMD-0001',NULL,9)");
 $db->exec("INSERT INTO case_finder_details VALUES (1,1,'Demo Finder','Demo-Ort','demo@example.invalid',NULL)");
 $db->exec("INSERT INTO case_contact_details VALUES (1,1,'Demo Kontakt',NULL,NULL,'Demo-Ort',NULL,NULL,NULL,'Finder',NULL)");
-// 1 Stationsbox Kap 1, 2 Innen-Platz von 3, 3 Aussen-Platz von 4, 4 Platz von 3 andere Station, 5 inaktiv
+// 1 Stationsbox Kap 1, 2 Innen-Platz von 3, 3 Aussen-Platz von 4, 4 Platz von 3 andere Station, 5 inaktiv,
+// 6 Aussen-Platz von Innen-Person 3, 7 Innen-Platz von Aussen-Person 4 (Phasen-Kompatibilitaet)
 $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active) VALUES
   (1,1,1,NULL,'Box 1','innen',1,0,1),(2,1,1,3,'Innen zuhause','innen',2,0,1),
   (3,1,1,4,'Gehege','aussen',1,0,1),(4,1,3,3,'Falsche Station','innen',1,0,1),
-  (5,1,1,NULL,'Inaktiv','innen',1,0,0)");
+  (5,1,1,NULL,'Inaktiv','innen',1,0,0),(6,1,1,3,'Gehege innen','aussen',1,0,1),
+  (7,1,1,4,'Box aussen','innen',1,0,1)");
 
 // Sichtbarkeit vor Zuweisung: Station/Tierarzt/Admin ja, Paeppler/Labor nein, fremd nein.
 assertTrue(hogcare_case_detail($db,1,2,$roles(2),1)['finder']['name'] === 'Demo Finder', 'personal finder');
@@ -188,6 +190,51 @@ assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
     'handoverNote'=>'Demo Uebergabe'])['replayed'], 'assign network retry replay');
 assertTrue((int)$db->query('SELECT COUNT(*) FROM case_assignments WHERE case_id=1')->fetchColumn() === 1,
     'retry creates no history row');
+// Gleiche Zuweisung, geaenderte Uebergabe-Info (Copilot-Fund #135):
+// wird an derselben Zuweisung persistiert statt als Replay verworfen.
+$noteEdit = hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>'Demo Info neu','expectedHandoverNote'=>'Demo Uebergabe']);
+assertTrue($noteEdit['assignmentId'] === $a1 && $noteEdit['noteUpdated'] && !$noteEdit['replayed'],
+    'same-assignment note edit persisted');
+$detail = hogcare_case_detail($db,1,3,$roles(3),1);
+assertTrue($detail['assignment']['handoverNote'] === 'Demo Info neu'
+    && count($detail['history']) === 1, 'note edit visible, no new history row');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 1,
+    'note edit keeps place occupancy (no overbooking)');
+assertTrue(hogcare_case_detail($db,1,5,$roles(5),1) === null, 'labor still no case/finder access');
+// Retry des Note-Edits (Antwort verloren) ist Replay, kein Fehler.
+assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>'Demo Info neu','expectedHandoverNote'=>'Demo Uebergabe'])['replayed'],
+    'note edit retry replay');
+// Veralteter Netzwerk-Retry des Original-Payloads setzt die neue
+// Notiz nicht zurueck (409), ebenso ein veralteter Formularstand.
+expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>null,
+    'handoverNote'=>'Demo Uebergabe']),
+    409,'assignment_changed','stale assign retry does not revert note');
+expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>'Demo Konflikt','expectedHandoverNote'=>'Demo Uebergabe']),
+    409,'assignment_changed','stale form does not overwrite note');
+assertTrue(hogcare_case_detail($db,1,3,$roles(3),1)['assignment']['handoverNote'] === 'Demo Info neu',
+    'note unchanged after stale retries');
+// Leeren bei gleicher Zuweisung persistiert ebenfalls (null).
+$noteClear = hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>null,'expectedHandoverNote'=>'Demo Info neu']);
+assertTrue($noteClear['noteUpdated']
+    && hogcare_case_detail($db,1,3,$roles(3),1)['assignment']['handoverNote'] === null,
+    'same-assignment note clear persisted');
+assertTrue(hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>null,'expectedHandoverNote'=>'Demo Info neu'])['replayed'],
+    'note clear retry replay');
+// Ausgangsnotiz fuer den weiteren Verlauf wiederherstellen.
+hogcare_case_assign($db,1,2,$roles(2),2,[
+    'caseId'=>1,'membershipId'=>3,'placeId'=>2,'expectedCurrentAssignmentId'=>$a1,
+    'handoverNote'=>'Demo Uebergabe','expectedHandoverNote'=>null]);
 expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
     'caseId'=>1,'membershipId'=>4,'placeId'=>3,'expectedCurrentAssignmentId'=>null]),
     409,'assignment_changed','stale expected');
@@ -196,7 +243,7 @@ expectError(fn() => hogcare_case_assign($db,1,3,$roles(3),3,[
 // Ungueltige Ziele: Labor, Admin allein, fremd, inaktiv, fremder Platz, falsche Station, inaktiver Platz.
 foreach ([[5,null,'member_not_assignable'],[8,null,'member_not_assignable'],[9,null,'member_not_found'],
           [10,null,'member_not_found'],[4,2,'place_owner_mismatch'],[3,4,'place_station_mismatch'],
-          [2,5,'place_inactive']] as [$target,$place,$code]) {
+          [2,5,'place_inactive'],[3,6,'phase_invalid'],[4,7,'phase_invalid']] as [$target,$place,$code]) {
     expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
         'caseId'=>2,'membershipId'=>$target,'placeId'=>$place,'expectedCurrentAssignmentId'=>null]),
         $code === 'member_not_found' ? 404 : ($code === 'place_inactive' ? 409 : 422), $code, "invalid target $target/$place");
@@ -261,6 +308,21 @@ assertTrue(hogcare_case_assignment_phase(['tierarzt','innenpaeppler'],
     'tierarzt+innen with own place phase innen');
 assertTrue(hogcare_case_assignment_phase(['tierarzt'], null, null) === 'tierarzt',
     'tierarzt without place phase tierarzt');
+// Eigene Plaetze nur mit passender Innen-/Aussen-Rolle (Copilot-Fund
+// #135), auch fuer Mehrfachrollen und Station ohne Paeppler-Rolle;
+// Stationsplatz ohne Owner bleibt Phase station.
+expectError(fn() => hogcare_case_assignment_phase(['innenpaeppler'],
+    ['owner_membership_id'=>3,'location_kind'=>'aussen'], null),
+    422,'phase_invalid','innen-only with own outdoor place rejected');
+expectError(fn() => hogcare_case_assignment_phase(['stationspersonal'],
+    ['owner_membership_id'=>2,'location_kind'=>'innen'], null),
+    422,'phase_invalid','station-only with own indoor place rejected');
+assertTrue(hogcare_case_assignment_phase(['innenpaeppler','aussenpaeppler'],
+    ['owner_membership_id'=>3,'location_kind'=>'aussen'], null) === 'aussen',
+    'innen+aussen with own outdoor place phase aussen');
+assertTrue(hogcare_case_assignment_phase(['innenpaeppler'],
+    ['owner_membership_id'=>null,'location_kind'=>'aussen'], null) === 'station',
+    'station place phase station regardless of kind');
 
 // Ablehnung: Grund und expectedCurrentAssignmentId Pflicht, Fall
 // unzugeordnet, Platz frei, Historie mit Grund.
@@ -284,7 +346,17 @@ assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=3')->fetc
 $detail = hogcare_case_detail($db,1,1,$roles(1),1);
 assertTrue($detail['assignment'] === null && $detail['history'][1]['endReason'] === 'ablehnung'
     && $detail['history'][1]['declineReason'] === 'Demo Grund', 'decline history, case kept');
-assertTrue(hogcare_case_list($db,1,1,$roles(1),['assignment'=>'unassigned'])['cases'] !== [], 'unassigned filter');
+$declinedList = hogcare_case_list($db,1,1,$roles(1),['assignment'=>'unassigned'])['cases'];
+assertTrue($declinedList !== [], 'unassigned filter');
+// Ablehnungs-Rueckmeldung in der Liste nur fuer die Station.
+$declinedRow = array_values(array_filter($declinedList, static fn($row) => $row['id'] === 1))[0];
+assertTrue(($declinedRow['lastDecline']['reason'] ?? null) === 'Demo Grund'
+    && ($declinedRow['lastDecline']['memberName'] ?? null) !== null,
+    'station sees decline feedback in list');
+$tierarztRow = array_values(array_filter(
+    hogcare_case_list($db,1,7,$roles(7))['cases'],
+    static fn($row) => $row['id'] === 1))[0];
+assertTrue($tierarztRow['lastDecline'] === null, 'tierarzt does not see decline feedback');
 // Dieselbe Person erneut zugewiesen: Retry der alten Ablehnung ist
 // veraltet (409), kein Replay, neue Zuweisung bleibt aktiv.
 $result = hogcare_case_assign($db,1,2,$roles(2),2,[

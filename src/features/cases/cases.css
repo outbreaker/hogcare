@@ -84,3 +84,18 @@
 .cases-detail-head h2{margin:0}
 .cases-detail-head button{min-height:44px}
 @media(max-width:640px){.cases-detail-head button{width:100%}}
+
+/* Zuweisungs-UI (Issue #33). */
+.cases-assignment{border-top:1px solid var(--sage);padding-top:16px;display:grid;gap:12px;min-width:0}
+.cases-assignment h3,.cases-assignment h4,.cases-assignment p{margin:0}
+.cases-assignment-form{display:grid;gap:12px;border:1px solid var(--sage);border-radius:10px;padding:14px}
+.cases-assignment-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.cases-assignment-fields>*{min-width:0}
+.cases-assignment-fields .wide{grid-column:1/-1}
+.cases-assignment-fields select,.cases-assignment-fields textarea,.cases-assignment-form textarea{width:100%;min-width:0}
+.cases-assignment-actions{display:flex;flex-wrap:wrap;gap:8px}
+.cases-assignment-actions button{min-height:44px}
+.cases-assignment-history{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.cases-assignment-history li{border:1px solid var(--sage);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}
+.cases-decline-note{color:#8a3b12!important;font-weight:600}
+@media(max-width:640px){.cases-assignment-actions button{width:100%}}

@@ -4,6 +4,7 @@ import { buildCaseQrUrl } from './label-url.js';
 import { caseReturnLabel, type CaseReturnView } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
 import { MedicationSection } from './MedicationSection';
+import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
 import './cases.css';
 
 type CaseSummary = {
@@ -16,6 +17,7 @@ type CaseSummary = {
   phaseLabel: string | null;
   memberName: string | null;
   placeName: string | null;
+  lastDecline: { memberName: string | null; reason: string | null; endedAt: string } | null;
 };
 // Fallakte aus dem Detail-Endpunkt (serverseitig berechtigt). Finder-
 // Daten werden hier bewusst nicht dargestellt, auch wenn die API sie
@@ -31,9 +33,11 @@ type CaseDetail = {
   weightGrams: number | null;
   condition: string | null;
   notes: string | null;
+  stationId: number;
   stationName: string | null;
-  assignment: { membershipId: number; memberName: string | null; placeName: string | null;
-    phaseLabel: string } | null;
+  assignment: Assignment | null;
+  history: Assignment[];
+  canAssign: boolean;
   isAssignedToMe: boolean;
 };
 type Tenant = { id: number };
@@ -56,6 +60,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [detail, setDetail] = useState<CaseDetail | null>(null);
+  const [candidates, setCandidates] = useState<Candidates>(null);
   const [qrImage, setQrImage] = useState('');
   const [labelName, setLabelName] = useState('Igel');
   const [labelHints, setLabelHints] = useState('');
@@ -112,7 +117,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
 
   useEffect(() => {
     const current = ++generation.current;
-    setDetail(null);
+    // Reload desselben Falls (z. B. nach Zuweisung) ohne Leerzustand,
+    // damit Erfolgsmeldung und Scrollposition erhalten bleiben.
+    setDetail(previous => previous?.id === detailCaseId ? previous : null);
     setQrImage('');
     setDetailError('');
     if (detailCaseId === null) return;
@@ -120,10 +127,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
       .then(async response => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error('Fall nicht gefunden oder keine Berechtigung.');
-        return data.case as CaseDetail;
+        return data as { case: CaseDetail; candidates: Candidates };
       })
       .then(record => {
-        if (generation.current === current) setDetail(record);
+        if (generation.current === current) {
+          setDetail(record.case); setCandidates(record.candidates ?? null);
+        }
       })
       .catch(detailError => {
         if (generation.current === current) setDetailError(detailError instanceof Error
@@ -166,7 +175,14 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
             {visibleCases.map(item => <li key={item.id}>
               <div><strong>{item.caseNumber}</strong>
                 <span>{item.stationName} · {formatDate(item.intakeAt)}
-                  {item.placeName ? ` · ${item.placeName}` : ''}</span></div>
+                  {item.placeName ? ` · ${item.placeName}` : ''}</span>
+                <span>{item.memberName
+                  ? `${item.phaseLabel ?? 'Zugewiesen'}: ${item.memberName}`
+                  : 'Nicht zugewiesen'}
+                  {item.status === 'abgeschlossen' ? ' · Abgeschlossen' : ''}</span>
+                {item.lastDecline && <span className="cases-decline-note">
+                  Abgelehnt{item.lastDecline.memberName ? ` von ${item.lastDecline.memberName}` : ''}
+                  {item.lastDecline.reason ? `: ${item.lastDecline.reason}` : ''}</span>}</div>
               <button type="button" className="ghost"
                 aria-label={`Fall ${item.caseNumber} öffnen`}
                 onClick={() => { setError(''); onOpenCase(item.id); }}>
@@ -207,6 +223,13 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           {detail.condition && <div><dt>Zustand</dt><dd>{detail.condition}</dd></div>}
           {detail.notes && <div><dt>Notizen</dt><dd>{detail.notes}</dd></div>}
         </dl>
+        <AssignmentSection key={`assign-${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          caseId={detail.id} stationId={detail.stationId} status={detail.status}
+          assignment={detail.assignment} history={detail.history ?? []}
+          candidates={candidates} canAssign={detail.canAssign}
+          isAssignedToMe={detail.isAssignedToMe} csrfToken={csrfToken}
+          onCsrfToken={onCsrfToken}
+          onChanged={() => setDetailAttempt(attempt => attempt + 1)} />
         <ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           caseId={detail.id} status={detail.status}
