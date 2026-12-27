@@ -237,9 +237,9 @@ foreach (glob($apiDir . '/*.php') as $file) {
     }
     // Negierte Einzelvergleiche als Allowlist (teams.php:
     // $method !== 'GET' && $method !== 'POST' -> 405).
-    if (preg_match_all("/if \\(\\$method !== '(GET|POST|PUT|PATCH|DELETE)'/", $src, $m)) {
+    if (preg_match_all('/if \(\$method !== \'(GET|POST|PUT|PATCH|DELETE)\'/', $src, $m)) {
         $methods = array_merge($methods, $m[1]);
-        preg_match_all("/&& \\$method !== '(GET|POST|PUT|PATCH|DELETE)'/", $src, $m);
+        preg_match_all('/&& \$method !== \'(GET|POST|PUT|PATCH|DELETE)\'/', $src, $m);
         $methods = array_merge($methods, $m[1]);
     }
     // Direkter Dispatcher-Vergleich (invitations.php GET-Liste vor
