@@ -74,9 +74,17 @@ function hogcare_retention_actor(PDO $db, int $userId, int $tenantId): array {
     return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id, 'roles' => $roles];
 }
 
-/** Echte Loeschung ist mit diesem Slice aktiviert; false wuerde
- * Dry-Run-Button und Loeschaktion serverseitig blockieren. */
-function hogcare_retention_deletion_enabled(): bool { return true; }
+/** Echte Loeschung ist tenantbezogen explizit zu aktivieren
+ * (tenant_retention_settings.deletion_enabled, Migration 029).
+ * Fehlende Zeile/0 = aus: neue und echte Vereine sind standardmaessig
+ * nicht aktiviert, nur explizit aktivierte (Demo e.V.) duerfen
+ * loeschen. false blendet den Button aus und blockiert die Aktion. */
+function hogcare_retention_deletion_enabled(PDO $db, int $tenantId): bool {
+    $stmt = $db->prepare(
+        'SELECT deletion_enabled FROM tenant_retention_settings WHERE tenant_id = ?');
+    $stmt->execute([$tenantId]);
+    return (int)$stmt->fetchColumn() === 1;
+}
 
 function hogcare_retention_years(PDO $db, int $tenantId): int {
     // Kein stiller Default bei Schema-/Verbindungsfehlern: nur eine
@@ -208,7 +216,7 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
     return [
         'retentionYears' => $years,
         'dryRun' => true,
-        'deletionEnabled' => hogcare_retention_deletion_enabled(),
+        'deletionEnabled' => hogcare_retention_deletion_enabled($db, $tenantId),
         'groupCount' => count($groups),
         'caseCount' => count($cases),
         'eligibleGroupCount' => count($eligible),
@@ -244,15 +252,17 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
 function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today = null): array {
     $tenantId = (int)$actor['tenantId'];
     $today ??= date('Y-m-d');
-    if (!hogcare_retention_deletion_enabled()) {
-        throw new HogcareRetentionException('Löschung ist deaktiviert.', 409);
-    }
     $db->beginTransaction();
     try {
         $fresh = hogcare_write_actor($db, $tenantId, (int)$actor['membershipId'], (int)$actor['userId']);
         $can = false;
         foreach (($fresh['roles'] ?? []) as $role) { $can = $can || hogcare_role_can($role, 'privacy.retention'); }
         if ($fresh === null || !$can) { throw new HogcareRetentionException('Dafür fehlt die Berechtigung.', 403); }
+        // Aktivierung tenantbezogen und unter Vereins-Sperre frisch
+        // pruefen: nicht aktivierte Vereine loeschen nie (409).
+        if (!hogcare_retention_deletion_enabled($db, $tenantId)) {
+            throw new HogcareRetentionException('Löschung ist für diesen Verein nicht aktiviert.', 409);
+        }
         $years = hogcare_retention_years($db, $tenantId);
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
             // Sperrreihenfolge wie alle Schreibpfade: Verein (oben),

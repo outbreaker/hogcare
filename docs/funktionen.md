@@ -349,7 +349,9 @@ beschrieben, dann umgesetzt.
   aktenübergreifend; erst nach ausdrücklicher Bestätigung löscht der Server
   unter Sperre und erneuter Prüfung Kontaktzeilen endgültig und anonymisiert
   Finder-Name, Fundort, Kontakt und Überbringer (anonymisierte Hülle bleibt,
-  Migration 029). Offene Akten, laufende Fristen und mehrdeutige Gruppen
+  Migration 029). Die Löschung ist je Verein explizit zu aktivieren
+  (`deletion_enabled`, Standard aus; nur Demo e.V. aktiviert), sonst
+  kein Button und Server 409. Offene Akten, laufende Fristen und mehrdeutige Gruppen
   blockieren; Fallakten, Verlauf und Audit-Historie bleiben bestehen, das
   Audit enthält nur Zählwerte.
 - Finder können optional E-Mail abgeben und später Status-Infos erhalten.

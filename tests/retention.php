@@ -14,7 +14,7 @@ $db->exec("CREATE TABLE tenants (id INTEGER PRIMARY KEY)");
 $db->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)");
 $db->exec("CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)");
 $db->exec("CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)");
-$db->exec("CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER)");
+$db->exec("CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER, deletion_enabled INTEGER NOT NULL DEFAULT 0)");
 $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT, closed_at TEXT, contact_payload_state INTEGER NOT NULL DEFAULT 0)");
 $db->exec("CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, finder_contact TEXT, find_location TEXT, delivered_by TEXT, anonymized_at TEXT)");
 $db->exec("CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)");
@@ -23,6 +23,8 @@ $db->exec("INSERT INTO tenants VALUES (1),(2)");
 $db->exec("INSERT INTO users VALUES (1,1),(2,1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL),(2,1,2,1,NULL,NULL)");
 $db->exec("INSERT INTO membership_roles VALUES (1,'stationsleitung'),(2,'labor')");
+// Nur Tenant 1 ist explizit aktiviert (wie Demo e.V.); Tenant 2 nicht.
+$db->exec("INSERT INTO tenant_retention_settings (tenant_id, deletion_enabled) VALUES (1, 1)");
 // Gruppe A: zwei alte Akten gleiche E-Mail -> loeschfaehig. Gleicher Name allein unioniert nicht.
 $db->exec("INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES (1,1,'DEMO-1','abgeschlossen','2020-05-01'),(2,1,'DEMO-2','abgeschlossen','2021-03-01'),
   (3,1,'DEMO-3','abgeschlossen','2020-01-01'),(4,1,'DEMO-4','aktiv',NULL),(5,2,'DEMO-5','abgeschlossen','2020-01-01')");
@@ -58,7 +60,7 @@ assertTrue($dry['ambiguousNameGroupCount'] === 6, 'mehrdeutige gruppen');
 assertTrue($dry['blockedOpenGroupCount'] === 2, 'offene akte blockiert');
 assertTrue($dry['blockedRetentionGroupCount'] === 1, 'frist blockiert');
 assertTrue(!str_contains(json_encode($dry), 'example.org'), 'dry-run ohne PII');
-assertTrue($dry['deletionEnabled'] === true, 'loeschung aktiviert');
+assertTrue($dry['deletionEnabled'] === true, 'aktivierter verein: loeschung an');
 
 // Echte Loeschung/Anonymisierung nur der loeschfaehigen Gruppen.
 $deleted = hogcare_retention_delete_eligible($db, $actor, '2026-01-01');
@@ -99,6 +101,24 @@ catch (HogcareRetentionException $e) { assertTrue($e->status === 403, 'labor 403
 try { hogcare_retention_actor($db, 1, 2); assertTrue(false, 'cross tenant'); }
 catch (HogcareRetentionException $e) { assertTrue($e->status === 404, 'cross tenant 404'); }
 
+// Nicht aktivierter Verein: Dry-Run meldet aus, Server blockiert 409,
+// loeschfaehige Kontaktzeile des fremden Vereins bleibt bestehen.
+$db->exec("INSERT INTO users VALUES (3,1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (3,2,3,1,NULL,NULL)");
+$db->exec("INSERT INTO membership_roles VALUES (3,'stationsleitung')");
+$actorOff = hogcare_retention_actor($db, 3, 2);
+$dryOff = hogcare_retention_dry_run($db, $actorOff, '2026-01-01');
+assertTrue($dryOff['deletionEnabled'] === false, 'nicht aktiviert: deletionEnabled false');
+assertTrue($dryOff['eligibleGroupCount'] === 1, 'nicht aktiviert: gruppe waere loeschfaehig');
+try { hogcare_retention_delete_eligible($db, $actorOff, '2026-01-01'); assertTrue(false, 'nicht aktiviert blockiert'); }
+catch (HogcareRetentionException $e) { assertTrue($e->status === 409, 'nicht aktiviert 409'); }
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_contact_details WHERE tenant_id = 2')->fetchColumn() === 1,
+    'nicht aktiviert: nichts geloescht');
+// Frist-Update darf die Aktivierung nicht zuruecksetzen.
+hogcare_retention_update($db, $actor, 2);
+assertTrue(hogcare_retention_deletion_enabled($db, 1), 'aktivierung bleibt nach frist-update');
+assertTrue(!hogcare_retention_deletion_enabled($db, 2), 'fremder verein bleibt aus');
+
 $m = file_get_contents(__DIR__ . '/../database/migrations/023_retention.sql');
 assertTrue(str_contains($m, 'tenant_retention_settings') && str_contains($m, 'DEFAULT 2'), 'migration 023');
 assertTrue(str_contains($m, 'fk_retention_membership_tenant'), 'tenant FK');
@@ -114,7 +134,7 @@ foreach ([
  "CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)",
  "CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)",
  "CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)",
- "CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER)",
+ "CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER, deletion_enabled INTEGER NOT NULL DEFAULT 0)",
  "CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT, closed_at TEXT, contact_payload_state INTEGER NOT NULL DEFAULT 1)",
  "CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, finder_contact TEXT, find_location TEXT, delivered_by TEXT, anonymized_at TEXT)",
  "CREATE TABLE case_contact_details (tenant_id INTEGER, case_id INTEGER, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT, relationship TEXT, note TEXT)",
@@ -122,6 +142,7 @@ foreach ([
  "INSERT INTO tenants VALUES (1)", "INSERT INTO users VALUES (1,1)",
  "INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)",
  "INSERT INTO membership_roles VALUES (1,'stationsleitung')",
+ "INSERT INTO tenant_retention_settings (tenant_id, deletion_enabled) VALUES (1, 1)",
  "INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES (1,1,'DEMO-1','abgeschlossen','2020-01-01'),(2,1,'DEMO-2','abgeschlossen','2020-01-01')",
  "INSERT INTO case_contact_details (tenant_id,case_id,name,email) VALUES (1,1,'Demo A','demo@example.org'),(1,2,'Demo A','demo@example.org')",
  "CREATE TRIGGER fail_second BEFORE DELETE ON case_contact_details WHEN OLD.case_id=2
@@ -140,6 +161,8 @@ assertTrue(str_contains($m29, 'anonymized_at') && str_contains($m29, 'informatio
     'migration 029 idempotent');
 $m029 = file_get_contents(__DIR__ . '/../database/migrations/029_retention_anonymized.sql');
 assertTrue(str_contains($m029, 'anonymized_at') && str_contains($m029, 'case_finder_details'), 'migration 029');
+assertTrue(str_contains($m029, 'deletion_enabled') && str_contains($m029, 'DEFAULT 0')
+    && str_contains($m029, "slug = 'demo-ev'"), 'migration 029 aktivierung nur demo, standard aus');
 assertTrue(str_contains($retentionEndpoint, 'delete_eligible'), 'endpoint loesch-aktion');
 
 // Keine Teiländerung: fehlt die Audit-Tabelle, rollt die Transaktion
@@ -150,7 +173,7 @@ foreach ([
     "CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)",
     "CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)",
     "CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)",
-    "CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER)",
+    "CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER, deletion_enabled INTEGER NOT NULL DEFAULT 0)",
     "CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT, closed_at TEXT, contact_payload_state INTEGER NOT NULL DEFAULT 0)",
     "CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, finder_contact TEXT, find_location TEXT, delivered_by TEXT, anonymized_at TEXT)",
     "CREATE TABLE case_contact_details (tenant_id INTEGER, case_id INTEGER, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT, relationship TEXT, note TEXT)",
@@ -158,6 +181,8 @@ foreach ([
     "INSERT INTO users VALUES (1,1)",
     "INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)",
     "INSERT INTO membership_roles VALUES (1,'stationsleitung')",
+    "INSERT INTO tenant_retention_settings (tenant_id, deletion_enabled) VALUES (1, 1)",
+ "INSERT INTO tenant_retention_settings (tenant_id, deletion_enabled) VALUES (1, 1)",
     "INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES (1,1,'DEMO-1','abgeschlossen','2020-01-01')",
     "INSERT INTO case_contact_details (tenant_id,case_id,name,email) VALUES (1,1,'Demo','demo@example.org')",
 ] as $sql) { $db2->exec($sql); }
