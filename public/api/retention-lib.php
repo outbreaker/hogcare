@@ -288,6 +288,9 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
         }
         $cases = hogcare_retention_load_cases($db, $tenantId);
         $groups = hogcare_retention_groups($cases, $years, $today);
+        // anonymized_at ist DATETIME = Berliner Wandzeit; CURRENT_TIMESTAMP
+        // waere in der UTC-MySQL-Session 1-2 Stunden zu frueh.
+        $anonymizedAt = hogcare_berlin_wall_time();
         $finderGroups = 0; $contactGroups = 0;
         $finderCases = []; $contactCases = [];
         foreach ($groups as $group) {
@@ -300,9 +303,9 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
                         "UPDATE case_finder_details
                          SET finder_name = 'Anonymisiert', find_location = 'Anonymisiert',
                              finder_contact = NULL, delivered_by = NULL,
-                             anonymized_at = CURRENT_TIMESTAMP
+                             anonymized_at = ?
                          WHERE tenant_id = ? AND case_id = ? AND anonymized_at IS NULL");
-                    $stmt->execute([$tenantId, $caseId]);
+                    $stmt->execute([$anonymizedAt, $tenantId, $caseId]);
                     if ($stmt->rowCount() !== 1) {
                         throw new HogcareRetentionException('Aufbewahrung konnte nicht verarbeitet werden.', 500);
                     }

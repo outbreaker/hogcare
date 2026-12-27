@@ -22,19 +22,29 @@ tzAssert(!str_contains($bootstrap, "SET time_zone = 'Europe/Berlin'"), 'keine be
 tzAssert(hogcare_mark_utc_instants(['createdAt'=>'2026-07-01 12:30:00','intakeAt'=>'2026-07-01 14:30:00','rejectedAt'=>'2026-07-01 14:30:00','rejected_at'=>'2026-07-01 14:30:00','releaseRequestedAt'=>'2026-07-01 14:30:00','release_requested_at'=>'2026-07-01 14:30:00'])===['createdAt'=>'2026-07-01T12:30:00Z','intakeAt'=>'2026-07-01 14:30:00','rejectedAt'=>'2026-07-01 14:30:00','rejected_at'=>'2026-07-01 14:30:00','releaseRequestedAt'=>'2026-07-01 14:30:00','release_requested_at'=>'2026-07-01 14:30:00'],'Instant Z, Wandzeit unveraendert, Labor rejectedAt und releaseRequestedAt Berlin-Wandzeit ohne Z');
 
 $sqlite = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-// Dieselbe naive Wandzeit: SQLite = UTC, MySQL-Session = Berlin
-// (Winter +01, Sommer +02). Auth-Ablauf darf nicht um das Offset
-// zu frueh/spaet greifen.
+// Naive TIMESTAMP-Zeit ist UTC (SQLite und MySQL-Session +00:00).
+// Auth-Ablauf darf nicht um Berlin-Offset zu frueh/spaet greifen.
 $winterUtc = hogcare_db_timestamp_epoch($sqlite, '2026-12-27 10:18:05');
 tzAssert($winterUtc === strtotime('2026-12-27T10:18:05Z'), 'SQLite naive Zeit ist UTC');
 tzAssert(hogcare_db_timestamp_epoch($sqlite, '2026-02-31 10:18:05') === null, 'ungueltige DB-Zeit null');
 tzAssert(hogcare_db_timestamp_epoch($sqlite, 'kaputt') === null, 'kaputte DB-Zeit null');
 tzAssert(hogcare_utc_timestamp_epoch('2026-07-01 22:30:00') === strtotime('2026-07-01T22:30:00Z'), 'naive TIMESTAMP-Zeit ist UTC, nicht Berlin');
 tzAssert(hogcare_utc_timestamp_epoch('2026-07-01T22:30:00Z') === strtotime('2026-07-01T22:30:00Z'), 'explizites Z bleibt UTC');
+// Berlin-Wandzeit-Helper: Sommer +02, Winter +01, Mitternacht Berlin
+// ist in UTC noch Vortag (Schicht-DATE/TIME darf nicht UTC nutzen).
+tzAssert(hogcare_berlin_wall_time(strtotime('2026-07-01T22:30:00Z')) === '2026-07-02 00:30:00', 'Berlin Sommer nach Mitternacht');
+tzAssert(hogcare_berlin_wall_time(strtotime('2026-12-27T23:30:00Z')) === '2026-12-28 00:30:00', 'Berlin Winter nach Mitternacht');
+$members = (string)file_get_contents(__DIR__ . '/../public/api/members-lib.php');
+$retention = (string)file_get_contents(__DIR__ . '/../public/api/retention-lib.php');
+tzAssert(!str_contains($members, 'shift_date > CURRENT_DATE') && !str_contains($members, 'starts_at > CURRENT_TIME'), 'Schichtfilter explizite Berlin-Werte statt UTC CURRENT_DATE/TIME');
+foreach (['reactivated_at','deactivated_at','offboarded_at','pseudonymized_at'] as $field) {
+    tzAssert(!str_contains($members, $field . ' = CURRENT_TIMESTAMP'), $field . ' DATETIME nicht CURRENT_TIMESTAMP (UTC-Session)');
+}
+tzAssert(!str_contains($retention, 'anonymized_at = CURRENT_TIMESTAMP'), 'anonymized_at DATETIME nicht CURRENT_TIMESTAMP (UTC-Session)');
+tzAssert(str_contains($members, 'hogcare_berlin_wall_time()') && str_contains($retention, 'hogcare_berlin_wall_time()'), 'DATETIME-Schreiber nutzen Berlin-Helper');
 
 // Echte MySQL-Pruefung nur im CI-Service: TIMESTAMP-Instant in UTC
-// schreiben, ueber hogcare_db() als Berliner Wandzeit lesen
-// (Sommer MESZ +02 und Winter MEZ +01, DST je Zeitpunkt).
+// schreiben, ueber hogcare_db() als UTC lesen (Session +00:00).
 if (getenv('GITHUB_ACTIONS') === 'true') {
     $root = new PDO('mysql:host=127.0.0.1;charset=utf8mb4', 'root', 'root', [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,

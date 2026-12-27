@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
-// App-Zeitzone ist Europe/Berlin: Naive API-/DB-Wandzeiten (DATETIME
-// und, per Session-Zeitzone unten, TIMESTAMP) sind Berliner Ortszeit,
-// unabhaengig von PHP-/DB-Server-Defaults des Hostings.
+// App-Zeitzone ist Europe/Berlin: DATETIME/DATE/TIME sind Berliner
+// Wandzeit, TIMESTAMP ist per UTC-Session unten ein UTC-Instant.
+// Beides unabhaengig von PHP-/DB-Server-Defaults des Hostings.
 date_default_timezone_set('Europe/Berlin');
 // Gemeinsamer Einstieg für API-Endpunkte. Konfiguration per Umgebung oder
 // hogcare-config.php im App-Verzeichnis; eine Datei im Parent bleibt kompatibel.
@@ -88,6 +88,21 @@ function hogcare_db(): PDO {
  */
 function hogcare_mysql_utc_session(PDO $connection): void {
     $connection->exec("SET time_zone = '+00:00'");
+}
+/**
+ * Aktueller Zeitpunkt in Europe/Berlin. Wegen der UTC-MySQL-Session
+ * duerfen Wandzeit-Spalten (DATETIME/DATE/TIME) nie CURRENT_TIMESTAMP/
+ * CURRENT_DATE/CURRENT_TIME nutzen; sie bekommen explizite Berlin-Werte.
+ * TIMESTAMP-Spalten bleiben dagegen UTC und duerfen CURRENT_TIMESTAMP
+ * weiter verwenden.
+ */
+function hogcare_berlin_now(?int $epoch = null): DateTimeImmutable {
+    $berlin = new DateTimeZone('Europe/Berlin');
+    if ($epoch === null) { return new DateTimeImmutable('now', $berlin); }
+    return (new DateTimeImmutable('@' . $epoch))->setTimezone($berlin);
+}
+function hogcare_berlin_wall_time(?int $epoch = null): string {
+    return hogcare_berlin_now($epoch)->format('Y-m-d H:i:s');
 }
 function hogcare_mark_utc_instants(mixed $value, ?string $key = null): mixed {
     static $instantKeys = ['createdAt','updatedAt','assignedAt','recordedAt','expiresAt','revokedAt','acceptedAt','decidedAt','endedAt','lastLoginAt','lastSeenAt','created_at','updated_at','assigned_at','recorded_at','expires_at','revoked_at','accepted_at','decided_at','ended_at'];

@@ -76,6 +76,8 @@ $finder10 = $db->query('SELECT * FROM case_finder_details WHERE case_id = 10')->
 assertTrue($finder10['finder_name'] === 'Anonymisiert' && $finder10['find_location'] === 'Anonymisiert'
   && $finder10['finder_contact'] === null && $finder10['delivered_by'] === null
   && $finder10['anonymized_at'] !== null, 'finder anonymisiert mit marker');
+assertTrue(abs((new DateTimeImmutable($finder10['anonymized_at'], new DateTimeZone('Europe/Berlin')))->getTimestamp() - time()) < 120,
+  'anonymized_at Berlin-Wandzeit, nicht UTC-Sessionzeit');
 assertTrue($db->query('SELECT finder_name FROM case_finder_details WHERE case_id = 12')->fetchColumn() === 'Blockiert Finder', 'offene akte blockiert finder');
 assertTrue($db->query('SELECT finder_name FROM case_finder_details WHERE case_id = 14')->fetchColumn() === 'Frist Finder', 'frist blockiert finder');
 assertTrue($db->query('SELECT finder_name FROM case_finder_details WHERE case_id = 6')->fetchColumn() === 'Alice', 'mehrdeutiger finder bleibt');
