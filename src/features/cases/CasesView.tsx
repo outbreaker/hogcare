@@ -42,13 +42,14 @@ function formatDate(value: string) {
 }
 
 export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
-  detailCaseId, returnTo, onOpenCase, onCloseCase, renderHistory }: {
+  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onCloseCase, renderHistory }: {
   tenant: Tenant; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void;
   // Fallakte ist eine eigene Ansicht (Issue #130): detailCaseId gesetzt
   // = nur Akte, sonst nur Liste. Die Komponente bleibt dabei gemountet,
   // damit Suche/Listenstand für die Rückkehr erhalten bleiben.
   detailCaseId: number | null; returnTo: CaseReturnView;
+  canCreate: boolean; onCreateCase: () => void; returnReloadCounter: number;
   onOpenCase: (caseId: number) => void; onCloseCase: () => void;
   renderHistory: (caseId: number, closed: boolean) => ReactNode;
 }) {
@@ -73,6 +74,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   }, [detailCaseId]);
 
   const [listReload, setListReload] = useState(0);
+  const initialReturnReloadRef = useRef(returnReloadCounter);
   const previousDetailRef = useRef<number | null>(null);
   useEffect(() => {
     // Rückkehr aus der Fallakte: Liste still aktualisieren (Änderungen
@@ -86,7 +88,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
 
   useEffect(() => {
     let cancelled = false;
-    const silent = listReload > 0;
+    const silent = listReload > 0 || returnReloadCounter !== initialReturnReloadRef.current;
     // Fehler immer zurücksetzen: Ein stiller Reload nach einer
     // fehlgeschlagenen Initialanfrage darf deren Meldung nicht
     // stehen lassen, wenn er erfolgreich war.
@@ -108,7 +110,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
       // und würde loading sonst nie zurücksetzen.
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [tenant.id, listReload]);
+  }, [tenant.id, listReload, returnReloadCounter]);
 
   useEffect(() => {
     const current = ++generation.current;
@@ -159,7 +161,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   }, [tenant.id, detailCaseId]);
 
   if (detailCaseId === null) return <section className="card cases-view">
-    <h2>Fallübersicht</h2>
+    <div className="cases-list-head"><h2>Fallübersicht</h2>
+      {canCreate && <button type="button" onClick={onCreateCase}>Neuen Fall aufnehmen</button>}
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
     <label>Fälle suchen
       <input type="search" value={search} onChange={event => setSearch(event.target.value)}
