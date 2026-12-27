@@ -258,6 +258,8 @@ export function StatisticsView({ tenantId, stations }: {
     if (invalid) {
       // Kein Ladeversuch und kein Retry: erst Zeitraum korrigieren.
       // Bereits gezeigte Daten gehören zur zuletzt geladenen Auswahl.
+      // Ein alter Ladefehler darf nicht mit Retry daneben stehen bleiben.
+      setError('');
       setValidationError(invalid);
       return;
     }

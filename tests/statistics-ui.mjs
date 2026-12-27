@@ -126,6 +126,10 @@ try {
   // Retry, alte Daten als zuletzt geladene Auswahl gekennzeichnet.
   // „Erneut versuchen“ gibt es nur einmal, im Ladefehler-Banner.
   assert.match(view, /validationError && <section[\s\S]*?Zeitraum prüfen/);
+  // Bei Validierungsfehler wird ein bestehender Ladefehler gelöscht,
+  // damit nicht beide Banner (inkl. Retry) gleichzeitig erscheinen.
+  assert.match(view,
+    /if \(invalid\) \{[\s\S]*?setError\(''\);[\s\S]*?setValidationError\(invalid\);[\s\S]*?return;/);
   assert.match(view, /Zuletzt geladene Auswahl/);
   assert.equal(view.match(/Erneut versuchen/g).length, 1);
   assert.match(view, /\{error && <section[\s\S]*?Erneut versuchen/);
