@@ -44,7 +44,7 @@ assert.match(styles,/padding:18px 16px calc\(164px \+ env\(safe-area-inset-botto
 assert.match(styles,/outline:3px solid color-mix\(in srgb,var\(--lime\) 68%,black\)/);
 assert.doesNotMatch(styles,/#48694b|#6a910f|#e4f2c8|#edf4e5/);
 assert.match(styles,/\.bottom-nav button:focus-visible\{outline:3px solid #fff;outline-offset:2px\}/);
-assert.match(app,/can\(tenant, 'cases\.create'\) && nav\.some\(item => item\.view === 'faelle'\)/);
+assert.match(app,/can\(tenant, 'cases\.create'\) &&\s*<button type="button" onClick=\{\(\) => openIntake\(tenant\.id, 'uebersicht'\)\}>Neuen Fall aufnehmen<\/button>/);
 assert.match(app,/<fieldset className="intake-group"><legend>Aufnahme und Fund<\/legend>/);
 assert.match(app,/<fieldset className="intake-group"><legend>Angaben zum Igel<\/legend>/);
 // Legend spannt beide Grid-Spalten, sonst verschiebt sie die ersten Felder.
