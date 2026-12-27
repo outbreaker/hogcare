@@ -24,6 +24,7 @@ import {
   parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
+import { SESSION_EXPIRED_EVENT } from './session.js';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -1162,6 +1163,12 @@ export default function App() {
   viewRef.current = view;
   const userRef = useRef<User | null>(null);
   userRef.current = user;
+  const identityEmailRef = useRef('');
+  identityEmailRef.current = identityEmail;
+  // Zeitpunkt, ab dem die aktuelle Sitzung gilt. Session-401 von
+  // Requests, die vor einer (erneuten) Anmeldung starteten, sind
+  // veraltet und duerfen die neue Sitzung nicht beenden.
+  const sessionEstablishedAtRef = useRef(0);
   const [sampleLabelTarget, setSampleLabelTarget] = useState(sampleLinkFromUrl);
   const [sampleLabelLinkDenied, setSampleLabelLinkDenied] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -1235,7 +1242,7 @@ export default function App() {
         (AuthResponse & TenantlessResponse) | null;
       if (r.status === 401) {
         if (data?.code === 'tenantless_session' && data.email) {
-          setIdentityEmail(data.email);
+          sessionEstablishedAtRef.current = Date.now(); setIdentityEmail(data.email);
           if (data.csrfToken) setCsrfToken(data.csrfToken);
         }
         return null;
@@ -1243,7 +1250,7 @@ export default function App() {
       if (!r.ok || !data) throw new Error('Sitzung konnte nicht geprüft werden.');
       return data;
     }).then(data => {
-      if (data) { setUser(data.user); setCsrfToken(data.csrfToken); setTenantId(data.user.tenants[0]?.id ?? null); }
+      if (data) { sessionEstablishedAtRef.current = Date.now(); setUser(data.user); setCsrfToken(data.csrfToken); setTenantId(data.user.tenants[0]?.id ?? null); }
     }).catch(() => setAuthError('Die Anmeldung ist gerade nicht erreichbar.'))
       .finally(() => setAuthLoading(false));
   }, []);
@@ -1358,6 +1365,38 @@ export default function App() {
     intakePushedRef.current = false;
     caseScrollRef.current = null;
   }, []);
+  useEffect(() => {
+    // Zentrale Session-401-Behandlung (Issue #14): Der Fetch-Interceptor
+    // in session.js meldet abgelaufene/ungueltige Sitzungen. Statt
+    // lokaler Fehler in der angemeldeten Shell geht es sauber zur
+    // Anmeldung zurueck. Ohne aktive Sitzung (erster Besuch) und bei
+    // veralteten Requests vor der aktuellen Anmeldung passiert nichts.
+    const onSessionExpired = (event: Event) => {
+      if (!userRef.current && !identityEmailRef.current) return;
+      const startedAt = (event as CustomEvent<{ startedAt?: number }>).detail?.startedAt;
+      // Gleichstand zaehlt als veraltet: Date.now() hat nur
+      // Millisekundenaufloesung, ein Request von vor der erneuten
+      // Anmeldung kann denselben Zeitstempel tragen.
+      if (typeof startedAt === 'number' && startedAt <= sessionEstablishedAtRef.current) return;
+      sessionEstablishedAtRef.current = 0;
+      leaveCaseViaNavigation();
+      setUserMenuOpen(false);
+      setUser(null);
+      setIdentityEmail('');
+      setCsrfToken('');
+      setTenantId(null);
+      setPassword('');
+      setLabelTarget(null);
+      setLabelLinkDenied(false);
+      setSampleLabelTarget(null);
+      setSampleLabelLinkDenied(false);
+      setView('uebersicht');
+      setResetNotice('');
+      setAuthError('Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.');
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  }, [leaveCaseViaNavigation]);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
       // Dispatch nach State-Inhalt: Case- und Intake-Einträge können
@@ -1557,7 +1596,7 @@ export default function App() {
         }
         throw new Error(data.error || 'Beitritt fehlgeschlagen.');
       }
-      setUser(data.user);
+      sessionEstablishedAtRef.current = Date.now(); setUser(data.user);
       setIdentityEmail('');
       setCsrfToken(data.csrfToken);
       setTenantId(data.tenantId ?? data.user.tenants[0]?.id ?? null);
@@ -1604,7 +1643,7 @@ export default function App() {
       if (!data.user) {
         // Konto ohne aktiven Verein: Identitaet merken; auf der
         // Einladungsseite kann die Einladung jetzt angenommen werden.
-        setIdentityEmail(data.email ?? email);
+        sessionEstablishedAtRef.current = Date.now(); setIdentityEmail(data.email ?? email);
         setCsrfToken(data.csrfToken ?? '');
         setInviteNeedsLogin(false);
         setPassword('');
@@ -1612,7 +1651,7 @@ export default function App() {
         return;
       }
       setIdentityEmail('');
-      setUser(data.user);
+      sessionEstablishedAtRef.current = Date.now(); setUser(data.user);
       setCsrfToken(data.csrfToken);
       setTenantId(data.user.tenants[0]?.id ?? null);
       setPassword('');
@@ -1641,6 +1680,8 @@ export default function App() {
       // bereinigen, damit Browser-Vorwärts nach erneutem Anmelden
       // (anderer Nutzer/Verein) die alte Akte nicht wieder öffnet.
       leaveCaseViaNavigation();
+      sessionEstablishedAtRef.current = 0;
+      setAuthError('');
       setUser(null);
       setIdentityEmail('');
       setCsrfToken('');
