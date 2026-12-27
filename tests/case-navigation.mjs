@@ -1,7 +1,8 @@
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import {
-  caseHistoryState, caseReturnLabel, parseCaseHistoryState, resolveCasePopState,
+  caseHistoryState, caseReturnLabel, intakeHistoryState, intakeReturnLabel,
+  parseCaseHistoryState, parseIntakeHistoryState, resolveCasePopState, resolveIntakePopState,
   scrollRestoreStep, scrollToSaveOnPopOpen, SCROLL_RESTORE_TIMEOUT_MS,
 } from '../src/features/cases/case-navigation.js';
 
@@ -81,9 +82,38 @@ assert.match(app, /addEventListener\('popstate'/);
 assert.match(cases, /if \(detailCaseId === null\) return/);
 assert.match(cases, /caseReturnLabel\(returnTo\)/);
 assert.doesNotMatch(cases, /linkedCaseId/);
-// Aufnahmeformular bleibt gemountet (Entwurf erhalten) und wird in
-// der Fallakte nur ausgeblendet.
-assert.match(app, /<div hidden=\{activeView !== 'faelle'\}>\s*<IntakeForm/);
+// Fallaufnahme ist eine eigene Formularseite (#144): Formular bleibt
+// gemountet (Entwurf erhalten), ist aber nur dort sichtbar; Liste und
+// Akte bleiben darunter gemountet und werden nur ausgeblendet.
+assert.match(app, /'fallaufnahme'/);
+assert.match(app, /<div hidden=\{activeView !== 'fallaufnahme'\}>\s*<IntakeForm/);
+assert.match(app, /<div hidden=\{activeView === 'fallaufnahme'\}><CasesView/);
+assert.match(cases, /canCreate && <button type="button" onClick=\{onCreateCase\}>Neuen Fall aufnehmen<\/button>/);
+assert.match(app, /onCreateCase=\{\(\) => openIntake\(tenant\.id, 'faelle'\)\}/);
+assert.match(app, /openIntake\(tenant\.id, 'uebersicht'\)[^<]*>Neuen Fall aufnehmen<\/button>/);
+assert.doesNotMatch(app, /setView\('faelle'\)\}>Fall aufnehmen<\/button>/);
+assert.match(app, /visible=\{activeView === 'fallaufnahme'\}/);
+assert.match(app, /returnReloadCounter=\{caseListReturnReload\}/);
+assert.match(app, /onCreated=\{\(\) => setCaseListReturnReload\(value => value \+ 1\)\}/);
+assert.match(app, /resetForm\(\); onBack\(\); \}\}>Abbrechen<\/button>/);
+assert.match(app, /if \(!visible\) \{ setContactEditorOpen\(false\); if \(createdNumber\) resetForm\(\); \}/);
+// Copilot #145: Akte über offener Aufnahme ersetzt den gepushten
+// Aufnahme-Eintrag (replaceState) statt einen weiteren zu pushen,
+// damit kein stale Intake-Eintrag unter der Akte zurückbleibt.
+assert.match(app, /const intakeEntryUnderneath = intakePushedRef\.current;[\s\S]*?if \(intakeEntryUnderneath\) \{\s*window\.history\.replaceState\(caseHistoryState/);
+assert.match(app, /parseCaseHistoryState\(event\.state\)/);
+assert.match(app, /parseIntakeHistoryState\(event\.state\)/);
+assert.match(cases, /returnReloadCounter !== initialReturnReloadRef\.current/);
+// History der Aufnahme: Roundtrip, fremder Verein, Zurück/Vorwärts.
+assert.equal(intakeReturnLabel('faelle'), 'Zurück zur Fallliste');
+assert.equal(intakeReturnLabel('uebersicht'), 'Zurück zur Übersicht');
+assert.deepEqual(parseIntakeHistoryState(intakeHistoryState(3, 'faelle')),
+  { tenantId: 3, returnTo: 'faelle' });
+assert.equal(parseIntakeHistoryState({ hogcareIntake: { tenantId: 3, returnTo: 'labor' } }), null);
+assert.deepEqual(resolveIntakePopState(null, { tenantId: 3, returnTo: 'uebersicht' }, 3),
+  { action: 'close', returnTo: 'uebersicht' });
+assert.deepEqual(resolveIntakePopState(intakeHistoryState(9, 'faelle'), null, 3),
+  { action: 'none' });
 assert.doesNotMatch(app, /activeView === 'faelle' && !labelLinkDenied && \(can\(tenant, 'cases\.create'\)/);
 // Scroll-Abbruch bei Nutzer-Scrollen und Leeren bei Nav-Wechsel.
 assert.match(app, /addEventListener\('wheel', onUserScroll/);
@@ -91,7 +121,7 @@ assert.match(app, /addEventListener\('touchmove', onUserScroll/);
 assert.match(app, /leaveCaseViaNavigation\(\);\s*window\.scrollTo\(0, 0\);/);
 // 1: popstate-Open sichert Scrollposition vor dem Öffnen.
 assert.match(app, /scrollToSaveOnPopOpen\(\s*caseTargetRef\.current, result\.target, window\.scrollY\)/);
-assert.match(app, /if \(savedScroll\) caseScrollRef\.current = savedScroll;/);
+assert.match(app, /if \(savedScroll && viewRef\.current !== 'fallaufnahme'\) caseScrollRef\.current = savedScroll;/);
 // 2: Etikett-Link konsumiert den Hash-Eintrag vor dem Push, damit
 // Browser-Zurück das Fragment nicht wiederherstellt.
 assert.match(app, /window\.history\.replaceState\(null, '',\s*window\.location\.pathname \+ window\.location\.search\);\s*openCase\(labelTarget\.tenantId, labelTarget\.caseId, 'faelle'\);/);
@@ -102,7 +132,7 @@ assert.match(app, /const leaveCaseViaNavigation = useCallback\(\(\) => \{[\s\S]*
 assert.equal((app.match(/leaveCaseViaNavigation\(\);/g) ?? []).length, 5);
 // Liste lädt bei Rückkehr aus der Akte still neu.
 assert.match(cases, /previousDetailRef\.current !== null && detailCaseId === null/);
-assert.match(cases, /const silent = listReload > 0;/);
+assert.match(cases, /const silent = listReload > 0 \|\| returnReloadCounter !== initialReturnReloadRef\.current;/);
 // Copilot R2: Abmelden bereinigt die Fallakten-Navigation.
 assert.match(app, /const finishLogout = \(\) => \{[\s\S]*?leaveCaseViaNavigation\(\);\s*setUser\(null\);/);
 // Copilot R2: Tagesliste bleibt über den Aktenwechsel gemountet
