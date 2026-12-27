@@ -12,8 +12,67 @@
 .lab-print-details span{overflow-wrap:anywhere}
 .lab-label-qr,.lab-label-qr-placeholder{width:90px;height:90px;flex:none}
 .lab-label-qr-placeholder{display:grid;place-items:center;text-align:center;font-size:.75rem}
+
+/* Labor-Formular (#109): volle Desktop-Breite statt globaler 420px-Formularspalte. */
+.lab-create-form{max-width:none;width:100%;margin:0;display:grid;gap:18px}
+.lab-create-form h3{margin:0}
+.lab-form-group{border:1px solid var(--sage);border-radius:14px;padding:18px;margin:0;min-width:0;display:grid;gap:14px}
+.lab-form-group legend{font-weight:700;padding:0 8px;color:var(--green)}
+.lab-form-group label{min-width:0}
+.lab-form-group input,.lab-form-group select{width:100%;min-width:0}
+.lab-form-group p{margin:0}
+.lab-case-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end}
+.lab-case-search button{min-height:44px;white-space:nowrap}
+.lab-sample-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 18px}
+.lab-form-actions{display:flex;justify-content:flex-end}
+.lab-form-actions button{min-height:44px;min-width:200px}
+/* Probenkarten (#109): breiter, Status als Text-Badge plus Farbpunkt/Akzent. */
+/* Spezifität über globales .cards/.cards .card (styles.css lädt nach lab.css). */
+.cards.lab-cards{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));margin-top:0}
+.lab-sample-card{display:flex;flex-direction:column;gap:12px;min-width:0}
+.lab-sample-card p{margin:0}
+.lab-cards .lab-sample-card.lab-status-erstellt{border-top-color:#9db29d}
+.lab-cards .lab-sample-card.lab-status-angenommen{border-top-color:#5a7d3c}
+.lab-cards .lab-sample-card.lab-status-befundet{border-top-color:var(--lime)}
+.lab-cards .lab-sample-card.lab-status-abgelehnt,.lab-cards .lab-sample-card.lab-status-storniert{border-top-color:#b98a8a}
+.lab-sample-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.lab-sample-head>div{min-width:0}
+.lab-sample-head h3{margin:2px 0 0;font-size:1.05rem;letter-spacing:-.01em;overflow-wrap:normal;word-break:normal;hyphens:none}
+.lab-status-badge{display:inline-flex;align-items:center;gap:7px;color:var(--dark);white-space:normal}
+.lab-status-dot{width:10px;height:10px;border-radius:50%;flex:none;background:#9db29d;border:1px solid var(--dark)}
+.lab-status-badge.lab-status-erstellt{background:var(--cream)}
+.lab-status-badge.lab-status-angenommen{background:#e3f2d8}
+.lab-status-badge.lab-status-angenommen .lab-status-dot{background:#5a7d3c}
+.lab-status-badge.lab-status-befundet{background:var(--lime)}
+.lab-status-badge.lab-status-befundet .lab-status-dot{background:var(--green)}
+.lab-status-badge.lab-status-abgelehnt,.lab-status-badge.lab-status-storniert{background:#f3e2e2}
+.lab-status-badge.lab-status-abgelehnt .lab-status-dot,.lab-status-badge.lab-status-storniert .lab-status-dot{background:#8b1e1e}
+/* Globales .content{overflow-wrap:anywhere} nicht in Metadaten übernehmen:
+   keine Wortbrüche mitten in dt/dd („Angenomm/en“, „ausgewac/hsen“). */
+.lab-sample-meta{display:grid;grid-template-columns:repeat(2,minmax(7.5rem,1fr));gap:10px 16px;margin:0}
+.lab-sample-meta>div{min-width:0}
+.lab-sample-meta dt{font-size:.82rem;font-weight:700;color:var(--green);overflow-wrap:normal;word-break:normal;hyphens:none}
+.lab-sample-meta dd{margin:0;overflow-wrap:normal;word-break:normal;hyphens:none}
+.lab-result{background:#e4efcf;border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}
+.lab-result-rejected{background:#f3e2e2}
+.lab-visibility{font-size:.92rem}
+.lab-sample-actions{margin-top:auto;padding-top:4px}
+.lab-sample-actions button{min-height:44px}
+.lab-inline-form{max-width:none;width:100%}
+.lab-inline-form textarea{width:100%;min-width:0}
+@media(max-width:900px){
+  .lab-sample-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media(max-width:640px){
   .lab-label-heading{align-items:flex-start;flex-direction:column}
+  .lab-form-group{padding:14px}
+  .lab-case-search{grid-template-columns:1fr}
+  .lab-case-search button{width:100%}
+  .lab-sample-fields{grid-template-columns:1fr}
+  .lab-form-actions button{width:100%}
+  .cards.lab-cards{grid-template-columns:1fr}
+  .lab-sample-meta{grid-template-columns:1fr}
+  .lab-sample-actions button{flex:1 1 auto}
   .lab-label-preview{grid-template-columns:1fr}
   .lab-print-label{min-height:145px}
 }
