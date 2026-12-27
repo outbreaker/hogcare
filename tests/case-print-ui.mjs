@@ -36,9 +36,24 @@ assert.match(css, /\.cases-print-header\{display:none}/);
 
 // Etiketten nur im Etiketten-Modus, Akte sonst (auch Strg+P).
 assert.match(css, /body\.cases-printing-labels \.shell:has\(\.cases-label-preview\)/);
-assert.match(css, /body:not\(\.cases-printing-labels\) \.shell:has\(\.cases-print-root\)/);
 assert.doesNotMatch(css, /^\s*\.shell:has\(\.cases-label-preview\)\{/m,
   'Etiketten-Print nicht mehr unscoped');
+
+// Root-Check nur auf sichtbarem CasesView-Wrapper: waehrend der
+// Fallaufnahme bleibt die Akte in einem hidden-Wrapper im DOM
+// (App.tsx), ein unscoped :has(.cases-print-root) wuerde dort
+// matchen, die Aufnahme ausblenden und Strg+P leer drucken.
+const app = readFileSync('src/App.tsx', 'utf8');
+assert.match(app, /<div hidden=\{activeView === 'fallaufnahme'\}><CasesView/);
+assert.match(app, /<div hidden=\{activeView !== 'fallaufnahme'\}>/);
+const scopedRoot =
+  'body:not(.cases-printing-labels) '
+  + '.shell:has(>.content>div:not([hidden])>.cases-print-root)';
+assert.equal(css.split(scopedRoot).length - 1, 6,
+  'alle Akten-Druckregeln auf nicht-hidden Wrapper gescoped');
+assert.doesNotMatch(css,
+  /body:not\(\.cases-printing-labels\) \.shell:has\(\.cases-print-root\)/,
+  'kein unscoped Root-Check (Aufnahme-Druck nicht leer)');
 
 // Navigation/Buttons/Formulare im Akten-Druck ausblenden,
 // Verlauf dagegen sichtbar (history.css versteckt ihn sonst).

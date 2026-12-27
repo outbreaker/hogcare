@@ -89,13 +89,16 @@
   body.cases-printing-labels .cases-label-qr,body.cases-printing-labels .cases-label-qr-placeholder{width:25mm;height:25mm}
   /* Druckoptimierte Fallakte (#40): Navigation, Buttons und
      Formulare raus; Falldaten, Verlauf, Medikation, Labor-/
-     Diagnoseeinträge und Abschluss lesbar auf A4. */
-  body:not(.cases-printing-labels) .shell:has(.cases-print-root){display:block!important;min-height:0!important;background:#fff}
-  body:not(.cases-printing-labels) .shell:has(.cases-print-root) .sidebar,
-  body:not(.cases-printing-labels) .shell:has(.cases-print-root) .bottom-nav,
-  body:not(.cases-printing-labels) .shell:has(.cases-print-root) .topbar{display:none!important}
-  body:not(.cases-printing-labels) .shell:has(.cases-print-root)>.content{display:block!important;width:100%;max-width:none;margin:0;padding:0}
-  body:not(.cases-printing-labels) .shell:has(.cases-print-root) .content>*:not(:has(.cases-print-root)){display:none!important}
+     Diagnoseeinträge und Abschluss lesbar auf A4. Root-Check nur
+     auf sichtbarem CasesView-Wrapper: waehrend der Fallaufnahme
+     bleibt die Akte in einem hidden-Wrapper im DOM, ein unscoped
+     :has() wuerde die Aufnahme ausblenden (leerer Strg+P-Druck). */
+  body:not(.cases-printing-labels) .shell:has(>.content>div:not([hidden])>.cases-print-root){display:block!important;min-height:0!important;background:#fff}
+  body:not(.cases-printing-labels) .shell:has(>.content>div:not([hidden])>.cases-print-root) .sidebar,
+  body:not(.cases-printing-labels) .shell:has(>.content>div:not([hidden])>.cases-print-root) .bottom-nav,
+  body:not(.cases-printing-labels) .shell:has(>.content>div:not([hidden])>.cases-print-root) .topbar{display:none!important}
+  body:not(.cases-printing-labels) .shell:has(>.content>div:not([hidden])>.cases-print-root)>.content{display:block!important;width:100%;max-width:none;margin:0;padding:0}
+  body:not(.cases-printing-labels) .shell:has(>.content>div:not([hidden])>.cases-print-root) .content>*:not(:has(.cases-print-root)){display:none!important}
   body:not(.cases-printing-labels) .cases-print-root{display:block!important;margin:0;padding:4mm;border:0;border-radius:0;box-shadow:none;background:#fff;color:#000;font-size:10.5pt;line-height:1.45}
   body:not(.cases-printing-labels) .cases-print-header{display:flex!important;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:12px}
   body:not(.cases-printing-labels) .cases-print-header strong{font-size:16pt}
