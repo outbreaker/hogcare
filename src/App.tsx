@@ -5,6 +5,7 @@ import { StatisticsView } from './features/statistics/StatisticsView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
 import MembersView from './features/admin/MembersView';
 import RetentionView from './features/admin/RetentionView';
+import AuditView from './features/admin/AuditView';
 import CasesView from './features/cases/CasesView';
 import {
   loadClinicalLists, newClinicalKey, postJson,
@@ -2045,6 +2046,8 @@ export default function App() {
           <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
         {can(tenant, 'privacy.retention') &&
           <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken} />}
+        {can(tenant, 'audit.view') &&
+          <AuditView key={`audit-${tenant.id}`} tenantId={tenant.id} />}
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
           <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
         {tenant.roles.includes('admin')
