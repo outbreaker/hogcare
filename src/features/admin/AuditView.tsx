@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './admin.css';
-import { formatGermanStoredDateTime } from '../../date-time';
+import { formatGermanDateTime } from '../../date-time';
 
 // Audit-Lese-UI (Issue #20) auf der bestehenden API aus PR #137:
 // GET api/audit.php?tenantId=&from=&to=&action=&entityType=&entityId=
@@ -110,9 +110,8 @@ export function auditMetadataEntries(
 }
 
 export function auditTimeLabel(createdAt: string): string {
-  // API liefert naive Europe/Berlin-Wandzeit (Session-Zeitzone in
-  // bootstrap.php); exakt deutsch anzeigen, nie geraete-lokal umrechnen.
-  return formatGermanStoredDateTime(createdAt, createdAt);
+  // API liefert UTC-Instant mit Z; in Europe/Berlin anzeigen.
+  return formatGermanDateTime(createdAt, { fallback: createdAt, withUhr: true });
 }
 
 export function auditActorLabel(event: AuditEvent): string {

@@ -34,7 +34,7 @@ $dirty = json_encode(['status' => 'offen', 'case_id' => 10,
 $insert->execute([1, 1, 2, 'case.created', 'case.created', 'case', '10', $dirty, '2026-01-01 00:00:00']);
 $insert->execute([2, 1, 4, 'case.assigned', 'case.assigned', 'case', '10',
     json_encode(['status' => 'aktiv', 'membership_id' => 5]), '2026-01-15 12:00:00']);
-$insert->execute([3, 1, 2, 'team.updated', 'team.updated', 'team', '3', null, '2026-01-31 23:59:59']);
+$insert->execute([3, 1, 2, 'team.updated', 'team.updated', 'team', '3', null, '2026-01-31 22:59:59']);
 $insert->execute([4, 1, 2, 'case.closed', 'case.closed', 'case', '10', null, '2026-02-01 00:00:00']);
 $insert->execute([5, 2, 7, 'case.created', 'case.created', 'case', '99', null, '2026-01-10 10:00:00']);
 $insert->execute([6, 1, null, 'auth.login', 'auth.login', 'user', '2', null, '2026-01-20 08:00:00']);

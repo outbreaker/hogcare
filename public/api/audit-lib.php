@@ -13,10 +13,9 @@ require_once __DIR__ . '/auth-lib.php';
  *   Keyset-Pagination ueber (created_at, id) statt OFFSET.
  * - Zeitraum [from, to] als Daten (JJJJ-MM-TT), beide inklusiv,
  *   beide optional. audit_events.created_at ist TIMESTAMP; die
- *   API-Verbindung setzt die Session-Zeitzone auf Europe/Berlin
- *   (bootstrap.php), der Filter vergleicht daher Berliner Daten
- *   gegen [from 00:00, to+1 Tag 00:00). createdAt ist naive
- *   Europe/Berlin-Wandzeit wie alle anderen API-Zeiten.
+ *   MySQL-Session ist UTC (bootstrap.php), Filtergrenzen werden
+ *   von Berliner Tagen nach UTC umgerechnet. createdAt ist
+ *   UTC-Instant mit Z, UI zeigt Europe/Berlin.
  * - Keine PII/Secrets: Metadaten werden beim Lesen erneut durch
  *   hogcare_audit_sanitize_metadata() (Allowlist) geschickt, damit
  *   auch Alt-/Fremdwerte keine Freitexte, Finder-Daten oder Tokens
@@ -153,13 +152,13 @@ function hogcare_audit_list(PDO $db, array $actor, array $filters): array {
     $params = [(int)$actor['tenantId']];
     if ($filters['from'] !== null) {
         $where[] = 'a.created_at >= ?';
-        $params[] = $filters['from'] . ' 00:00:00';
+        $params[] = (new DateTimeImmutable($filters['from'].' 00:00:00', new DateTimeZone('Europe/Berlin')))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
     }
     if ($filters['to'] !== null) {
-        $until = (new DateTimeImmutable($filters['to'], new DateTimeZone('Europe/Berlin')))
-            ->modify('+1 day')->format('Y-m-d');
+        $until = (new DateTimeImmutable($filters['to'].' 00:00:00', new DateTimeZone('Europe/Berlin')))
+            ->modify('+1 day')->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
         $where[] = 'a.created_at < ?';
-        $params[] = $until . ' 00:00:00';
+        $params[] = $until;
     }
     if ($filters['action'] !== null) {
         $where[] = '(a.action = ? OR a.event_type = ?)';

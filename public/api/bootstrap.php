@@ -34,7 +34,7 @@ function hogcare_json(array $data, int $status = 200): void {
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
-    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    echo json_encode(hogcare_mark_utc_instants($data), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 }
 function hogcare_respond(array $data, int $status = 200): never {
     hogcare_json($data, $status);
@@ -74,32 +74,29 @@ function hogcare_db(): PDO {
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]
         );
-        hogcare_mysql_berlin_session($connection);
+        hogcare_mysql_utc_session($connection);
         return $connection;
     } catch (PDOException) {
         hogcare_respond(['error' => 'Datenbank ist gerade nicht erreichbar.'], 500);
     }
 }
 /**
- * MySQL-TIMESTAMP wird intern als UTC gespeichert und in der
- * Session-Zeitzone ausgegeben. Ohne gesetzte Session hinge jede naive
- * API-Zeit (Zuweisung, Verlauf, Audit, Einladung, ...) am
- * Hosting-Default und die UI wuerde sie faelschlich als
- * Europe/Berlin-Wandzeit anzeigen. Benannte Zone bevorzugen (DST je
- * Zeitpunkt); fehlt die MySQL-Zeitzonen-Tabelle auf dem Hosting,
- * hart fehlschlagen statt festes Offset: Ein Verbindungs-Offset
- * wuerde Sommer-/Winter-TIMESTAMPs um eine Stunde falsch lesen.
+ * MySQL-Session immer UTC (+00:00 braucht keine TZ-Tabellen; benannte
+ * Zone Europe/Berlin scheitert ohne sie, DB unerreichbar). TIMESTAMP
+ * ist naive UTC, DATETIME bleibt Berliner Wandzeit. hogcare_json
+ * markiert Instant-Felder mit Z, UI rechnet nach Berlin um.
  */
-function hogcare_mysql_berlin_session(PDO $connection): void {
-    try {
-        $connection->exec("SET time_zone = 'Europe/Berlin'");
-        return;
-    } catch (PDOException $e) {
-        // Kein festes Offset als Fallback (DST-Fehler je Datum).
-        // hogcare_db() faengt PDOException und antwortet 500;
-        // Hosting muss MySQL-Zeitzonen-Tabellen bereitstellen.
-        throw $e;
+function hogcare_mysql_utc_session(PDO $connection): void {
+    $connection->exec("SET time_zone = '+00:00'");
+}
+function hogcare_mark_utc_instants(mixed $value, ?string $key = null): mixed {
+    static $instantKeys = ['createdAt','updatedAt','assignedAt','recordedAt','expiresAt','revokedAt','acceptedAt','decidedAt','endedAt','rejectedAt','releaseRequestedAt','lastLoginAt','lastSeenAt','created_at','updated_at','assigned_at','recorded_at','expires_at','revoked_at','accepted_at','decided_at','ended_at','rejected_at','release_requested_at'];
+    if (is_array($value)) { $out=[]; foreach($value as $k=>$v){$out[$k]=hogcare_mark_utc_instants($v,is_string($k)?$k:null);} return $out; }
+    if ($key!==null && in_array($key,$instantKeys,true) && is_string($value)
+        && preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?$/',$value)) {
+        return str_replace(' ','T',$value).'Z';
     }
+    return $value;
 }
 /**
  * Naive DB-Zeit als Epoch lesen: MySQL liefert TIMESTAMP in der
@@ -108,9 +105,7 @@ function hogcare_mysql_berlin_session(PDO $connection): void {
  * frueh oder zu spaet ab, je nach Hosting-/Treiber-Default.
  */
 function hogcare_db_timestamp_epoch(PDO $db, string $value): ?int {
-    $zone = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
-        ? new DateTimeZone('UTC')
-        : new DateTimeZone('Europe/Berlin');
+    $zone = new DateTimeZone('UTC'); // MySQL-Session UTC, SQLite UTC
     try {
         $parsed = new DateTimeImmutable($value, $zone);
     } catch (Throwable) {
