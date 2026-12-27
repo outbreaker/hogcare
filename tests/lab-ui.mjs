@@ -34,6 +34,11 @@ try {
   const css = readFileSync(new URL('../src/features/lab/lab.css', import.meta.url), 'utf8');
   assert.match(css, /\.lab-create-form\{max-width:none/);
   assert.match(css, /@media\(max-width:640px\)[\s\S]*\.lab-sample-fields\{grid-template-columns:1fr\}/);
+  // Keine Wortbrüche mitten in Metadaten/Etikett (globales overflow-wrap:anywhere).
+  assert.match(css, /\.lab-sample-meta dt\{[^}]*overflow-wrap:normal/);
+  assert.match(css, /\.lab-sample-meta dd\{[^}]*overflow-wrap:normal/);
+  assert.doesNotMatch(css, /\.lab-sample-meta (dt|dd)\{[^}]*overflow-wrap:anywhere/);
+  assert.match(css, /\.lab-sample-head h3\{[^}]*overflow-wrap:normal/);
   console.log('lab ui tests ok');
 } finally {
   await server.close();
