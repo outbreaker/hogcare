@@ -1486,6 +1486,15 @@ export default function App() {
   }, [leaveCaseViaNavigation]);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
+      // Formular-Overlay (#176) besitzt seinen History-Eintrag selbst:
+      // Schließen/Zurück darf die Akte nicht neu öffnen oder scrollen.
+      if (document.querySelector('.form-sheet')
+        || (event.state && typeof event.state === 'object'
+          && 'hogcareFormSheet' in event.state)
+        || sessionStorage.getItem('hogcare-form-sheet-consume')) {
+        sessionStorage.removeItem('hogcare-form-sheet-consume');
+        return;
+      }
       // Dispatch nach State-Inhalt: Case- und Intake-Einträge können
       // übereinander liegen (Etikett-Link aus offener Aufnahme).
       if (parseCaseHistoryState(event.state)) {

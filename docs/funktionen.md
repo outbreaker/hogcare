@@ -187,6 +187,14 @@ beschrieben, dann umgesetzt.
   nicht als Fallphase führt. Eine Attrappe ohne Backend wird nicht
   gebaut. Keine
   Fake-Funktionen, Labor erhält über den Kopf keine Finder-Daten.
+- Erfassungsformulare folgen dem Formularmuster (#176, Scheibe 1):
+  Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot, Korrektur/Storno)
+  und Klinik („Neuer Eintrag“, Korrektur/Storno) öffnen auf PC/Tablet
+  als Overlay und auf dem Smartphone als eigene Formularseite.
+  Ausgangskontext, Filter und Scrollposition bleiben erhalten, Fehler
+  erscheinen im Formular, ungespeicherte Eingaben werden nur nach
+  Rückfrage verworfen. Inventar aller Erfassungsstellen und
+  Folgescheiben: `docs/formular-inventar.md`.
 - Die geöffnete Fallakte lässt sich über „Fallakte drucken“ im
   Browser-Druckdialog druckoptimiert ausgeben (Kopf mit Fallnummer,
   Station und Druckdatum; Navigation, Buttons und Formulare werden
