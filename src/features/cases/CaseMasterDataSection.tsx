@@ -36,9 +36,20 @@ const FIELD_LABELS: Record<string, string> = {
   ageClass: 'Alter', condition: 'Zustand', notes: 'Notizen',
 };
 
+const MASTER_VALUE_LABELS: Record<string, string> = {
+  adult: 'Ausgewachsen', juvenile: 'Jungtier', young: 'Jungtier',
+  baby: 'Baby', male: 'Männlich', female: 'Weiblich',
+  maennlich: 'Männlich', weiblich: 'Weiblich', unbekannt: 'Unbekannt',
+};
+export function germanMasterDisplay(value: string | null) {
+  if (!value) return value;
+  return MASTER_VALUE_LABELS[value.trim().toLowerCase()] ?? value;
+}
 function formatMasterValue(field: string, value: string | number | null) {
   if (value === null || value === '') return '—';
-  return field === 'weightGrams' ? `${value} g` : String(value);
+  if (field === 'weightGrams') return `${value} g`;
+  return (field === 'sex' || field === 'ageClass')
+    ? germanMasterDisplay(String(value)) : String(value);
 }
 
 const formatDateTime = (value: string | null) =>
@@ -162,8 +173,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     </div>}
 
     <dl className="cases-detail">
-      {detail.sex && <div><dt>Geschlecht</dt><dd>{detail.sex}</dd></div>}
-      {detail.ageClass && <div><dt>Alter</dt><dd>{detail.ageClass}</dd></div>}
+      {detail.sex && <div><dt>Geschlecht</dt><dd>{germanMasterDisplay(detail.sex)}</dd></div>}
+      {detail.ageClass && <div><dt>Alter</dt><dd>{germanMasterDisplay(detail.ageClass)}</dd></div>}
       {detail.releaseRequestedAt && <div><dt>Auswilderung markiert</dt>
         <dd>{formatDateTime(detail.releaseRequestedAt)}
           {detail.releaseRequestedByName ? ` · ${detail.releaseRequestedByName}` : ''}

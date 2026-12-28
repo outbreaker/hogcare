@@ -123,6 +123,27 @@ beschrieben, dann umgesetzt.
   Fall öffnen); „Zurück“ führt zur Ausgangsansicht mit unveränderter
   Suche und Scrollposition, auch über Browser-Zurück. Speichern in der
   Akte navigiert nicht weg, der Listenkontext bleibt erhalten.
+- Die Fallakte beginnt mit einem Kartenkopf (#162): Fallnummer,
+  Station und Aufnahme, eine Phasenleiste (Aufnahme, Station,
+  Innenpflege, Außenpflege, Tierarzt, Abschluss;
+  erreicht/aktuell/offen aus Zuweisung und Historie; auf Tablet-
+  breite drei, auf Mobilbreite zwei Schritte je Reihe, damit Labels
+  nicht überlappen) und Schnellaktionen nur für erlaubte bestehende
+  Aktionen (Gewicht/Fütterung öffnen das jeweilige Verlaufsformular;
+  ist bereits dasselbe Formular offen, wird es fokussiert, bei einem
+  anderen offenen Verlauf-Entwurf fragt eine Bestätigung mit sicherer
+  Vorauswahl „Entwurf behalten“, bevor der Entwurf verworfen wird,
+  Medikation – auch
+  für Tierarzt als Verordner – und Boxenetikett springen zum
+  Abschnitt, Druck wie bisher).
+  Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
+  Schnellaktion „Probe“ und keinen Labor-Schritt in der
+  Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
+  Rechten ist und in der Fallakte kein Proben-Formular existiert;
+  Winterschlaf ist ebenfalls kein Schritt, weil das Backend ihn
+  nicht als Fallphase führt. Eine Attrappe ohne Backend wird nicht
+  gebaut. Keine
+  Fake-Funktionen, Labor erhält über den Kopf keine Finder-Daten.
 - Die geöffnete Fallakte lässt sich über „Fallakte drucken“ im
   Browser-Druckdialog druckoptimiert ausgeben (Kopf mit Fallnummer,
   Station und Druckdatum; Navigation, Buttons und Formulare werden
