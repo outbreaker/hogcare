@@ -372,7 +372,8 @@ beschrieben, dann umgesetzt.
   Stationsplätze behalten alle Zwecke. Name ist persönlich und
   optional, unzulässige Kombinationen lehnt die API mit 422 ab,
   Legacy-Zwecke bleiben unverändert erhalten. Station/Leitung sehen
-  je Päppler Innen/Außen gesamt, frei und belegt; Labor keine
+  je Päppler die Anzahl der Innen-/Außenplätze sowie deren Kapazität
+  gesamt, frei und belegt; Labor keine
   Platzsicht. Anlage/Bearbeitung als Overlay, mobil Vollbild.
   Die Zuweisung von Fällen zu Personen und Plätzen erfolgt in der
   Fallakte (#33): Stationsleitung/-personal wählen verantwortliche

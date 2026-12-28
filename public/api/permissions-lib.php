@@ -162,6 +162,39 @@ function hogcare_membership_roles(PDO $db, int $membershipId, bool $forUpdate = 
 }
 
 /**
+ * Rollen mehrerer Mitgliedschaften in einer Abfrage (kein N+1 bei
+ * Personenlisten). Rueckgabe enthaelt jede angefragte gueltige ID,
+ * auch ohne Rollen, damit Aufrufer nicht einzeln nachladen muessen.
+ * Unbekannte Rollen bleiben wie oben fail-closed ausgeblendet.
+ *
+ * @param int[] $membershipIds
+ * @return array<int, string[]>
+ */
+function hogcare_membership_roles_map(PDO $db, array $membershipIds): array {
+    $ids = [];
+    foreach ($membershipIds as $membershipId) {
+        $membershipId = (int)$membershipId;
+        if ($membershipId > 0) $ids[$membershipId] = true;
+    }
+    $ids = array_keys($ids);
+    if ($ids === []) return [];
+    $rolesByMembership = array_fill_keys($ids, []);
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = $db->prepare(
+        "SELECT membership_id, role_key FROM membership_roles
+         WHERE membership_id IN ($marks) ORDER BY membership_id, role_key"
+    );
+    $stmt->execute($ids);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $role = (string)$row['role_key'];
+        if (isset(HOGCARE_ROLES[$role])) {
+            $rolesByMembership[(int)$row['membership_id']][] = $role;
+        }
+    }
+    return $rolesByMembership;
+}
+
+/**
  * Refresh a write actor under locks held until the caller commits.
  * Offboarding uses the same tenant -> membership -> user -> roles order.
  * Never authorize a mutation from the request's earlier role snapshot.

@@ -93,11 +93,18 @@ try {
                  ORDER BY display_name, m.id'
             );
             $memberStmt->execute([$tenantId]);
+            $memberRows = $memberStmt->fetchAll(PDO::FETCH_ASSOC);
+            // Rollen aller Personen gebuendelt laden statt je Person
+            // eine eigene Abfrage (N+1) auszufuehren.
+            $rolesByMembership = hogcare_membership_roles_map(
+                $db,
+                array_map(static fn(array $row): int => (int)$row['id'], $memberRows)
+            );
             $members = array_map(static fn(array $row): array => [
                 'membershipId' => (int)$row['id'],
                 'displayName' => (string)$row['display_name'],
-                'roles' => hogcare_membership_roles($db, (int)$row['id']),
-            ], $memberStmt->fetchAll(PDO::FETCH_ASSOC));
+                'roles' => $rolesByMembership[(int)$row['id']] ?? [],
+            ], $memberRows);
         }
         hogcare_respond([
             'tenant' => ['id' => (int)$tenant['id'], 'name' => (string)$tenant['name']],

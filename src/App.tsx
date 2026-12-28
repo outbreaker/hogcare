@@ -379,12 +379,13 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
   const summary = (data.caregiverSummary ?? []).filter(person =>
     person.displayName.toLowerCase().includes(search.trim().toLowerCase()));
   const counts = (value: PlaceCounts) =>
-    `${value.capacity} gesamt · ${value.free} frei · ${value.occupied} belegt`;
+    `${value.places} ${value.places === 1 ? 'Platz' : 'Plätze'} · Kapazität ${value.capacity} gesamt · ${value.free} frei · ${value.occupied} belegt`;
 
   return <>
     {(data.caregiverSummary?.length ?? 0) > 0 && <section className="card">
       <h2>Päppler-Plätze im Überblick</h2>
-      <p className="muted">Je Person Innen- und Außenplätze gesamt, frei und belegt.
+      <p className="muted">Je Person Anzahl der Innen- und Außenplätze sowie deren
+        Kapazität gesamt, frei und belegt.
         Persönliche Platznamen stehen unten bei den Plätzen.</p>
       <label>Person suchen<input value={search} onChange={e => setSearch(e.target.value)}
         placeholder="Name" /></label>

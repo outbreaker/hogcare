@@ -127,6 +127,11 @@ $db->exec("INSERT INTO users VALUES (1,'a@example.invalid','A',1),(2,'b@example.
 $db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,'member',1,NULL,NULL),(2,2,2,'admin',1,NULL,NULL)");
 $db->exec("INSERT INTO membership_roles VALUES (1,'innenpaeppler'),(1,'labor')");
 assertTrue(hogcare_membership_roles($db, 1) === ['innenpaeppler', 'labor'], 'multi roles loaded');
+assertTrue(
+    hogcare_membership_roles_map($db, [2, 1, 1, 0]) === [2 => [], 1 => ['innenpaeppler', 'labor']],
+    'roles map bundled incl empty membership'
+);
+assertTrue(hogcare_membership_roles_map($db, []) === [], 'roles map empty input');
 assertTrue(hogcare_can($db, 1, 1, 'samples.result'), 'can via second role');
 assertTrue(!hogcare_can($db, 1, 1, 'cases.view_all'), 'cannot view all');
 assertTrue(!hogcare_can($db, 1, 2, 'dashboard.view'), 'no cross-tenant access');
