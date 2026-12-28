@@ -19,7 +19,12 @@ export function caseReturnLabel(returnTo) {
  * geöffnet und durch den Listenfilter ausgeschlossen), gibt es keine
  * Nachbarn statt einer geratenen Reihenfolge.
  */
-export function caseListNeighbors(cases, caseId) {
+export function caseListNeighbors(cases, caseId, returnTo = 'faelle') {
+  // Nur aus der Fallliste ist `cases` die Liste, die der Nutzer
+  // sieht. Aus der Tagesliste geoeffnet waeren Vor/Nächste sonst
+  // Nachbarn der separat geladenen Fallliste (eigene Filter/
+  // Reihenfolge) statt der Tagesliste (Copilot #182).
+  if (returnTo !== 'faelle') return { index: -1, previous: null, next: null };
   const index = cases.findIndex(item => item.id === caseId);
   if (index < 0) return { index: -1, previous: null, next: null };
   return {

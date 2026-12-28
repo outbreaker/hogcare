@@ -167,12 +167,18 @@ assert.deepEqual(caseListNeighbors(neighborList, 7),
   { index: -1, previous: null, next: null });
 assert.deepEqual(caseListNeighbors([], 5),
   { index: -1, previous: null, next: null });
+// Aus der Tagesliste keine Nachbarn aus der Fallliste (Copilot #182).
+assert.deepEqual(caseListNeighbors(neighborList, 9, 'tagesliste'),
+  { index: -1, previous: null, next: null });
+assert.deepEqual(caseListNeighbors(neighborList, 9, 'faelle'),
+  { index: 1, previous: { id: 5 }, next: { id: 12 } });
 // Verdrahtung: Nachbar-Navigation ersetzt den History-Eintrag und
 // behält Rückkehrziel/Listenposition; Buttons an den Enden deaktiviert.
 assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{[\s\S]*?window\.history\.replaceState\(\s*caseHistoryState\(current\.tenantId, caseId, current\.returnTo\)/);
 assert.doesNotMatch(app, /const navigateCase = useCallback[\s\S]{0,700}?caseScrollRef\.current =/);
 assert.match(app, /onNavigateCase=\{navigateCase\}/);
-assert.match(cases, /caseListNeighbors\(cases, detailCaseId\)/);
+assert.match(cases, /caseListNeighbors\(cases, detailCaseId, returnTo\)/);
+assert.match(cases, /returnTo === 'faelle' && <div className="cases-detail-neighbors">/);
 assert.match(cases, /icon="previous"[\s\S]*?disabled=\{!neighbors\.previous\}/);
 assert.match(cases, /icon="next"[\s\S]*?disabled=\{\(!neighbors\.next && !canLoadNextCase\) \|\| loadingMore\}/);
 assert.match(cases, /Vorherige Akte \$\{neighbors\.previous\.caseNumber\} öffnen/);

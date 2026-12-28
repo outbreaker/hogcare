@@ -484,7 +484,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // beim Öffnen erneut (keine Rechteänderung).
   const neighbors = detailCaseId === null
     ? { index: -1, previous: null, next: null }
-    : caseListNeighbors(cases, detailCaseId);
+    : caseListNeighbors(cases, detailCaseId, returnTo);
   // Am Ende der geladenen Seite ist noch nicht Schluss, solange der
   // Server eine weitere Seite anbietet: erst laden, dann öffnen.
   const canLoadNextCase = neighbors.index >= 0 && !neighbors.next
@@ -606,7 +606,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       <div className="cases-detail-actions">
         <IconButton icon="list" label={caseReturnLabel(returnTo)}
           mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
-        <div className="cases-detail-neighbors">
+        {returnTo === 'faelle' && <div className="cases-detail-neighbors">
         <IconButton icon="previous" visibleLabel="Vorherige Akte"
           label={neighbors.previous
             ? `Vorherige Akte ${neighbors.previous.caseNumber} öffnen`
@@ -622,7 +622,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           mode={buttonDisplayMode} className="ghost"
           disabled={(!neighbors.next && !canLoadNextCase) || loadingMore}
           onClick={() => void openNextCase()} />
-        </div>
+        </div>}
       </div>
       <h2 ref={detailHeadingRef} tabIndex={-1}>Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
     </div>
