@@ -20,6 +20,7 @@ type DryRun = {
 type Deletion = {
   deletedGroupCount: number; deletedCaseCount: number;
   finderGroupCount: number; contactGroupCount: number;
+  finderContactGroupCount: number; deliveredByGroupCount: number;
   summary: DryRun;
 };
 
@@ -32,7 +33,8 @@ export function retentionDeletionMessage(result: Deletion): string {
   const cases = result.deletedCaseCount === 1
     ? '1 Akte' : `${result.deletedCaseCount} Akten`;
   return `${groups} in ${cases} gelöscht bzw. anonymisiert `
-    + `(${result.contactGroupCount} Kontakt, ${result.finderGroupCount} Finder). `
+    + `(${result.finderGroupCount} Finder, ${result.contactGroupCount} Kontaktperson, `
+    + `${result.finderContactGroupCount} Kontakt, ${result.deliveredByGroupCount} Überbringer). `
     + 'Die Akten selbst bleiben bestehen.';
 }
 
