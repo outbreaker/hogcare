@@ -26,4 +26,26 @@ if (is_readable($configFile)) {
         unset($target);
     }
 }
-echo json_encode(['status' => 'ok', 'app' => $app, 'tenant' => $tenant], JSON_UNESCAPED_UNICODE);
+// Mail-Diagnose ohne Werte (#122): nur ob die Runtime-Config die
+// Variablen enthaelt und welche PHP-SAPI laeuft, damit ein fehlender
+// Versand von aussen einzuordnen ist. Keine Adressen/URLs ausgeben.
+$mailConfig = ['mailFromSet' => false, 'mailFromNameSet' => false, 'publicUrlSet' => false];
+foreach ([__DIR__ . '/../hogcare-config.php', __DIR__ . '/../../hogcare-config.php'] as $candidate) {
+    if (is_file($candidate)) {
+        $runtime = require $candidate;
+        if (is_array($runtime)) {
+            $mailConfig['mailFromSet'] = !empty($runtime['HOGCARE_MAIL_FROM']);
+            $mailConfig['mailFromNameSet'] = !empty($runtime['HOGCARE_MAIL_FROM_NAME']);
+            $mailConfig['publicUrlSet'] = !empty($runtime['HOGCARE_PUBLIC_URL']);
+        }
+        break;
+    }
+}
+foreach (['HOGCARE_MAIL_FROM' => 'mailFromSet', 'HOGCARE_MAIL_FROM_NAME' => 'mailFromNameSet', 'HOGCARE_PUBLIC_URL' => 'publicUrlSet'] as $envName => $key) {
+    $envValue = getenv($envName);
+    if ($envValue !== false && $envValue !== '') $mailConfig[$key] = true;
+}
+echo json_encode(['status' => 'ok', 'app' => $app, 'tenant' => $tenant, 'mail' => $mailConfig + [
+    'fastcgiFinishRequest' => function_exists('fastcgi_finish_request'),
+    'sapi' => PHP_SAPI,
+]], JSON_UNESCAPED_UNICODE);
