@@ -116,4 +116,8 @@ assertTrue(str_contains($m034, 'CONSTRAINT fk_tenant_statistics_settings_tenant 
 assertTrue(str_contains($m034, 'roles_json TEXT NOT NULL'), '034 roles list required');
 assertTrue(!str_contains($m034, 'INSERT INTO'), '034 no seed, missing row is default');
 assertTrue(!str_contains($m034, 'DROP TABLE') && !str_contains($m034, 'DROP COLUMN'), '034 additive only');
+// 035: Button-Darstellung je Nutzer, idempotent, Default Icon, additiv.
+$m035 = file_get_contents(__DIR__ . '/../database/migrations/035_user_button_display_mode.sql');
+assertTrue(str_contains($m035, 'information_schema.COLUMNS') && str_contains($m035, "button_display_mode VARCHAR(16) NOT NULL DEFAULT ''icon''"), '035 guarded default icon');
+assertTrue(!str_contains($m035, 'DROP') && !str_contains($m035, 'UPDATE users'), '035 nur additiv');
 echo "migration tests ok\n";

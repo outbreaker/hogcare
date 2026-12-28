@@ -1,0 +1,23 @@
+/* Zentrale Icon-Buttons (#180): Touch-Ziel mindestens 44x44px,
+   sichtbarer Fokus ueber die globale button:focus-visible-Regel,
+   Symbol und Text nebeneinander ohne Wortumbruch im Symbolmodus. */
+.icon-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px}
+.icon-button-icon{flex:none;display:block}
+.icon-button-label{overflow-wrap:normal}
+.icon-button--icon{padding:10px}
+/* Liste/Vorherige/Nächste eine Zeile über dem Falltitel, kompakt
+   nebeneinander; an den Listenenden deaktiviert. */
+.cases-detail-actions .icon-button{flex:0 1 auto;width:auto;max-width:100%}
+.cases-detail-actions .icon-button--icon{width:48px;height:48px;aspect-ratio:1;padding:0}
+.cases-detail-neighbors .icon-button--icon{flex:none}
+.cases-detail-actions .icon-button:disabled{cursor:not-allowed}
+@media(max-width:640px){
+  .cases-list .icon-button{width:100%}
+  /* Schnellaktionen kompakt nebeneinander (Wrap), nicht volle Breite:
+     Nur-Symbol quadratisch, mit Text nur so breit wie der Text. */
+  .cases-quick-actions .icon-button{flex:0 1 auto;width:auto;max-width:100%}
+  .cases-quick-actions .icon-button--icon{width:48px;height:48px;aspect-ratio:1;padding:0}
+}
+@media print{
+  .icon-button{display:none!important}
+}
