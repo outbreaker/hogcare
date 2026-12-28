@@ -36,6 +36,16 @@ try {
   const primaryText = render({ mode: 'text', alwaysText: true });
   assert.doesNotMatch(primaryText, /<svg/);
   assert.match(primaryText, /icon-button-label">Fallakte drucken</);
+  // Sichtbares Label darf kürzer sein als aria-label/Tooltip
+  // (Nachbar-Akte: sichtbar ohne Fallnummer, aria mit Fallnummer).
+  const neighbor = renderToStaticMarkup(React.createElement(mod.default, {
+    icon: 'next', mode: 'icon-text', visibleLabel: 'Nächste Akte',
+    label: 'Nächste Akte 2026-DEMO-0001 öffnen',
+  }));
+  assert.match(neighbor, /aria-label="Nächste Akte 2026-DEMO-0001 öffnen"/);
+  assert.match(neighbor, /title="Nächste Akte 2026-DEMO-0001 öffnen"/);
+  assert.match(neighbor, /icon-button-label">Nächste Akte</);
+  assert.doesNotMatch(neighbor, /icon-button-label">Nächste Akte 2026/);
   // Kein Emoji als Symbol.
   assert.doesNotMatch(iconOnly + both + textOnly, /[\u{1F300}-\u{1FAFF}]/u);
 } finally { await server.close(); }

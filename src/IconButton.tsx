@@ -52,6 +52,10 @@ export function ButtonIcon({ name }: { name: IconName }) {
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'title'> & {
   icon: IconName;
   label: string;
+  // Kürzerer sichtbarer Text, wenn das volle Label (aria-label/Tooltip)
+  // Details trägt, die auf dem Button nur Platz kosten, z. B. die
+  // Fallnummer der Nachbar-Akte.
+  visibleLabel?: string;
   mode?: ButtonDisplayMode;
   // Primaere/kritische Aktionen zeigen immer Text (Ausnahme, siehe
   // docs/funktionen.md): nie nur ein Symbol, wenn die Folge oder der
@@ -59,7 +63,7 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'title'>
   alwaysText?: boolean;
 };
 
-export default function IconButton({ icon, label, mode, alwaysText, className, type, ...rest }: Props) {
+export default function IconButton({ icon, label, visibleLabel, mode, alwaysText, className, type, ...rest }: Props) {
   const effective = normalizeButtonDisplayMode(mode);
   // alwaysText erzwingt nur den Text; im Nur-Text-Modus bleibt das
   // Symbol aus, sonst wuerde die Ausnahme die Einstellung brechen.
@@ -69,6 +73,6 @@ export default function IconButton({ icon, label, mode, alwaysText, className, t
     className={`icon-button icon-button--${alwaysText ? 'always-text' : effective}${className ? ` ${className}` : ''}`}
     aria-label={label} title={label} {...rest}>
     {showIcon && <ButtonIcon name={icon} />}
-    {showText && <span className="icon-button-label">{label}</span>}
+    {showText && <span className="icon-button-label">{visibleLabel ?? label}</span>}
   </button>;
 }

@@ -177,4 +177,7 @@ assert.match(cases, /icon="previous"[\s\S]*?disabled=\{!neighbors\.previous\}/);
 assert.match(cases, /icon="next"[\s\S]*?disabled=\{\(!neighbors\.next && !canLoadNextCase\) \|\| loadingMore\}/);
 assert.match(cases, /Vorherige Akte \$\{neighbors\.previous\.caseNumber\} öffnen/);
 assert.match(cases, /Nächste Akte \$\{neighbors\.next\.caseNumber\} öffnen/);
+// Sichtbar nur „Vorherige/Nächste Akte“, Fallnummer nur im aria-label.
+assert.match(cases, /icon="previous" visibleLabel="Vorherige Akte"/);
+assert.match(cases, /icon="next" visibleLabel="Nächste Akte"/);
 console.log('case navigation tests ok');
