@@ -101,3 +101,5 @@ assert.match(css, /\.cases-detail-actions \.icon-button--icon\{width:48px;height
 console.log('icon buttons ui tests ok');
 
 // Preview-Neuanstoß.
+
+// Preview-Neuanstoß.
