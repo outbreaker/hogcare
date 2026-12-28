@@ -59,5 +59,78 @@ $loginPhp = file_get_contents(__DIR__ . '/../public/api/login.php');
 check(str_contains($loginPhp, 'count($payload[\'tenants\']), $hash, $rehashHash'), 'login passes verified hash');
 check(!str_contains($loginPhp, 'UPDATE users SET password_hash'), 'no unconditional rehash update in login');
 $resetPhp = file_get_contents(__DIR__ . '/../public/api/password-reset.php');
-check(strpos($resetPhp, "function_exists('fastcgi_finish_request')") < strpos($resetPhp, 'register_shutdown_function'), 'mail gated on fastcgi before shutdown mail');
+check(str_contains($resetPhp, 'hogcare_send_password_reset_mail($email, $message)'), 'mail sent also without fastcgi');
+check(str_contains($resetPhp, 'register_shutdown_function'), 'mail after response under fpm');
+// Ohne FPM: Antwort vollstaendig ausliefern (Content-Length +
+// Connection: close + Flush), erst danach senden, damit mail()-
+// Latenz keine Konten verraet (Copilot #173).
+check(str_contains($resetPhp, "header('Connection: close')") && str_contains($resetPhp, 'ignore_user_abort(true)'), 'mail after flushed response without fpm');
+check(strpos($resetPhp, 'flush();') < strrpos($resetPhp, 'hogcare_send_password_reset_mail($email, $message)'), 'flush before non-fpm mail send');
+// Mail-Link-Bildung (#122): nur kanonische HTTPS-URL + gueltiger
+// Absender; sonst null (kein Versand, Admin-Link-Fallback).
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/', 'tok en') === 'https://example.invalid/#reset=tok%20en', 'mail url https');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/pr-1', 'abc') === 'https://example.invalid/pr-1/#reset=abc', 'mail url path');
+check(hogcare_password_reset_mail_url(null, 'https://example.invalid', 'abc') === null, 'mail url no from');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', null, 'abc') === null, 'mail url no public url');
+check(hogcare_password_reset_mail_url('keine-mail', 'https://example.invalid', 'abc') === null, 'mail url invalid from');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://example.invalid', 'abc') === null, 'mail url http remote');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://localhost:8080', 'abc') === 'http://localhost:8080/#reset=abc', 'mail url http local');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://[::1]:8080', 'abc') === 'http://[::1]:8080/#reset=abc', 'mail url http ipv6 local');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://[::1]', 'abc') === 'http://[::1]/#reset=abc', 'mail url http ipv6 local no port');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://[2001:db8::1]', 'abc') === null, 'mail url http ipv6 remote');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://exa mple.invalid', 'abc') === null, 'mail url space');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', "https://example.invalid/\t", 'abc') === null, 'mail url tab');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', "https://example.invalid/\n", 'abc') === null, 'mail url newline');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', "https://example.invalid/\r\nX: y", 'abc') === null, 'mail url crlf');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', "https://example.invalid/\x01", 'abc') === null, 'mail url control');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', ' https://example.invalid', 'abc') === null, 'mail url leading space');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://user:pass@example.invalid', 'abc') === null, 'mail url credentials');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/?x=1', 'abc') === null, 'mail url query');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/#frag', 'abc') === null, 'mail url fragment');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid\\@evil.invalid', 'abc') === null, 'mail url backslash host confusion');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://\\evil.invalid', 'abc') === null, 'mail url backslash host');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://exa\\mple.invalid', 'abc') === null, 'mail url backslash in host');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/path\\x', 'abc') === null, 'mail url backslash path');
+check(hogcare_password_reset_mail_url('   ', 'https://example.invalid', 'abc') === null, 'mail url whitespace-only from');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', '   ', 'abc') === null, 'mail url whitespace-only public url');
+// From-Header mit optionalem Absendernamen (#122).
+check(hogcare_mail_from_header('noreply@example.invalid', null) === 'noreply@example.invalid', 'from header no name');
+check(hogcare_mail_from_header('noreply@example.invalid', '  ') === 'noreply@example.invalid', 'from header blank name');
+check(hogcare_mail_from_header('noreply@example.invalid', 'HogCare Demo e.V.') === 'HogCare Demo e.V. <noreply@example.invalid>', 'from header plain name');
+check(hogcare_mail_from_header('noreply@example.invalid', 'Igelstation Übung') === '=?UTF-8?B?' . base64_encode('Igelstation Übung') . '?= <noreply@example.invalid>', 'from header umlaut encoded');
+check(hogcare_mail_from_header('noreply@example.invalid', 'Demo, e.V.') === '=?UTF-8?B?' . base64_encode('Demo, e.V.') . '?= <noreply@example.invalid>', 'from header comma encoded');
+check(hogcare_mail_from_header('noreply@example.invalid', "Boese\r\nBcc: x@example.invalid") === null, 'from header crlf rejected');
+check(hogcare_mail_from_header('noreply@example.invalid', "HogCare\r\n") === null, 'from header trailing crlf rejected');
+check(hogcare_mail_from_header('noreply@example.invalid', "\r\nHogCare") === null, 'from header leading crlf rejected');
+// RFC 2047: Jedes Encoded-Word hoechstens 75 Zeichen, auch bei
+// langem Umlaut-Namen; dekodiert muss der Name erhalten bleiben.
+$longName = str_repeat('ä', 50);
+$longHeader = hogcare_mail_from_header('noreply@example.invalid', $longName);
+check(is_string($longHeader) && str_ends_with($longHeader, ' <noreply@example.invalid>'), 'from header long umlaut name');
+preg_match_all('/=\?UTF-8\?B\?([A-Za-z0-9+\/=]+)\?=/', (string)$longHeader, $encodedWords);
+check(count($encodedWords[0]) > 1, 'from header long name split into encoded words');
+$decodedName = '';
+foreach ($encodedWords[0] as $i => $word) {
+    check(strlen($word) <= 75, 'encoded word at most 75 chars');
+    $decodedName .= base64_decode($encodedWords[1][$i], true);
+}
+check($decodedName === $longName, 'from header long name roundtrip');
+check(hogcare_mail_from_header('noreply@example.invalid', "HogCare\xC3\x28") === null, 'from header invalid utf8 rejected');
+check(hogcare_mail_from_header('noreply@example.invalid', 'Name <x@example.invalid>') === null, 'from header angle brackets rejected');
+check(hogcare_mail_from_header('noreply@example.invalid', str_repeat('a', 101)) === null, 'from header too long');
+check(hogcare_mail_from_header('keine-mail', 'HogCare') === null, 'from header invalid address');
+check(hogcare_mail_from_header(null, 'HogCare') === null, 'from header no address');
+$message = hogcare_password_reset_mail_message('noreply@example.invalid', 'HogCare Demo e.V.', 'https://example.invalid/pr-1/', 'abc');
+check(is_array($message), 'mail message built');
+check($message['subject'] === '=?UTF-8?B?' . base64_encode('HogCare: Passwort zurücksetzen') . '?=', 'mail subject rfc2047');
+check(str_contains($message['headers'], 'From: HogCare Demo e.V. <noreply@example.invalid>'), 'mail message from header');
+check($message['envelope'] === 'noreply@example.invalid', 'mail envelope is sender');
+check(str_contains($message['body'], 'https://example.invalid/pr-1/#reset=abc'), 'mail body reset url');
+check(hogcare_password_reset_mail_message(null, null, 'https://example.invalid', 'abc') === null, 'mail message no config');
+check(hogcare_password_reset_mail_message('noreply@example.invalid', null, null, 'abc') === null, 'mail message no url');
+$healthPhp = file_get_contents(__DIR__ . '/../public/api/health.php');
+check(str_contains($healthPhp, "'mailFromSet'") && !str_contains($healthPhp, "runtime['HOGCARE_MAIL_FROM'] ."), 'health mail booleans only');
+// Health nutzt dieselbe Config-Suche wie bootstrap.php inkl.
+// HOGCARE_CONFIG, sonst meldet sie bei gesetztem Pfad falsch false.
+check(str_contains($healthPhp, "getenv('HOGCARE_CONFIG')"), 'health honors HOGCARE_CONFIG');
 echo "password reset tests ok\n";

@@ -80,6 +80,7 @@ for (const jobName of ['deploy-pr']) {
         DB_DATABASE: 'hogcare',
         DB_USER: 'hogcare-user',
         HOGCARE_MAIL_FROM: 'noreply@example.invalid',
+        HOGCARE_MAIL_FROM_NAME: 'HogCare Demo e.V.',
         HOGCARE_PUBLIC_URL: 'https://example.invalid',
         DB_PASSWORD: `quoted'\\$value\nsecond-line`,
       };
@@ -95,6 +96,7 @@ for (const jobName of ['deploy-pr']) {
         DB_DATABASE: 'hogcare',
         DB_USER: 'hogcare-user',
         HOGCARE_MAIL_FROM: 'noreply@example.invalid',
+        HOGCARE_MAIL_FROM_NAME: 'HogCare Demo e.V.',
         HOGCARE_PUBLIC_URL: 'https://example.invalid',
         DB_PASSWORD: `quoted'\\$value\nsecond-line`,
       });
@@ -104,6 +106,76 @@ for (const jobName of ['deploy-pr']) {
       });
       assert.equal(missingSecret.status, 1);
       assert.match(missingSecret.stderr, /Datenbank-Secrets unvollständig/);
+
+      // Mail-Konfiguration (#122): beide Werte oder keine,
+      // halb/ungueltig bricht fail-closed ab.
+      for (const changes of [
+        { HOGCARE_PUBLIC_URL: '' },
+        { HOGCARE_MAIL_FROM: '' },
+        { HOGCARE_MAIL_FROM: 'keine-mail' },
+        { HOGCARE_PUBLIC_URL: 'http://example.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/?x=1' },
+        { HOGCARE_PUBLIC_URL: 'https://exa mple.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/\t' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/\nfoo' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/\r\nX: y' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/\x01' },
+        { HOGCARE_PUBLIC_URL: 'http://[2001:db8::1]' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid\\@evil.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://\\evil.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://exa\\mple.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/path\\x' },
+        { HOGCARE_MAIL_FROM: '   ', HOGCARE_PUBLIC_URL: '   ' },
+        { HOGCARE_MAIL_FROM: ' \t ' },
+        { HOGCARE_PUBLIC_URL: ' \n ' },
+        { HOGCARE_MAIL_FROM: '', HOGCARE_PUBLIC_URL: '' },
+        { HOGCARE_MAIL_FROM_NAME: '   ' },
+        { HOGCARE_MAIL_FROM_NAME: 'Boese\r\nBcc: x@example.invalid' },
+        { HOGCARE_MAIL_FROM_NAME: 'HogCare\r\n' },
+        { HOGCARE_MAIL_FROM_NAME: '\r\nHogCare' },
+        { HOGCARE_MAIL_FROM_NAME: 'Name <x@example.invalid>' },
+        { HOGCARE_MAIL_FROM_NAME: 'a'.repeat(101) },
+      ]) {
+        const invalid = spawnSync('php', [runtimeConfigGenerator, directory], {
+          env: { ...env, ...changes }, encoding: 'utf8',
+        });
+        assert.equal(invalid.status, 1, JSON.stringify(changes));
+        assert.match(invalid.stderr, /HOGCARE_MAIL_FROM/);
+      }
+      // Ungueltige UTF-8-Bytes lassen sich nicht als JS-String in env
+      // uebergeben; Bash erzeugt sie per printf. Der Deploy muss sie
+      // fail-closed ablehnen statt spaeter Mails still zu ueberspringen.
+      const invalidUtf8Name = spawnSync('bash', ['-c',
+        'HOGCARE_MAIL_FROM_NAME=$(printf \'HogCare\\303\\050\') exec php "$1" "$2"',
+        'bash', runtimeConfigGenerator, directory], { env, encoding: 'utf8' });
+      assert.equal(invalidUtf8Name.status, 1, invalidUtf8Name.stderr);
+      assert.match(invalidUtf8Name.stderr, /HOGCARE_MAIL_FROM/);
+      const ipv6Local = spawnSync('php', [runtimeConfigGenerator, directory], {
+        env: { ...env, HOGCARE_PUBLIC_URL: 'http://[::1]:8080' }, encoding: 'utf8',
+      });
+      assert.equal(ipv6Local.status, 0, ipv6Local.stderr);
+      const loadedIpv6 = spawnSync('php', ['-r', 'echo json_encode(require $argv[1]);', configFile], {
+        encoding: 'utf8',
+      });
+      assert.equal(JSON.parse(loadedIpv6.stdout).HOGCARE_PUBLIC_URL, 'http://[::1]:8080');
+      const noMail = spawnSync('php', [runtimeConfigGenerator, directory], {
+        env: { ...env, HOGCARE_MAIL_FROM: '', HOGCARE_MAIL_FROM_NAME: '', HOGCARE_PUBLIC_URL: '' }, encoding: 'utf8',
+      });
+      assert.equal(noMail.status, 0, noMail.stderr);
+      const loadedNoMail = spawnSync('php', ['-r', 'echo json_encode(require $argv[1]);', configFile], {
+        encoding: 'utf8',
+      });
+      assert.equal('HOGCARE_MAIL_FROM' in JSON.parse(loadedNoMail.stdout), false);
+      // Absendername ist optional: ohne ihn bleibt die Konfiguration
+      // gueltig und der Schluessel fehlt in der Runtime-Config.
+      const noName = spawnSync('php', [runtimeConfigGenerator, directory], {
+        env: { ...env, HOGCARE_MAIL_FROM_NAME: '' }, encoding: 'utf8',
+      });
+      assert.equal(noName.status, 0, noName.stderr);
+      const loadedNoName = spawnSync('php', ['-r', 'echo json_encode(require $argv[1]);', configFile], {
+        encoding: 'utf8',
+      });
+      assert.equal('HOGCARE_MAIL_FROM_NAME' in JSON.parse(loadedNoName.stdout), false);
     } finally {
       rmSync(directory, { recursive: true });
     }
@@ -373,11 +445,41 @@ test('preview forwards optional bootstrap secrets to the reusable workflow', () 
   const caller = workflow.match(/^  preview:\n[\s\S]*?(?=^  \S)/m)?.[0];
   assert.ok(declarations, 'Missing reusable workflow secret declarations');
   assert.ok(caller, 'Missing preview caller');
-  for (const secret of ['HOGCARE_ADMIN_EMAIL', 'HOGCARE_ADMIN_PASSWORD', 'HOGCARE_ADMIN_NAME']) {
+  for (const secret of [
+    'HOGCARE_ADMIN_EMAIL',
+    'HOGCARE_ADMIN_PASSWORD',
+    'HOGCARE_ADMIN_NAME',
+    'HOGCARE_MAIL_FROM',
+    'HOGCARE_MAIL_FROM_NAME',
+    'HOGCARE_PUBLIC_URL',
+  ]) {
     assert.match(declarations, new RegExp(`^      ${secret}:\\n        required: false$`, 'm'));
     assert.match(caller, new RegExp(`^      ${secret}: \\$\\{\\{ secrets\\.${secret} \\}\\}$`, 'm'));
   }
   assert.match(previewWorkflow, /^    environment: dev$/m);
+});
+
+test('deploy workflows pass mail settings and the PR-specific public URL to runtime config', () => {
+  const production = workflow.match(/^      - name: Add production runtime configuration\n([\s\S]*?)(?=^      - )/m)?.[1];
+  const preview = previewWorkflow.match(/^      - name: Add preview runtime configuration\n([\s\S]*?)(?=^      - )/m)?.[1];
+  assert.ok(production, 'Missing production runtime configuration step');
+  assert.ok(preview, 'Missing preview runtime configuration step');
+  for (const step of [production, preview]) {
+    assert.match(step, /HOGCARE_MAIL_FROM: \$\{\{ secrets\.HOGCARE_MAIL_FROM \}\}/);
+    assert.match(step, /HOGCARE_MAIL_FROM_NAME: \$\{\{ secrets\.HOGCARE_MAIL_FROM_NAME \}\}/);
+    assert.match(step, /run: php scripts\/create-runtime-config\.php dist-package/);
+  }
+  assert.match(production, /HOGCARE_PUBLIC_URL: \$\{\{ secrets\.HOGCARE_PUBLIC_URL \}\}/);
+  assert.ok(preview.includes(
+    "HOGCARE_PUBLIC_URL: ${{ secrets.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', secrets.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}",
+  ), 'Preview runtime config must use the PR-specific URL or remain unset');
+  const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
+  assert.ok(setup.includes(
+    "HOGCARE_PUBLIC_URL: ${{ secrets.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', secrets.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}",
+  ), 'Documentation must match the preview workflow');
+  assert.match(setup, /dev-Basis allein ist \*\*keine\*\* gültige App-URL/);
+  assert.match(setup, /pr-<nr>\/#reset=/);
+  assert.doesNotMatch(setup, /Reset-Links zeigen dann auf diese Basis/);
 });
 
 test('CI runs database integrations against the migrated and seeded MySQL service', () => {
@@ -1088,3 +1190,6 @@ test('rollback rehearsal reverts only an isolated fixture repository', () => {
     rmSync(directory, { recursive: true });
   }
 });
+
+
+
