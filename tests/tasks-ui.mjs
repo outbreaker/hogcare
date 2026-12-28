@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 process.env.TZ = 'Pacific/Honolulu';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt, canCompleteCareTask } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
+  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt, canCompleteCareTask, taskCompletionKey, markTaskCompleted } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
   assert.equal(displayTime('2026-01-01T00:00:00Z'), '01:00 MEZ');
   assert.equal(displayTime('2026-07-01T00:00:00Z'), '02:00 MESZ');
   assert.equal(displayTime('invalid'), 'Ungültige Uhrzeit');
@@ -47,6 +47,25 @@ try {
   pending.delete('1:feeding:42:2026-12-26');
   const next = pendingCompletionAttempt(pending, '1:feeding:42:2026-12-26', '2026-12-26T09:00', createKey);
   assert.equal(next.key, 'key-2', 'Nach Erfolg neuer Schlüssel');
+  // Doppelklick nach Erfolg: Aufgabe wird sofort optimistisch als
+  // erledigt markiert und bleibt gesperrt, statt bis zum Reload
+  // mit neuem Schlüssel erneut abhakbar zu sein.
+  const careTasks = [
+    { type: 'feeding', caseId: 42, dueAt: '2026-12-26', event: null, overdue: true },
+    { type: 'weighing', caseId: 42, dueAt: '2026-12-26', event: null },
+  ];
+  const completedKey = taskCompletionKey(1, careTasks[0]);
+  assert.equal(completedKey, '1:feeding:42:::2026-12-26');
+  const marked = markTaskCompleted(careTasks, completedKey, 1, '2026-12-26T08:00');
+  assert.equal(marked[0].event.status, 'erledigt');
+  assert.equal(marked[0].event.administeredAt, '2026-12-26T08:00');
+  assert.equal(marked[0].overdue, false);
+  assert.equal(marked[1].event, null, 'Andere Aufgaben bleiben offen');
+  assert.equal(careTasks[0].event, null, 'Original bleibt unverändert');
+  assert.match(source, /completedKeysRef\.current\.has\(attemptKey\)/,
+    'Erledigte Aufgabe kann nicht erneut abgehakt werden');
+  assert.match(source, /setTasks\(current => markTaskCompleted/,
+    'Erfolg markiert Aufgabe vor dem Reload als erledigt');
   assert.doesNotMatch(source, /idempotencyKey: newKey\(\)/,
     'Kein neuer Idempotenzschlüssel pro Aufruf');
   assert.match(markup, /role="status"/);

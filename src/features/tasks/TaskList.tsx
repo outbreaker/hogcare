@@ -89,6 +89,40 @@ export function pendingCompletionAttempt(
   return attempt;
 }
 
+/**
+ * Stabiler Schlüssel einer Aufgabe für Idempotenz und den
+ * Erledigt-Zustand nach einem erfolgreichen Abhaken.
+ */
+export function taskCompletionKey(
+  tenantId: number,
+  task: Pick<Task, 'type' | 'caseId' | 'orderId' | 'versionId' | 'dueAt'>,
+) {
+  return `${tenantId}:${task.type}:${task.caseId}:${task.orderId ?? ''}`
+    + `:${task.versionId ?? ''}:${task.dueAt}`;
+}
+
+/**
+ * Nach bestätigtem Erfolg sofort als erledigt markieren, statt bis
+ * zum asynchronen Reload den alten offenen Zustand (mit aktivem
+ * Button und neuem Idempotenzschlüssel) stehen zu lassen: Ein
+ * schneller zweiter Klick darf keinen zweiten Verlaufseintrag
+ * anlegen.
+ */
+export function markTaskCompleted(
+  tasks: Task[], completedKey: string, tenantId: number, administeredAt: string,
+): Task[] {
+  return tasks.map(task => (taskCompletionKey(tenantId, task) === completedKey
+    ? {
+      ...task,
+      overdue: false,
+      event: {
+        status: task.type === 'medication' ? 'gegeben' : 'erledigt',
+        administeredAt,
+      },
+    }
+    : task));
+}
+
 export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnReloadCounter, onOpenCase }: {
   tenantId: number;
   roles?: string[];
@@ -111,6 +145,10 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   const loadedTenantRef = useRef<number | null>(null);
   const pendingCompletions = useRef(new Map<string, PendingCompletion>());
   const pendingWarnings = useRef(new Map<string, number[]>());
+  // Bestätigt erledigte Aufgaben bleiben auch dann gesperrt, wenn
+  // ein noch laufender Reload kurzzeitig den alten Stand liefert.
+  const [completedKeys, setCompletedKeys] = useState<ReadonlySet<string>>(new Set());
+  const completedKeysRef = useRef(new Set<string>());
 
   useEffect(() => {
     const current = ++generation.current;
@@ -156,7 +194,8 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
 
   async function complete(task: Task) {
     const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}`;
-    const attemptKey = `${tenantId}:${key}:${task.dueAt}`;
+    const attemptKey = taskCompletionKey(tenantId, task);
+    if (completedKeysRef.current.has(attemptKey)) return;
     const completionAttempt = pendingCompletionAttempt(
       pendingCompletions.current, attemptKey, berlinDateTimeInput());
     setSaving(key);
@@ -239,6 +278,10 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
         throw new Error(body.fields?.weightGrams || body.error
           || 'Die Aufgabe konnte nicht abgehakt werden.');
       }
+      completedKeysRef.current.add(attemptKey);
+      setCompletedKeys(new Set(completedKeysRef.current));
+      setTasks(current => markTaskCompleted(current, attemptKey, tenantId,
+        task.type === 'medication' ? task.dueAt : completionAttempt.occurredAt));
       pendingCompletions.current.delete(attemptKey);
       pendingWarnings.current.delete(attemptKey);
       setNotice(task.type === 'medication'
@@ -253,8 +296,10 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   }
 
   const currentTenant = loadedTenant === tenantId;
-  const open = tasks.filter(task => !task.event).length;
-  const overdue = tasks.filter(task => task.overdue).length;
+  const isTaskCompleted = (task: Task) => Boolean(task.event)
+    || completedKeys.has(taskCompletionKey(tenantId, task));
+  const open = tasks.filter(task => !isTaskCompleted(task)).length;
+  const overdue = tasks.filter(task => task.overdue && !isTaskCompleted(task)).length;
   return <section className="card tasks-view">
     <h2>Heute: Tagesliste</h2>
     <div className="tasks-filters" role="group" aria-label="Tagesliste filtern">
@@ -274,13 +319,14 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
               const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}:${task.dueAt}`;
               const title = task.type === 'medication' ? task.medication?.name
                 : task.type === 'feeding' ? task.feeding?.foodText : 'Gewicht dokumentieren';
-              return <li key={key} className={task.overdue ? 'tasks-overdue' : undefined}>
+              const completed = isTaskCompleted(task);
+              return <li key={key} className={task.overdue && !completed ? 'tasks-overdue' : undefined}>
                 <div>
                   <span className="tasks-chips">
                     <span className="tasks-chip">{typeLabels[task.type]}</span>
                     <span className="tasks-chip">{task.phaseLabel}</span>
-                    {task.overdue && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}
-                    {task.event && <span className="tasks-chip">Erledigt</span>}
+                    {task.overdue && !completed && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}
+                    {completed && <span className="tasks-chip">Erledigt</span>}
                   </span>
                   <strong>{title}</strong>
                   {task.handoverToStationLead && <span>Übernahme durch Stationsleitung</span>}
@@ -302,16 +348,18 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                       : 'Noch kein Gewicht dokumentiert'}
                     {' · '}{task.caseNumber} · {task.stationName}
                   </span>}
-                  {task.event && <span className="tasks-completed">
-                    {statusLabels[task.event.status] ?? 'Erledigt'} · dokumentiert um {displayTime(task.event.administeredAt)}
+                  {completed && <span className="tasks-completed">
+                    {task.event
+                      ? `${statusLabels[task.event.status] ?? 'Erledigt'} · dokumentiert um ${displayTime(task.event.administeredAt)}`
+                      : 'Erledigt'}
                   </span>}
                 </div>
                 <div className="tasks-actions">
-                  {!task.event && task.type === 'medication' && task.canComplete
+                  {!completed && task.type === 'medication' && task.canComplete
                     && new Date(task.dueAt).getTime() <= Date.now() &&
                     <button type="button" disabled={saving !== ''}
                       onClick={() => complete(task)}>Medikation gegeben</button>}
-                  {!task.event && task.type === 'weighing' && canCompleteCareTask(roles)
+                  {!completed && task.type === 'weighing' && canCompleteCareTask(roles)
                     && task.canComplete !== false && <>
                     <label>Gewicht in Gramm
                       <input inputMode="numeric" pattern="[0-9]*" min="1" max="100000"
@@ -323,12 +371,12 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                     <button type="button" disabled={!weights[task.caseId] || saving !== ''}
                       onClick={() => complete(task)}>Wiegen erledigt</button>
                   </>}
-                  {!task.event && task.type === 'feeding' && canCompleteCareTask(roles)
+                  {!completed && task.type === 'feeding' && canCompleteCareTask(roles)
                     && task.canComplete !== false &&
                     <button type="button" disabled={saving !== ''}
                       onClick={() => complete(task)}>Fütterung erledigt</button>}
                   <button type="button" className="ghost" onClick={() => onOpenCase(task.caseId)}>
-                    {task.event ? 'Verlauf öffnen' : 'Fallakte öffnen'}
+                    {completed ? 'Verlauf öffnen' : 'Fallakte öffnen'}
                   </button>
                 </div>
               </li>;
