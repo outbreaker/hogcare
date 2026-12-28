@@ -1160,8 +1160,5 @@ test('rollback rehearsal reverts only an isolated fixture repository', () => {
   }
 });
 
-// Preview-Neuanstoß nach Concurrency-Cancel.
 
-// Preview-Neuanstoß.
 
-// Preview-Neuanstoß.
