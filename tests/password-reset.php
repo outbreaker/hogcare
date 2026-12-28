@@ -60,4 +60,25 @@ check(str_contains($loginPhp, 'count($payload[\'tenants\']), $hash, $rehashHash'
 check(!str_contains($loginPhp, 'UPDATE users SET password_hash'), 'no unconditional rehash update in login');
 $resetPhp = file_get_contents(__DIR__ . '/../public/api/password-reset.php');
 check(strpos($resetPhp, "function_exists('fastcgi_finish_request')") < strpos($resetPhp, 'register_shutdown_function'), 'mail gated on fastcgi before shutdown mail');
+// Mail-Link-Bildung (#122): nur kanonische HTTPS-URL + gueltiger
+// Absender; sonst null (kein Versand, Admin-Link-Fallback).
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/', 'tok en') === 'https://example.invalid/#reset=tok%20en', 'mail url https');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/pr-1', 'abc') === 'https://example.invalid/pr-1/#reset=abc', 'mail url path');
+check(hogcare_password_reset_mail_url(null, 'https://example.invalid', 'abc') === null, 'mail url no from');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', null, 'abc') === null, 'mail url no public url');
+check(hogcare_password_reset_mail_url('keine-mail', 'https://example.invalid', 'abc') === null, 'mail url invalid from');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://example.invalid', 'abc') === null, 'mail url http remote');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://localhost:8080', 'abc') === 'http://localhost:8080/#reset=abc', 'mail url http local');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://[::1]:8080', 'abc') === 'http://[::1]:8080/#reset=abc', 'mail url http ipv6 local');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://[::1]', 'abc') === 'http://[::1]/#reset=abc', 'mail url http ipv6 local no port');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'http://[2001:db8::1]', 'abc') === null, 'mail url http ipv6 remote');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://exa mple.invalid', 'abc') === null, 'mail url space');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', "https://example.invalid/\t", 'abc') === null, 'mail url tab');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', "https://example.invalid/\n", 'abc') === null, 'mail url newline');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', "https://example.invalid/\r\nX: y", 'abc') === null, 'mail url crlf');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', "https://example.invalid/\x01", 'abc') === null, 'mail url control');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', ' https://example.invalid', 'abc') === null, 'mail url leading space');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://user:pass@example.invalid', 'abc') === null, 'mail url credentials');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/?x=1', 'abc') === null, 'mail url query');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/#frag', 'abc') === null, 'mail url fragment');
 echo "password reset tests ok\n";

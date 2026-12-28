@@ -489,6 +489,27 @@ function hogcare_start_session(PDO $db, int $userId): string {
 }
 
 const HOGCARE_PASSWORD_RESET_MINUTES = 60;
+/**
+ * Reset-Link nur aus konfigurierter kanonischer URL (nie HTTP_HOST,
+ * Copilot #123) und nur mit gueltiger Absenderadresse. Reset-Token
+ * nur ueber HTTPS, http nur lokal. Ohne vollstaendige Konfiguration
+ * null: kein Mailversand, Admin-Reset-Link bleibt Fallback (#122).
+ */
+function hogcare_password_reset_mail_url(?string $from, ?string $publicUrl, string $token): ?string {
+    if ($from === null || !hogcare_valid_email($from) || $publicUrl === null || $token === '') return null;
+    // Whitespace/Steuerzeichen in der URL nie in einen Mail-Link uebernehmen.
+    if (preg_match('/[\x00-\x20\x7F]/', $publicUrl) === 1) return null;
+    $parts = parse_url($publicUrl);
+    if (!is_array($parts) || empty($parts['host'])
+        || isset($parts['user']) || isset($parts['pass'])
+        || isset($parts['query']) || isset($parts['fragment'])) return null;
+    // parse_url liefert IPv6-Hosts mit Klammern, z. B. [::1].
+    $host = strtolower((string)$parts['host']);
+    if (str_starts_with($host, '[') && str_ends_with($host, ']')) $host = substr($host, 1, -1);
+    $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+    if (($parts['scheme'] ?? '') !== 'https' && !(($parts['scheme'] ?? '') === 'http' && $isLocal)) return null;
+    return rtrim($publicUrl, '/') . '/#reset=' . rawurlencode($token);
+}
 function hogcare_password_reset_expiry(PDO $db): string {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
         ? "datetime('now', '+" . HOGCARE_PASSWORD_RESET_MINUTES . " minutes')"

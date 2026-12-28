@@ -17,10 +17,37 @@ foreach (['DB_HOST', 'DB_DATABASE', 'DB_USER', 'DB_PASSWORD'] as $name) {
     $config[$name] = $value;
 }
 
-// Optional: Passwort-Reset-Mail (Copilot #123). Nur uebernehmen, wenn gesetzt.
-foreach (['HOGCARE_MAIL_FROM', 'HOGCARE_PUBLIC_URL'] as $name) {
-    $value = getenv($name);
-    if ($value !== false && $value !== '') { $config[$name] = $value; }
+// Optional: Passwort-Reset-Mail (#122). Beide Variablen zusammen
+// oder keine: halb gesetzte/ungueltige Konfiguration bricht den
+// Deploy fail-closed ab, statt still ohne Mailversand zu laufen
+// (Admin-Reset-Link bleibt Fallback, wenn beide fehlen).
+$mailFrom = getenv('HOGCARE_MAIL_FROM');
+$publicUrlRaw = getenv('HOGCARE_PUBLIC_URL');
+$mailFrom = $mailFrom === false ? '' : trim($mailFrom);
+$publicUrl = $publicUrlRaw === false ? '' : trim($publicUrlRaw);
+if (($mailFrom === '') !== ($publicUrl === '')) {
+    fwrite(STDERR, "HOGCARE_MAIL_FROM und HOGCARE_PUBLIC_URL muessen zusammen gesetzt sein.\n");
+    exit(1);
+}
+if ($mailFrom !== '') {
+    $parts = parse_url($publicUrl);
+    // parse_url liefert IPv6-Hosts mit Klammern, z. B. [::1].
+    $host = is_array($parts) ? strtolower((string)($parts['host'] ?? '')) : '';
+    if (str_starts_with($host, '[') && str_ends_with($host, ']')) $host = substr($host, 1, -1);
+    $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+    // Whitespace/Steuerzeichen in der URL ablehnen, auch am Rand
+    // (Rohwert pruefen, trim wuerde sie sonst still entfernen).
+    $urlOk = preg_match('/[\x00-\x20\x7F]/', (string)$publicUrlRaw) !== 1
+        && is_array($parts) && !empty($parts['host'])
+        && !isset($parts['user']) && !isset($parts['pass'])
+        && !isset($parts['query']) && !isset($parts['fragment'])
+        && (($parts['scheme'] ?? '') === 'https' || (($parts['scheme'] ?? '') === 'http' && $isLocal));
+    if (strlen($mailFrom) > 190 || filter_var($mailFrom, FILTER_VALIDATE_EMAIL) === false || !$urlOk) {
+        fwrite(STDERR, "HOGCARE_MAIL_FROM/HOGCARE_PUBLIC_URL ungueltig (Absender-E-Mail, kanonische HTTPS-URL ohne Zugangsdaten/Query/Fragment).\n");
+        exit(1);
+    }
+    $config['HOGCARE_MAIL_FROM'] = $mailFrom;
+    $config['HOGCARE_PUBLIC_URL'] = $publicUrl;
 }
 
 $configFile = rtrim($targetDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'hogcare-config.php';

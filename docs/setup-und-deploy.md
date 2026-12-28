@@ -30,7 +30,15 @@ Vorhandene Environment-Secrets und -Variablen in `dev` und `prod`:
 - `HOGCARE_ADMIN_EMAIL`, `HOGCARE_ADMIN_NAME`, `HOGCARE_ADMIN_PASSWORD`
 - Secrets: `FTP_HOST`, `FTP_PASSWORD`, `FTP_USER`
 - Variable: `FTP_TARGET_DIR` (kein Zugangsdaten-Secret; der Zielpfad ist keine Zugangsinformation)
-- Optional für Passwort-Reset-Mails: `HOGCARE_MAIL_FROM` und kanonische `HOGCARE_PUBLIC_URL` (nur HTTPS, außer lokal). `scripts/create-runtime-config.php` übernimmt beide aus der Umgebung in die Runtime-Config; die Workflow-Umgebung muss sie als Variablen bereitstellen (Workflow-Anpassung durch Owner/Copilot, robodev2026 fehlt der workflow-Scope). Ohne beide kein Mailversand, Admin-Reset-Link bleibt Fallback. Versand nur unter PHP-FPM (`fastcgi_finish_request`), damit `mail()` erst nach der Antwort läuft und keine Konto-Enumeration per Latenz möglich ist; sonst ebenfalls Admin-Link-Fallback
+- Optional für Passwort-Reset-Mails (#122): Variablen `HOGCARE_MAIL_FROM` und kanonische `HOGCARE_PUBLIC_URL` (nur HTTPS, außer lokal) je Environment (`dev`/`prod`) als GitHub-Environment-**Variablen** (keine Secrets, keine Werte im Repo). Beide Deploy-Workflows reichen sie an `scripts/create-runtime-config.php` weiter, das sie validiert in die Runtime-Config übernimmt: beide zusammen oder keine; halb gesetzte/ungültige Werte brechen den Deploy fail-closed ab. Ohne beide kein Mailversand, Admin-Reset-Link bleibt Fallback. Versand nur unter PHP-FPM (`fastcgi_finish_request`) über `mail()` des Hostings (SMTP/1blu), damit der Versand erst nach der Antwort läuft und keine Konto-Enumeration per Latenz möglich ist; sonst ebenfalls Admin-Link-Fallback.
+
+### Passwort-Reset-Mail live testen (#122, Owner)
+
+1. In `dev` (Test) bzw. `prod` die Variablen setzen: `HOGCARE_MAIL_FROM` = Absenderadresse des Hostings, `HOGCARE_PUBLIC_URL` = kanonische Basis-URL der Umgebung (prod: `https://hogcare.outbreaker.org`, dev: Basis der Testumgebung; Reset-Links zeigen dann auf diese Basis, nicht auf eine PR-Vorschau).
+2. Deploy auslösen (Preview bzw. Main) und grünen Lauf abwarten; bei halb/ungültig gesetzten Variablen bricht der Runtime-Config-Schritt mit deutscher Meldung ab.
+3. Auf der Umgebung „Passwort vergessen“ mit einer eigenen Testadresse anfordern, Mail-Eingang prüfen (Absender, Link `#reset=…`, 60 Minuten gültig), Link öffnen, neues Passwort setzen, Login damit prüfen; alter Link darf kein zweites Mal funktionieren.
+4. Gegenprobe ohne Variablen bzw. mit unbekannter Adresse: gleiche generische Antwort, kein Versand, Admin-Reset-Link in der Mitgliederverwaltung funktioniert weiter als Fallback.
+5. Kommt keine Mail an: Hosting-/SMTP-Einstellung (1blu) und Absenderberechtigung (SPF/DKIM) beim Provider prüfen; die App meldet bewusst keinen Unterschied zwischen bekannter/unbekannter Adresse.
 
 Die Admin-Werte als GitHub-Environment-Secrets jeweils in `dev` und `prod`
 anlegen. Nach erfolgreichem Upload verwendet der Deploy die vorhandene CLI-

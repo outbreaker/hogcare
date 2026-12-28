@@ -104,6 +104,44 @@ for (const jobName of ['deploy-pr']) {
       });
       assert.equal(missingSecret.status, 1);
       assert.match(missingSecret.stderr, /Datenbank-Secrets unvollständig/);
+
+      // Mail-Konfiguration (#122): beide Variablen oder keine,
+      // halb/ungueltig bricht fail-closed ab.
+      for (const changes of [
+        { HOGCARE_PUBLIC_URL: '' },
+        { HOGCARE_MAIL_FROM: '' },
+        { HOGCARE_MAIL_FROM: 'keine-mail' },
+        { HOGCARE_PUBLIC_URL: 'http://example.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/?x=1' },
+        { HOGCARE_PUBLIC_URL: 'https://exa mple.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/\t' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/\nfoo' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/\r\nX: y' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/\x01' },
+        { HOGCARE_PUBLIC_URL: 'http://[2001:db8::1]' },
+      ]) {
+        const invalid = spawnSync('php', [runtimeConfigGenerator, directory], {
+          env: { ...env, ...changes }, encoding: 'utf8',
+        });
+        assert.equal(invalid.status, 1, JSON.stringify(changes));
+        assert.match(invalid.stderr, /HOGCARE_MAIL_FROM/);
+      }
+      const ipv6Local = spawnSync('php', [runtimeConfigGenerator, directory], {
+        env: { ...env, HOGCARE_PUBLIC_URL: 'http://[::1]:8080' }, encoding: 'utf8',
+      });
+      assert.equal(ipv6Local.status, 0, ipv6Local.stderr);
+      const loadedIpv6 = spawnSync('php', ['-r', 'echo json_encode(require $argv[1]);', configFile], {
+        encoding: 'utf8',
+      });
+      assert.equal(JSON.parse(loadedIpv6.stdout).HOGCARE_PUBLIC_URL, 'http://[::1]:8080');
+      const noMail = spawnSync('php', [runtimeConfigGenerator, directory], {
+        env: { ...env, HOGCARE_MAIL_FROM: '', HOGCARE_PUBLIC_URL: '' }, encoding: 'utf8',
+      });
+      assert.equal(noMail.status, 0, noMail.stderr);
+      const loadedNoMail = spawnSync('php', ['-r', 'echo json_encode(require $argv[1]);', configFile], {
+        encoding: 'utf8',
+      });
+      assert.equal('HOGCARE_MAIL_FROM' in JSON.parse(loadedNoMail.stdout), false);
     } finally {
       rmSync(directory, { recursive: true });
     }
@@ -378,6 +416,16 @@ test('preview forwards optional bootstrap secrets to the reusable workflow', () 
     assert.match(caller, new RegExp(`^      ${secret}: \\$\\{\\{ secrets\\.${secret} \\}\\}$`, 'm'));
   }
   assert.match(previewWorkflow, /^    environment: dev$/m);
+});
+
+test('mail variables are wired from environment vars into runtime config steps (#122)', () => {
+  for (const [name, source] of [['prod', workflow], ['preview', previewWorkflow]]) {
+    const step = source.match(/- name: Add (?:production|preview) runtime configuration[\s\S]*?create-runtime-config\.php/)?.[0];
+    assert.ok(step, `Missing runtime config step in ${name} workflow`);
+    assert.match(step, /HOGCARE_MAIL_FROM: \$\{\{ vars\.HOGCARE_MAIL_FROM \}\}/);
+    assert.match(step, /HOGCARE_PUBLIC_URL: \$\{\{ vars\.HOGCARE_PUBLIC_URL \}\}/);
+    assert.doesNotMatch(step, /secrets\.HOGCARE_(?:MAIL_FROM|PUBLIC_URL)/);
+  }
 });
 
 test('CI runs database integrations against the migrated and seeded MySQL service', () => {

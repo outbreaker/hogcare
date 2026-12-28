@@ -16,18 +16,9 @@ if ($action === 'request') {
     // ohne fastcgi_finish_request() wuerde mail() im Shutdown vor
     // Antwortende laufen und bekannte Adressen per Latenz verraten
     // (Copilot #123). Sonst kein Versand, Admin-Link bleibt Fallback.
-    if ($token !== null && $from !== null && hogcare_valid_email($from) && $publicUrl !== null
-        && function_exists('fastcgi_finish_request')) {
-        // Nur konfigurierte kanonische URL, nie HTTP_HOST (Copilot #123).
-        $parts = parse_url($publicUrl);
-        // Reset-Token nur ueber HTTPS versenden; http nur lokal (Copilot #123).
-        $isLocal = in_array(strtolower((string)($parts['host'] ?? '')), ['localhost', '127.0.0.1', '::1'], true);
-        if (is_array($parts) && (($parts['scheme'] ?? '') === 'https' || (($parts['scheme'] ?? '') === 'http' && $isLocal))
-            && !empty($parts['host']) && !isset($parts['user']) && !isset($parts['pass'])
-            && !isset($parts['query']) && !isset($parts['fragment'])) {
-            $url = rtrim($publicUrl, '/') . '/#reset=' . rawurlencode($token);
-            register_shutdown_function(static function () use ($email, $url, $from): void { fastcgi_finish_request(); @mail($email, 'HogCare: Passwort zurücksetzen', "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.", 'From: ' . $from . "\r\nContent-Type: text/plain; charset=utf-8"); });
-        }
+    $url = $token !== null ? hogcare_password_reset_mail_url($from, $publicUrl, $token) : null;
+    if ($url !== null && $from !== null && function_exists('fastcgi_finish_request')) {
+        register_shutdown_function(static function () use ($email, $url, $from): void { fastcgi_finish_request(); @mail($email, 'HogCare: Passwort zurücksetzen', "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.", 'From: ' . $from . "\r\nContent-Type: text/plain; charset=utf-8"); });
     }
     // Mindestantwortzeit: bekannte/unbekannte Adressen gleich schnell.
     $elapsedMs = (microtime(true) - $startedAt) * 1000;
