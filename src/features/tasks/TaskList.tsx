@@ -123,6 +123,24 @@ export function markTaskCompleted(
     : task));
 }
 
+/**
+ * Lokale Erledigt-Sperren mit dem autoritativen Serverstand
+ * abgleichen: Nur ein Reload, der nach dem bestätigten Erfolg
+ * gestartet ist (höhere Lade-Generation als beim Abhaken), darf
+ * eine Sperre aufheben. Bestätigt er das Ereignis, trägt ab dann
+ * der Serverstand; meldet er die Aufgabe wieder offen (Eintrag in
+ * der Fallakte korrigiert/ungültig), wird sie wieder abhakbar.
+ * Ein älterer, noch laufender Reload hebt nichts auf.
+ */
+export function reconcileCompletedKeys(
+  completed: Map<string, number>, tasks: Task[], tenantId: number,
+  loadGeneration: number,
+): Map<string, number> {
+  const loadedKeys = new Set(tasks.map(task => taskCompletionKey(tenantId, task)));
+  return new Map([...completed].filter(([key, completedGeneration]) =>
+    completedGeneration >= loadGeneration || !loadedKeys.has(key)));
+}
+
 export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnReloadCounter, onOpenCase }: {
   tenantId: number;
   roles?: string[];
@@ -148,7 +166,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   // Bestätigt erledigte Aufgaben bleiben auch dann gesperrt, wenn
   // ein noch laufender Reload kurzzeitig den alten Stand liefert.
   const [completedKeys, setCompletedKeys] = useState<ReadonlySet<string>>(new Set());
-  const completedKeysRef = useRef(new Set<string>());
+  const completedKeysRef = useRef(new Map<string, number>());
 
   useEffect(() => {
     const current = ++generation.current;
@@ -166,6 +184,12 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
       })
       .then(result => {
         if (!cancelled && generation.current === current) {
+          const reconciled = reconcileCompletedKeys(
+            completedKeysRef.current, result.tasks, tenantId, current);
+          if (reconciled.size !== completedKeysRef.current.size) {
+            completedKeysRef.current = reconciled;
+            setCompletedKeys(new Set(reconciled.keys()));
+          }
           setTasks(result.tasks);
           setDate(result.date);
           loadedTenantRef.current = tenantId;
@@ -278,8 +302,8 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
         throw new Error(body.fields?.weightGrams || body.error
           || 'Die Aufgabe konnte nicht abgehakt werden.');
       }
-      completedKeysRef.current.add(attemptKey);
-      setCompletedKeys(new Set(completedKeysRef.current));
+      completedKeysRef.current.set(attemptKey, generation.current);
+      setCompletedKeys(new Set(completedKeysRef.current.keys()));
       setTasks(current => markTaskCompleted(current, attemptKey, tenantId,
         task.type === 'medication' ? task.dueAt : completionAttempt.occurredAt));
       pendingCompletions.current.delete(attemptKey);
