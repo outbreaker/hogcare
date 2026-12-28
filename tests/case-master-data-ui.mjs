@@ -89,11 +89,12 @@ try {
   assert.doesNotMatch(vet, /Stammdaten bearbeiten/);
 
   // Strukturierte Kontakt-/Ueberbringer-Angaben (#159) nur vorhandene
-  // Felder; Legacy-Freitext bleibt Anzeige-Fallback (station oben).
+  // Felder; Legacy-Freitext daneben beide anzeigen (Copilot #175),
+  // nicht hinter den strukturierten Angaben verstecken.
   const structured = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
     ...base,
     detail: { ...detail, finder: { name: 'Demo Finder', findLocation: 'Demo-Ort',
-      contact: null, deliveredBy: null,
+      contact: 'Legacy Kontaktfreitext', deliveredBy: 'Legacy Ueberbringerfreitext',
       contactDetails: { name: 'Demo Kontakt', street: null, postalCode: '12345',
         city: 'Demo-Stadt', phone: null, mobile: null,
         email: 'kontakt@example.invalid', relationship: null, note: null },
@@ -106,6 +107,8 @@ try {
   assert.match(structured, /kontakt@example\.invalid/);
   assert.match(structured, /Demo Ueberbringer/);
   assert.match(structured, /01234 567890/);
+  assert.match(structured, /Legacy Kontaktfreitext/, 'legacy contact shown beside structured');
+  assert.match(structured, /Legacy Ueberbringerfreitext/, 'legacy deliveredBy shown beside structured');
   assert.match(station, /demo@example\.invalid/, 'legacy contact freetext still shown');
 
   const closed = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {

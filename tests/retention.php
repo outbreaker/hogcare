@@ -53,7 +53,8 @@ $db->exec("INSERT INTO case_finder_details (tenant_id,case_id,finder_name,finder
 $db->exec("UPDATE cases SET contact_payload_state = 1 WHERE id = 1");
 // Strukturierte Personen (#159): an Finder-Akten 10/11 (gehen mit
 // Anonymisierung), Ueberbringer-Gruppe 15/16 bei mehrdeutigem Finder,
-// nur-Name-Kontakt 17 bleibt mehrdeutig.
+// nur-Name-Kontakt 17 ohne starken Schluessel, Akte abgelaufen:
+// wird unabhaengig vom mehrdeutigen Finder bereinigt (Copilot #175).
 $db->exec("INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES
   (15,1,'DEMO-15','abgeschlossen','2020-01-01'),(16,1,'DEMO-16','abgeschlossen','2020-01-01'),
   (17,1,'DEMO-17','abgeschlossen','2020-01-01')");
@@ -72,8 +73,8 @@ $db->exec("INSERT INTO case_person_details (tenant_id,case_id,person_role,name,e
 $actor = hogcare_retention_actor($db, 1, 1);
 $dry = hogcare_retention_dry_run($db, $actor, '2026-01-01');
 assertTrue($dry['retentionYears'] === 2, 'default 2');
-assertTrue($dry['eligibleGroupCount'] === 6 && $dry['eligibleCaseCount'] === 12, 'finder/kontakt/personen getrennt, loeschfaehige gruppen');
-assertTrue($dry['blockedAmbiguousGroupCount'] === 9, 'name/adresse/freitext-ziffern blockiert');
+assertTrue($dry['eligibleGroupCount'] === 7 && $dry['eligibleCaseCount'] === 13, 'finder/kontakt/personen getrennt, loeschfaehige gruppen inkl. nur-name-person');
+assertTrue($dry['blockedAmbiguousGroupCount'] === 8, 'name/adresse/freitext-ziffern blockiert, nur-name-person loeschfaehig');
 assertTrue($dry['ambiguousNameGroupCount'] === 10, 'mehrdeutige gruppen');
 assertTrue($dry['blockedOpenGroupCount'] === 2, 'offene akte blockiert');
 assertTrue($dry['blockedRetentionGroupCount'] === 1, 'frist blockiert');
@@ -82,13 +83,13 @@ assertTrue($dry['deletionEnabled'] === true, 'aktivierter verein: loeschung an')
 
 // Echte Loeschung/Anonymisierung nur der loeschfaehigen Gruppen.
 $deleted = hogcare_retention_delete_eligible($db, $actor, '2026-01-01');
-assertTrue($deleted['deletedGroupCount'] === 6 && $deleted['deletedCaseCount'] === 8, 'sechs gruppen, acht akten');
+assertTrue($deleted['deletedGroupCount'] === 7 && $deleted['deletedCaseCount'] === 9, 'sieben gruppen, neun akten');
 assertTrue($deleted['contactGroupCount'] === 2 && $deleted['finderGroupCount'] === 1, 'kontakt/finder gruppen');
-assertTrue($deleted['finderContactGroupCount'] === 1 && $deleted['deliveredByGroupCount'] === 2
-  && $deleted['personCaseCount'] === 4, 'strukturierte personen gruppen/akten');
+assertTrue($deleted['finderContactGroupCount'] === 2 && $deleted['deliveredByGroupCount'] === 2
+  && $deleted['personCaseCount'] === 5, 'strukturierte personen gruppen/akten inkl. nur-name');
 $personRows = $db->query('SELECT case_id, person_role FROM case_person_details ORDER BY case_id')->fetchAll(PDO::FETCH_ASSOC);
-assertTrue($personRows === [['case_id' => 17, 'person_role' => 'finder_contact']],
-  'strukturierte personen geloescht, mehrdeutiger kontakt bleibt');
+assertTrue($personRows === [],
+  'strukturierte personen geloescht, nur-name-kontakt trotz mehrdeutigem finder bereinigt');
 assertTrue($deleted['contactCaseCount'] === 4 && $deleted['finderCaseCount'] === 2, 'kontakt/finder akten');
 assertTrue(!str_contains(json_encode($deleted), 'example.org'), 'loeschantwort ohne PII');
 $contactCases = array_map('intval', $db->query('SELECT case_id FROM case_contact_details ORDER BY case_id')->fetchAll(PDO::FETCH_COLUMN));
@@ -107,9 +108,9 @@ assertTrue($db->query('SELECT finder_name FROM case_finder_details WHERE case_id
 $audit = $db->query("SELECT metadata FROM audit_events WHERE action = 'privacy.retention.deleted'")->fetchAll(PDO::FETCH_COLUMN);
 assertTrue(count($audit) === 1, 'ein audit-eintrag');
 $auditMeta = json_decode((string)$audit[0], true);
-assertTrue($auditMeta === ['group_count' => 6, 'case_count' => 8, 'finder_group_count' => 1,
+assertTrue($auditMeta === ['group_count' => 7, 'case_count' => 9, 'finder_group_count' => 1,
   'contact_group_count' => 2, 'finder_case_count' => 2, 'contact_case_count' => 4,
-  'finder_contact_group_count' => 1, 'delivered_by_group_count' => 2, 'person_case_count' => 4,
+  'finder_contact_group_count' => 2, 'delivered_by_group_count' => 2, 'person_case_count' => 5,
   'retention_years' => 2], 'audit nur zaehlwerte');
 assertTrue($deleted['summary']['eligibleGroupCount'] === 0, 'danach nichts loeschfaehig');
 // Idempotent: zweiter Lauf aendert nichts und auditiert nichts Neues.
@@ -261,12 +262,12 @@ foreach ([
 ] as $sql) { $db3->exec($sql); }
 $actor3 = hogcare_retention_actor($db3, 1, 1);
 $dry3 = hogcare_retention_dry_run($db3, $actor3, '2026-01-01');
-assertTrue($dry3['eligibleGroupCount'] === 1 && $dry3['blockedOpenGroupCount'] === 3,
-    'offene zweitakte: nur finder loeschfaehig, kontaktgruppe blockiert');
+assertTrue($dry3['eligibleGroupCount'] === 2 && $dry3['blockedOpenGroupCount'] === 3,
+    'offene zweitakte: finder und nur-name-ueberbringer loeschfaehig, kontaktgruppe blockiert');
 $deleted3 = hogcare_retention_delete_eligible($db3, $actor3, '2026-01-01');
 assertTrue($deleted3['finderGroupCount'] === 1 && $deleted3['finderContactGroupCount'] === 0
-    && $deleted3['deliveredByGroupCount'] === 0 && $deleted3['personCaseCount'] === 1,
-    'offene zweitakte: nur nur-name-zeile der abgelaufenen akte mitgeloescht');
+    && $deleted3['deliveredByGroupCount'] === 1 && $deleted3['personCaseCount'] === 1,
+    'offene zweitakte: nur-name-zeile der abgelaufenen akte als eigene gruppe geloescht');
 assertTrue($db3->query('SELECT finder_name FROM case_finder_details WHERE case_id = 1')->fetchColumn() === 'Anonymisiert',
     'offene zweitakte: finder trotzdem anonymisiert');
 $personRows3 = $db3->query(
@@ -280,4 +281,58 @@ assertTrue($personRows3 === [
 assertTrue($deleted3['summary']['eligibleGroupCount'] === 0
     && $deleted3['summary']['blockedOpenGroupCount'] === 3,
     'offene zweitakte: kontaktgruppe danach weiter blockiert, nicht verschwunden');
+// Regression Copilot #175: Finder-Gruppe blockiert (starker Schluessel
+// auch in offener Akte 2), strukturierte Personen-Zeilen der
+// abgelaufenen Akte 1 werden trotzdem bereinigt - der nur-Name-Kontakt
+// ohne starken Schluessel ebenso wie die eigene loeschfaehige
+// Ueberbringer-Gruppe. Finder bleibt unangetastet, die nur-Name-Zeile
+// der offenen Akte bleibt.
+$db4 = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+foreach ([
+    "CREATE TABLE tenants (id INTEGER PRIMARY KEY)",
+    "CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)",
+    "CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)",
+    "CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)",
+    "CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER, deletion_enabled INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT, closed_at TEXT, contact_payload_state INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, finder_contact TEXT, find_location TEXT, delivered_by TEXT, anonymized_at TEXT)",
+    "CREATE TABLE case_contact_details (tenant_id INTEGER, case_id INTEGER, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT, relationship TEXT, note TEXT)",
+    "CREATE TABLE case_person_details (tenant_id INTEGER, case_id INTEGER, person_role TEXT, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT, relationship TEXT, note TEXT)",
+    "CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)",
+    "INSERT INTO tenants VALUES (1)",
+    "INSERT INTO users VALUES (1,1)",
+    "INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)",
+    "INSERT INTO membership_roles VALUES (1,'stationsleitung')",
+    "INSERT INTO tenant_retention_settings (tenant_id, deletion_enabled) VALUES (1, 1)",
+    "INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES
+        (1,1,'DEMO-1','abgeschlossen','2020-01-01'),(2,1,'DEMO-2','aktiv',NULL)",
+    "INSERT INTO case_finder_details (tenant_id,case_id,finder_name,finder_contact,find_location,delivered_by) VALUES
+        (1,1,'Demo Finder','finder@example.org','Demo-Ort',NULL),
+        (1,2,'Demo Finder','FINDER@example.org','Demo-Ort',NULL)",
+    "INSERT INTO case_person_details (tenant_id,case_id,person_role,name,email) VALUES
+        (1,1,'finder_contact','Nur Kontaktname',NULL),
+        (1,1,'delivered_by','Demo Ueberbringer','ueberbringer@example.org'),
+        (1,2,'delivered_by','Nur Ueberbringername',NULL)",
+] as $sql) { $db4->exec($sql); }
+$actor4 = hogcare_retention_actor($db4, 1, 1);
+$dry4 = hogcare_retention_dry_run($db4, $actor4, '2026-01-01');
+assertTrue($dry4['eligibleGroupCount'] === 2 && $dry4['eligibleCaseCount'] === 2
+    && $dry4['blockedOpenGroupCount'] === 2,
+    'blockierte finder-gruppe: beide personen-gruppen der abgelaufenen akte loeschfaehig');
+$deleted4 = hogcare_retention_delete_eligible($db4, $actor4, '2026-01-01');
+assertTrue($deleted4['deletedGroupCount'] === 2 && $deleted4['deletedCaseCount'] === 1
+    && $deleted4['finderGroupCount'] === 0 && $deleted4['finderContactGroupCount'] === 1
+    && $deleted4['deliveredByGroupCount'] === 1 && $deleted4['personCaseCount'] === 1,
+    'blockierte finder-gruppe: personen-zeilen unabhaengig bereinigt');
+assertTrue($db4->query('SELECT finder_name FROM case_finder_details WHERE case_id = 1')->fetchColumn() === 'Demo Finder',
+    'blockierte finder-gruppe: finder nicht anonymisiert');
+$personRows4 = $db4->query(
+    'SELECT case_id, person_role FROM case_person_details ORDER BY case_id, person_role'
+)->fetchAll(PDO::FETCH_ASSOC);
+assertTrue($personRows4 === [['case_id' => 2, 'person_role' => 'delivered_by']],
+    'blockierte finder-gruppe: nur nur-name-zeile der offenen akte bleibt');
+assertTrue((int)$db4->query("SELECT COUNT(*) FROM audit_events WHERE action = 'privacy.retention.deleted'")->fetchColumn() === 1,
+    'blockierte finder-gruppe: bereinigung auditiert');
+$again4 = hogcare_retention_delete_eligible($db4, $actor4, '2026-01-01');
+assertTrue($again4['deletedGroupCount'] === 0, 'blockierte finder-gruppe: idempotent');
 echo "retention tests ok\n";

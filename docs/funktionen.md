@@ -111,11 +111,13 @@ beschrieben, dann umgesetzt.
   und Audit (strukturiert als Zusammenfassung in Kontakt-/
   Überbringer-Spalte, bei Legacy plus strukturiert beide Werte),
   Standard-Export ohne sie. Retention erfasst strukturierte
-  Kontakt-/Überbringer-Zeilen als eigene Gruppen; bei der
-  Finder-Anonymisierung werden sie nur mitgelöscht, wenn ihre
-  Gruppe löschfähig ist oder keinen starken Schlüssel hat - eine
-  durch offene/nicht abgelaufene Zweitakte blockierte Gruppe bleibt
-  erhalten.
+  Kontakt-/Überbringer-Zeilen als eigene Gruppen und bereinigt sie
+  unabhängig von der Finder-Gruppe, wenn ihre Gruppe löschfähig ist
+  oder die Zeile keinen starken Schlüssel hat und ihre Akte
+  abgelaufen ist - eine durch offene/nicht abgelaufene Zweitakte
+  blockierte Gruppe mit starkem Schlüssel bleibt erhalten.
+  Fallakte zeigt Legacy-Freitext und strukturierte Angaben
+  nebeneinander, wenn beide bestehen.
 - Fallnummer fortlaufend als Jahr-Stationskürzel-Nummer, bei einer Station
   optional Jahr-Nummer. Umgesetzt (#22): nur Stationsleitung,
   Stationspersonal und Admin legen Fälle an; die Nummer wird
@@ -424,10 +426,11 @@ beschrieben, dann umgesetzt.
   unter Sperre und erneuter Prüfung Kontaktzeilen endgültig und anonymisiert
   Finder-Name, Fundort, Kontakt und Überbringer (anonymisierte Hülle bleibt,
   Migration 029); strukturierte Kontakt-/Überbringer-Zeilen (Migration
-  033) werden als eigene Gruppen verarbeitet und bei der
-  Finder-Anonymisierung nur mitgelöscht, wenn ihre Gruppe
-  löschfähig ist oder keinen starken Schlüssel hat; blockierte
-  Gruppen (offene/nicht abgelaufene Zweitakte) bleiben erhalten.
+  033) werden als eigene Gruppen verarbeitet und unabhängig von
+  der Finder-Gruppe bereinigt, wenn ihre Gruppe löschfähig ist
+  oder die Zeile keinen starken Schlüssel hat und ihre Akte
+  abgelaufen ist; blockierte Gruppen mit starkem Schlüssel
+  (offene/nicht abgelaufene Zweitakte) bleiben erhalten.
   Die Löschung ist je Verein explizit zu aktivieren
   (`deletion_enabled`, Standard aus; nur Demo e.V. aktiviert), sonst
   kein Button und Server 409. Offene Akten, laufende Fristen und mehrdeutige Gruppen

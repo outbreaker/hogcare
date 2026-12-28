@@ -183,6 +183,12 @@ function hogcare_retention_load_cases(PDO $db, int $tenantId): array {
  * nur innerhalb Finder bzw. Kontakt. Loeschfaehig ist eine Gruppe nur,
  * wenn jeder Knoten einen starken Schluessel hat, alle verknuepften
  * Akten abgeschlossen sind und jede Frist ueberschritten ist.
+ * Ausnahme strukturierte Kontakt-/Ueberbringer-Zeilen (#159): Eine
+ * einzelne Zeile ohne starken Schluessel hat keine aktenuebergreifende
+ * Identitaet, die geschuetzt werden muesste; ist ihre Akte abgelaufen,
+ * ist sie unabhaengig von der Finder-Gruppe loeschfaehig (Copilot
+ * #175), damit sie nicht allein wegen einer blockierten Finder-Gruppe
+ * ungeloescht zurueckbleibt.
  */
 function hogcare_retention_groups(array $cases, int $years, string $today): array {
     $nodes = [];
@@ -215,6 +221,13 @@ function hogcare_retention_groups(array $cases, int $years, string $today): arra
             if (($case['status'] ?? '') !== 'abgeschlossen') { $open = true; }
             if (!hogcare_retention_case_expired($case, $years, $today)) { $expired = false; }
         }
+        // Strukturierte Personen-Zeile ohne starken Schluessel ist
+        // immer eine Einzelgruppe (ohne Schluessel keine Union) und
+        // gehoert nur zu ihrer Akte: abgelaufen = loeschfaehig, auch
+        // wenn die Finder-Gruppe derselben Akte blockiert ist.
+        $personWithoutStrongKey = $ambiguous && count($groupNodes) === 1
+            && ($groupNodes[0]['type'] === 'finder_contact'
+                || $groupNodes[0]['type'] === 'delivered_by');
         $groups[] = [
             'type' => $groupNodes[0]['type'],
             'nodes' => $groupNodes,
@@ -222,7 +235,7 @@ function hogcare_retention_groups(array $cases, int $years, string $today): arra
             'ambiguous' => $ambiguous,
             'open' => $open,
             'expired' => $expired,
-            'eligible' => !$open && $expired && !$ambiguous,
+            'eligible' => !$open && $expired && (!$ambiguous || $personWithoutStrongKey),
         ];
     }
     return $groups;
@@ -336,11 +349,14 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
         $finderContactGroups = 0; $deliveredByGroups = 0;
         $finderCases = []; $contactCases = []; $personCases = [];
         $deletedPersons = [];
-        // Personen-Gruppen je Akte/Rolle: Die Finder-Anonymisierung
-        // darf eine strukturierte Zeile nur mitloeschen, wenn deren
-        // eigene Gruppe loeschfaehig ist oder gar keinen starken
-        // Schluessel hat (dann keine aktenuebergreifende Identitaet,
-        // die Zeile gehoert nur zu dieser abgelaufenen Akte). Eine
+        // Personen-Gruppen je Akte/Rolle: Eigene loeschfaehige Gruppen
+        // (inkl. abgelaufener Zeilen ohne starken Schluessel) werden
+        // unten unabhaengig von der Finder-Gruppe geloescht. Die
+        // Finder-Anonymisierung darf eine strukturierte Zeile nur
+        // mitloeschen, wenn deren eigene Gruppe loeschfaehig ist oder
+        // gar keinen starken Schluessel hat (dann keine
+        // aktenuebergreifende Identitaet, die Zeile gehoert nur zu
+        // dieser abgelaufenen Akte). Eine
         // Gruppe mit starkem Schluessel, die durch eine offene oder
         // noch nicht abgelaufene Zweitakte blockiert ist, bleibt
         // erhalten - wie Kontaktgruppen im selben Modell; der

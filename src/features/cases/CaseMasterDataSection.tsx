@@ -18,6 +18,17 @@ function personLines(person: CasePersonDetails): string[] {
     person.phone, person.mobile, person.email, person.note]
     .filter((value): value is string => Boolean(value));
 }
+
+// Legacy-Freitext und strukturierte Angaben koennen nebeneinander
+// bestehen (Alt-/Seed-Daten): beide anzeigen statt den Legacy-Wert
+// hinter den strukturierten Angaben zu verstecken (Copilot #175).
+// Exakt gleiche Zeile nur einmal zeigen.
+function contactLines(legacy: string | null,
+  details: CasePersonDetails | null | undefined): string[] {
+  const lines = details ? personLines(details) : [];
+  if (legacy && !lines.includes(legacy)) lines.push(legacy);
+  return lines;
+}
 export type MasterDataValues = {
   intakeReason: string | null; weightGrams: number | null;
   sex: string | null; ageClass: string | null;
@@ -160,6 +171,10 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   }
 
   const closed = detail.status === 'abgeschlossen';
+  const contact = detail.finder
+    ? contactLines(detail.finder.contact, detail.finder.contactDetails) : [];
+  const deliveredBy = detail.finder
+    ? contactLines(detail.finder.deliveredBy, detail.finder.deliveredByDetails) : [];
   return <section className="cases-master-data" aria-label="Stammdaten und Abschluss">
     <h3>Stammdaten und Abschluss</h3>
     {error && <p className="error" role="alert">{error}</p>}
@@ -170,16 +185,10 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       <dl className="cases-detail">
         <div><dt>Finder</dt><dd>{detail.finder.name}</dd></div>
         <div><dt>Fundort</dt><dd>{detail.finder.findLocation}</dd></div>
-        {detail.finder.contactDetails
-          ? <div><dt>Kontakt</dt><dd>{personLines(detail.finder.contactDetails).map(
-              (line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</dd></div>
-          : detail.finder.contact
-            && <div><dt>Kontakt</dt><dd>{detail.finder.contact}</dd></div>}
-        {detail.finder.deliveredByDetails
-          ? <div><dt>Überbringer</dt><dd>{personLines(detail.finder.deliveredByDetails).map(
-              (line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</dd></div>
-          : detail.finder.deliveredBy
-            && <div><dt>Überbringer</dt><dd>{detail.finder.deliveredBy}</dd></div>}
+        {contact.length > 0 && <div><dt>Kontakt</dt><dd>{contact.map(
+          (line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</dd></div>}
+        {deliveredBy.length > 0 && <div><dt>Überbringer</dt><dd>{deliveredBy.map(
+          (line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</dd></div>}
       </dl>
     </div>}
 
