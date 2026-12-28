@@ -8,9 +8,6 @@ try {
   assert.equal(mod.germanPhaseLabel('station', 'station'), 'Station');
   assert.equal(mod.germanPhaseLabel('innen', 'innen'), 'Innenpflege');
   assert.equal(mod.germanPhaseLabel('unbekannt-code', 'unbekannt-code'), 'Phase unbekannt');
-  assert.equal(mod.germanMasterValue('adult'), 'Ausgewachsen');
-  assert.equal(mod.germanMasterValue('female'), 'Weiblich');
-  assert.equal(mod.germanMasterValue('eigenes Label'), 'eigenes Label');
   const assignment = { phase: 'innen' };
   const reached = mod.reachedCasePhases('aktiv', assignment,
     [{ phase: 'station' }, { phase: 'tierarzt' }]);
@@ -61,7 +58,8 @@ const view = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
 const historyView = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
 const css = readFileSync('src/features/cases/cases.css', 'utf8');
 assert.match(view, /cases-file-head/);
-assert.match(view, /cases-chips/);
+assert.doesNotMatch(view, /cases-chips/, 'keine doppelten Chips im Kartenkopf');
+assert.doesNotMatch(css, /cases-chips/);
 assert.match(view, /cases-phase-bar/);
 assert.match(view, /aria-current=\{current \? 'step' : undefined\}/);
 assert.match(view, /Schnellaktionen/);
@@ -70,8 +68,7 @@ for (const id of ['fall-verlauf', 'fall-medikation', 'fall-etikett']) {
   assert.match(view, new RegExp(id));
 }
 assert.match(css, /\.cases-quick-actions button\{min-height:44px\}/);
-assert.match(view, /Stammdaten-Gewicht:/);
-assert.doesNotMatch(view, /<li>Gewicht:/);
+assert.doesNotMatch(view, /Stammdaten-Gewicht:/);
 // Offener Verlauf-Entwurf wird nicht verworfen, Fokus mit tabIndex.
 assert.match(view, /form\.history-form/);
 assert.match(view, /heading\.tabIndex = -1/);
@@ -86,7 +83,7 @@ assert.match(view, /Entwurf verwerfen und zu/);
 assert.match(view, /historySwitchKeepRef\.current\?\.focus\(\)/);
 assert.doesNotMatch(view, /window\.confirm|[^a-z]confirm\(/);
 assert.match(css, /\.cases-history-switch-actions button\{min-height:44px\}/);
-assert.doesNotMatch(css, /cases-(file|chips|phase)[^{]*\{[^}]*overflow-wrap:anywhere/);
+assert.doesNotMatch(css, /cases-(file|phase)[^{]*\{[^}]*overflow-wrap:anywhere/);
 assert.match(css, /overflow-wrap:normal/);
 assert.match(css, /\.cases-phase-bar\{[^}]*grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
 // Tablet-Breakpoint: zwei Reihen à drei Schritte, keine Label-Überlappung.

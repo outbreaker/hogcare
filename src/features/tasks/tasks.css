@@ -1,8 +1,19 @@
 .tasks-view{min-width:0}
 .tasks-date{color:var(--muted,#666)}
-.tasks-list{list-style:none;padding:0}
-.tasks-list li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--border,#ccc)}
+.tasks-filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.tasks-filters button{min-height:44px}
+.tasks-filter-active{font-weight:700}
+.tasks-list{list-style:none;padding:0;display:grid;gap:12px}
+.tasks-list li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px;border:1px solid var(--border,#ccc);border-radius:12px;min-width:0}
 .tasks-list li>div{display:grid;gap:4px;min-width:0}
 .tasks-list li span{overflow-wrap:anywhere}
+.tasks-overdue{border-color:#b3261e;box-shadow:inset 4px 0 0 #b3261e}
+.tasks-chips{display:flex;flex-wrap:wrap;gap:6px}
+.tasks-chip{border:1px solid var(--border,#ccc);border-radius:999px;padding:2px 10px;font-size:.85em}
+.tasks-chip-overdue{border-color:#b3261e;color:#b3261e;font-weight:700}
 .tasks-completed{color:var(--muted,#666)}
-@media(max-width:600px){.tasks-list li{align-items:flex-start;flex-direction:column}.tasks-list li button{width:100%}}
+.tasks-actions{display:grid;gap:8px;justify-items:stretch}
+.tasks-actions button{min-height:44px}
+.tasks-actions label{display:grid;gap:4px}
+.tasks-actions input{min-height:44px;box-sizing:border-box;width:100%}
+@media(max-width:600px){.tasks-list li{align-items:stretch;flex-direction:column}.tasks-actions{width:100%}}

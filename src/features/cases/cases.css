@@ -173,13 +173,11 @@
 .cases-summary{border:1px solid var(--sage);border-radius:10px;padding:12px}
 @media(max-width:640px){.cases-filters{grid-template-columns:1fr}.cases-filters button{width:100%}}
 
-/* Fallakte Kartenkopf/Chips/Phasenleiste (Issue #162). */
+/* Fallakte Kartenkopf/Phasenleiste (Issue #162). */
 .cases-file-head{display:grid;gap:12px;border:1px solid var(--sage);border-radius:14px;padding:16px;background:linear-gradient(135deg,var(--cream),#fff);min-width:0}
 .cases-file-title{display:grid;gap:2px;min-width:0}
 .cases-file-title strong{font-size:1.35rem;color:var(--dark);overflow-wrap:normal}
 .cases-file-title span{color:#43543f;overflow-wrap:normal}
-.cases-chips{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0}
-.cases-chips li{border:1px solid var(--green);border-radius:999px;padding:6px 12px;background:#fff;color:var(--dark);font-weight:600;overflow-wrap:normal}
 .cases-phase-bar{list-style:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0;padding:0}
 .cases-phase-bar li{display:grid;gap:2px;justify-items:center;text-align:center;border-top:4px solid var(--sage);padding-top:8px;color:#5a6b5a;min-width:0}
 .cases-phase-bar li span,.cases-phase-bar li small{max-width:100%;min-width:0;overflow-wrap:normal}

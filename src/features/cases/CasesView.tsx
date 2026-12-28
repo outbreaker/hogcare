@@ -98,15 +98,6 @@ export function germanPhaseLabel(phase: string | null | undefined,
   if (fallback && !PHASE_LABELS[fallback] && fallback !== phase) return fallback;
   return phase ? 'Phase unbekannt' : null;
 }
-const MASTER_VALUE_LABELS: Record<string, string> = {
-  adult: 'Ausgewachsen', juvenile: 'Jungtier', young: 'Jungtier',
-  baby: 'Baby', male: 'Männlich', female: 'Weiblich',
-  maennlich: 'Männlich', weiblich: 'Weiblich', unbekannt: 'Unbekannt',
-};
-export function germanMasterValue(value: string | null): string | null {
-  if (!value) return null;
-  return MASTER_VALUE_LABELS[value.trim().toLowerCase()] ?? value;
-}
 // Erreichte Phasen: Aufnahme immer, jede Phase aus Historie/aktueller
 // Zuweisung, Abschluss nur bei abgeschlossenem Fall. Reihenfolge
 // ist Anzeige, kein behaupteter linearer Verlauf.
@@ -576,18 +567,6 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
             <strong>{detail.caseNumber}</strong>
             <span>{detail.stationName ?? 'Station unbekannt'} · Aufnahme {formatDate(detail.intakeAt)}</span>
           </div>
-          <ul className="cases-chips" aria-label="Status und Zuordnung">
-            <li>{detail.status === 'abgeschlossen'
-              ? `Abgeschlossen${detail.closureLabel ? ` · ${detail.closureLabel}` : ''}` : 'Aktiv'}</li>
-            {germanPhaseLabel(detail.assignment?.phase, detail.assignment?.phaseLabel)
-              && <li>{germanPhaseLabel(detail.assignment?.phase, detail.assignment?.phaseLabel)}</li>}
-            {!detail.assignment && detail.status === 'aktiv' && <li>Nicht zugewiesen</li>}
-            {detail.assignment?.memberName && <li>Verantwortlich: {detail.assignment.memberName}</li>}
-            {detail.assignment?.placeName && <li>Platz: {detail.assignment.placeName}</li>}
-            {detail.weightGrams !== null && <li>Stammdaten-Gewicht: {detail.weightGrams} g</li>}
-            {germanMasterValue(detail.ageClass) && <li>Alter: {germanMasterValue(detail.ageClass)}</li>}
-            {germanMasterValue(detail.sex) && <li>Geschlecht: {germanMasterValue(detail.sex)}</li>}
-          </ul>
           <ol className="cases-phase-bar" aria-label="Phasen des Falls">
             {CASE_PHASE_STEPS.map(step => {
               const reached = reachedCasePhases(detail.status, detail.assignment,
