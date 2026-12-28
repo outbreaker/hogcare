@@ -7,7 +7,9 @@ import { MedicationSection } from './MedicationSection';
 import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
 import { CaseMasterDataSection, type CaseMasterData, type ClosureType } from './CaseMasterDataSection';
 import {
-  buildCaseListQuery, hasActiveCaseFilters, mergeCasePages, reloadCaseListPages,
+  buildCaseListQuery, defaultCaseListFilters, hasActiveCaseFilters,
+  isStationDefaultActive,
+  mergeCasePages, reloadCaseListPages,
   CASE_LIST_PAGE_SIZE, type CaseListCursor, type CaseListFilters,
 } from './case-list.js';
 import './cases.css';
@@ -289,9 +291,16 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   const [detailError, setDetailError] = useState('');
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState<CaseListFilters>({
-    search: '', status: '', stationId: '', assignment: '',
-  });
+  // Rollen-Default Ort/Phase (#161): Leitung/Personal starten mit
+  // Station, Admin/Päppler/Tierarzt mit Alle Orte. Komponente wird
+  // je Verein neu gemountet (key=tenant.id), der Listenkontext
+  // bleibt beim Öffnen/Zurück aus der Akte erhalten.
+  const [filters, setFilters] = useState<CaseListFilters>(
+    () => defaultCaseListFilters(roles));
+  // Marker „Standard: Stations-Igel“ nur für den unberührten
+  // Rollen-Default; manuelles Ändern von Ort/Phase löscht ihn,
+  // auch bei Rückkehr zu „Station“ (#161, Copilot #172).
+  const [phaseDefaultUntouched, setPhaseDefaultUntouched] = useState(true);
   const [summary, setSummary] = useState<CaseListSummary | null>(null);
   const [stations, setStations] = useState<CaseListStation[]>([]);
   const [nextCursor, setNextCursor] = useState<CaseListCursor | null>(null);
@@ -446,7 +455,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
     return () => { cancelled = true; };
   }, [qrUrl]);
 
-  const filtersActive = hasActiveCaseFilters(filters);
+  const filtersActive = hasActiveCaseFilters(filters, roles, phaseDefaultUntouched);
   // Zuweisungsfilter nur mit cases.view_all aus tenant.permissions
   // (UI-Quelle der Wahrheit wie App.can), keine hartkodierte
   // Rollenliste; Paeppler sehen serverseitig nur eigene Faelle.
@@ -468,6 +477,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
       <div><dt>Nicht zugewiesen</dt><dd>{summary.unassignedActive}</dd></div>
       <div><dt>Fälle gesamt</dt><dd>{summary.total}</dd></div>
       <div><dt>Plätze frei</dt><dd>{summary.placeFree} von {summary.placeCapacity}</dd></div>
+      <div><dt>Bezug</dt><dd>Gesamter Verein, unabhängig vom Filter</dd></div>
     </dl>}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="cases-filters">
@@ -494,6 +504,25 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           {stations.map(station => <option key={station.id} value={station.id}>
             {station.name}{station.isActive ? '' : ' (deaktiviert)'}</option>)}
         </select></label>
+      <label>Ort/Phase
+        <select value={filters.phase}
+          onChange={event => {
+            setPhaseDefaultUntouched(false);
+            setFilters(previous => ({
+              ...previous, phase: event.target.value as CaseListFilters['phase'],
+            }));
+          }}>
+          <option value="">Alle Orte</option>
+          <option value="station">Station</option>
+          <option value="innen">Innenpflege</option>
+          <option value="aussen">Außenpflege</option>
+          <option value="winterschlaf">Winterschlaf</option>
+          <option value="tierarzt">Tierarzt</option>
+          <option value="unassigned">Nicht zugewiesen</option>
+        </select>
+        {isStationDefaultActive(filters, roles, phaseDefaultUntouched)
+          && <span className="muted cases-phase-default-hint">
+            Standard: Stations-Igel (aktiv)</span>}</label>
       {canViewAll && <label>Zuweisung
         <select value={filters.assignment}
           onChange={event => setFilters(previous => ({
@@ -507,11 +536,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
       {filtersActive && <button type="button" className="ghost"
         onClick={() => {
           setSearch('');
-          setFilters({ search: '', status: '', stationId: '', assignment: '' });
+          setFilters(defaultCaseListFilters(roles));
+          setPhaseDefaultUntouched(true);
         }}>Filter zurücksetzen</button>}
     </div>
     {loading ? <p role="status">Fälle werden geladen …</p>
-      : cases.length === 0 ? <p>{filtersActive
+      : cases.length === 0 ? <p>{filtersActive || filters.phase !== ''
           ? 'Keine passenden Fälle gefunden.'
           : 'Noch keine Fälle vorhanden.'}</p>
       : <>

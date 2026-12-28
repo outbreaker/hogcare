@@ -119,6 +119,24 @@ beschrieben, dann umgesetzt.
   Platzkapazität des Vereins sehen nur `cases.view_all`-Rollen;
   Päppler sehen nur eigene Fälle ohne Vereinskennzahlen, Labor
   bekommt die Liste nicht (403 ohne Daten).
+- Umgesetzt (#161): Zusätzlich filtert die Fallliste serverseitig
+  nach Ort/Phase (Alle Orte, Station, Innenpflege, Außenpflege,
+  Winterschlaf als Zweck des aktuell zugewiesenen Platzes, Tierarzt,
+  Nicht zugewiesen; ungültiger Wert 422), kombinierbar mit Suche,
+  Status, Station, Zuweisung und Keyset-Pagination. Stationsleitung
+  und Stationspersonal starten mit „Station“ (Stations-Igel, auch
+  bei Mehrfachrollen mit Leitung/Personal), Admin, Päppler und
+  Tierarzt mit „Alle Orte“; der unberührte Stations-Default ist am
+  Filter als „Standard: Stations-Igel (aktiv)“ gekennzeichnet. Jede
+  manuelle Änderung von Ort/Phase löscht diese Kennzeichnung, auch
+  bei Rückkehr zu „Station“; „Filter zurücksetzen“ bleibt dann
+  sichtbar und stellt den unberührten Rollen-Default samt
+  Kennzeichnung wieder her, der Listenkontext bleibt beim
+  Öffnen/Zurück aus der Fallakte erhalten. Der Filter erweitert
+  keine Rechte: Päppler sehen nur eigene Fälle, Labor erhält 403
+  ohne Daten und nie Finder-Daten, fremde Vereine 404. Die
+  Bestand-/Kapazitätskennzahlen beziehen sich auf den gesamten
+  Verein, unabhängig vom Filter, und sind so gekennzeichnet.
 - Die Fallakte ist eine eigene Ansicht (Fallliste oder Tagesliste →
   Fall öffnen); „Zurück“ führt zur Ausgangsansicht mit unveränderter
   Suche und Scrollposition, auch über Browser-Zurück. Speichern in der

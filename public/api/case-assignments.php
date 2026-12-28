@@ -5,7 +5,7 @@ require_once __DIR__ . '/case-assignments-lib.php';
 
 /**
  * Fallliste/Detail und Zuweisung (Issues #18/#33, Grundlage #23/#24).
- * GET ?tenantId=[&caseId=|&status=&stationId=&assignment=&search=
+ * GET ?tenantId=[&caseId=|&status=&stationId=&assignment=&phase=&search=
  *      &limit=&offset=|&cursorIntakeAt=&cursorCaseId=]
  * POST {tenantId, action: assign|unassign|decline|close|markRelease|updateMasterData|rollbackMasterData, ...}
  * Fremder Verein und nicht sichtbarer Fall: 404. Mitglied ohne
@@ -75,6 +75,7 @@ try {
             'status' => filter_input(INPUT_GET, 'status', FILTER_UNSAFE_RAW),
             'stationId' => is_int($stationId) && $stationId > 0 ? $stationId : null,
             'assignment' => filter_input(INPUT_GET, 'assignment', FILTER_UNSAFE_RAW),
+            'phase' => filter_input(INPUT_GET, 'phase', FILTER_UNSAFE_RAW),
             'search' => filter_input(INPUT_GET, 'search', FILTER_UNSAFE_RAW),
             'limit' => filter_input(INPUT_GET, 'limit', FILTER_VALIDATE_INT) ?: 100,
             'offset' => filter_input(INPUT_GET, 'offset', FILTER_VALIDATE_INT) ?: 0,
