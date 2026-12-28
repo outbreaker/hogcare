@@ -131,6 +131,8 @@ for (const jobName of ['deploy-pr']) {
         { HOGCARE_MAIL_FROM: '', HOGCARE_PUBLIC_URL: '' },
         { HOGCARE_MAIL_FROM_NAME: '   ' },
         { HOGCARE_MAIL_FROM_NAME: 'Boese\r\nBcc: x@example.invalid' },
+        { HOGCARE_MAIL_FROM_NAME: 'HogCare\r\n' },
+        { HOGCARE_MAIL_FROM_NAME: '\r\nHogCare' },
         { HOGCARE_MAIL_FROM_NAME: 'Name <x@example.invalid>' },
         { HOGCARE_MAIL_FROM_NAME: 'a'.repeat(101) },
       ]) {

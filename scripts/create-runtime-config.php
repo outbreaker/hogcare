@@ -60,9 +60,11 @@ if ($mailFrom !== '') {
     // Absendername: keine Steuerzeichen/Zeilenumbrueche (Header-
     // Injection), keine spitzen Klammern, Laenge begrenzt. Umlaute
     // sind erlaubt und werden beim Versand RFC-2047-kodiert.
+    // Rohwert pruefen: trim wuerde fuehrende/abschliessende CR/LF
+    // sonst still entfernen statt fail-closed abzulehnen.
     $nameOk = $mailFromName === ''
         || (strlen($mailFromName) <= 100
-            && preg_match('/[\x00-\x1F\x7F<>]/', $mailFromName) !== 1);
+            && preg_match('/[\x00-\x1F\x7F<>]/', (string)$mailFromNameRaw) !== 1);
     if (strlen($mailFrom) > 190 || filter_var($mailFrom, FILTER_VALIDATE_EMAIL) === false || !$urlOk || !$nameOk) {
         fwrite(STDERR, "HOGCARE_MAIL_FROM/HOGCARE_MAIL_FROM_NAME/HOGCARE_PUBLIC_URL ungueltig (Absender-E-Mail, Absendername ohne Steuerzeichen/<> , kanonische HTTPS-URL ohne Zugangsdaten/Query/Fragment).\n");
         exit(1);

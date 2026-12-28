@@ -535,11 +535,29 @@ function hogcare_password_reset_mail_url(?string $from, ?string $publicUrl, stri
  */
 function hogcare_mail_from_header(?string $from, ?string $name): ?string {
     if ($from === null || !hogcare_valid_email($from)) return null;
+    // Rohwert pruefen: trim wuerde fuehrende/abschliessende CR/LF
+    // sonst still entfernen statt den Namen abzulehnen.
+    if ($name !== null && preg_match('/[\x00-\x1F\x7F<>]/', $name) === 1) return null;
     $name = $name === null ? '' : trim($name);
     if ($name === '') return $from;
-    if (strlen($name) > 100 || preg_match('/[\x00-\x1F\x7F<>]/', $name) === 1) return null;
+    if (strlen($name) > 100) return null;
     if (preg_match("/^[A-Za-z0-9 .'-]+$/", $name) === 1) return $name . ' <' . $from . '>';
-    return '=?UTF-8?B?' . base64_encode($name) . '?= <' . $from . '>';
+    // RFC 2047: Ein Encoded-Word darf hoechstens 75 Zeichen lang
+    // sein. Lange Namen daher an Zeichengrenzen (nie mitten in
+    // einer UTF-8-Sequenz) in mehrere Encoded-Words teilen;
+    // 45 Bytes ergeben 60 Base64-Zeichen plus 12 Zeichen Rahmen.
+    if (preg_match_all('/./us', $name, $chars) === false) return null;
+    $words = [];
+    $chunk = '';
+    foreach ($chars[0] as $char) {
+        if ($chunk !== '' && strlen($chunk) + strlen($char) > 45) {
+            $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+            $chunk = '';
+        }
+        $chunk .= $char;
+    }
+    if ($chunk !== '') $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+    return implode(' ', $words) . ' <' . $from . '>';
 }
 function hogcare_password_reset_expiry(PDO $db): string {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
