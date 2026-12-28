@@ -30,14 +30,13 @@ if (is_readable($configFile)) {
 // Variablen enthaelt und welche PHP-SAPI laeuft, damit ein fehlender
 // Versand von aussen einzuordnen ist. Keine Adressen/URLs ausgeben.
 $mailConfig = ['mailFromSet' => false, 'mailFromNameSet' => false, 'publicUrlSet' => false];
+// Nur Schluesselpraesenz im Config-Text pruefen, Datei nicht ausfuehren.
 foreach ([__DIR__ . '/../hogcare-config.php', __DIR__ . '/../../hogcare-config.php'] as $candidate) {
-    if (is_file($candidate)) {
-        $runtime = require $candidate;
-        if (is_array($runtime)) {
-            $mailConfig['mailFromSet'] = !empty($runtime['HOGCARE_MAIL_FROM']);
-            $mailConfig['mailFromNameSet'] = !empty($runtime['HOGCARE_MAIL_FROM_NAME']);
-            $mailConfig['publicUrlSet'] = !empty($runtime['HOGCARE_PUBLIC_URL']);
-        }
+    if (is_readable($candidate)) {
+        $configText = (string) file_get_contents($candidate);
+        $mailConfig['mailFromSet'] = str_contains($configText, "'HOGCARE_MAIL_FROM' =>");
+        $mailConfig['mailFromNameSet'] = str_contains($configText, "'HOGCARE_MAIL_FROM_NAME' =>");
+        $mailConfig['publicUrlSet'] = str_contains($configText, "'HOGCARE_PUBLIC_URL' =>");
         break;
     }
 }
