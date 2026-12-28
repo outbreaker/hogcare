@@ -14,6 +14,23 @@ if ($method === 'POST') {
     hogcare_require_json_request();
     hogcare_require_csrf($session);
     $data = hogcare_request_data();
+    if (array_key_exists('sidebarCollapsed', $data)) {
+        // Seitenmenue eingeklappt (#183): persoenlich je Nutzer,
+        // kein Verein/Rechtebezug, nur eigener Session-Nutzer.
+        if (!is_bool($data['sidebarCollapsed'])) {
+            hogcare_respond(['error' => 'Die Einstellung ist ungültig.'], 422);
+        }
+        try {
+            $saved = hogcare_save_sidebar_collapsed($db, (int)$session['user']['id'], $data['sidebarCollapsed']);
+        } catch (PDOException $e) {
+            error_log('hogcare sidebar collapsed failed: ' . $e->getCode());
+            hogcare_respond(['error' => 'Die Einstellung konnte nicht gespeichert werden. Bitte erneut versuchen.'], 500);
+        }
+        if (!$saved) {
+            hogcare_respond(['error' => 'Konto nicht gefunden.'], 404);
+        }
+        hogcare_respond(['sidebarCollapsed' => $data['sidebarCollapsed']]);
+    }
     $tenantId = $data['tenantId'] ?? null;
     if (!is_int($tenantId) || $tenantId < 1 || !array_key_exists('order', $data)) {
         hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);

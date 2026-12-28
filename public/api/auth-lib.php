@@ -110,6 +110,61 @@ function hogcare_save_mobile_nav_order(PDO $db, int $userId, int $tenantId, ?arr
     }
 }
 
+/** Seitenmenue eingeklappt (#183): nur 1/'1'/true zaehlt, alles
+ * andere (inkl. korrupt/fehlend) ist der Default ausgeklappt. */
+function hogcare_sidebar_collapsed_decode(mixed $raw): bool {
+    return $raw === true || $raw === 1 || $raw === '1';
+}
+/** Fehlende Spalte vor Migration 036 ist ein erwarteter Zustand
+ * (gemeinsame Test-DB, Teil-Deploy): MySQL 42S22/1054, SQLite
+ * "no such column". Andere DB-Fehler sind echt und propagieren. */
+function hogcare_sidebar_column_missing(PDOException $e): bool {
+    $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+    $driverCode = (int)($e->errorInfo[1] ?? 0);
+    return $sqlState === '42S22' || $driverCode === 1054
+        || str_contains($e->getMessage(), 'no such column');
+}
+/** Gespeicherter Zustand des eigenen Nutzers; ohne Spalte Default. */
+function hogcare_user_sidebar_collapsed(PDO $db, int $userId): bool {
+    try {
+        $stmt = $db->prepare('SELECT sidebar_collapsed FROM users WHERE id = ?');
+        $stmt->execute([$userId]);
+        $value = $stmt->fetchColumn();
+    } catch (PDOException $e) {
+        if (!hogcare_sidebar_column_missing($e)) { throw $e; }
+        return false;
+    }
+    return $value === false ? false : hogcare_sidebar_collapsed_decode($value);
+}
+/**
+ * Zustand nur fuer den eigenen aktiven Nutzer speichern (Session-ID
+ * kommt vom Aufrufer, nie aus der Eingabe). Deaktiviert/unbekannt:
+ * false (404 ohne Existenz-Leak). Sperre auf der users-Zeile
+ * serialisiert gegen gleichzeitiges Deaktivieren. Fehlt die Spalte
+ * noch, schlaegt das Speichern ehrlich fehl (500), statt still
+ * nichts zu speichern.
+ */
+function hogcare_save_sidebar_collapsed(PDO $db, int $userId, bool $collapsed): bool {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+        $stmt->execute([$userId]);
+        if ((int)$stmt->fetchColumn() !== 1) {
+            if ($ownTransaction) { $db->rollBack(); }
+            return false;
+        }
+        $db->prepare('UPDATE users SET sidebar_collapsed = ? WHERE id = ?')
+            ->execute([$collapsed ? 1 : 0, $userId]);
+        if ($ownTransaction) { $db->commit(); }
+        return true;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+
 /** Nur die fehlende Legacy-Tabelle (Migration 031 noch nicht
  * gelaufen) ist ein erwarteter Zustand: MySQL meldet SQLSTATE
  * 42S02 / Treiber-Code 1146, SQLite "no such table". Jede andere
@@ -225,6 +280,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
         'id' => (int)$user['id'],
         'email' => (string)$user['email'],
         'displayName' => (string)$user['display_name'],
+        'sidebarCollapsed' => hogcare_user_sidebar_collapsed($db, (int)$user['id']),
         'tenants' => $tenants,
     ];
 }

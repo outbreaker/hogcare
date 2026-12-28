@@ -116,4 +116,10 @@ assertTrue(str_contains($m034, 'CONSTRAINT fk_tenant_statistics_settings_tenant 
 assertTrue(str_contains($m034, 'roles_json TEXT NOT NULL'), '034 roles list required');
 assertTrue(!str_contains($m034, 'INSERT INTO'), '034 no seed, missing row is default');
 assertTrue(!str_contains($m034, 'DROP TABLE') && !str_contains($m034, 'DROP COLUMN'), '034 additive only');
+// 036: Seitenmenue eingeklappt je Nutzer, idempotent per
+// information_schema-Guard, Default ausgeklappt, additiv.
+$m036 = file_get_contents(__DIR__ . '/../database/migrations/036_user_sidebar_collapsed.sql');
+assertTrue(str_contains($m036, "COLUMN_NAME = 'sidebar_collapsed'"), '036 guard');
+assertTrue(str_contains($m036, 'ADD COLUMN sidebar_collapsed TINYINT(1) NOT NULL DEFAULT 0'), '036 default ausgeklappt');
+assertTrue(!str_contains($m036, 'DROP'), '036 additive only');
 echo "migration tests ok\n";

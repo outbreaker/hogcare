@@ -62,7 +62,7 @@ const STATUS_LABELS: Record<Invitation['status'], string> = {
 };
 
 const formatDate = (value: string) => formatGermanDate(value);
-type User = { id: number; email: string; displayName: string; tenants: Tenant[] };
+type User = { id: number; email: string; displayName: string; sidebarCollapsed?: boolean; tenants: Tenant[] };
 type AuthResponse = { user: User; csrfToken: string };
 // Tenantlose Sitzung (gueltig, aber kein aktiver Verein): me.php
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
@@ -1246,6 +1246,7 @@ export default function App() {
   const [navOrderSaving, setNavOrderSaving] = useState(false);
   const [navOrderNotice, setNavOrderNotice] = useState('');
   const [navOrderError, setNavOrderError] = useState('');
+  const [sidebarSaving, setSidebarSaving] = useState(false);
   const [resetToken, setResetToken] = useState(resetTokenFromUrl);
   const [resetPassword, setResetPassword] = useState('');
   const [resetPassword2, setResetPassword2] = useState('');
@@ -1992,6 +1993,45 @@ export default function App() {
     [views[index], views[target]] = [views[target], views[index]];
     void saveMobileNavOrder(views);
   }
+  // Seitenmenue eingeklappt (#183): persoenlich je Nutzer,
+  // serverseitig gespeichert, optimistisch mit Rollback bei Fehler.
+  // Nur Desktop/Tablet; die Bottom-Navigation bleibt unveraendert.
+  const sidebarCollapsed = user.sidebarCollapsed === true;
+  async function toggleSidebar() {
+    if (sidebarSaving) return;
+    const next = !sidebarCollapsed;
+    const apply = (value: boolean) => setUser(current => current && current.id === currentUserId
+      ? { ...current, sidebarCollapsed: value } : current);
+    apply(next);
+    setSidebarSaving(true);
+    try {
+      const request = (token: string) => fetch('api/me.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+        body: JSON.stringify({ sidebarCollapsed: next }),
+      });
+      let response = await request(csrfToken);
+      let data = await response.json().catch(() => ({}));
+      if (response.status === 403 && data.code === 'csrf_invalid') {
+        const me = await fetch('api/me.php').catch(() => null);
+        const fresh = me?.ok ? await me.json().catch(() => null) : null;
+        if (fresh?.csrfToken && fresh.user?.id === currentUserId) {
+          setCsrfToken(fresh.csrfToken);
+          response = await request(fresh.csrfToken);
+          data = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) throw new Error(data.error || 'Die Einstellung konnte nicht gespeichert werden.');
+      apply(data.sidebarCollapsed === true);
+    } catch (saveError) {
+      apply(!next);
+      if (userRef.current?.id === currentUserId) {
+        setAuthError(saveError instanceof Error ? saveError.message : 'Die Einstellung konnte nicht gespeichert werden.');
+      }
+    } finally {
+      setSidebarSaving(false);
+    }
+  }
   const activeView = view === 'einstellungen' || view === 'statistik' || nav.some(item => item.view === view)
     || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
     || (view === 'fallaufnahme' && intakeTarget !== null && intakeTarget.tenantId === tenant.id && can(tenant, 'cases.create'))
@@ -2003,17 +2043,31 @@ export default function App() {
     : activeView === 'fallaufnahme' && intakeTarget ? intakeTarget.returnTo : activeView;
   const station = tenant.stations.find(s => s.isActive !== false) ?? tenant.stations[0];
 
-  return <div className="shell">
+  return <div className={sidebarCollapsed ? 'shell sidebar-collapsed' : 'shell'}>
     <aside className="sidebar">
       <div className="brand">
         {logoFailed
           ? <span className="brand-mark" aria-hidden="true">🦔</span>
           : <img className="brand-logo" src={branding.logo} alt={`Logo ${branding.clubName}`}
               onError={() => setLogoFailed(true)} />}
-        <div><strong>{branding.productName}</strong><span>{tenant.name}</span></div></div>
-      <nav aria-label="Hauptnavigation">
+        <div className="brand-text"><strong>{branding.productName}</strong><span>{tenant.name}</span></div></div>
+      <button type="button" className="sidebar-toggle" disabled={sidebarSaving}
+        aria-expanded={!sidebarCollapsed} aria-controls="hauptnavigation"
+        aria-label={sidebarCollapsed ? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'}
+        title={sidebarCollapsed ? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'}
+        onClick={() => void toggleSidebar()}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none"
+          stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          {sidebarCollapsed
+            ? <path d="m9 5 7 7-7 7" />
+            : <path d="m15 5-7 7 7 7" />}
+        </svg>
+        <span className="nav-label">{sidebarCollapsed ? 'Ausklappen' : 'Einklappen'}</span>
+      </button>
+      <nav id="hauptnavigation" aria-label="Hauptnavigation">
         {nav.map(item => <button key={item.view} type="button"
           className={navView === item.view ? 'nav-item active' : 'nav-item'}
+          aria-label={item.label} title={item.label}
           aria-current={navView === item.view ? 'page' : undefined}
           onClick={() => {
             setLabelTarget(null); setLabelLinkDenied(false); setView(item.view);
@@ -2021,7 +2075,7 @@ export default function App() {
             window.scrollTo(0, 0);
             setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
           }}>
-          <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
+          <span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-label">{item.label}</span></button>)}
       </nav>
       <div className="sidebar-user">
         <strong>{user.displayName}</strong>
