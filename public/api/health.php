@@ -31,7 +31,13 @@ if (is_readable($configFile)) {
 // Versand von aussen einzuordnen ist. Keine Adressen/URLs ausgeben.
 $mailConfig = ['mailFromSet' => false, 'mailFromNameSet' => false, 'publicUrlSet' => false];
 // Nur Schluesselpraesenz im Config-Text pruefen, Datei nicht ausfuehren.
-foreach ([__DIR__ . '/../hogcare-config.php', __DIR__ . '/../../hogcare-config.php'] as $candidate) {
+// Gleiche Config-Suche wie bootstrap.php: HOGCARE_CONFIG hat Vorrang
+// und ersetzt die Standardorte (kein Fallback, wenn gesetzt).
+$envConfigFile = getenv('HOGCARE_CONFIG');
+$configCandidates = ($envConfigFile !== false && $envConfigFile !== '')
+    ? [$envConfigFile]
+    : [__DIR__ . '/../hogcare-config.php', __DIR__ . '/../../hogcare-config.php'];
+foreach ($configCandidates as $candidate) {
     if (is_readable($candidate)) {
         $configText = (string) file_get_contents($candidate);
         $mailConfig['mailFromSet'] = str_contains($configText, "'HOGCARE_MAIL_FROM' =>");

@@ -61,6 +61,11 @@ check(!str_contains($loginPhp, 'UPDATE users SET password_hash'), 'no unconditio
 $resetPhp = file_get_contents(__DIR__ . '/../public/api/password-reset.php');
 check(str_contains($resetPhp, 'hogcare_send_password_reset_mail($email, $message)'), 'mail sent also without fastcgi');
 check(str_contains($resetPhp, 'register_shutdown_function'), 'mail after response under fpm');
+// Ohne FPM: Antwort vollstaendig ausliefern (Content-Length +
+// Connection: close + Flush), erst danach senden, damit mail()-
+// Latenz keine Konten verraet (Copilot #173).
+check(str_contains($resetPhp, "header('Connection: close')") && str_contains($resetPhp, 'ignore_user_abort(true)'), 'mail after flushed response without fpm');
+check(strpos($resetPhp, 'flush();') < strrpos($resetPhp, 'hogcare_send_password_reset_mail($email, $message)'), 'flush before non-fpm mail send');
 // Mail-Link-Bildung (#122): nur kanonische HTTPS-URL + gueltiger
 // Absender; sonst null (kein Versand, Admin-Link-Fallback).
 check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/', 'tok en') === 'https://example.invalid/#reset=tok%20en', 'mail url https');
@@ -125,4 +130,7 @@ check(hogcare_password_reset_mail_message(null, null, 'https://example.invalid',
 check(hogcare_password_reset_mail_message('noreply@example.invalid', null, null, 'abc') === null, 'mail message no url');
 $healthPhp = file_get_contents(__DIR__ . '/../public/api/health.php');
 check(str_contains($healthPhp, "'mailFromSet'") && !str_contains($healthPhp, "runtime['HOGCARE_MAIL_FROM'] ."), 'health mail booleans only');
+// Health nutzt dieselbe Config-Suche wie bootstrap.php inkl.
+// HOGCARE_CONFIG, sonst meldet sie bei gesetztem Pfad falsch false.
+check(str_contains($healthPhp, "getenv('HOGCARE_CONFIG')"), 'health honors HOGCARE_CONFIG');
 echo "password reset tests ok\n";
