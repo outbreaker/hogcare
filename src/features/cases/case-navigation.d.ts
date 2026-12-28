@@ -2,6 +2,9 @@ export type CaseReturnView = 'faelle' | 'tagesliste';
 export type CaseTarget = { tenantId: number; caseId: number; returnTo: CaseReturnView };
 export const CASE_RETURN_VIEWS: CaseReturnView[];
 export function caseReturnLabel(returnTo: CaseReturnView): string;
+export function caseListNeighbors<T extends { id: number }>(
+  cases: readonly T[], caseId: number,
+): { index: number; previous: T | null; next: T | null };
 export function parseCaseHistoryState(state: unknown): CaseTarget | null;
 export function caseHistoryState(tenantId: number, caseId: number, returnTo: CaseReturnView):
   { hogcareCase: CaseTarget };

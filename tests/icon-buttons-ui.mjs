@@ -51,7 +51,12 @@ for (const label of ['Filter zurücksetzen', 'Weitere Fälle laden',
   assert.ok(cases.includes(label), `CasesView enthaelt ${label}`);
 }
 assert.match(cases, /icon="open" label=\{`Fall \$\{item\.caseNumber\} öffnen`\}/);
-assert.match(cases, /icon="back" label=\{caseReturnLabel\(returnTo\)\}/);
+// Zurück zur Liste mit Listen-Symbol, Pfeile nur für Nachbar-Akten.
+assert.match(cases, /icon="list" label=\{caseReturnLabel\(returnTo\)\}/);
+assert.doesNotMatch(cases, /icon="back"/);
+assert.match(component, /list: <><path d="M9 6h11M9 12h11M9 18h11" \/>/);
+assert.match(component, /previous: <path d="M15 5l-7 7 7 7" \/>/);
+assert.match(component, /next: <path d="M9 5l7 7-7 7" \/>/);
 for (const icon of ['weight', 'feeding', 'medication', 'label', 'print']) {
   assert.ok(cases.includes(`icon: '${icon}'`), `Schnellaktion ${icon}`);
 }
@@ -74,8 +79,12 @@ assert.match(css, /\.cases-quick-actions \.icon-button--icon\{width:48px;height:
 assert.match(component, /Balkenwaage/);
 assert.match(component, /Futternapf mit Futterhügel und Löffel/);
 assert.match(component, /aria-hidden="true" focusable="false"/);
-// Zurück + Drucken kompakt in einer Zeile über dem Falltitel.
-assert.match(cases, /cases-detail-actions[\s\S]*icon="back"[\s\S]*icon="print" label="Fallakte drucken"[\s\S]*<h2 ref=\{detailHeadingRef\}/);
+// Liste + Vorherige/Nächste kompakt in einer Zeile über dem
+// Falltitel; Drucken nur noch als Schnellaktion (kein Doppel).
+assert.match(cases, /cases-detail-actions[\s\S]*icon="list"[\s\S]*icon="previous"[\s\S]*icon="next"[\s\S]*<h2 ref=\{detailHeadingRef\}/);
+assert.equal((cases.match(/label: 'Fallakte drucken'/g) ?? []).length, 1,
+  'Fallakte drucken nur als Schnellaktion');
+assert.doesNotMatch(cases, /label="Fallakte drucken"/);
 assert.match(casesCss, /\.cases-detail-actions\{display:flex;flex-wrap:wrap;gap:8px/);
 assert.doesNotMatch(casesCss, /\.cases-detail-head button\{width:100%\}/);
 assert.match(css, /\.cases-detail-actions \.icon-button--icon\{width:48px;height:48px;aspect-ratio:1/);

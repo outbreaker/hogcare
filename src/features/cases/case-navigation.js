@@ -12,6 +12,23 @@ export function caseReturnLabel(returnTo) {
   return returnTo === 'tagesliste' ? 'Zurück zur Tagesliste' : 'Zurück zur Fallliste';
 }
 
+/**
+ * Vorherige/nächste Akte in der aktuellen (serverseitig gefilterten
+ * und damit nur sichtbare Fälle enthaltenden) Listenreihenfolge.
+ * Steht die offene Akte nicht in der Liste (z. B. aus der Tagesliste
+ * geöffnet und durch den Listenfilter ausgeschlossen), gibt es keine
+ * Nachbarn statt einer geratenen Reihenfolge.
+ */
+export function caseListNeighbors(cases, caseId) {
+  const index = cases.findIndex(item => item.id === caseId);
+  if (index < 0) return { index: -1, previous: null, next: null };
+  return {
+    index,
+    previous: index > 0 ? cases[index - 1] : null,
+    next: index < cases.length - 1 ? cases[index + 1] : null,
+  };
+}
+
 /** History-State validieren; alles andere ist kein Fallakten-State. */
 export function parseCaseHistoryState(state) {
   const target = state && typeof state === 'object' ? state.hogcareCase : null;

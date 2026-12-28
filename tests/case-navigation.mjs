@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import {
-  caseHistoryState, caseReturnLabel, intakeHistoryState, intakeReturnLabel,
+  caseHistoryState, caseListNeighbors, caseReturnLabel, intakeHistoryState, intakeReturnLabel,
   parseCaseHistoryState, parseIntakeHistoryState, resolveCasePopState, resolveIntakePopState,
   scrollRestoreStep, scrollToSaveOnPopOpen, SCROLL_RESTORE_TIMEOUT_MS,
 } from '../src/features/cases/case-navigation.js';
@@ -154,4 +154,27 @@ assert.doesNotMatch(cases, /!cancelled && !silent/);
 // Copilot: stiller Reload löscht eine veraltete Fehlermeldung der
 // Initialanfrage, nur der Ladezustand bleibt an `silent` gekoppelt.
 assert.match(cases, /setError\(''\);\s*if \(!silent\) setLoading\(true\);/);
+// Vorherige/nächste Akte: aktuelle Listenreihenfolge, an den Enden
+// kein Nachbar, Akte ausserhalb der Liste ohne geratene Nachbarn.
+const neighborList = [{ id: 5 }, { id: 9 }, { id: 12 }];
+assert.deepEqual(caseListNeighbors(neighborList, 9),
+  { index: 1, previous: { id: 5 }, next: { id: 12 } });
+assert.deepEqual(caseListNeighbors(neighborList, 5),
+  { index: 0, previous: null, next: { id: 9 } });
+assert.deepEqual(caseListNeighbors(neighborList, 12),
+  { index: 2, previous: { id: 9 }, next: null });
+assert.deepEqual(caseListNeighbors(neighborList, 7),
+  { index: -1, previous: null, next: null });
+assert.deepEqual(caseListNeighbors([], 5),
+  { index: -1, previous: null, next: null });
+// Verdrahtung: Nachbar-Navigation ersetzt den History-Eintrag und
+// behält Rückkehrziel/Listenposition; Buttons an den Enden deaktiviert.
+assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{[\s\S]*?window\.history\.replaceState\(\s*caseHistoryState\(current\.tenantId, caseId, current\.returnTo\)/);
+assert.doesNotMatch(app, /const navigateCase = useCallback[\s\S]{0,700}?caseScrollRef\.current =/);
+assert.match(app, /onNavigateCase=\{navigateCase\}/);
+assert.match(cases, /caseListNeighbors\(cases, detailCaseId\)/);
+assert.match(cases, /icon="previous"[\s\S]*?disabled=\{!neighbors\.previous\}/);
+assert.match(cases, /icon="next"[\s\S]*?disabled=\{\(!neighbors\.next && !canLoadNextCase\) \|\| loadingMore\}/);
+assert.match(cases, /Vorherige Akte \$\{neighbors\.previous\.caseNumber\} öffnen/);
+assert.match(cases, /Nächste Akte \$\{neighbors\.next\.caseNumber\} öffnen/);
 console.log('case navigation tests ok');

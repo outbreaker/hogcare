@@ -1330,6 +1330,20 @@ export default function App() {
     casePushedRef.current = true;
     window.scrollTo(0, 0);
   }, []);
+  // Vorherige/nächste Akte aus der offenen Akte: gleicher Verein,
+  // gleiches Rückkehrziel, gesicherte Listenposition bleibt. Der
+  // History-Eintrag wird ersetzt statt gestapelt, damit
+  // „Zurück zur Liste“ und Browser-Zurück direkt zur Ausgangsliste
+  // führen und nicht erst durch alle besuchten Akten.
+  const navigateCase = useCallback((caseId: number) => {
+    const current = caseTargetRef.current;
+    if (!current || current.caseId === caseId) return;
+    setCaseTarget({ ...current, caseId });
+    window.history.replaceState(
+      caseHistoryState(current.tenantId, caseId, current.returnTo), '',
+      window.location.pathname + window.location.search);
+    window.scrollTo(0, 0);
+  }, []);
   const closeCaseTo = useCallback((returnTo: CaseReturnView) => {
     if (returnTo === 'tagesliste') {
       setTaskListReturnReload(value => value + 1);
@@ -2120,6 +2134,7 @@ export default function App() {
             onCreateCase={() => openIntake(tenant.id, 'faelle')}
             returnReloadCounter={caseListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'faelle')}
+            onNavigateCase={navigateCase}
             onCloseCase={closeCase}
             renderHistory={(caseId, closed) => <>
               <HistoryView key={`${tenant.id}-${caseId}`}

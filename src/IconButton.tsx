@@ -16,8 +16,8 @@ export function normalizeButtonDisplayMode(value: unknown): ButtonDisplayMode {
 }
 
 export type IconName =
-  | 'plus' | 'reset' | 'open' | 'more' | 'back' | 'print' | 'retry'
-  | 'weight' | 'feeding' | 'medication' | 'label';
+  | 'plus' | 'reset' | 'open' | 'more' | 'list' | 'previous' | 'next'
+  | 'print' | 'retry' | 'weight' | 'feeding' | 'medication' | 'label';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -27,7 +27,10 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   reset: <><path d="M4 5v5h5" /><path d="M4.5 10a8 8 0 1 1-1 6" /></>,
   open: <><path d="M4 5h6l2 2h8v12H4z" /><path d="M4 10h16" /></>,
   more: <path d="M6 9l6 6 6-6" />,
-  back: <><path d="M15 5l-7 7 7 7" /></>,
+  // Liste: Punkte mit Zeilen, Rückkehr zur Fall-/Tagesliste.
+  list: <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none" /><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none" /><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none" /></>,
+  previous: <path d="M15 5l-7 7 7 7" />,
+  next: <path d="M9 5l7 7-7 7" />,
   print: <><path d="M7 8V4h10v4" /><path d="M5 8h14v8h-3" /><path d="M7 13h10v7H7z" /></>,
   retry: <><path d="M20 5v5h-5" /><path d="M19.5 10a8 8 0 1 0 1 6" /></>,
   // Balkenwaage: Mittelständer, Querbalken, zwei Waagschalen, Fuß.

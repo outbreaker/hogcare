@@ -447,8 +447,12 @@ beschrieben, dann umgesetzt.
   `api/me.php`), sofort wirksam, überlebt die Anmeldung, andere
   Nutzer bleiben unverändert; keine Rechteänderung. Umgestellt sind
   nur Fallliste (Filter zurücksetzen, Fall öffnen, Weitere Fälle
-  laden) und Fallakte (Zurück, Fallakte drucken, Fall erneut laden,
-  Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck)
+  laden) und Fallakte (Zurück zur Liste mit Listen-Symbol,
+  vorherige/nächste Akte in der aktuellen Listenreihenfolge über
+  Pfeile – an den Listenenden deaktiviert, nur sichtbare Fälle,
+  Listenkontext bleibt erhalten –, Fall erneut laden,
+  Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck;
+  Drucken nur dort, nicht doppelt über dem Titel)
   über die zentrale Komponente `src/IconButton.tsx` mit eigenen
   SVG-Symbolen (keine Emoji, keine externe Bibliothek).
   `aria-label` und Tooltip tragen immer die volle deutsche

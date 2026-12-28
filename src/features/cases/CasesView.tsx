@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
-import { caseReturnLabel, type CaseReturnView } from './case-navigation.js';
+import { caseListNeighbors, caseReturnLabel, type CaseReturnView } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
 import { MedicationSection } from './MedicationSection';
 import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
@@ -268,7 +268,7 @@ export function formatPrintDate(date = new Date()) {
 }
 
 export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, buttonDisplayMode,
-  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onCloseCase, renderHistory }: {
+  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onNavigateCase, onCloseCase, renderHistory }: {
   tenant: Tenant; roles: string[]; csrfToken: string;
   // Persoenliche Button-Darstellung (#180), Default Icon.
   buttonDisplayMode?: ButtonDisplayMode;
@@ -278,7 +278,11 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // damit Suche/Listenstand für die Rückkehr erhalten bleiben.
   detailCaseId: number | null; returnTo: CaseReturnView;
   canCreate: boolean; onCreateCase: () => void; returnReloadCounter: number;
-  onOpenCase: (caseId: number) => void; onCloseCase: () => void;
+  onOpenCase: (caseId: number) => void;
+  // Vorherige/nächste Akte aus der offenen Akte heraus: Rückkehrziel
+  // und gesicherte Listenposition bleiben erhalten (kein neues
+  // Öffnen aus der Liste).
+  onNavigateCase: (caseId: number) => void; onCloseCase: () => void;
   renderHistory: (caseId: number, closed: boolean) => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
@@ -394,8 +398,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenant.id, listReload, returnReloadCounter, filters]);
 
-  async function loadMoreCases() {
-    if (!nextCursor || loadingMore) return;
+  async function loadMoreCases(): Promise<CaseSummary[] | null> {
+    if (!nextCursor || loadingMore) return null;
     const current = listGeneration.current;
     setLoadingMore(true);
     setError('');
@@ -404,14 +408,17 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       const data = await response.json().catch(() => ({})) as Partial<CaseListResponse>
         & { error?: string };
       if (!response.ok) throw new Error(data.error || 'Weitere Fälle konnten nicht geladen werden.');
-      if (listGeneration.current !== current) return;
-      setCases(previous => mergeCasePages(previous, data.cases ?? []));
+      if (listGeneration.current !== current) return null;
+      const merged = mergeCasePages(cases, data.cases ?? []);
+      setCases(merged);
       setNextCursor(data.nextCursor ?? null);
       if (data.summary !== undefined) setSummary(data.summary);
       if (data.stations) setStations(data.stations);
+      return merged;
     } catch (loadError) {
       if (listGeneration.current === current) setError(loadError instanceof Error
         ? loadError.message : 'Weitere Fälle konnten nicht geladen werden.');
+      return null;
     } finally {
       // Immer zuruecksetzen: Bei Filterwechsel waehrend des Ladens
       // wuerde der Generation-Guard den Button sonst dauerhaft
@@ -470,6 +477,25 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     setLabelHints('');
     setCopies('1');
   }, [tenant.id, detailCaseId]);
+
+  // Vorherige/nächste Akte in der aktuellen Listenreihenfolge. Die
+  // Liste ist serverseitig gefiltert/berechtigt, es werden also nur
+  // sichtbare Fälle angesteuert; die Detail-API prüft den Zugriff
+  // beim Öffnen erneut (keine Rechteänderung).
+  const neighbors = detailCaseId === null
+    ? { index: -1, previous: null, next: null }
+    : caseListNeighbors(cases, detailCaseId);
+  // Am Ende der geladenen Seite ist noch nicht Schluss, solange der
+  // Server eine weitere Seite anbietet: erst laden, dann öffnen.
+  const canLoadNextCase = neighbors.index >= 0 && !neighbors.next
+    && nextCursor !== null;
+  async function openNextCase() {
+    if (neighbors.next) { onNavigateCase(neighbors.next.id); return; }
+    if (!canLoadNextCase || loadingMore) return;
+    const merged = await loadMoreCases();
+    const target = merged?.[neighbors.index + 1];
+    if (target) onNavigateCase(target.id);
+  }
 
   if (detailCaseId === null) return <section className="card cases-view">
     <div className="cases-list-head"><h2>Fallübersicht</h2>
@@ -578,14 +604,27 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   return <section className="card cases-view cases-print-root">
     <div className="cases-detail-head">
       <div className="cases-detail-actions">
-        <IconButton icon="back" label={caseReturnLabel(returnTo)}
+        <IconButton icon="list" label={caseReturnLabel(returnTo)}
           mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
-        {detail && <IconButton icon="print" label="Fallakte drucken"
-          mode={buttonDisplayMode} className="ghost cases-print-button"
-          onClick={() => printWithMode('cases-printing-file')} />}
+        <IconButton icon="previous"
+          label={neighbors.previous
+            ? `Vorherige Akte ${neighbors.previous.caseNumber} öffnen`
+            : 'Keine vorherige Akte'}
+          mode={buttonDisplayMode} className="ghost"
+          disabled={!neighbors.previous}
+          onClick={() => neighbors.previous
+            && onNavigateCase(neighbors.previous.id)} />
+        <IconButton icon="next"
+          label={neighbors.next
+            ? `Nächste Akte ${neighbors.next.caseNumber} öffnen`
+            : canLoadNextCase ? 'Nächste Akte öffnen' : 'Keine nächste Akte'}
+          mode={buttonDisplayMode} className="ghost"
+          disabled={(!neighbors.next && !canLoadNextCase) || loadingMore}
+          onClick={() => void openNextCase()} />
       </div>
       <h2 ref={detailHeadingRef} tabIndex={-1}>Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
     </div>
+    {error && <p className="error" role="alert">{error}</p>}
     {detail && <header className="cases-print-header" aria-hidden="true">
       <strong>Fallakte {detail.caseNumber}</strong>
       <span>{detail.stationName ? `Station: ${detail.stationName} · ` : ''}
@@ -735,7 +774,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       </>}
     </section>
     <div className="cases-detail-head">
-      <IconButton icon="back" label={caseReturnLabel(returnTo)}
+      <IconButton icon="list" label={caseReturnLabel(returnTo)}
         mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
     </div>
   </section>;
