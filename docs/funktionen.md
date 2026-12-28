@@ -194,11 +194,24 @@ beschrieben, dann umgesetzt.
   Änderung. Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
   Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe. Labor hat
   keinen Zugriff auf Meldungen. Beispielverein: Demo e.V.
-- Die Tagesliste zeigt heutige Medikationsfälligkeiten aus der
-  Medikations-API für Fälle, die die angemeldete Rolle sehen darf,
-  darunter Fütterungsplan und letztes wirksames Gewicht je aktivem
-  sichtbarem Fall. Weitere Aufgaben und rollenabhängige Templates
-  sind nicht Teil dieser Umsetzung. Erinnerungen bleiben später.
+- Die Tagesliste ist eine Heute-Ansicht (#163) mit Karten je Aufgabe
+  und Aufgabenart-Chips (Medikation, Fütterung, Wiegen), deutscher
+  Phase (Station/Innenpflege/Außenpflege) und serverseitigem Filter
+  Alle/Meine Fälle/Station/Innenpflege/Außenpflege. Sie zeigt nur
+  Fälle, die die angemeldete Rolle sehen darf (Päppler nur eigene,
+  Labor keine Tagesliste/Finder-Daten). Überfällige Medikationen
+  stehen offen zuerst und sind deutlich markiert. Fütterung erscheint
+  nur mit wirksamem Fütterungsplan, Wiegen je aktivem sichtbarem
+  Fall mit letztem Gewicht; Abhaken schreibt einen append-only
+  Verlaufseintrag (Fütterung aus dem Plan, Gewicht mit Gramm-Angabe)
+  und gilt als erledigt, wenn heute bereits ein wirksamer Eintrag
+  vorliegt. Fällige Medikation kann berechtigt als gegeben
+  dokumentiert werden (Station oder freigegebene zugewiesene
+  Pflegeperson, Intervall-Warnung nur nach ausdrücklicher
+  Bestätigung); reiner Tierarzt sieht Medikation nur lesend und
+  keine Fütterungs-/Wiege-Aufgaben. Keine Warnschwellen, keine Diagnose-/Therapieempfehlung,
+  keine Säubern-/Probe-Aufgaben und keine Erinnerungen in dieser
+  Umsetzung. Beispielverein: Demo e.V.
 
 ## Medikation und Behandlung
 
@@ -243,8 +256,8 @@ beschrieben, dann umgesetzt.
   Die Fallübergabe bleibt davon getrennt und muss durch die Station bearbeitet
   werden. Beim Fallabschluss wird die Fälligkeitsliste in Tagesliste und
   Fallakte ausgeblendet; dokumentierte Gaben bleiben für weiterhin
-  zugriffsberechtigte Rollen im append-only Verlauf lesbar. Es gibt keine wiederkehrenden
-  Nicht-Medikationsaufgaben in dieser Umsetzung.
+  zugriffsberechtigte Rollen im append-only Verlauf lesbar. Fütterungs-/Wiege-Aufgaben (#163) werden aus
+  Plan/Verlauf abgeleitet, nicht materialisiert.
   Finder-Daten sind nicht Teil des Tageslisten-DTO.
   Es gibt keine Dosisberechnung oder Therapieempfehlung.
 
