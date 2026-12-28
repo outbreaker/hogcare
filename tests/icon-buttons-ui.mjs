@@ -74,4 +74,9 @@ assert.match(css, /\.cases-quick-actions \.icon-button--icon\{width:48px;height:
 assert.match(component, /Balkenwaage/);
 assert.match(component, /Futternapf mit Futterhügel und Löffel/);
 assert.match(component, /aria-hidden="true" focusable="false"/);
+// Zurück + Drucken kompakt in einer Zeile über dem Falltitel.
+assert.match(cases, /cases-detail-actions[\s\S]*icon="back"[\s\S]*icon="print" label="Fallakte drucken"[\s\S]*<h2 ref=\{detailHeadingRef\}/);
+assert.match(casesCss, /\.cases-detail-actions\{display:flex;flex-wrap:wrap;gap:8px/);
+assert.doesNotMatch(casesCss, /\.cases-detail-head button\{width:100%\}/);
+assert.match(css, /\.cases-detail-actions \.icon-button--icon\{width:48px;height:48px;aspect-ratio:1/);
 console.log('icon buttons ui tests ok');

@@ -577,12 +577,14 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
 
   return <section className="card cases-view cases-print-root">
     <div className="cases-detail-head">
-      <IconButton icon="back" label={caseReturnLabel(returnTo)}
-        mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
+      <div className="cases-detail-actions">
+        <IconButton icon="back" label={caseReturnLabel(returnTo)}
+          mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
+        {detail && <IconButton icon="print" label="Fallakte drucken"
+          mode={buttonDisplayMode} className="ghost cases-print-button"
+          onClick={() => printWithMode('cases-printing-file')} />}
+      </div>
       <h2 ref={detailHeadingRef} tabIndex={-1}>Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
-      {detail && <IconButton icon="print" label="Fallakte drucken"
-        mode={buttonDisplayMode} className="ghost cases-print-button"
-        onClick={() => printWithMode('cases-printing-file')} />}
     </div>
     {detail && <header className="cases-print-header" aria-hidden="true">
       <strong>Fallakte {detail.caseNumber}</strong>

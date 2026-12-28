@@ -5,6 +5,9 @@
 .icon-button-icon{flex:none;display:block}
 .icon-button-label{overflow-wrap:normal}
 .icon-button--icon{padding:10px}
+/* Zurück/Drucken eine Zeile über dem Falltitel, kompakt nebeneinander. */
+.cases-detail-actions .icon-button{flex:0 1 auto;width:auto;max-width:100%}
+.cases-detail-actions .icon-button--icon{width:48px;height:48px;aspect-ratio:1;padding:0}
 @media(max-width:640px){
   .cases-list .icon-button{width:100%}
   /* Schnellaktionen kompakt nebeneinander (Wrap), nicht volle Breite:

@@ -127,10 +127,10 @@
   body:not(.cases-printing-labels) .cases-print-root a{color:#000;text-decoration:none}
 }
 /* Fallakte als eigene Seite (Issue #130). */
-.cases-detail-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.cases-detail-head{display:grid;gap:10px;justify-items:start}
 .cases-detail-head h2{margin:0}
-.cases-detail-head button{min-height:44px}
-@media(max-width:640px){.cases-detail-head button{width:100%}}
+.cases-detail-actions{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+.cases-detail-head button{flex:0 1 auto;width:auto;max-width:100%;min-height:44px}
 
 /* Zuweisungs-UI (Issue #33). */
 .cases-assignment{border-top:1px solid var(--sage);padding-top:16px;display:grid;gap:12px;min-width:0}
