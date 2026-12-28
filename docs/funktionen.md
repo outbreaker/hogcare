@@ -93,6 +93,31 @@ beschrieben, dann umgesetzt.
 - Pflicht bei Aufnahme: Datum/Uhrzeit, Finder, Fundort. Optional:
   Kontakt soweit bekannt, Überbringer falls abweichend, Aufnahmegrund,
   Gewicht, Geschlecht, Alter, Zustand, Foto, Freitext.
+- Kontakt (soweit bekannt) und Überbringer (falls abweichend) werden
+  in der Aufnahme wie die Kontaktperson über ein Overlay-Formular
+  erfasst („Kontakt hinzufügen“/„Überbringer hinzufügen“, alle Angaben
+  freiwillig: Name, Straße/Hausnummer, PLZ, Ort, Telefon, Mobil,
+  E-Mail, Beziehung/Rolle, Notiz), danach als Zusammenfassung mit
+  Bearbeiten/Entfernen angezeigt; Abbrechen verwirft nur den
+  Overlay-Entwurf. Strukturierte Speicherung in
+  `case_person_details` (Migration 033, Rollen `finder_contact`/
+  `delivered_by`), Fallakte „Aufnahme und Fundort“ zeigt nur
+  vorhandene Felder, Druck nur bereits Sichtbares. Bestehende
+  Freitextwerte (`finder_contact`/`delivered_by`) bleiben lesbar und
+  werden als Legacy-Anzeige erhalten; die API akzeptiert sie weiter,
+  aber nie gleichzeitig mit strukturierten Angaben. Labor sieht
+  diese Angaben nie, Päppler nur bei eigenen Fällen, Cross-Tenant
+  404, Audit/Logs ohne Personendaten, Finder-Export nur mit Recht
+  und Audit (strukturiert als Zusammenfassung in Kontakt-/
+  Überbringer-Spalte, bei Legacy plus strukturiert beide Werte),
+  Standard-Export ohne sie. Retention erfasst strukturierte
+  Kontakt-/Überbringer-Zeilen als eigene Gruppen und bereinigt sie
+  unabhängig von der Finder-Gruppe, wenn ihre Gruppe löschfähig ist
+  oder die Zeile keinen starken Schlüssel hat und ihre Akte
+  abgelaufen ist - eine durch offene/nicht abgelaufene Zweitakte
+  blockierte Gruppe mit starkem Schlüssel bleibt erhalten.
+  Fallakte zeigt Legacy-Freitext und strukturierte Angaben
+  nebeneinander, wenn beide bestehen.
 - Fallnummer fortlaufend als Jahr-Stationskürzel-Nummer, bei einer Station
   optional Jahr-Nummer. Umgesetzt (#22): nur Stationsleitung,
   Stationspersonal und Admin legen Fälle an; die Nummer wird
@@ -477,7 +502,13 @@ beschrieben, dann umgesetzt.
   aktenübergreifend; erst nach ausdrücklicher Bestätigung löscht der Server
   unter Sperre und erneuter Prüfung Kontaktzeilen endgültig und anonymisiert
   Finder-Name, Fundort, Kontakt und Überbringer (anonymisierte Hülle bleibt,
-  Migration 029). Die Löschung ist je Verein explizit zu aktivieren
+  Migration 029); strukturierte Kontakt-/Überbringer-Zeilen (Migration
+  033) werden als eigene Gruppen verarbeitet und unabhängig von
+  der Finder-Gruppe bereinigt, wenn ihre Gruppe löschfähig ist
+  oder die Zeile keinen starken Schlüssel hat und ihre Akte
+  abgelaufen ist; blockierte Gruppen mit starkem Schlüssel
+  (offene/nicht abgelaufene Zweitakte) bleiben erhalten.
+  Die Löschung ist je Verein explizit zu aktivieren
   (`deletion_enabled`, Standard aus; nur Demo e.V. aktiviert), sonst
   kein Button und Server 409. Offene Akten, laufende Fristen und mehrdeutige Gruppen
   blockieren; Fallakten, Verlauf und Audit-Historie bleiben bestehen, das
