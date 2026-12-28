@@ -416,7 +416,10 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
  * Labor/Tierarzt ohne view_all bzw. Zuweisung bekommen 403 ohne Daten
  * (Tierarzt hat view_all und sieht die Liste ohne Finder).
  * Filter: status, stationId, assignment (mine|unassigned|assigned),
- * search (Fallnummer/Aufnahmegrund/Person/Platz/Station/Status/
+ * phase (station|innen|aussen|winterschlaf|tierarzt|unassigned,
+ * Issue #161; Winterschlaf = Zweck des aktuell zugewiesenen Platzes,
+ * keine eigene Zuweisungsphase), search (Fallnummer/Aufnahmegrund/
+ * Person/Platz/Station/Status/
  * Phase/Abschlussart), limit/offset oder cursorIntakeAt/
  * cursorCaseId fuer stabile absteigende Keyset-Seiten. summary
  * (Bestand + aktive Platzkapazitaet) nur view_all; stations sind
@@ -461,6 +464,24 @@ function hogcare_case_list(
         $where[] = 'a.id IS NOT NULL';
     } elseif ($assignmentFilter !== null && $assignmentFilter !== '') {
         throw new HogcareCaseAssignmentException('Ungültiger Zuweisungsfilter.', 422, 'assignment_invalid');
+    }
+    // Ort/Phase (#161): serverseitig auf der aktiven Zuweisung, die
+    // Sichtbarkeitsgrenze oben bleibt massgeblich (Paeppler nur
+    // eigene Faelle, Labor 403). Winterschlaf ist kein Phasen-Snapshot,
+    // sondern der Zweck des aktuell zugewiesenen Platzes; ein
+    // Aussenplatz mit Winterschlaf-Zweck trifft daher beide Filter.
+    $phaseFilter = $filters['phase'] ?? null;
+    if ($phaseFilter === 'unassigned') {
+        $where[] = 'a.id IS NULL';
+    } elseif ($phaseFilter === 'winterschlaf') {
+        $where[] = 'EXISTS (SELECT 1 FROM place_purposes pp'
+            . ' WHERE pp.tenant_id = c.tenant_id AND pp.place_id = a.place_id'
+            . " AND pp.purpose = 'winterschlaf')";
+    } elseif (is_string($phaseFilter) && isset(HOGCARE_CASE_PHASES[$phaseFilter])) {
+        $where[] = 'a.phase = ?';
+        $params[] = $phaseFilter;
+    } elseif ($phaseFilter !== null && $phaseFilter !== '') {
+        throw new HogcareCaseAssignmentException('Ungültiger Ort-/Phasenfilter.', 422, 'phase_invalid');
     }
     $cursorAt = $filters['cursorIntakeAt'] ?? null;
     $cursorCaseId = $filters['cursorCaseId'] ?? null;

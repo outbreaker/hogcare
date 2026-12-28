@@ -145,9 +145,9 @@ assert.match(tasks, /if \(loadedTenantRef\.current !== tenantId\) setLoading\(tr
 // gemountet bleibt; der Zähler löst den stillen Lade-Effect aus.
 assert.match(app, /const \[taskListReturnReload, setTaskListReturnReload\] = useState\(0\);/);
 assert.match(app, /const closeCaseTo = useCallback\(\(returnTo: CaseReturnView\) => \{\s*if \(returnTo === 'tagesliste'\) \{\s*setTaskListReturnReload\(value => value \+ 1\);\s*\}/);
-assert.match(app, /<TaskList tenantId=\{tenant\.id\}\s*returnReloadCounter=\{taskListReturnReload\}/);
+assert.match(app, /<TaskList tenantId=\{tenant\.id\} roles=\{tenant\.roles\} csrfToken=\{csrfToken\}\s*onCsrfToken=\{setCsrfToken\}\s*returnReloadCounter=\{taskListReturnReload\}/);
 assert.match(tasks, /returnReloadCounter: number;/);
-assert.match(tasks, /\}, \[tenantId, attempt, returnReloadCounter\]\);/);
+assert.match(tasks, /\}, \[tenantId, scope, attempt, returnReloadCounter\]\);/);
 // Copilot R2: stiller Listen-Reload beendet den Ladezustand.
 assert.match(cases, /\.finally\(\(\) => \{ if \(listGeneration\.current === current\) setLoading\(false\); \}\);/);
 assert.doesNotMatch(cases, /!cancelled && !silent/);
