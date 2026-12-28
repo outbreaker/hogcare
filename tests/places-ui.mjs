@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+assert.match(app, /Auch für Auswilderung geeignet/);
+assert.match(app, /Persönlicher Name \(optional\)/);
+assert.match(app, /Päppler-Plätze im Überblick/);
+assert.match(app, /gesamt · \$\{value\.free\} frei/);
+assert.match(app, /className="place-dialog"/);
+assert.match(app, /allowedPurposes/);
+assert.match(css, /\.place-dialog\{/);
+assert.match(css, /height:100dvh/);
+console.log('places ui tests ok');
+assert.match(app, /legacyPurposes = editingId !== null && isCaregiverPlace/);

@@ -54,7 +54,8 @@ if (!$tenant) {
     hogcare_respond(['error' => 'Verein nicht gefunden.', 'code' => 'tenant_not_found'], 404);
 }
 $membershipId = (int)$tenant['membership_id'];
-$permissions = hogcare_permissions_for_roles(hogcare_membership_roles($db, $membershipId));
+$viewerRoles = hogcare_membership_roles($db, $membershipId);
+$permissions = hogcare_permissions_for_roles($viewerRoles);
 $has = static fn(string $permission): bool =>
     in_array('*', $permissions, true) || in_array($permission, $permissions, true);
 $canViewAll = $has('places.view_all');
@@ -95,12 +96,18 @@ try {
             $members = array_map(static fn(array $row): array => [
                 'membershipId' => (int)$row['id'],
                 'displayName' => (string)$row['display_name'],
+                'roles' => hogcare_membership_roles($db, (int)$row['id']),
             ], $memberStmt->fetchAll(PDO::FETCH_ASSOC));
         }
         hogcare_respond([
             'tenant' => ['id' => (int)$tenant['id'], 'name' => (string)$tenant['name']],
             'viewerMembershipId' => $membershipId,
             'canManageAll' => $canManageAll,
+            'viewerRoles' => $viewerRoles,
+            // Stationsuebersicht je Paeppler nur Station/Leitung/Admin,
+            // nie Labor/Tierarzt/Paeppler (#184).
+            'caregiverSummary' => array_intersect($viewerRoles, ['admin', 'stationsleitung', 'stationspersonal']) !== []
+                ? hogcare_places_caregiver_summary($db, $tenantId) : [],
             'places' => hogcare_places_list($db, $tenantId, $membershipId, $canViewAll, $canManageOwn, $canManageAll),
             'stations' => array_map(static fn(array $row): array => [
                 'id' => (int)$row['id'],

@@ -100,26 +100,28 @@ $db->exec("INSERT INTO users VALUES
   (1,'leitung@example.invalid','Demo Leitung',1),
   (2,'innen@example.invalid','Demo Innen',1),
   (3,'labor@example.invalid','Demo Labor',1),
-  (4,'fremd@example.invalid','Fremd Innen',1)");
+  (4,'fremd@example.invalid','Fremd Innen',1),
+  (5,'aussen@example.invalid','Demo Außen',1),
+  (6,'beide@example.invalid','Demo Beide',1)");
 $db->exec("INSERT INTO tenant_memberships VALUES
-  (11,1,1,'member',1),(12,1,2,'member',1),(13,1,3,'member',1),(21,2,4,'member',1)");
+  (11,1,1,'member',1),(12,1,2,'member',1),(13,1,3,'member',1),(21,2,4,'member',1),(14,1,5,'member',1),(15,1,6,'member',1)");
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboard_label TEXT');
 $db->exec('ALTER TABLE tenant_memberships ADD COLUMN offboarded_at TEXT');
 $db->exec("INSERT INTO membership_roles VALUES
-  (11,'stationsleitung'),(12,'innenpaeppler'),(13,'labor'),(21,'innenpaeppler')");
+  (11,'stationsleitung'),(12,'innenpaeppler'),(13,'labor'),(21,'innenpaeppler'),(14,'aussenpaeppler'),(15,'innenpaeppler'),(15,'aussenpaeppler')");
 $db->exec("INSERT INTO stations VALUES
   (1,1,'demo-station','Demo-Station','DEMO',1),(2,2,'fremd-station','Fremd-Station','FREMD',1),(3,1,'alt-station','Alte Station','ALT',0)");
 
 // Eigener Platz anlegen: freie Zahl automatisch = Kapazitaet.
 $own = hogcare_place_create($db, 1, 12, false, [
     'name' => 'Box zuhause', 'locationKind' => 'innen',
-    'purposes' => ['box', 'intensiv'], 'capacity' => 2,
+    'purposes' => ['box'], 'capacity' => 2,
     'notes' => 'Ruhiger Raum', 'stationId' => 1,
 ]);
 assertTrue($own['ownerMembershipId'] === 12 && $own['ownerName'] === 'Demo Innen', 'own place owner');
 assertTrue($own['capacity'] === 2 && $own['occupied'] === 0 && $own['free'] === 2, 'free automatic');
-assertTrue($own['purposes'] === ['box', 'intensiv'], 'multiple purposes');
-assertTrue($own['purposeLabels'] === ['Box', 'Intensivplatz'], 'purpose labels');
+assertTrue($own['purposes'] === ['box'], 'innen box purpose');
+assertTrue($own['purposeLabels'] === ['Box'], 'purpose labels');
 assertTrue($own['canEdit'] === true, 'own place editable');
 $db->exec("UPDATE tenant_memberships SET is_active = 0 WHERE id = 12");
 assertTrue(hogcare_place_get($db, 1, $own['id'], 11, true)['ownerName'] === 'Demo Innen',
@@ -151,15 +153,16 @@ $stationPlace = hogcare_place_create($db, 1, 11, true, [
 ]);
 assertTrue($stationPlace['ownerMembershipId'] === null && $stationPlace['ownerName'] === null, 'station place no owner');
 $forOther = hogcare_place_create($db, 1, 11, true, [
-    'name' => 'Außengehege Garten', 'locationKind' => 'aussen',
-    'purposes' => ['aussengehege', 'winterschlaf', 'auswilderung'],
-    'capacity' => 4, 'notes' => 'Zaun geprüft', 'stationId' => 1, 'ownerMembershipId' => 12,
+    'name' => '', 'locationKind' => 'aussen',
+    'purposes' => ['gehege', 'auswilderung'],
+    'capacity' => 4, 'notes' => 'Zaun geprüft', 'stationId' => 1, 'ownerMembershipId' => 14,
 ]);
-assertTrue($forOther['ownerMembershipId'] === 12, 'leitung creates for other');
+assertTrue($forOther['ownerMembershipId'] === 14, 'leitung creates for other');
+assertTrue($forOther['name'] === 'Außenplatz Gehege', 'optional name default');
 
 // Listen: eigene Sicht nur eigene, Leitung alle im Verein.
 $ownList = hogcare_places_list($db, 1, 12, false);
-assertTrue(count($ownList) === 2, 'own list only own places');
+assertTrue(count($ownList) === 1, 'own list only own places');
 $allList = hogcare_places_list($db, 1, 11, true, true, true);
 assertTrue(count($allList) === 3, 'leitung list all tenant places');
 assertTrue(hogcare_places_list($db, 2, 21, false) === [], 'cross-tenant list empty');
@@ -241,5 +244,38 @@ $db->exec('UPDATE stations SET is_active = 0 WHERE id = 1');
 $historical = hogcare_place_update($db, 1, $own['id'], 12, false, array_merge($valid, ['capacity' => 2, 'notes' => 'Historisch']));
 assertTrue($historical['stationId'] === 1 && $historical['notes'] === 'Historisch', 'historical inactive station editable');
 $db->exec('UPDATE stations SET is_active = 1 WHERE id = 1');
+
+
+// #184: rollenabhaengige Art/Zwecke serverseitig.
+assertPlaceError(fn() => hogcare_place_create($db, 1, 12, false, array_merge($valid, ['locationKind' => 'aussen', 'purposes' => ['gehege']])),
+    422, 'place_kind_forbidden', 'innen cannot create aussen');
+assertPlaceError(fn() => hogcare_place_create($db, 1, 12, false, array_merge($valid, ['purposes' => ['intensiv']])),
+    422, 'place_purpose_forbidden', 'innen only box/gehege');
+assertPlaceError(fn() => hogcare_place_create($db, 1, 14, false, array_merge($valid, ['locationKind' => 'aussen', 'purposes' => ['winterschlaf']])),
+    422, 'place_purpose_forbidden', 'aussen no winterschlaf');
+assertPlaceError(fn() => hogcare_place_create($db, 1, 14, false, array_merge($valid, ['locationKind' => 'aussen', 'purposes' => ['auswilderung']])),
+    422, 'place_purpose_forbidden', 'aussen gehege required');
+$bothIn = hogcare_place_create($db, 1, 15, false, array_merge($valid, ['name' => '', 'purposes' => ['box', 'gehege'], 'capacity' => 2]));
+$bothOut = hogcare_place_create($db, 1, 15, false, array_merge($valid, ['name' => 'Garten', 'locationKind' => 'aussen', 'purposes' => ['gehege'], 'capacity' => 3]));
+assertTrue($bothIn['name'] === 'Innenplatz Box', 'both roles innen optional name');
+hogcare_place_reserve($db, 1, $bothOut['id']);
+$summary = hogcare_places_caregiver_summary($db, 1);
+$byId = [];
+foreach ($summary as $row) { $byId[$row['membershipId']] = $row; }
+assertTrue($byId[15]['innen'] === ['places' => 1, 'capacity' => 2, 'occupied' => 0, 'free' => 2], 'summary innen');
+assertTrue($byId[15]['aussen'] === ['places' => 1, 'capacity' => 3, 'occupied' => 1, 'free' => 2], 'summary aussen');
+assertTrue(!isset($byId[13]), 'summary no labor');
+// Legacy: direkt angelegter Alt-Zweck bleibt unveraendert editierbar,
+// geaenderte unzulaessige Kombination wird abgelehnt.
+$db->exec("INSERT INTO places (id, tenant_id, station_id, owner_membership_id, created_by_membership_id, name, location_kind, notes, capacity, occupied_count, is_active)
+  VALUES (900, 1, 1, 12, 12, 'Altplatz', 'innen', NULL, 1, 0, 1)");
+$db->exec("INSERT INTO place_purposes VALUES (1, 900, 'intensiv', CURRENT_TIMESTAMP)");
+$legacy = hogcare_place_update($db, 1, 900, 12, false, array_merge($valid, ['name' => 'Altplatz neu', 'purposes' => ['intensiv']]));
+assertTrue($legacy['purposes'] === ['intensiv'], 'legacy purpose retained');
+assertPlaceError(fn() => hogcare_place_update($db, 1, 900, 12, false, array_merge($valid, ['purposes' => ['raum']])),
+    422, 'place_purpose_forbidden', 'legacy changed invalid rejected');
+
+$shortName = hogcare_place_create($db, 1, 14, false, array_merge($valid, ['name' => 'G', 'locationKind' => 'aussen', 'purposes' => ['gehege']]));
+assertTrue($shortName['name'] === 'G', 'short personal name allowed');
 
 echo "place tests ok\n";

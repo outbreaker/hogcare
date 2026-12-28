@@ -55,14 +55,16 @@ final class HogcarePlaceException extends RuntimeException {
  * Stationsplatz), die Berechtigung entscheidet create/update.
  */
 function hogcare_place_validate(array $data): array {
-    $name = $data['name'] ?? null;
+    // Name ist persoenlich und optional (#184): leer bekommt unten
+    // eine neutrale Vorbelegung aus Art/Zweck.
+    $name = $data['name'] ?? '';
     if (!is_string($name)) {
-        throw new HogcarePlaceException('Bitte einen Platznamen angeben.', 422, 'name_invalid');
+        throw new HogcarePlaceException('Der Platzname ist ungültig.', 422, 'name_invalid');
     }
     $name = trim((string)preg_replace('/\s+/u', ' ', $name));
     $nameLength = mb_strlen($name);
-    if ($nameLength < 2 || $nameLength > 160) {
-        throw new HogcarePlaceException('Der Platzname muss 2 bis 160 Zeichen lang sein.', 422, 'name_invalid');
+    if ($nameLength > 160) {
+        throw new HogcarePlaceException('Der Platzname darf höchstens 160 Zeichen lang sein.', 422, 'name_invalid');
     }
 
     $locationKind = $data['locationKind'] ?? null;
@@ -86,6 +88,12 @@ function hogcare_place_validate(array $data): array {
         array_keys(HOGCARE_PLACE_PURPOSES),
         static fn(string $purpose): bool => isset($selected[$purpose])
     ));
+
+    if ($name === '') {
+        $name = ($locationKind === 'aussen' ? 'Außenplatz' : 'Innenplatz')
+            . ' ' . (HOGCARE_PLACE_PURPOSES[$purposes[0]] ?? '');
+        $name = trim($name);
+    }
 
     $capacity = $data['capacity'] ?? null;
     if (!is_int($capacity) || $capacity < 1 || $capacity > HOGCARE_PLACE_MAX_CAPACITY) {
@@ -138,6 +146,77 @@ function hogcare_place_validate(array $data): array {
         'ownerMembershipId' => $ownerMembershipId,
         'isActive' => $isActive,
     ];
+}
+
+/**
+ * Rollenabhaengige Art/Zweck-Regeln (#184). Stationsplaetze (ohne
+ * Person) und persoenliche Plaetze ohne Paeppler-Rolle behalten alle
+ * Zwecke. Persoenliche Paeppler-Plaetze: Innen nur Box/Gehege,
+ * Aussen Gehege plus optional Auswilderung. Legacy-Bestand wird in
+ * hogcare_place_update unveraendert toleriert.
+ */
+function hogcare_place_assert_role_combination(array $ownerRoles, ?int $ownerMembershipId, string $locationKind, array $purposes): void {
+    if ($ownerMembershipId === null) return;
+    $innen = in_array('innenpaeppler', $ownerRoles, true);
+    $aussen = in_array('aussenpaeppler', $ownerRoles, true);
+    if (!$innen && !$aussen) return;
+    if ($locationKind === 'innen') {
+        if (!$innen) throw new HogcarePlaceException('Für diese Person ist nur ein Außenplatz möglich.', 422, 'place_kind_forbidden');
+        if (array_diff($purposes, ['box', 'gehege']) !== []) {
+            throw new HogcarePlaceException('Bei einem Innenplatz sind nur Box oder Gehege möglich.', 422, 'place_purpose_forbidden');
+        }
+    } else {
+        if (!$aussen) throw new HogcarePlaceException('Für diese Person ist nur ein Innenplatz möglich.', 422, 'place_kind_forbidden');
+        if (!in_array('gehege', $purposes, true) || array_diff($purposes, ['gehege', 'auswilderung']) !== []) {
+            throw new HogcarePlaceException('Bei einem Außenplatz ist Gehege Standard, optional mit Auswilderung.', 422, 'place_purpose_forbidden');
+        }
+    }
+}
+
+function hogcare_place_owner_roles(PDO $db, ?int $ownerMembershipId): array {
+    return $ownerMembershipId === null ? [] : hogcare_membership_roles($db, $ownerMembershipId);
+}
+
+/** Uebersicht je Paeppler fuer Station/Leitung (#184), nur aktive Plaetze. */
+function hogcare_places_caregiver_summary(PDO $db, int $tenantId): array {
+    $stmt = $db->prepare(
+        "SELECT m.id, COALESCE(m.offboard_label, u.display_name) AS display_name,
+                GROUP_CONCAT(DISTINCT mr.role_key) AS roles
+         FROM tenant_memberships m
+         JOIN users u ON u.id = m.user_id
+         JOIN membership_roles mr ON mr.membership_id = m.id
+           AND mr.role_key IN ('innenpaeppler','aussenpaeppler')
+         WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL
+           AND m.offboard_label IS NULL AND u.is_active = 1
+         GROUP BY m.id, display_name ORDER BY display_name, m.id"
+    );
+    $stmt->execute([$tenantId]);
+    $summary = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $empty = ['places' => 0, 'capacity' => 0, 'occupied' => 0, 'free' => 0];
+        $summary[(int)$row['id']] = [
+            'membershipId' => (int)$row['id'],
+            'displayName' => (string)$row['display_name'],
+            'roles' => explode(',', (string)$row['roles']),
+            'innen' => $empty, 'aussen' => $empty,
+        ];
+    }
+    if ($summary === []) return [];
+    $stmt = $db->prepare(
+        "SELECT owner_membership_id, location_kind, COUNT(*) AS places,
+                SUM(capacity) AS capacity, SUM(occupied_count) AS occupied
+         FROM places WHERE tenant_id = ? AND is_active = 1 AND owner_membership_id IS NOT NULL
+         GROUP BY owner_membership_id, location_kind"
+    );
+    $stmt->execute([$tenantId]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $id = (int)$row['owner_membership_id']; $kind = (string)$row['location_kind'];
+        if (!isset($summary[$id][$kind])) continue;
+        $capacity = (int)$row['capacity']; $occupied = (int)$row['occupied'];
+        $summary[$id][$kind] = ['places' => (int)$row['places'], 'capacity' => $capacity,
+            'occupied' => $occupied, 'free' => max(0, $capacity - $occupied)];
+    }
+    return array_values($summary);
 }
 
 function hogcare_place_payload(array $row, array $purposes, bool $canEdit): array {
@@ -398,6 +477,9 @@ function hogcare_place_create(
         }
         hogcare_place_assert_station($db, $tenantId, $values['stationId']);
         hogcare_place_assert_owner($db, $tenantId, $ownerMembershipId);
+        hogcare_place_assert_role_combination(
+            hogcare_place_owner_roles($db, $ownerMembershipId), $ownerMembershipId,
+            $values['locationKind'], $values['purposes']);
         $db->prepare(
             'INSERT INTO places
                (tenant_id, station_id, owner_membership_id, created_by_membership_id,
@@ -499,6 +581,15 @@ function hogcare_place_update(
             $db, $tenantId, $values['stationId'], (int)$existing['station_id']
         );
         hogcare_place_assert_owner($db, $tenantId, $ownerMembershipId);
+        $existingPurposes = hogcare_place_purposes_for($db, $tenantId, [$placeId])[$placeId] ?? [];
+        $legacyUnchanged = $values['locationKind'] === (string)$existing['location_kind']
+            && $values['purposes'] === $existingPurposes
+            && $ownerMembershipId === ($existing['owner_membership_id'] === null ? null : (int)$existing['owner_membership_id']);
+        if (!$legacyUnchanged) {
+            hogcare_place_assert_role_combination(
+                hogcare_place_owner_roles($db, $ownerMembershipId), $ownerMembershipId,
+                $values['locationKind'], $values['purposes']);
+        }
         $db->prepare(
             'UPDATE places
              SET station_id = ?, owner_membership_id = ?, name = ?,
