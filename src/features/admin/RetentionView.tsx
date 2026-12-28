@@ -15,7 +15,7 @@ type DryRun = {
   eligibleGroupCount: number; eligibleCaseCount: number;
   blockedOpenGroupCount: number; blockedRetentionGroupCount: number;
   ambiguousNameGroupCount: number; blockedAmbiguousGroupCount: number;
-  eligible: { type: 'finder' | 'contact'; caseNumbers: string[]; caseCount: number }[];
+  eligible: { type: 'finder' | 'contact' | 'finder_contact' | 'delivered_by'; caseNumbers: string[]; caseCount: number }[];
 };
 type Deletion = {
   deletedGroupCount: number; deletedCaseCount: number;
@@ -127,7 +127,8 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
       {data.eligible.length > 0 && <ul className="rows">
         {data.eligible.map((g, i) => <li key={i}>
           <strong>{g.caseNumbers.join(', ')}</strong>
-          <span>{g.type === 'finder' ? 'Finder' : 'Kontaktperson'} · löschfähig</span>
+          <span>{{ finder: 'Finder', contact: 'Kontaktperson',
+            finder_contact: 'Kontakt', delivered_by: 'Überbringer' }[g.type]} · löschfähig</span>
         </li>)}
       </ul>}
       {canDelete && <div className="admin-retention-actions">

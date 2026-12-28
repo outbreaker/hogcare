@@ -397,11 +397,16 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
         $finderStmt->execute([$tenantId, $caseId]);
         $finder = $finderStmt->fetch(PDO::FETCH_ASSOC);
         if ($finder) {
+            $persons = hogcare_case_person_get_all($db, $tenantId, $caseId);
             $detail['finder'] = [
                 'name' => (string)$finder['finder_name'],
                 'findLocation' => (string)$finder['find_location'],
                 'contact' => $finder['finder_contact'] === null ? null : (string)$finder['finder_contact'],
                 'deliveredBy' => $finder['delivered_by'] === null ? null : (string)$finder['delivered_by'],
+                // Strukturiert (#159) nur hier im canFinder-Block;
+                // Labor/Tierarzt erhalten den Finder-Block nie.
+                'contactDetails' => $persons['finder_contact'],
+                'deliveredByDetails' => $persons['delivered_by'],
             ];
             $contact = hogcare_case_contact_get($db, $tenantId, $caseId);
             if ($contact !== null) { $detail['contactPerson'] = $contact; }

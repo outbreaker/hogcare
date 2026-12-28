@@ -92,4 +92,18 @@ foreach (['name', 'street', 'postal_code', 'city', 'phone', 'mobile', 'email', '
         "017 optional $field");
 }
 assertTrue(!str_contains($m017, 'CREATE TABLE IF NOT EXISTS contacts'), '017 no contact register');
+// 033: strukturierte Kontakt-/Ueberbringer-Angaben (#159) additiv/
+// idempotent, Rollen-CHECK, Tenant-FK, Legacy-Spalten unangetastet.
+$m033 = file_get_contents(__DIR__ . '/../database/migrations/033_case_person_details.sql');
+assertTrue(str_contains($m033, 'CREATE TABLE IF NOT EXISTS case_person_details'), '033 person table idempotent');
+assertTrue(str_contains($m033, "CHECK (person_role IN ('finder_contact', 'delivered_by'))"), '033 role check');
+assertTrue(str_contains($m033, 'PRIMARY KEY (case_id, person_role)')
+    && str_contains($m033, 'FOREIGN KEY (tenant_id, case_id)')
+    && str_contains($m033, 'REFERENCES cases(tenant_id, id) ON DELETE CASCADE'), '033 case- and tenant-bound persons');
+foreach (['name', 'street', 'postal_code', 'city', 'phone', 'mobile', 'email', 'relationship', 'note'] as $field) {
+    assertTrue((bool)preg_match('/\\b' . preg_quote($field, '/') . '\\s+(?:VARCHAR\\(\\d+\\)|TEXT) NULL\\b/i', $m033),
+        "033 optional $field");
+}
+assertTrue(!str_contains($m033, 'DROP') && !str_contains($m033, 'ALTER TABLE case_finder_details'),
+    '033 additive only, legacy finder columns untouched');
 echo "migration tests ok\n";

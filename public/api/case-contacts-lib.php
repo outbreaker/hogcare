@@ -15,9 +15,9 @@ const HOGCARE_CASE_CONTACT_FIELDS = [
 ];
 
 /** @return array{0: array<string,string>, 1: array<string,?string>} */
-function hogcare_case_contact_validate(mixed $data): array {
+function hogcare_case_contact_validate(mixed $data, string $prefix = 'contact'): array {
     if (!is_array($data)) {
-        return [['contact' => 'Kontaktangaben sind ungültig.'], []];
+        return [[$prefix => 'Kontaktangaben sind ungültig.'], []];
     }
     $errors = [];
     $values = [];
@@ -28,18 +28,18 @@ function hogcare_case_contact_validate(mixed $data): array {
             continue;
         }
         if (!is_string($raw)) {
-            $errors['contact.' . $key] = $label . ' ist ungültig.';
+            $errors[$prefix . '.' . $key] = $label . ' ist ungültig.';
             $values[$key] = null;
             continue;
         }
         $value = trim($raw);
         if (mb_strlen($value) > $max) {
-            $errors['contact.' . $key] = $label . ' darf höchstens ' . $max . ' Zeichen lang sein.';
+            $errors[$prefix . '.' . $key] = $label . ' darf höchstens ' . $max . ' Zeichen lang sein.';
             $values[$key] = null;
             continue;
         }
         if ($key === 'email' && filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
-            $errors['contact.email'] = 'Bitte geben Sie eine gültige E-Mail-Adresse ein.';
+            $errors[$prefix . '.email'] = 'Bitte geben Sie eine gültige E-Mail-Adresse ein.';
             $values[$key] = null;
             continue;
         }
@@ -181,4 +181,97 @@ function hogcare_case_contact_save(
         throw $e;
     }
     return hogcare_case_contact_get($db, $tenantId, $caseId);
+}
+
+/**
+ * Strukturierte Kontakt-/Ueberbringer-Angaben (Issue #159) in
+ * case_person_details (Migration 033), gleiche Felder/Validierung
+ * wie die Kontaktperson. Rollen: finder_contact (Kontakt, soweit
+ * bekannt) und delivered_by (Ueberbringer). Legacy-Freitext in
+ * case_finder_details bleibt daneben lesbar. Aufrufer laden diese
+ * Daten nur mit Finder-Recht; Labor bekommt sie strukturell nie.
+ */
+const HOGCARE_CASE_PERSON_ROLES = ['finder_contact', 'delivered_by'];
+
+function hogcare_case_person_table_exists(PDO $db): bool {
+    // Vor Migration 033 (alte Preview auf gemeinsamer Test-DB,
+    // Bestandstests mit Minimal-Schema) gibt es die Tabelle noch
+    // nicht; Lesewege liefern dann ehrlich keine strukturierten
+    // Angaben statt 500. WeakMap statt spl_object_id (ID-Wieder-
+    // verwendung nach PDO-Zerstoerung, vgl. Migration 032).
+    static $cache = null;
+    $cache ??= new WeakMap();
+    if (isset($cache[$db])) { return $cache[$db]; }
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $exists = $db->query(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'case_person_details'"
+        )->fetchColumn();
+    } else {
+        $stmt = $db->prepare(
+            'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+        );
+        $stmt->execute(['case_person_details']);
+        $exists = $stmt->fetchColumn();
+    }
+    return $cache[$db] = (int)$exists > 0;
+}
+
+/** @return array{finder_contact: ?array, delivered_by: ?array} */
+function hogcare_case_person_get_all(PDO $db, int $tenantId, int $caseId): array {
+    $persons = ['finder_contact' => null, 'delivered_by' => null];
+    if (!hogcare_case_person_table_exists($db)) { return $persons; }
+    $stmt = $db->prepare(
+        'SELECT person_role, name, street, postal_code, city, phone, mobile, email, relationship, note
+         FROM case_person_details WHERE tenant_id = ? AND case_id = ?'
+    );
+    $stmt->execute([$tenantId, $caseId]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $role = (string)$row['person_role'];
+        if (!array_key_exists($role, $persons)) { continue; }
+        $person = [
+            'name' => $row['name'] === null ? null : (string)$row['name'],
+            'street' => $row['street'] === null ? null : (string)$row['street'],
+            'postalCode' => $row['postal_code'] === null ? null : (string)$row['postal_code'],
+            'city' => $row['city'] === null ? null : (string)$row['city'],
+            'phone' => $row['phone'] === null ? null : (string)$row['phone'],
+            'mobile' => $row['mobile'] === null ? null : (string)$row['mobile'],
+            'email' => $row['email'] === null ? null : (string)$row['email'],
+            'relationship' => $row['relationship'] === null ? null : (string)$row['relationship'],
+            'note' => $row['note'] === null ? null : (string)$row['note'],
+        ];
+        $persons[$role] = hogcare_case_contact_is_empty($person) ? null : $person;
+    }
+    return $persons;
+}
+
+function hogcare_case_person_insert(
+    PDO $db, int $tenantId, int $caseId, string $role, array $values
+): void {
+    if (!in_array($role, HOGCARE_CASE_PERSON_ROLES, true)) {
+        throw new InvalidArgumentException('case person role');
+    }
+    // Fehlende Tabelle (vor 033) bewusst NICHT still schlucken:
+    // strukturierte Angaben duerfen nicht verloren gehen, der
+    // Insert-Fehler bricht die Aufnahme-Transaktion ab.
+    $columns = array_map(static fn(array $field): string => $field[0], HOGCARE_CASE_CONTACT_FIELDS);
+    $params = [];
+    foreach (array_keys(HOGCARE_CASE_CONTACT_FIELDS) as $key) { $params[] = $values[$key] ?? null; }
+    $db->prepare(
+        'INSERT INTO case_person_details (tenant_id, case_id, person_role, '
+        . implode(', ', $columns) . ') VALUES (?, ?, ?, '
+        . implode(', ', array_fill(0, count($columns), '?')) . ')'
+    )->execute([$tenantId, $caseId, $role, ...$params]);
+}
+
+/** Kompakte Einzeilen-Zusammenfassung, z. B. fuer den Finder-Export. */
+function hogcare_case_person_summary(?array $person): ?string {
+    if (hogcare_case_contact_is_empty($person)) { return null; }
+    $place = trim((string)($person['postalCode'] ?? '') . ' ' . (string)($person['city'] ?? ''));
+    $parts = array_filter([
+        $person['name'] ?? null, $person['relationship'] ?? null,
+        $person['street'] ?? null, $place === '' ? null : $place,
+        $person['phone'] ?? null, $person['mobile'] ?? null,
+        $person['email'] ?? null, $person['note'] ?? null,
+    ], static fn($v): bool => $v !== null && trim((string)$v) !== '');
+    return $parts === [] ? null : implode(', ', array_map('strval', $parts));
 }

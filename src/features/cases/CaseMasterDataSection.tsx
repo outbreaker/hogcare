@@ -1,9 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatGermanDateTimeMedium } from '../../date-time';
 
+export type CasePersonDetails = {
+  name: string | null; street: string | null; postalCode: string | null;
+  city: string | null; phone: string | null; mobile: string | null;
+  email: string | null; relationship: string | null; note: string | null;
+};
 export type CaseFinder = {
   name: string; findLocation: string; contact: string | null; deliveredBy: string | null;
+  contactDetails?: CasePersonDetails | null;
+  deliveredByDetails?: CasePersonDetails | null;
 };
+
+function personLines(person: CasePersonDetails): string[] {
+  return [person.name, person.relationship, person.street,
+    [person.postalCode, person.city].filter(Boolean).join(' ') || null,
+    person.phone, person.mobile, person.email, person.note]
+    .filter((value): value is string => Boolean(value));
+}
 export type MasterDataValues = {
   intakeReason: string | null; weightGrams: number | null;
   sex: string | null; ageClass: string | null;
@@ -156,8 +170,16 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       <dl className="cases-detail">
         <div><dt>Finder</dt><dd>{detail.finder.name}</dd></div>
         <div><dt>Fundort</dt><dd>{detail.finder.findLocation}</dd></div>
-        {detail.finder.contact && <div><dt>Kontakt</dt><dd>{detail.finder.contact}</dd></div>}
-        {detail.finder.deliveredBy && <div><dt>Überbringer</dt><dd>{detail.finder.deliveredBy}</dd></div>}
+        {detail.finder.contactDetails
+          ? <div><dt>Kontakt</dt><dd>{personLines(detail.finder.contactDetails).map(
+              (line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</dd></div>
+          : detail.finder.contact
+            && <div><dt>Kontakt</dt><dd>{detail.finder.contact}</dd></div>}
+        {detail.finder.deliveredByDetails
+          ? <div><dt>Überbringer</dt><dd>{personLines(detail.finder.deliveredByDetails).map(
+              (line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</dd></div>
+          : detail.finder.deliveredBy
+            && <div><dt>Überbringer</dt><dd>{detail.finder.deliveredBy}</dd></div>}
       </dl>
     </div>}
 

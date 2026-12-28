@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/case-contacts-lib.php';
 
 /**
  * CSV-Export der Fälle eines Vereins (Issue #40, nur CSV-Slice).
@@ -127,10 +128,27 @@ function hogcare_export_cases_csv(PDO $db, array $actor, array $options = [], ?c
         }
     }
 
+    // Strukturierte Kontakt-/Ueberbringer-Angaben (#159) nur im
+    // Finder-Export (includeFinder + finder.view, oben geprueft)
+    // und nur, wenn Migration 033 schon gelaufen ist; der
+    // Standard-Export joint weder Finder- noch Personen-Tabelle.
+    $personJoin = $includeFinder && hogcare_case_person_table_exists($db);
+    $personColumns = '';
+    $personJoins = '';
+    if ($personJoin) {
+        foreach (['fc' => 'finder_contact', 'dbp' => 'delivered_by'] as $alias => $role) {
+            foreach (['name','street','postal_code','city','phone','mobile','email','relationship','note'] as $column) {
+                $personColumns .= ', ' . $alias . '.' . $column . ' AS ' . $alias . '_' . $column;
+            }
+            $personJoins .= ' LEFT JOIN case_person_details ' . $alias
+                . ' ON ' . $alias . '.tenant_id = c.tenant_id AND ' . $alias . '.case_id = c.id'
+                . " AND " . $alias . ".person_role = '" . $role . "'";
+        }
+    }
     $finderColumns = $includeFinder
-        ? ', f.finder_name, f.find_location, f.finder_contact, f.delivered_by' : '';
+        ? ', f.finder_name, f.find_location, f.finder_contact, f.delivered_by' . $personColumns : '';
     $finderJoin = $includeFinder
-        ? ' LEFT JOIN case_finder_details f ON f.tenant_id = c.tenant_id AND f.case_id = c.id' : '';
+        ? ' LEFT JOIN case_finder_details f ON f.tenant_id = c.tenant_id AND f.case_id = c.id' . $personJoins : '';
     $where = ['c.tenant_id = ?'];
     $params = [$tenantId];
     if ($stationId !== null) { $where[] = 'c.station_id = ?'; $params[] = $stationId; }
@@ -185,8 +203,30 @@ function hogcare_export_cases_csv(PDO $db, array $actor, array $options = [], ?c
         if ($includeFinder) {
             $cells[] = hogcare_export_cell($row['finder_name'] ?? null);
             $cells[] = hogcare_export_cell($row['find_location'] ?? null);
-            $cells[] = hogcare_export_cell($row['finder_contact'] ?? null);
-            $cells[] = hogcare_export_cell($row['delivered_by'] ?? null);
+            // Legacy-Freitext und strukturierte Zusammenfassung:
+            // Die Aufnahme-Validierung verhindert beides gleichzeitig,
+            // Bestands-/Migrationsdaten koennen aber beides tragen -
+            // dann nichts still verwerfen, beide Werte exportieren.
+            $personFromRow = static function (string $alias) use ($row): ?array {
+                if (!array_key_exists($alias . '_name', $row)) { return null; }
+                return [
+                    'name' => $row[$alias . '_name'], 'street' => $row[$alias . '_street'],
+                    'postalCode' => $row[$alias . '_postal_code'], 'city' => $row[$alias . '_city'],
+                    'phone' => $row[$alias . '_phone'], 'mobile' => $row[$alias . '_mobile'],
+                    'email' => $row[$alias . '_email'], 'relationship' => $row[$alias . '_relationship'],
+                    'note' => $row[$alias . '_note'],
+                ];
+            };
+            $combinePerson = static function (?string $legacy, ?string $summary): ?string {
+                $legacy = trim((string)$legacy);
+                if ($legacy === '') { return $summary; }
+                if ($summary === null || $summary === '' || $summary === $legacy) { return $legacy; }
+                return $legacy . ' | ' . $summary;
+            };
+            $cells[] = hogcare_export_cell($combinePerson($row['finder_contact'] ?? null,
+                hogcare_case_person_summary($personFromRow('fc'))));
+            $cells[] = hogcare_export_cell($combinePerson($row['delivered_by'] ?? null,
+                hogcare_case_person_summary($personFromRow('dbp'))));
         }
         $csv .= implode(';', $cells) . "\r\n";
     }

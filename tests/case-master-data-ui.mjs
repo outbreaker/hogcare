@@ -88,6 +88,26 @@ try {
   assert.doesNotMatch(vet, /Aufnahme und Fundort/);
   assert.doesNotMatch(vet, /Stammdaten bearbeiten/);
 
+  // Strukturierte Kontakt-/Ueberbringer-Angaben (#159) nur vorhandene
+  // Felder; Legacy-Freitext bleibt Anzeige-Fallback (station oben).
+  const structured = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
+    ...base,
+    detail: { ...detail, finder: { name: 'Demo Finder', findLocation: 'Demo-Ort',
+      contact: null, deliveredBy: null,
+      contactDetails: { name: 'Demo Kontakt', street: null, postalCode: '12345',
+        city: 'Demo-Stadt', phone: null, mobile: null,
+        email: 'kontakt@example.invalid', relationship: null, note: null },
+      deliveredByDetails: { name: 'Demo Ueberbringer', street: null, postalCode: null,
+        city: null, phone: '01234 567890', mobile: null, email: null,
+        relationship: null, note: null } } },
+  }));
+  assert.match(structured, /Demo Kontakt/);
+  assert.match(structured, /12345 Demo-Stadt/);
+  assert.match(structured, /kontakt@example\.invalid/);
+  assert.match(structured, /Demo Ueberbringer/);
+  assert.match(structured, /01234 567890/);
+  assert.match(station, /demo@example\.invalid/, 'legacy contact freetext still shown');
+
   const closed = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
     ...base,
     detail: { ...detail, status: 'abgeschlossen', closureLabel: 'Auswilderung',
