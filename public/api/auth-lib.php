@@ -177,6 +177,18 @@ function hogcare_user_payload(PDO $db, array $user): array {
         // Wer einladen darf, braucht alle aktiven Teams des Vereins fuer die
         // optionale Team-Zuordnung der Einladung, nicht nur die eigenen.
         $permissions = hogcare_permissions_for_roles($roles);
+        // Statistik je Verein konfiguriert (#160): statistics.view
+        // dynamisch setzen/entfernen, damit Sidebar und mobile
+        // Navigation (inkl. gespeicherter Reihenfolge) der
+        // serverseitigen Berechtigung folgen. Admin immer.
+        if (hogcare_statistics_can_view($db, $roles, $tenantId)) {
+            if (!in_array(HOGCARE_STATISTICS_VIEW_PERMISSION, $permissions, true)) {
+                $permissions[] = HOGCARE_STATISTICS_VIEW_PERMISSION;
+                sort($permissions);
+            }
+        } else {
+            $permissions = array_values(array_diff($permissions, [HOGCARE_STATISTICS_VIEW_PERMISSION]));
+        }
         $inviteTeams = [];
         if (in_array('*', $permissions, true) || in_array('members.invite', $permissions, true)) {
             $allTeams = $db->prepare('SELECT id, name FROM teams WHERE tenant_id = ? AND is_active = 1 ORDER BY name');

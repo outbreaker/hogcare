@@ -7,10 +7,10 @@ import {
 
 /**
  * Statistik-UI (Issue #39) auf der bestehenden API aus PR #126
- * (GET api/statistics.php). Keine neue API, keine Rechteänderung:
- * Sichtbar nur mit statistics.view (Admin/Stationsleitung/
- * Stationspersonal), das Backend prüft zusätzlich serverseitig
- * (Labor/Päppler 403, fremder Verein/fremde Station 404).
+ * (GET api/statistics.php). Sichtbar nur mit statistics.view:
+ * je Verein konfigurierbar (#160, Default Admin/Stationsleitung,
+ * Admin immer), das Backend prüft serverseitig (ohne konfigurierte
+ * Rolle 403, fremder Verein/fremde Station 404).
  * Das DTO enthält keine Finder-Personendaten.
  *
  * Fehlende Datenbasis (value/status null bzw. not_captured) wird als

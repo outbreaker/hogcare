@@ -160,7 +160,7 @@ try {
 
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.match(app, /view: 'statistik', label: 'Statistik'.*permission: 'statistics\.view'/);
-  assert.match(app, /activeView === 'statistik' && can\(tenant, 'statistics\.view'\)/);
+  assert.match(app, /activeView === 'statistik' && \(can\(tenant, 'statistics\.view'\)/);
 
   // Mobil-Navigation: neuer Eintrag muss speicherbar sein (Whitelist).
   const authLib = readFileSync(

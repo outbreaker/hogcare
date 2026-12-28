@@ -25,16 +25,20 @@ const HOGCARE_PERMISSIONS = [
     // stations.admin bewusst nur hier: Stationen anlegen/deaktivieren
     // und Kuerzel aendern ist Admin-Sache (#15); Stationsleitung hat
     // stations.manage fuer den spaeteren Stationsbetrieb.
-    'admin' => ['*', 'dashboard.view', 'stations.admin', 'branding.manage'],
-    // Statistik (#39): nur Stationsleitung/-personal (+ Admin via *);
-    // Labor und Paeppler bekommen keine Vereinsstatistik.
+    'admin' => ['*', 'dashboard.view', 'stations.admin', 'branding.manage', 'statistics.view', 'statistics.configure'],
+    // Statistik (#39/#160): statistics.view ist keine statische
+    // Rollen-Permission mehr, sondern je Verein konfigurierbar
+    // (Default Admin + Stationsleitung, Admin immer). Die Matrix
+    // fuehrt sie nur beim Admin; hogcare_user_payload und die
+    // Statistik-API rechnen die konfigurierten Rollen dynamisch.
+    // statistics.configure (Konfiguration aendern) nur Admin.
     // Plaetze (#32): eigene Plaetze selbst pflegen, Stationsleitung alle;
     // Labor/Tierarzt bewusst keine Platz-Rechte (nur Zusatzrolle).
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
         'cases.assign', 'cases.close', 'cases.create', 'finder.view',
         'teams.view', 'teams.manage',
-        'members.invite', 'members.manage', 'roles.assign', 'export.run', 'statistics.view', 'audit.view', 'samples.manage', 'privacy.retention',
+        'members.invite', 'members.manage', 'roles.assign', 'export.run', 'audit.view', 'samples.manage', 'privacy.retention',
         'medication.order',
         'places.view_own', 'places.manage_own',
         'places.view_all', 'places.manage_all',
@@ -43,7 +47,7 @@ const HOGCARE_PERMISSIONS = [
     'stationspersonal' => [
         'dashboard.view', 'stations.view', 'cases.view_all', 'cases.assign',
         'cases.close', 'cases.create', 'finder.view', 'teams.view',
-        'medication.order', 'tasks.assign', 'statistics.view',
+        'medication.order', 'tasks.assign',
         'samples.manage', 'places.view_own', 'places.manage_own',
         'shifts.view', 'shifts.participate',
     ],
@@ -81,6 +85,61 @@ function hogcare_permissions_for_roles(array $roleKeys): array {
 function hogcare_role_can(string $roleKey, string $permission): bool {
     $grants = HOGCARE_PERMISSIONS[$roleKey] ?? [];
     return in_array('*', $grants, true) || in_array($permission, $grants, true);
+}
+
+/** Statistik-Sichtbarkeit je Verein (#160): Default Admin +
+ * Stationsleitung. Ohne Zeile in tenant_statistics_settings (oder
+ * ohne Tabelle in Alt-Schemata vor Migration 034) gilt der Default;
+ * eine gespeicherte Liste gilt woertlich (auch leer = nur Admin),
+ * unbekannte Eintraege werden verworfen, kaputte Daten fallen auf
+ * den Default zurueck. Admin ist immer enthalten (kein Aussperren),
+ * auch wenn er in der gespeicherten Liste fehlt. Echte DB-Fehler
+ * werden weitergereicht statt still zum Default zu werden. */
+const HOGCARE_STATISTICS_DEFAULT_ROLES = ['admin', 'stationsleitung'];
+const HOGCARE_STATISTICS_VIEW_PERMISSION = 'statistics.view';
+
+function hogcare_statistics_settings_state(PDO $db, int $tenantId): array {
+    try {
+        $stmt = $db->prepare('SELECT roles_json FROM tenant_statistics_settings WHERE tenant_id = ?');
+        $stmt->execute([$tenantId]);
+        $raw = $stmt->fetchColumn();
+    } catch (PDOException $e) {
+        $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+        $driverCode = (int)($e->errorInfo[1] ?? 0);
+        if ($sqlState === '42S02' || $driverCode === 1146
+            || str_contains($e->getMessage(), 'no such table: tenant_statistics_settings')) {
+            return ['roles' => HOGCARE_STATISTICS_DEFAULT_ROLES, 'isDefault' => true, 'stored' => false, 'valid' => true];
+        }
+        throw $e;
+    }
+    if ($raw === false) {
+        return ['roles' => HOGCARE_STATISTICS_DEFAULT_ROLES, 'isDefault' => true, 'stored' => false, 'valid' => true];
+    }
+    $decoded = json_decode((string)$raw, true);
+    if (!is_array($decoded) || !array_is_list($decoded)) {
+        return ['roles' => HOGCARE_STATISTICS_DEFAULT_ROLES, 'isDefault' => true, 'stored' => true, 'valid' => false];
+    }
+    $roles = [];
+    foreach (array_keys(HOGCARE_ROLES) as $role) {
+        if ($role === 'admin' || in_array($role, $decoded, true)) { $roles[] = $role; }
+    }
+    return ['roles' => $roles, 'isDefault' => $roles === HOGCARE_STATISTICS_DEFAULT_ROLES, 'stored' => true, 'valid' => true];
+}
+
+function hogcare_statistics_allowed_roles(PDO $db, int $tenantId): array {
+    return hogcare_statistics_settings_state($db, $tenantId)['roles'];
+}
+
+/** Mehrfachrollen als Union: eine erlaubte Rolle genuegt, Admin immer. */
+function hogcare_statistics_roles_can(array $roles, array $allowedRoles): bool {
+    foreach ($roles as $role) {
+        if ($role === 'admin' || in_array($role, $allowedRoles, true)) { return true; }
+    }
+    return false;
+}
+
+function hogcare_statistics_can_view(PDO $db, array $roles, int $tenantId): bool {
+    return hogcare_statistics_roles_can($roles, hogcare_statistics_allowed_roles($db, $tenantId));
 }
 
 /**
@@ -163,7 +222,12 @@ function hogcare_can(PDO $db, int $userId, int $tenantId, string $permission): b
     if (!$membership) {
         return false;
     }
-    foreach (hogcare_membership_roles($db, (int)$membership['id']) as $role) {
+    $roles = hogcare_membership_roles($db, (int)$membership['id']);
+    // Statistik ist je Verein konfiguriert (#160), nicht statisch.
+    if ($permission === HOGCARE_STATISTICS_VIEW_PERMISSION) {
+        return hogcare_statistics_can_view($db, $roles, $tenantId);
+    }
+    foreach ($roles as $role) {
         if (hogcare_role_can($role, $permission)) {
             return true;
         }

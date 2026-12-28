@@ -430,9 +430,20 @@ beschrieben, dann umgesetzt.
   Katalog-Label, kein Freitext), Diagnosen-Häufigkeit je Monat
   (unterschiedliche Fälle je Monat/Diagnose, Monate ohne
   Katalog-Diagnose fehlen statt 0) und wirksame Medikations-Gaben.
-  Nur Stationsleitung/Stationspersonal (Admin über `*`), Labor und
-  Päppler erhalten 403, fremde Vereine/Stationen 404, keine
-  Finder-Personendaten. Kosten werden noch nicht erfasst und als
+  Sichtbarkeit je Verein konfigurierbar (Issue #160): Default nur
+  Admin und Stationsleitung, Admin behält immer Zugriff; ein Admin
+  stellt in der Verwaltung ein, welche Rollen die Statistik sehen
+  (alle Rollen auswählbar, „Auf Default zurücksetzen“ möglich,
+  unbekannte Rollen 422 ohne Teiländerung, Änderung auditiert mit
+  alter/neuer Rollenliste). Navigation (Sidebar, mobile Navigation
+  inkl. gespeicherter Reihenfolge) und API folgen derselben
+  serverseitigen Berechtigung; ohne konfigurierte Rolle 403 und
+  deutsche Keine-Berechtigung-Ansicht, fremde Vereine/Stationen
+  404. Auch freigeschaltetes Labor erhält nie Finder-/Kontakt-PII,
+  Export-Rechte werden nicht erweitert. Konfiguration über
+  `api/statistics-settings.php` (nur Admin), Persistenz in
+  `tenant_statistics_settings` (Migration 034, keine Zeile =
+  Default). Keine Finder-Personendaten in der Statistik. Kosten werden noch nicht erfasst und als
   `not_captured` mit `value: null` ausgewiesen, nie als 0; nicht
   berechenbare Werte sind ebenfalls `null`. Beispielverein: Demo e.V.
 - Audit-Log (Issue #20): Lese-UI in der Verwaltung nur mit Recht
@@ -556,6 +567,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
 | `shifts.php` | GET, POST | assign, create, deactivate, join, leave, remove, substitute, update | shifts.assign, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
 | `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |
-| `statistics.php` | GET | – | statistics.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
+| `statistics-settings.php` | GET, POST | – | statistics.configure | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics-settings.php` |
+| `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
 | `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
