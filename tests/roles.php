@@ -66,13 +66,13 @@ foreach (HOGCARE_PERMISSIONS as $grants) {
 $expectedGrants = [
     'stationsleitung' => ['dashboard.view','stations.view','stations.manage',
         'cases.view_all','cases.assign','cases.close','cases.create','finder.view',
-        'teams.view','teams.manage','members.invite','members.manage','roles.assign','export.run','statistics.view','audit.view','samples.manage', 'privacy.retention',
+        'teams.view','teams.manage','members.invite','members.manage','roles.assign','export.run','audit.view','samples.manage', 'privacy.retention',
         'medication.order',
         'places.view_own','places.manage_own','places.view_all','places.manage_all',
         'shifts.view','shifts.manage','shifts.assign','shifts.participate'],
     'stationspersonal' => ['dashboard.view','stations.view','cases.view_all',
         'cases.assign','cases.close','cases.create','finder.view','teams.view',
-        'medication.order','tasks.assign','statistics.view',
+        'medication.order','tasks.assign',
         'samples.manage','places.view_own','places.manage_own','shifts.view','shifts.participate'],
     'innenpaeppler' => ['dashboard.view','cases.view_assigned','care.document',
         'samples.submit','teams.view_own','places.view_own','places.manage_own'],
@@ -106,6 +106,14 @@ foreach ($expectedGrants as $role => $expected) {
     assertTrue($actual === $expected, "$role Payload-Matrix-Abweichung");
 }
 assertTrue(!hogcare_role_can('stationspersonal', 'export.run'), 'personal kein Export');
+// Statistik (#160): statistics.view/configure statisch nur Admin,
+// Sichtbarkeit je Verein konfiguriert (tests/statistics-settings.php).
+assertTrue(hogcare_role_can('admin', 'statistics.view'), 'admin statistik');
+assertTrue(hogcare_role_can('admin', 'statistics.configure'), 'admin statistik konfigurieren');
+foreach (['stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
+    assertTrue(!hogcare_role_can($role, 'statistics.view'), "$role statistik nicht statisch");
+    assertTrue(!hogcare_role_can($role, 'statistics.configure'), "$role statistik nicht konfigurieren");
+}
 assertTrue(!hogcare_role_can('stationspersonal', 'roles.assign'), 'personal keine Rollenvergabe (Matrix-Stand)');
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "role tests ok (sqlite skipped)\n"; exit(0); }

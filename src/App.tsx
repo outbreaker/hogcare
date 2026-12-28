@@ -8,6 +8,7 @@ import RetentionView from './features/admin/RetentionView';
 import AuditView from './features/admin/AuditView';
 import ExportView from './features/admin/ExportView';
 import BrandingView from './features/admin/BrandingView';
+import StatisticsSettingsView from './features/admin/StatisticsSettingsView';
 import CasesView from './features/cases/CasesView';
 import {
   loadClinicalLists, newClinicalKey, postJson,
@@ -1915,7 +1916,7 @@ export default function App() {
     [views[index], views[target]] = [views[target], views[index]];
     void saveMobileNavOrder(views);
   }
-  const activeView = view === 'einstellungen' || nav.some(item => item.view === view)
+  const activeView = view === 'einstellungen' || view === 'statistik' || nav.some(item => item.view === view)
     || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
     || (view === 'fallaufnahme' && intakeTarget !== null && intakeTarget.tenantId === tenant.id && can(tenant, 'cases.create'))
     || (view === 'faelle' && (labelTarget !== null || labelLinkDenied))
@@ -2090,8 +2091,14 @@ export default function App() {
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} />}
-      {activeView === 'statistik' && can(tenant, 'statistics.view')
-        && <StatisticsView key={tenant.id} tenantId={tenant.id} stations={tenant.stations} />}
+      {activeView === 'statistik' && (can(tenant, 'statistics.view')
+        ? <StatisticsView key={tenant.id} tenantId={tenant.id} stations={tenant.stations} />
+        : <section className="card empty" role="alert">
+            <h2>Keine Berechtigung</h2>
+            <p>Die Statistik ist für Ihre Rolle in diesem Verein nicht
+              freigeschaltet. Ein Admin kann die Sichtbarkeit in der
+              Verwaltung einstellen.</p>
+          </section>)}
       {activeView === 'verwaltung' && <>
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
           <MembersView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
@@ -2114,6 +2121,10 @@ export default function App() {
                 t.id === tenant.id ? { ...t, name: saved.clubName, branding: saved } : t) } : current);
               void refreshUser();
             }} />}
+        {can(tenant, 'statistics.configure') &&
+          <StatisticsSettingsView key={`statistics-settings-${tenant.id}`}
+            tenantId={tenant.id} csrfToken={csrfToken}
+            onSaved={() => void refreshUser()} />}
         {can(tenant, 'export.run') &&
           <ExportView key={`export-${tenant.id}`} tenantId={tenant.id}
             stations={tenant.stations} canFinder={can(tenant, 'finder.view')} />}

@@ -19,9 +19,12 @@ require_once __DIR__ . '/auth-lib.php';
  * - Keine Finder-/Kontakt-PII: es gibt bewusst keinen Join auf
  *   case_finder_details oder case_contact_details. Diagnosen werden nur
  *   ueber das Katalog-Label gruppiert, Freitext wird nie ausgegeben.
- * - Rechte: keine aktive Mitgliedschaft im Verein = 404
- *   (Cross-Tenant), Mitgliedschaft ohne statistics.view = 403.
- *   Labor hat statistics.view nicht und bekommt damit 403.
+ * - Rechte (#160): keine aktive Mitgliedschaft im Verein = 404
+ *   (Cross-Tenant), Mitgliedschaft ohne konfigurierte Statistik-
+ *   Rolle = 403. Default Admin + Stationsleitung, Admin immer;
+ *   je Verein konfigurierbar (statistics.configure, nur Admin).
+ *   Auch freigeschaltetes Labor erhaelt nie Finder-/Kontakt-PII
+ *   (kein Join, siehe oben), Export-Rechte aendern sich nicht.
  */
 final class HogcareStatisticsException extends RuntimeException {
     public function __construct(string $message, public readonly int $status) { parent::__construct($message); }
@@ -37,9 +40,9 @@ function hogcare_statistics_actor(PDO $db, int $userId, int $tenantId): array {
     $id = $stmt->fetchColumn();
     if ($id === false) { throw new HogcareStatisticsException('Verein nicht gefunden.', 404); }
     $roles = hogcare_membership_roles($db, (int)$id);
-    $can = false;
-    foreach ($roles as $role) { $can = $can || hogcare_role_can($role, 'statistics.view'); }
-    if (!$can) { throw new HogcareStatisticsException('Dafür fehlt die Berechtigung.', 403); }
+    if (!hogcare_statistics_can_view($db, $roles, $tenantId)) {
+        throw new HogcareStatisticsException('Dafür fehlt die Berechtigung.', 403);
+    }
     return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id, 'roles' => $roles];
 }
 
