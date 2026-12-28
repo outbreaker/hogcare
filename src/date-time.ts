@@ -127,24 +127,6 @@ export function formatGermanDateTime(
   return options.withUhr && text !== fallback ? `${text} Uhr` : text;
 }
 
-/**
- * Gespeicherte Zeit ohne Zeitzonen-Zusage (Audit-Log): Wandzeit exakt
- * deutsch anzeigen, nie nach Europe/Berlin umrechnen – auch dann nicht,
- * wenn der Wert ein Z/Offset-Suffix trägt. Ungültig bleibt der Rohwert.
- */
-export function formatGermanStoredDateTime(
-  value: string | null | undefined,
-  fallback = '',
-): string {
-  if (value === null || value === undefined || value === '') return fallback;
-  const withOffset = WITH_OFFSET.exec(value.trim());
-  if (withOffset && !offsetValid(withOffset[7])) return fallback;
-  const wallTime = withOffset
-    ? value.trim().slice(0, value.trim().length - withOffset[7].length).trim()
-    : value;
-  return formatGermanDateTime(wallTime, { fallback, withUhr: true });
-}
-
 /** Mittleres deutsches Datum mit Uhrzeit, z. B. 27.12.2026, 14:30. */
 export function formatGermanDateTimeMedium(
   value: string | Date | null | undefined,

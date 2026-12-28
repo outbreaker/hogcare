@@ -8,7 +8,7 @@ const server = await createServer({ server: { middlewareMode: true }, appType: '
 try {
   const {
     GERMAN_LOCALE, BERLIN_TIME_ZONE, formatGermanDate, formatGermanDateTime,
-    formatGermanStoredDateTime, formatGermanDateTimeMedium, formatGermanTime, formatGermanMonth,
+    formatGermanDateTimeMedium, formatGermanTime, formatGermanMonth,
     formatGermanWeekdayDate, berlinTodayInput, berlinDateTimeInput,
     formatGermanNumber, formatGermanPercent,
   } = await server.ssrLoadModule('/src/date-time.ts');
@@ -64,15 +64,10 @@ try {
   // Gültiger Offset wird weiter in Berlin dargestellt.
   assert.equal(formatGermanDateTime('2026-12-27T10:00:00+05:00'), '27.12.2026, 06:00');
   assert.equal(formatGermanDateTime('2028-02-29T10:00:00Z'), '29.02.2028, 11:00');
-  // Gespeicherte Audit-Zeit: Wandzeit exakt, nie Berlin-Umrechnung,
-  // auch bei Z/Offset-Suffix; ungültig bleibt der Rohwert.
-  assert.equal(formatGermanStoredDateTime('2026-12-27 10:18:05'), '27.12.2026, 10:18 Uhr');
-  assert.equal(formatGermanStoredDateTime('2026-12-27T10:18:05Z'), '27.12.2026, 10:18 Uhr');
-  assert.equal(formatGermanStoredDateTime('2026-12-27T10:18:05+05:00'),
-    '27.12.2026, 10:18 Uhr');
-  assert.equal(formatGermanStoredDateTime('2026-02-31T10:18:05Z', 'roh'), 'roh');
-  assert.equal(formatGermanStoredDateTime('2026-12-27T10:18:05+15:00', 'roh'), 'roh');
-  assert.equal(formatGermanStoredDateTime('2026-12-27T10:18:05+14:01', 'roh'), 'roh');
+  // Audit-Zeit ist ein UTC-Instant (TIMESTAMP, API mit Z) und wird
+  // in Berlin angezeigt; kein zweiter Stored-Formatter ohne Umrechnung.
+  assert.equal(formatGermanDateTime('2026-12-27T10:18:05Z', { withUhr: true }), '27.12.2026, 11:18 Uhr');
+  assert.equal(formatGermanDateTime('2026-12-27T10:18:05+15:00', { fallback: 'roh' }), 'roh');
   assert.equal(formatGermanDateTime('kaputt', { fallback: 'kaputt' }), 'kaputt');
   assert.equal(formatGermanDate(null, '–'), '–');
   assert.equal(formatGermanMonth('2026-13'), '2026-13');
