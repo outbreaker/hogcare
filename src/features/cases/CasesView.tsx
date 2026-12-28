@@ -478,10 +478,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     setCopies('1');
   }, [tenant.id, detailCaseId]);
 
-  // Vorherige/nächste Akte in der aktuellen Listenreihenfolge. Die
-  // Liste ist serverseitig gefiltert/berechtigt, es werden also nur
+  // Vorherige/nächste Akte nur in der aktuellen Falllistenreihenfolge.
+  // Die Liste ist serverseitig gefiltert/berechtigt, es werden also nur
   // sichtbare Fälle angesteuert; die Detail-API prüft den Zugriff
-  // beim Öffnen erneut (keine Rechteänderung).
+  // beim Öffnen erneut (keine Rechteänderung). Aus der Tagesliste
+  // geöffnet gibt es keine gemeinsame Aktenreihenfolge ihrer Bereiche,
+  // daher liefert caseListNeighbors dann bewusst keine Nachbarn.
   const neighbors = detailCaseId === null
     ? { index: -1, previous: null, next: null }
     : caseListNeighbors(cases, detailCaseId, returnTo);
@@ -606,11 +608,13 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       <div className="cases-detail-actions">
         <IconButton icon="list" label={caseReturnLabel(returnTo)}
           mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
-        {returnTo === 'faelle' && <div className="cases-detail-neighbors">
+        <div className="cases-detail-neighbors">
         <IconButton icon="previous" visibleLabel="Vorherige Akte"
           label={neighbors.previous
             ? `Vorherige Akte ${neighbors.previous.caseNumber} öffnen`
-            : 'Keine vorherige Akte'}
+            : returnTo === 'tagesliste'
+              ? 'Vorherige Akte aus der Tagesliste nicht verfügbar'
+              : 'Keine vorherige Akte'}
           mode={buttonDisplayMode} className="ghost"
           disabled={!neighbors.previous}
           onClick={() => neighbors.previous
@@ -618,11 +622,14 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         <IconButton icon="next" visibleLabel="Nächste Akte"
           label={neighbors.next
             ? `Nächste Akte ${neighbors.next.caseNumber} öffnen`
-            : canLoadNextCase ? 'Nächste Akte öffnen' : 'Keine nächste Akte'}
+            : canLoadNextCase ? 'Nächste Akte öffnen'
+              : returnTo === 'tagesliste'
+                ? 'Nächste Akte aus der Tagesliste nicht verfügbar'
+                : 'Keine nächste Akte'}
           mode={buttonDisplayMode} className="ghost"
           disabled={(!neighbors.next && !canLoadNextCase) || loadingMore}
           onClick={() => void openNextCase()} />
-        </div>}
+        </div>
       </div>
       <h2 ref={detailHeadingRef} tabIndex={-1}>Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
     </div>

@@ -14,16 +14,16 @@ export function caseReturnLabel(returnTo) {
 
 /**
  * Vorherige/nächste Akte in der aktuellen (serverseitig gefilterten
- * und damit nur sichtbare Fälle enthaltenden) Listenreihenfolge.
- * Steht die offene Akte nicht in der Liste (z. B. aus der Tagesliste
- * geöffnet und durch den Listenfilter ausgeschlossen), gibt es keine
- * Nachbarn statt einer geratenen Reihenfolge.
+ * und damit nur sichtbare Fälle enthaltenden) Falllistenreihenfolge.
+ * Nur beim Öffnen aus der Fallliste ist diese Reihenfolge die
+ * Ausgangsreihenfolge. Die Tagesliste besteht dagegen aus mehreren
+ * Bereichen (Aufgaben, Fütterung, Meldungen) ohne eine gemeinsame
+ * Aktenreihenfolge; dort bleiben die Pfeile deaktiviert, statt die
+ * unabhängige Fallliste als Tageslistenreihenfolge auszugeben.
+ * Steht die offene Akte nicht in der Fallliste, gibt es ebenfalls
+ * keine Nachbarn statt einer geratenen Reihenfolge.
  */
 export function caseListNeighbors(cases, caseId, returnTo = 'faelle') {
-  // Nur aus der Fallliste ist `cases` die Liste, die der Nutzer
-  // sieht. Aus der Tagesliste geoeffnet waeren Vor/Nächste sonst
-  // Nachbarn der separat geladenen Fallliste (eigene Filter/
-  // Reihenfolge) statt der Tagesliste (Copilot #182).
   if (returnTo !== 'faelle') return { index: -1, previous: null, next: null };
   const index = cases.findIndex(item => item.id === caseId);
   if (index < 0) return { index: -1, previous: null, next: null };

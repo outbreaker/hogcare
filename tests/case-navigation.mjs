@@ -96,7 +96,7 @@ assert.match(app, /visible=\{activeView === 'fallaufnahme'\}/);
 assert.match(app, /returnReloadCounter=\{caseListReturnReload\}/);
 assert.match(app, /onCreated=\{\(\) => setCaseListReturnReload\(value => value \+ 1\)\}/);
 assert.match(app, /resetForm\(\); onBack\(\); \}\}>Abbrechen<\/button>/);
-assert.match(app, /if \(!visible\) \{ setEditorTarget\(null\); if \(createdNumber\) resetForm\(\); \}/);
+assert.match(app, /if \(!visible\) \{ setContactEditorOpen\(false\); if \(createdNumber\) resetForm\(\); \}/);
 // Copilot #145: Akte über offener Aufnahme ersetzt den gepushten
 // Aufnahme-Eintrag (replaceState) statt einen weiteren zu pushen,
 // damit kein stale Intake-Eintrag unter der Akte zurückbleibt.
@@ -167,7 +167,11 @@ assert.deepEqual(caseListNeighbors(neighborList, 7),
   { index: -1, previous: null, next: null });
 assert.deepEqual(caseListNeighbors([], 5),
   { index: -1, previous: null, next: null });
-// Aus der Tagesliste keine Nachbarn aus der Fallliste (Copilot #182).
+// Copilot #182: Aus der Tagesliste geoeffnet darf die unabhaengige
+// Fallliste nicht als Tageslistenreihenfolge dienen. Auch eine Akte
+// in der Mitte der Fallliste bekommt dann keine Nachbarn, sodass
+// beide Pfeile deaktiviert bleiben (inkl. kein Nachladen der
+// naechsten Falllistenseite, weil index -1 ist).
 assert.deepEqual(caseListNeighbors(neighborList, 9, 'tagesliste'),
   { index: -1, previous: null, next: null });
 assert.deepEqual(caseListNeighbors(neighborList, 9, 'faelle'),
@@ -178,7 +182,8 @@ assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{[\s
 assert.doesNotMatch(app, /const navigateCase = useCallback[\s\S]{0,700}?caseScrollRef\.current =/);
 assert.match(app, /onNavigateCase=\{navigateCase\}/);
 assert.match(cases, /caseListNeighbors\(cases, detailCaseId, returnTo\)/);
-assert.match(cases, /returnTo === 'faelle' && <div className="cases-detail-neighbors">/);
+assert.match(cases, /Vorherige Akte aus der Tagesliste nicht verfügbar/);
+assert.match(cases, /Nächste Akte aus der Tagesliste nicht verfügbar/);
 assert.match(cases, /icon="previous"[\s\S]*?disabled=\{!neighbors\.previous\}/);
 assert.match(cases, /icon="next"[\s\S]*?disabled=\{\(!neighbors\.next && !canLoadNextCase\) \|\| loadingMore\}/);
 assert.match(cases, /Vorherige Akte \$\{neighbors\.previous\.caseNumber\} öffnen/);
