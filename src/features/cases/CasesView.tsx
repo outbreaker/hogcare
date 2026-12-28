@@ -7,7 +7,9 @@ import { MedicationSection } from './MedicationSection';
 import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
 import { CaseMasterDataSection, type CaseMasterData, type ClosureType } from './CaseMasterDataSection';
 import {
-  buildCaseListQuery, hasActiveCaseFilters, mergeCasePages, reloadCaseListPages,
+  buildCaseListQuery, defaultCaseListFilters, hasActiveCaseFilters,
+  isStationDefaultActive,
+  mergeCasePages, reloadCaseListPages,
   CASE_LIST_PAGE_SIZE, type CaseListCursor, type CaseListFilters,
 } from './case-list.js';
 import './cases.css';
@@ -74,6 +76,192 @@ export function printWithMode(mode: 'cases-printing-file' | 'cases-printing-labe
   window.print();
 }
 
+
+// Kartenkopf (#162): deutsche Labels statt Roh-Codes, Phasenleiste
+// aus Zuweisung/Historie, Schnellaktionen nur auf bestehende
+// Abschnitte/Formulare (keine Fake-Funktionen, keine neue API).
+export const CASE_PHASE_STEPS = [
+  { key: 'aufnahme', label: 'Aufnahme' },
+  { key: 'station', label: 'Station' },
+  { key: 'innen', label: 'Innenpflege' },
+  { key: 'aussen', label: 'Außenpflege' },
+  { key: 'tierarzt', label: 'Tierarzt' },
+  { key: 'abschluss', label: 'Abschluss' },
+] as const;
+const PHASE_LABELS: Record<string, string> = {
+  station: 'Station', innen: 'Innenpflege', aussen: 'Außenpflege',
+  tierarzt: 'Tierarzt', innenpflege: 'Innenpflege',
+  aussenpflege: 'Außenpflege',
+};
+export function germanPhaseLabel(phase: string | null | undefined,
+  fallback?: string | null): string | null {
+  if (phase && PHASE_LABELS[phase]) return PHASE_LABELS[phase];
+  // phaseLabel vom Server nur, wenn es kein bekannter Roh-Code ist.
+  if (fallback && !PHASE_LABELS[fallback] && fallback !== phase) return fallback;
+  return phase ? 'Phase unbekannt' : null;
+}
+// Erreichte Phasen: Aufnahme immer, jede Phase aus Historie/aktueller
+// Zuweisung, Abschluss nur bei abgeschlossenem Fall. Reihenfolge
+// ist Anzeige, kein behaupteter linearer Verlauf.
+// Legacy-Codes (innenpflege/aussenpflege) auf die Schritte der
+// Phasenleiste abbilden; unbekannt bleibt null. Winterschlaf ist
+// keine Backend-Phase und daher kein Schritt der Leiste.
+export function normalizeCasePhase(phase: string | null | undefined): string | null {
+  if (!phase) return null;
+  if (phase === 'innenpflege') return 'innen';
+  if (phase === 'aussenpflege') return 'aussen';
+  return CASE_PHASE_STEPS.some(step => step.key === phase) ? phase : null;
+}
+export function reachedCasePhases(status: string,
+  assignment: Assignment | null, history: Assignment[]): Set<string> {
+  const reached = new Set<string>(['aufnahme']);
+  for (const entry of [...history, ...(assignment ? [assignment] : [])]) {
+    const phase = normalizeCasePhase(entry.phase);
+    if (phase) reached.add(phase);
+  }
+  if (status === 'abgeschlossen') reached.add('abschluss');
+  return reached;
+}
+// Genau ein aktueller Schritt (aria-current): Abschluss schlägt eine
+// noch gespeicherte Zuweisung, ohne Zuweisung ist es die Aufnahme.
+export function currentCasePhase(status: string,
+  assignment: Assignment | null): string | null {
+  if (status === 'abgeschlossen') return 'abschluss';
+  if (!assignment) return 'aufnahme';
+  return normalizeCasePhase(assignment.phase);
+}
+export function caseQuickActions(roles: string[], status: string,
+  isAssignedToMe: boolean): string[] {
+  const actions: string[] = [];
+  if (status === 'aktiv') {
+    const carer = roles.some(role => ['admin', 'stationsleitung',
+      'stationspersonal', 'innenpaeppler', 'aussenpaeppler'].includes(role));
+    if (carer) actions.push('gewicht', 'fuetterung');
+    const medication = roles.some(role => ['admin', 'stationsleitung',
+      'stationspersonal', 'tierarzt'].includes(role)) || isAssignedToMe;
+    if (medication) actions.push('medikation');
+  }
+  actions.push('etikett', 'druck');
+  return actions;
+}
+export type HistoryQuickActionTarget = 'weight' | 'feeding';
+const HISTORY_ENTRY_LABELS: Record<string, string> = {
+  weight: 'Gewicht', feeding: 'Fütterung', observation: 'Beobachtung',
+  urine: 'Urin', feces: 'Kot',
+};
+export function historyFormLabel(type: string, kind: string): string {
+  const label = HISTORY_ENTRY_LABELS[type] ?? 'Verlaufseintrag';
+  if (kind === 'correction') return `Korrektur: ${label}`;
+  if (kind === 'void') return `Ungültig-Markierung: ${label}`;
+  return label;
+}
+// Nur dasselbe neue Formular darf direkt fokussiert werden. Ein
+// anderes Ziel (oder eine Korrektur/Ungültig-Markierung) würde beim
+// Öffnen den offenen Entwurf verwerfen und braucht eine Bestätigung.
+export function historyQuickActionDecision(
+  openType: string | null, openKind: string | null,
+  targetType: HistoryQuickActionTarget,
+): 'open' | 'focus' | 'confirm-switch' {
+  if (!openType) return 'open';
+  return openType === targetType && openKind === 'normal'
+    ? 'focus' : 'confirm-switch';
+}
+type PendingHistorySwitch = {
+  targetType: HistoryQuickActionTarget; targetLabel: string;
+  buttonText: string; openType: string; openKind: string;
+  openLabel: string; canSwitch: boolean;
+};
+function focusHistoryForm(form: Element) {
+  form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  form.querySelector<HTMLElement>('input, textarea, select, button')
+    ?.focus({ preventScroll: true });
+}
+function findHistoryActionButton(section: HTMLElement, buttonText: string) {
+  return [...section.querySelectorAll('button')]
+    .find(item => item.textContent?.trim() === buttonText);
+}
+function scrollToCaseSection(id: string) {
+  const section = document.getElementById(id);
+  if (!section) return;
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const heading = section.querySelector<HTMLElement>('h3');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+}
+function requestHistoryQuickAction(
+  targetType: HistoryQuickActionTarget, buttonText: string,
+  onDecision: (pending: PendingHistorySwitch | null) => void,
+) {
+  const section = document.getElementById('fall-verlauf');
+  if (!section) return;
+  const openForm = section.querySelector<HTMLElement>('form.history-form');
+  const openType = openForm?.dataset.historyEntryType ?? null;
+  const openKind = openForm?.dataset.historyEntryKind ?? null;
+  const decision = historyQuickActionDecision(openType, openKind, targetType);
+  if (decision === 'focus' && openForm) {
+    onDecision(null);
+    focusHistoryForm(openForm);
+    return;
+  }
+  if (decision === 'confirm-switch' && openType && openKind) {
+    const button = findHistoryActionButton(section, buttonText);
+    onDecision({
+      targetType, targetLabel: HISTORY_ENTRY_LABELS[targetType], buttonText,
+      openType, openKind, openLabel: historyFormLabel(openType, openKind),
+      canSwitch: Boolean(button && !button.disabled),
+    });
+    return;
+  }
+  onDecision(null);
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  findHistoryActionButton(section, buttonText)?.click();
+  const heading = section.querySelector<HTMLElement>('h3');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+}
+function confirmHistorySwitch(
+  pending: PendingHistorySwitch,
+): PendingHistorySwitch | null {
+  const section = document.getElementById('fall-verlauf');
+  if (!section) return null;
+  const openForm = section.querySelector<HTMLElement>('form.history-form');
+  const openType = openForm?.dataset.historyEntryType ?? null;
+  const openKind = openForm?.dataset.historyEntryKind ?? null;
+  // Hat sich das offene Formular seit dem Hinweis geändert, gilt die
+  // Bestätigung nicht für den neuen Entwurf: Hinweis aktualisieren
+  // statt ungeprüft zu verwerfen.
+  if (openForm && openType && openKind
+    && (openType !== pending.openType || openKind !== pending.openKind)) {
+    if (historyQuickActionDecision(openType, openKind, pending.targetType) === 'focus') {
+      focusHistoryForm(openForm);
+      return null;
+    }
+    const button = findHistoryActionButton(section, pending.buttonText);
+    return {
+      ...pending, openType, openKind,
+      openLabel: historyFormLabel(openType, openKind),
+      canSwitch: Boolean(button && !button.disabled),
+    };
+  }
+  const button = findHistoryActionButton(section, pending.buttonText);
+  if (!button || button.disabled) return { ...pending, canSwitch: false };
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  button.click();
+  window.requestAnimationFrame(() => {
+    const form = section.querySelector('form.history-form');
+    if (form) focusHistoryForm(form);
+  });
+  return null;
+}
+function cancelHistorySwitch() {
+  const form = document.querySelector('#fall-verlauf form.history-form');
+  if (form) focusHistoryForm(form);
+}
+
 export function formatPrintDate(date = new Date()) {
   return formatGermanDate(date);
 }
@@ -103,9 +291,16 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   const [detailError, setDetailError] = useState('');
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState<CaseListFilters>({
-    search: '', status: '', stationId: '', assignment: '',
-  });
+  // Rollen-Default Ort/Phase (#161): Leitung/Personal starten mit
+  // Station, Admin/Päppler/Tierarzt mit Alle Orte. Komponente wird
+  // je Verein neu gemountet (key=tenant.id), der Listenkontext
+  // bleibt beim Öffnen/Zurück aus der Akte erhalten.
+  const [filters, setFilters] = useState<CaseListFilters>(
+    () => defaultCaseListFilters(roles));
+  // Marker „Standard: Stations-Igel“ nur für den unberührten
+  // Rollen-Default; manuelles Ändern von Ort/Phase löscht ihn,
+  // auch bei Rückkehr zu „Station“ (#161, Copilot #172).
+  const [phaseDefaultUntouched, setPhaseDefaultUntouched] = useState(true);
   const [summary, setSummary] = useState<CaseListSummary | null>(null);
   const [stations, setStations] = useState<CaseListStation[]>([]);
   const [nextCursor, setNextCursor] = useState<CaseListCursor | null>(null);
@@ -113,10 +308,18 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   const listGeneration = useRef(0);
   const generation = useRef(0);
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const [pendingHistorySwitch, setPendingHistorySwitch] =
+    useState<PendingHistorySwitch | null>(null);
+  const historySwitchKeepRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    setPendingHistorySwitch(null);
     if (detailCaseId !== null) detailHeadingRef.current?.focus();
   }, [detailCaseId]);
+  useEffect(() => {
+    // Sichere Vorauswahl: Entwurf behalten, nicht verwerfen.
+    if (pendingHistorySwitch) historySwitchKeepRef.current?.focus();
+  }, [pendingHistorySwitch]);
 
   // Suche serverseitig mit Debounce; Filterwechsel setzt die
   // Pagination zurueck (erster Seitenlauf unten).
@@ -252,7 +455,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
     return () => { cancelled = true; };
   }, [qrUrl]);
 
-  const filtersActive = hasActiveCaseFilters(filters);
+  const filtersActive = hasActiveCaseFilters(filters, roles, phaseDefaultUntouched);
   // Zuweisungsfilter nur mit cases.view_all aus tenant.permissions
   // (UI-Quelle der Wahrheit wie App.can), keine hartkodierte
   // Rollenliste; Paeppler sehen serverseitig nur eigene Faelle.
@@ -274,6 +477,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
       <div><dt>Nicht zugewiesen</dt><dd>{summary.unassignedActive}</dd></div>
       <div><dt>Fälle gesamt</dt><dd>{summary.total}</dd></div>
       <div><dt>Plätze frei</dt><dd>{summary.placeFree} von {summary.placeCapacity}</dd></div>
+      <div><dt>Bezug</dt><dd>Gesamter Verein, unabhängig vom Filter</dd></div>
     </dl>}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="cases-filters">
@@ -300,6 +504,25 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           {stations.map(station => <option key={station.id} value={station.id}>
             {station.name}{station.isActive ? '' : ' (deaktiviert)'}</option>)}
         </select></label>
+      <label>Ort/Phase
+        <select value={filters.phase}
+          onChange={event => {
+            setPhaseDefaultUntouched(false);
+            setFilters(previous => ({
+              ...previous, phase: event.target.value as CaseListFilters['phase'],
+            }));
+          }}>
+          <option value="">Alle Orte</option>
+          <option value="station">Station</option>
+          <option value="innen">Innenpflege</option>
+          <option value="aussen">Außenpflege</option>
+          <option value="winterschlaf">Winterschlaf</option>
+          <option value="tierarzt">Tierarzt</option>
+          <option value="unassigned">Nicht zugewiesen</option>
+        </select>
+        {isStationDefaultActive(filters, roles, phaseDefaultUntouched)
+          && <span className="muted cases-phase-default-hint">
+            Standard: Stations-Igel (aktiv)</span>}</label>
       {canViewAll && <label>Zuweisung
         <select value={filters.assignment}
           onChange={event => setFilters(previous => ({
@@ -313,11 +536,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
       {filtersActive && <button type="button" className="ghost"
         onClick={() => {
           setSearch('');
-          setFilters({ search: '', status: '', stationId: '', assignment: '' });
+          setFilters(defaultCaseListFilters(roles));
+          setPhaseDefaultUntouched(true);
         }}>Filter zurücksetzen</button>}
     </div>
     {loading ? <p role="status">Fälle werden geladen …</p>
-      : cases.length === 0 ? <p>{filtersActive
+      : cases.length === 0 ? <p>{filtersActive || filters.phase !== ''
           ? 'Keine passenden Fälle gefunden.'
           : 'Noch keine Fälle vorhanden.'}</p>
       : <>
@@ -368,6 +592,66 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           onClick={() => setDetailAttempt(attempt => attempt + 1)}>Fall erneut laden</button>
       </>
         : !detail ? <p>Fallakte wird geprüft …</p> : <>
+        <div className="cases-file-head">
+          <div className="cases-file-title">
+            <strong>{detail.caseNumber}</strong>
+            <span>{detail.stationName ?? 'Station unbekannt'} · Aufnahme {formatDate(detail.intakeAt)}</span>
+          </div>
+          <ol className="cases-phase-bar" aria-label="Phasen des Falls">
+            {CASE_PHASE_STEPS.map(step => {
+              const reached = reachedCasePhases(detail.status, detail.assignment,
+                detail.history ?? []);
+              const current = step.key
+                === currentCasePhase(detail.status, detail.assignment);
+              return <li key={step.key}
+                className={current ? 'is-current' : reached.has(step.key) ? 'is-reached' : ''}
+                aria-current={current ? 'step' : undefined}>
+                <span>{step.label}</span>
+                <small>{current ? 'aktuell' : reached.has(step.key) ? 'erreicht' : 'offen'}</small>
+              </li>;
+            })}
+          </ol>
+          <nav className="cases-quick-actions" aria-label="Schnellaktionen">
+            {caseQuickActions(roles, detail.status, detail.isAssignedToMe).map(action => {
+              const config: Record<string, { label: string; run: () => void }> = {
+                gewicht: { label: 'Gewicht erfassen',
+                  run: () => requestHistoryQuickAction('weight', 'Gewicht',
+                    setPendingHistorySwitch) },
+                fuetterung: { label: 'Fütterung erfassen',
+                  run: () => requestHistoryQuickAction('feeding', 'Fütterung',
+                    setPendingHistorySwitch) },
+                medikation: { label: 'Medikation',
+                  run: () => scrollToCaseSection('fall-medikation') },
+                etikett: { label: 'Boxenetikett',
+                  run: () => scrollToCaseSection('fall-etikett') },
+                druck: { label: 'Fallakte drucken',
+                  run: () => printWithMode('cases-printing-file') },
+              };
+              const item = config[action];
+              return item && <button key={action} type="button" className="ghost"
+                onClick={item.run}>{item.label}</button>;
+            })}
+          </nav>
+          {pendingHistorySwitch && <div className="cases-history-switch"
+            role="alert">
+            <p>Im Verlauf ist bereits „{pendingHistorySwitch.openLabel}“
+              geöffnet. {pendingHistorySwitch.canSwitch
+                ? `Beim Wechsel zu „${pendingHistorySwitch.targetLabel}“ wird der ungespeicherte Entwurf verworfen.`
+                : `Ein Wechsel zu „${pendingHistorySwitch.targetLabel}“ ist gerade nicht möglich, der Entwurf bleibt erhalten.`}</p>
+            <div className="cases-history-switch-actions">
+              <button ref={historySwitchKeepRef} type="button" className="ghost"
+                onClick={() => {
+                  setPendingHistorySwitch(null);
+                  cancelHistorySwitch();
+                }}>Entwurf behalten</button>
+              {pendingHistorySwitch.canSwitch && <button type="button"
+                onClick={() => setPendingHistorySwitch(
+                  confirmHistorySwitch(pendingHistorySwitch))}>
+                Entwurf verwerfen und zu {pendingHistorySwitch.targetLabel} wechseln
+              </button>}
+            </div>
+          </div>}
+        </div>
         <dl className="cases-detail">
           <div><dt>Fallnummer</dt><dd>{detail.caseNumber}</dd></div>
           <div><dt>Status</dt><dd>{detail.status === 'abgeschlossen'
@@ -375,7 +659,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
             : 'Aktiv'}</dd></div>
           <div><dt>Aufnahme</dt><dd>{formatDate(detail.intakeAt)}</dd></div>
           {detail.stationName && <div><dt>Station</dt><dd>{detail.stationName}</dd></div>}
-          {detail.assignment && <div><dt>Phase</dt><dd>{detail.assignment.phaseLabel}</dd></div>}
+          {detail.assignment && <div><dt>Phase</dt><dd>{germanPhaseLabel(detail.assignment.phase, detail.assignment.phaseLabel)}</dd></div>}
           {detail.assignment?.memberName && <div><dt>Verantwortlich</dt>
             <dd>{detail.assignment.memberName}
               {detail.assignment.placeName ? ` · ${detail.assignment.placeName}` : ''}</dd></div>}
@@ -384,27 +668,27 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           {detail.condition && <div><dt>Zustand</dt><dd>{detail.condition}</dd></div>}
           {detail.notes && <div><dt>Notizen</dt><dd>{detail.notes}</dd></div>}
         </dl>
-        <AssignmentSection key={`assign-${tenant.id}-${detail.id}`} tenantId={tenant.id}
+        <div id="fall-zuweisung"><AssignmentSection key={`assign-${tenant.id}-${detail.id}`} tenantId={tenant.id}
           caseId={detail.id} stationId={detail.stationId} status={detail.status}
           assignment={detail.assignment} history={detail.history ?? []}
           candidates={candidates} canAssign={detail.canAssign}
           isAssignedToMe={detail.isAssignedToMe} csrfToken={csrfToken}
           onCsrfToken={onCsrfToken}
-          onChanged={() => setDetailAttempt(attempt => attempt + 1)} />
-        <CaseMasterDataSection key={`master-${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
+        <div id="fall-stammdaten"><CaseMasterDataSection key={`master-${tenant.id}-${detail.id}`} tenantId={tenant.id}
           caseId={detail.id} detail={detail} closureTypes={closureTypes}
           csrfToken={csrfToken} onCsrfToken={onCsrfToken}
-          onChanged={() => setDetailAttempt(attempt => attempt + 1)} />
-        <ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
+        <div id="fall-diagnose"><ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           caseId={detail.id} status={detail.status}
-          isAssignedToMe={detail.isAssignedToMe} />
-        <MedicationSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          isAssignedToMe={detail.isAssignedToMe} /></div>
+        <div id="fall-medikation"><MedicationSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
           caseId={detail.id} roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           status={detail.status} isAssignedToMe={detail.isAssignedToMe}
-          assignment={detail.assignment} />
-        {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen')}
-        <div className="cases-label-block">
+          assignment={detail.assignment} /></div>
+        <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen')}</div>
+        <div className="cases-label-block" id="fall-etikett">
         <h3>Boxenetikett</h3>
         <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Hinweise
           werden nicht gespeichert.</p>

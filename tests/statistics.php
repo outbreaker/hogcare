@@ -15,9 +15,9 @@ $db->exec('CREATE TABLE case_medication_records (id INTEGER PRIMARY KEY, tenant_
 // Bewusst keine case_finder_details-Tabelle: Statistik darf Finder-PII
 // strukturell nicht lesen (Labor-/PII-Grenze, Issue #39).
 
-$db->exec("INSERT INTO users VALUES (1,1),(2,1),(3,1)");
-$db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL),(2,1,2,1,NULL,NULL),(3,1,3,1,NULL,NULL)");
-$db->exec("INSERT INTO membership_roles VALUES (1,'stationspersonal'),(2,'labor'),(3,'innenpaeppler')");
+$db->exec("INSERT INTO users VALUES (1,1),(2,1),(3,1),(4,1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL),(2,1,2,1,NULL,NULL),(3,1,3,1,NULL,NULL),(4,1,4,1,NULL,NULL)");
+$db->exec("INSERT INTO membership_roles VALUES (1,'stationsleitung'),(2,'labor'),(3,'innenpaeppler'),(4,'stationspersonal')");
 $db->exec("INSERT INTO stations VALUES (1,1,'Demo-Station','DEMO'),(2,1,'Demo-Nebenstation','DEMO2'),(3,2,'Fremde Station','FREMD')");
 // Zeitraum Januar 2026 (Europe/Berlin, beide Grenzen inklusiv).
 $db->exec("INSERT INTO cases VALUES
@@ -111,11 +111,14 @@ assertTrue($july1['medications']['ordersCreatedInPeriod'] === 0, 'anordnung 22:3
 $july2 = hogcare_statistics($db, $actor, hogcare_statistics_period('2026-07-02', '2026-07-02'));
 assertTrue($july2['medications']['ordersCreatedInPeriod'] === 1, 'anordnung 22:30 UTC am 2. juli berlin');
 
-// Rechte: Labor/Päppler 403, Cross-Tenant 404, Zeitraum 422.
+// Rechte (#160): Default nur Admin/Stationsleitung; Labor, Päppler
+// und Stationspersonal 403, Cross-Tenant 404, Zeitraum 422.
 try { hogcare_statistics_actor($db, 2, 1); assertTrue(false, 'labor verboten'); }
 catch (HogcareStatisticsException $e) { assertTrue($e->status === 403, 'labor 403'); }
 try { hogcare_statistics_actor($db, 3, 1); assertTrue(false, 'paeppler verboten'); }
 catch (HogcareStatisticsException $e) { assertTrue($e->status === 403, 'paeppler 403'); }
+try { hogcare_statistics_actor($db, 4, 1); assertTrue(false, 'personal default verboten'); }
+catch (HogcareStatisticsException $e) { assertTrue($e->status === 403, 'stationspersonal default 403'); }
 try { hogcare_statistics_actor($db, 1, 2); assertTrue(false, 'cross tenant'); }
 catch (HogcareStatisticsException $e) { assertTrue($e->status === 404, 'cross tenant 404'); }
 try { hogcare_statistics_period('2026-02-01', '2026-01-01'); assertTrue(false, 'zeitraum verdreht'); }

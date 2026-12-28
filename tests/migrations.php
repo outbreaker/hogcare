@@ -106,4 +106,14 @@ foreach (['name', 'street', 'postal_code', 'city', 'phone', 'mobile', 'email', '
 }
 assertTrue(!str_contains($m033, 'DROP') && !str_contains($m033, 'ALTER TABLE case_finder_details'),
     '033 additive only, legacy finder columns untouched');
+// 034: Statistik-Sichtbarkeit je Verein, rerunnable/idempotent
+// (CREATE TABLE IF NOT EXISTS), Tenant-FK, kein Seed (keine Zeile =
+// Default), additiv ohne DROP.
+$m034 = file_get_contents(__DIR__ . '/../database/migrations/034_tenant_statistics_settings.sql');
+assertTrue(str_contains($m034, 'CREATE TABLE IF NOT EXISTS tenant_statistics_settings'), '034 table if not exists (rerunnable)');
+assertTrue(str_contains($m034, 'tenant_id BIGINT UNSIGNED NOT NULL PRIMARY KEY'), '034 one row per tenant');
+assertTrue(str_contains($m034, 'CONSTRAINT fk_tenant_statistics_settings_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id)'), '034 tenant FK');
+assertTrue(str_contains($m034, 'roles_json TEXT NOT NULL'), '034 roles list required');
+assertTrue(!str_contains($m034, 'INSERT INTO'), '034 no seed, missing row is default');
+assertTrue(!str_contains($m034, 'DROP TABLE') && !str_contains($m034, 'DROP COLUMN'), '034 additive only');
 echo "migration tests ok\n";
