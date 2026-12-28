@@ -24,6 +24,12 @@ on:
         required: false
       HOGCARE_ADMIN_NAME:
         required: false
+      HOGCARE_MAIL_FROM:
+        required: false
+      HOGCARE_MAIL_FROM_NAME:
+        required: false
+      HOGCARE_PUBLIC_URL:
+        required: false
   workflow_dispatch:
     inputs:
       pr_number:
@@ -182,9 +188,9 @@ jobs:
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_USER: ${{ secrets.DB_USER }}
-          HOGCARE_MAIL_FROM: ${{ vars.HOGCARE_MAIL_FROM }}
-          HOGCARE_MAIL_FROM_NAME: ${{ vars.HOGCARE_MAIL_FROM_NAME }}
-          HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', vars.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}
+          HOGCARE_MAIL_FROM: ${{ secrets.HOGCARE_MAIL_FROM }}
+          HOGCARE_MAIL_FROM_NAME: ${{ secrets.HOGCARE_MAIL_FROM_NAME }}
+          HOGCARE_PUBLIC_URL: ${{ secrets.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', secrets.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}
         run: php scripts/create-runtime-config.php dist-package
       - name: Validate preview package including runtime configuration
         if: steps.configuration.outputs.enabled == 'true'

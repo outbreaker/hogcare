@@ -107,7 +107,7 @@ for (const jobName of ['deploy-pr']) {
       assert.equal(missingSecret.status, 1);
       assert.match(missingSecret.stderr, /Datenbank-Secrets unvollständig/);
 
-      // Mail-Konfiguration (#122): beide Variablen oder keine,
+      // Mail-Konfiguration (#122): beide Werte oder keine,
       // halb/ungueltig bricht fail-closed ab.
       for (const changes of [
         { HOGCARE_PUBLIC_URL: '' },
@@ -445,7 +445,14 @@ test('preview forwards optional bootstrap secrets to the reusable workflow', () 
   const caller = workflow.match(/^  preview:\n[\s\S]*?(?=^  \S)/m)?.[0];
   assert.ok(declarations, 'Missing reusable workflow secret declarations');
   assert.ok(caller, 'Missing preview caller');
-  for (const secret of ['HOGCARE_ADMIN_EMAIL', 'HOGCARE_ADMIN_PASSWORD', 'HOGCARE_ADMIN_NAME']) {
+  for (const secret of [
+    'HOGCARE_ADMIN_EMAIL',
+    'HOGCARE_ADMIN_PASSWORD',
+    'HOGCARE_ADMIN_NAME',
+    'HOGCARE_MAIL_FROM',
+    'HOGCARE_MAIL_FROM_NAME',
+    'HOGCARE_PUBLIC_URL',
+  ]) {
     assert.match(declarations, new RegExp(`^      ${secret}:\\n        required: false$`, 'm'));
     assert.match(caller, new RegExp(`^      ${secret}: \\$\\{\\{ secrets\\.${secret} \\}\\}$`, 'm'));
   }
@@ -458,17 +465,17 @@ test('deploy workflows pass mail settings and the PR-specific public URL to runt
   assert.ok(production, 'Missing production runtime configuration step');
   assert.ok(preview, 'Missing preview runtime configuration step');
   for (const step of [production, preview]) {
-    assert.match(step, /HOGCARE_MAIL_FROM: \$\{\{ vars\.HOGCARE_MAIL_FROM \}\}/);
-    assert.match(step, /HOGCARE_MAIL_FROM_NAME: \$\{\{ vars\.HOGCARE_MAIL_FROM_NAME \}\}/);
+    assert.match(step, /HOGCARE_MAIL_FROM: \$\{\{ secrets\.HOGCARE_MAIL_FROM \}\}/);
+    assert.match(step, /HOGCARE_MAIL_FROM_NAME: \$\{\{ secrets\.HOGCARE_MAIL_FROM_NAME \}\}/);
     assert.match(step, /run: php scripts\/create-runtime-config\.php dist-package/);
   }
-  assert.match(production, /HOGCARE_PUBLIC_URL: \$\{\{ vars\.HOGCARE_PUBLIC_URL \}\}/);
+  assert.match(production, /HOGCARE_PUBLIC_URL: \$\{\{ secrets\.HOGCARE_PUBLIC_URL \}\}/);
   assert.ok(preview.includes(
-    "HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', vars.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}",
+    "HOGCARE_PUBLIC_URL: ${{ secrets.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', secrets.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}",
   ), 'Preview runtime config must use the PR-specific URL or remain unset');
   const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
   assert.ok(setup.includes(
-    "HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', vars.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}",
+    "HOGCARE_PUBLIC_URL: ${{ secrets.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', secrets.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}",
   ), 'Documentation must match the preview workflow');
   assert.match(setup, /dev-Basis allein ist \*\*keine\*\* gültige App-URL/);
   assert.match(setup, /pr-<nr>\/#reset=/);
