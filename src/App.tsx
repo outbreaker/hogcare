@@ -423,8 +423,8 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
 }
 
 type IntakeFields = {
-  intakeAt: string; finderName: string; findLocation: string; finderContact: string;
-  deliveredBy: string; intakeReason: string; weightGrams: string; sex: string;
+  intakeAt: string; finderName: string; findLocation: string;
+  intakeReason: string; weightGrams: string; sex: string;
   ageClass: string; condition: string; notes: string;
 };
 function nowLocal(): string {
@@ -439,8 +439,8 @@ function newIdempotencyKey(): string {
   return `key-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 const emptyIntake = (): IntakeFields => ({
-  intakeAt: nowLocal(), finderName: '', findLocation: '', finderContact: '',
-  deliveredBy: '', intakeReason: '', weightGrams: '', sex: '', ageClass: '',
+  intakeAt: nowLocal(), finderName: '', findLocation: '',
+  intakeReason: '', weightGrams: '', sex: '', ageClass: '',
   condition: '', notes: '',
 });
 
@@ -457,8 +457,18 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   const [createdNumber, setCreatedNumber] = useState('');
   const [createdCaseId, setCreatedCaseId] = useState<number | null>(null);
   const [contact, setContact] = useState<ContactPerson | null>(null);
-  const [contactEditorOpen, setContactEditorOpen] = useState(false);
-  const [contactErrors, setContactErrors] = useState<Record<string, string>>({});
+  // Strukturierte Kontakt-/Ueberbringer-Angaben (#159) wie
+  // Kontaktperson: Overlay + Zusammenfassung statt Freitext.
+  const [finderContact, setFinderContact] = useState<ContactPerson | null>(null);
+  const [deliveredBy, setDeliveredBy] = useState<ContactPerson | null>(null);
+  type EditorTarget = 'contactPerson' | 'finderContact' | 'deliveredBy';
+  const [editorTarget, setEditorTarget] = useState<EditorTarget | null>(null);
+  const contactEditorOpen = editorTarget !== null;
+  // Feldfehler je Overlay-Ziel: Kontakt- und Ueberbringer-Fehler
+  // duerfen einander nicht ueberschreiben, beide bleiben sichtbar.
+  const [contactErrorsByTarget, setContactErrorsByTarget] =
+    useState<Partial<Record<EditorTarget, Record<string, string>>>>({});
+  const contactErrors = editorTarget ? contactErrorsByTarget[editorTarget] : undefined;
   const [contactSaving, setContactSaving] = useState(false);
   const [contactError, setContactError] = useState('');
   const contactTriggerRef = useRef<HTMLButtonElement>(null);
@@ -466,8 +476,9 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   useEffect(() => { if (visible) headingRef.current?.focus(); }, [visible]);
   const resetForm = useCallback(() => {
     setFields(emptyIntake()); setErrors({}); setGeneralError(''); setContact(null);
-    setCreatedCaseId(null); setCreatedNumber(''); setContactEditorOpen(false);
-    setContactError(''); setContactErrors({}); setDiagnosisId(''); setDiagnosisText('');
+    setFinderContact(null); setDeliveredBy(null);
+    setCreatedCaseId(null); setCreatedNumber(''); setEditorTarget(null);
+    setContactError(''); setContactErrorsByTarget({}); setDiagnosisId(''); setDiagnosisText('');
     setClinicalError(''); setClinicalKey(newClinicalKey());
     setIdempotencyKey(newIdempotencyKey());
   }, []);
@@ -475,11 +486,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   // damit Wiederöffnen kein altes Ergebnis mit Kontakt-PII zeigt.
   // Entwurf ohne Erfolg bleibt dagegen erhalten.
   useEffect(() => {
-    if (!visible) { setContactEditorOpen(false); if (createdNumber) resetForm(); }
+    if (!visible) { setEditorTarget(null); if (createdNumber) resetForm(); }
   }, [visible, createdNumber, resetForm]);
   // Unberührtes Formular bekommt beim Öffnen eine frische Aufnahmezeit.
   useEffect(() => {
-    if (!visible || createdNumber || contact || diagnosisId || diagnosisText) return;
+    if (!visible || createdNumber || contact || finderContact || deliveredBy || diagnosisId || diagnosisText) return;
     setFields(current => Object.entries(current).every(([key, value]) =>
       key === 'intakeAt' || value === '')
       ? { ...current, intakeAt: nowLocal() } : current);
@@ -507,6 +518,19 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     setFields(f => ({ ...f, [key]: e.target.value }));
   const fieldError = (key: string) => errors[key]
     ? <span className="field-error" role="alert">{errors[key]}</span> : null;
+  // Server-Feldfehler eines Personen-Overlays auch an der
+  // Zusammenfassung zeigen, damit Fehler beider Overlays sichtbar
+  // sind, obwohl nur eines geoeffnet sein kann.
+  const personFieldErrors = (prefix: string) => Object.entries(errors)
+    .filter(([key]) => key.startsWith(prefix))
+    .map(([key, message]) => <span key={key} className="field-error" role="alert">{message}</span>);
+  const clearPersonErrors = (target: EditorTarget) => {
+    const prefix = target === 'finderContact' ? 'finderContactDetails.'
+      : target === 'deliveredBy' ? 'deliveredByDetails.' : 'contact.';
+    setContactErrorsByTarget(current => ({ ...current, [target]: undefined }));
+    setErrors(current => Object.fromEntries(
+      Object.entries(current).filter(([key]) => !key.startsWith(prefix))));
+  };
 
   async function saveInitialDiagnosis(caseId: number) {
     setClinicalSaving(true); setClinicalError('');
@@ -534,7 +558,8 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     const payload = {
       tenantId: tenant.id, stationId, idempotencyKey,
       intakeAt: fields.intakeAt, finderName: fields.finderName, findLocation: fields.findLocation,
-      finderContact: fields.finderContact || undefined, deliveredBy: fields.deliveredBy || undefined,
+      finderContactDetails: finderContact || undefined,
+      deliveredByDetails: deliveredBy || undefined,
       contact: contact || undefined,
       intakeReason: fields.intakeReason || undefined,
       weightGrams: fields.weightGrams === '' ? undefined : Number(fields.weightGrams),
@@ -563,14 +588,27 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
           const fieldErrors = Object.fromEntries(
             Object.entries(data.fields).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
           setErrors(fieldErrors);
-          const contactFieldErrors = Object.fromEntries(
-            Object.entries(fieldErrors)
-              .filter(([key]) => key.startsWith('contact.'))
-              .map(([key, message]) => [key.slice('contact.'.length), message]));
-          if (Object.keys(contactFieldErrors).length > 0) {
-            setContactErrors(contactFieldErrors);
-            setContactEditorOpen(true);
+          // Server-Feldfehler aller Personen-Overlays ins jeweilige
+          // Formular zurueckspielen (kein break: Kontakt- und
+          // Ueberbringer-Fehler bleiben beide erhalten und stehen
+          // zusaetzlich an den Zusammenfassungen); geoeffnet wird
+          // das erste fehlerhafte Overlay. Entwurf bleibt erhalten.
+          const errorsByTarget: Partial<Record<EditorTarget, Record<string, string>>> = {};
+          for (const [prefix, target] of [
+            ['contact.', 'contactPerson'],
+            ['finderContactDetails.', 'finderContact'],
+            ['deliveredByDetails.', 'deliveredBy'],
+          ] as const) {
+            const personErrors = Object.fromEntries(
+              Object.entries(fieldErrors)
+                .filter(([key]) => key.startsWith(prefix))
+                .map(([key, message]) => [key.slice(prefix.length), message]));
+            if (Object.keys(personErrors).length > 0) errorsByTarget[target] = personErrors;
           }
+          setContactErrorsByTarget(errorsByTarget);
+          const firstTarget = (['contactPerson', 'finderContact', 'deliveredBy'] as const)
+            .find(target => errorsByTarget[target]);
+          if (firstTarget) setEditorTarget(firstTarget);
         }
         throw new Error(data.error || 'Aufnahme fehlgeschlagen. Bitte erneut versuchen.');
       }
@@ -593,8 +631,14 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   }
 
   async function persistContact(value: ContactPerson | null) {
+    if (editorTarget === 'finderContact') {
+      setFinderContact(value); clearPersonErrors('finderContact'); return;
+    }
+    if (editorTarget === 'deliveredBy') {
+      setDeliveredBy(value); clearPersonErrors('deliveredBy'); return;
+    }
     if (createdCaseId === null) {
-      setContact(value);
+      setContact(value); clearPersonErrors('contactPerson');
       return;
     }
     setContactSaving(true);
@@ -636,20 +680,22 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         }
         throw error;
       }
-      setContact(contactFromApi(data.contactPerson));
+      setContact(contactFromApi(data.contactPerson)); clearPersonErrors('contactPerson');
     } finally {
       setContactSaving(false);
     }
   }
 
-  function openContactEditor(event?: React.MouseEvent<HTMLButtonElement>) {
+  function openContactEditor(event?: React.MouseEvent<HTMLButtonElement>,
+    target: EditorTarget = 'contactPerson') {
     if (event) contactTriggerRef.current = event.currentTarget;
-    setContactErrors({});
-    setContactEditorOpen(true);
+    // Gespeicherte Server-Feldfehler dieses Ziels anzeigen statt
+    // loeschen; Fehler des anderen Overlays bleiben erhalten.
+    setEditorTarget(target);
   }
 
   function closeContactEditor() {
-    setContactEditorOpen(false);
+    setEditorTarget(null);
     window.requestAnimationFrame(() => contactTriggerRef.current?.focus());
   }
 
@@ -664,7 +710,12 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         onEdit={openContactEditor}
         onRemove={() => { void persistContact(null).catch(error =>
           setContactError(error instanceof Error ? error.message : 'Kontaktperson konnte nicht entfernt werden.')); }} />
-      <ContactEditor open={contactEditorOpen} initialValue={contact} externalErrors={contactErrors}
+      <ContactEditor open={contactEditorOpen}
+        label={editorTarget === 'finderContact' ? 'Kontakt'
+          : editorTarget === 'deliveredBy' ? 'Überbringer' : 'Kontaktperson'}
+        initialValue={editorTarget === 'finderContact' ? finderContact
+          : editorTarget === 'deliveredBy' ? deliveredBy : contact}
+        externalErrors={contactErrors}
         onCancel={closeContactEditor} onSave={persistContact} />
 
       {clinicalError && <>
@@ -698,12 +749,32 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       <label>Fundort *
         <input required autoComplete="off" value={fields.findLocation} onChange={set('findLocation')} />
         {fieldError('findLocation')}</label>
-      <label>Kontakt (soweit bekannt)
-        <input autoComplete="off" value={fields.finderContact} onChange={set('finderContact')} />
-        {fieldError('finderContact')}</label>
-      <label>Überbringer (falls abweichend)
-        <input autoComplete="off" value={fields.deliveredBy} onChange={set('deliveredBy')} />
-        {fieldError('deliveredBy')}</label>
+      <section className="cases-contact-summary" aria-label="Kontakt (soweit bekannt)">
+        <div><strong>Kontakt (soweit bekannt)</strong>
+          {finderContact ? <ContactDetails contact={finderContact} />
+            : <p>Keine Kontaktangaben angegeben.</p>}
+          {fieldError('finderContact')}{personFieldErrors('finderContactDetails.')}</div>
+        <div className="cases-contact-actions">
+          <button type="button" className="ghost"
+            onClick={event => openContactEditor(event, 'finderContact')}>
+            {finderContact ? 'Bearbeiten' : 'Kontakt hinzufügen'}</button>
+          {finderContact && <button type="button" className="ghost"
+            onClick={() => { setFinderContact(null); clearPersonErrors('finderContact'); }}>Entfernen</button>}
+        </div>
+      </section>
+      <section className="cases-contact-summary" aria-label="Überbringer (falls abweichend)">
+        <div><strong>Überbringer (falls abweichend)</strong>
+          {deliveredBy ? <ContactDetails contact={deliveredBy} />
+            : <p>Kein Überbringer angegeben.</p>}
+          {fieldError('deliveredBy')}{personFieldErrors('deliveredByDetails.')}</div>
+        <div className="cases-contact-actions">
+          <button type="button" className="ghost"
+            onClick={event => openContactEditor(event, 'deliveredBy')}>
+            {deliveredBy ? 'Bearbeiten' : 'Überbringer hinzufügen'}</button>
+          {deliveredBy && <button type="button" className="ghost"
+            onClick={() => { setDeliveredBy(null); clearPersonErrors('deliveredBy'); }}>Entfernen</button>}
+        </div>
+      </section>
       </fieldset>
       <fieldset className="intake-group"><legend>Angaben zum Igel</legend>
       <label>Aufnahmegrund
@@ -742,11 +813,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       </fieldset>
       <section className="cases-contact-summary wide" aria-label="Kontaktperson">
         <div><strong>{contact ? 'Kontaktperson vorgemerkt' : 'Keine Kontaktperson angegeben'}</strong>
-          {contact && <ContactDetails contact={contact} />}</div>
+          {contact && <ContactDetails contact={contact} />}{personFieldErrors('contact.')}</div>
         <div className="cases-contact-actions">
           <button ref={contactTriggerRef} type="button" className="ghost" onClick={openContactEditor}>
             {contact ? 'Bearbeiten' : 'Kontaktperson hinzufügen'}</button>
-          {contact && <button type="button" className="ghost" onClick={() => setContact(null)}>Entfernen</button>}
+          {contact && <button type="button" className="ghost" onClick={() => { setContact(null); clearPersonErrors('contactPerson'); }}>Entfernen</button>}
         </div>
       </section>
       {generalError && <p className="error wide" role="alert">{generalError}</p>}
@@ -754,7 +825,12 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         {submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'}</button>
       <button type="button" className="ghost" disabled={submitting} onClick={() => { resetForm(); onBack(); }}>Abbrechen</button></div>
     </form>
-    <ContactEditor open={contactEditorOpen} initialValue={contact} externalErrors={contactErrors}
+    <ContactEditor open={contactEditorOpen}
+        label={editorTarget === 'finderContact' ? 'Kontakt'
+          : editorTarget === 'deliveredBy' ? 'Überbringer' : 'Kontaktperson'}
+        initialValue={editorTarget === 'finderContact' ? finderContact
+          : editorTarget === 'deliveredBy' ? deliveredBy : contact}
+        externalErrors={contactErrors}
         onCancel={closeContactEditor} onSave={persistContact} />
   </section>;
 }

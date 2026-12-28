@@ -31,6 +31,7 @@ $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, statio
 $db->exec("CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, find_location TEXT, finder_contact TEXT, delivered_by TEXT)");
 $db->exec("CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER,
   action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)");
+$db->exec("CREATE TABLE case_person_details (tenant_id INTEGER, case_id INTEGER, person_role TEXT, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT, relationship TEXT, note TEXT)");
 
 // Demo e.V. (1) mit Demo-Station (10), fremder Verein (2) mit Station (20).
 $db->exec("INSERT INTO tenants VALUES (1,'Demo e.V.'),(2,'Demo Fremd e.V.')");
@@ -49,6 +50,12 @@ $db->exec("INSERT INTO cases VALUES
   (5,2,20,'2026-01-15 12:00:00','2026-FREMD-1','Fremder Fall',600,NULL,NULL,'aktiv',NULL,NULL),
   (6,1,10,'2026-01-20 12:00:00','2026-DEMO-4','Demo',400,NULL,NULL,'abgeschlossen','tierarzt','2026-01-21 10:00:00')");
 $db->exec("INSERT INTO case_finder_details VALUES (1,2,'Demo Finder','Demo-Ort','demo@example.invalid','Demo Ueberbringer')");
+$db->exec("INSERT INTO case_finder_details VALUES (1,3,'Demo Finder B','Demo-Ort',NULL,NULL)");
+$db->exec("INSERT INTO case_person_details VALUES
+  (1,3,'finder_contact','Demo Kontakt',NULL,'12345','Demo-Stadt',NULL,NULL,'kontakt@example.invalid',NULL,NULL),
+  (1,3,'delivered_by','Demo Ueberbringer B',NULL,NULL,NULL,'01234 567890',NULL,NULL,NULL,NULL),
+  (1,2,'finder_contact','Demo Kontakt Legacy',NULL,NULL,NULL,NULL,NULL,'legacy-struktur@example.invalid',NULL,NULL),
+  (1,2,'delivered_by','Demo Ueberbringer Struktur',NULL,NULL,NULL,'09876 543210',NULL,NULL,NULL,NULL)");
 
 $leitung = hogcare_export_actor($db, 1, 1);
 
@@ -73,6 +80,7 @@ assertTrue(str_contains($jan['csv'], '"01.01.2026 00:00"'), 'deutsches datum');
 assertTrue(str_contains($jan['csv'], '"Auswilderung"'), 'abschlussart deutsch');
 assertTrue(str_contains($jan['csv'], '"Übergabe an Tierarzt"'), 'tierarzt zentrale beschriftung');
 assertTrue(!str_contains($jan['csv'], 'Demo Finder'), 'standard ohne finder-pii');
+assertTrue(!str_contains($jan['csv'], 'Demo Kontakt'), 'standard ohne strukturierte personen-pii');
 
 // Ungültiger Zeitraum / fremde Station.
 expectExportStatus(fn() => hogcare_export_cases_csv($db, $leitung, ['from' => '2026-02-30']), 422, 'ungueltiges datum');
@@ -90,6 +98,18 @@ expectExportStatus(fn() => hogcare_export_actor($db, 3, 1), 403, 'personal ohne 
 $withFinder = hogcare_export_cases_csv($db, $leitung, ['from' => '2026-01-01', 'to' => '2026-01-31', 'includeFinder' => true]);
 assertTrue(str_contains($withFinder['csv'], '"Finder";"Fundort";"Kontakt";"Überbringer"'), 'finder-kopfzeile');
 assertTrue(str_contains($withFinder['csv'], 'Demo Finder'), 'finder enthalten');
+assertTrue(str_contains($withFinder['csv'], 'Demo Kontakt, 12345 Demo-Stadt, kontakt@example.invalid'),
+  'strukturierter kontakt als zusammenfassung im finder-export (#159)');
+assertTrue(str_contains($withFinder['csv'], 'Demo Ueberbringer B, 01234 567890'),
+  'strukturierter ueberbringer im finder-export');
+// Legacy + strukturiert gleichzeitig (Bestandsdaten): beide Werte,
+// nichts still verworfen.
+assertTrue(str_contains($withFinder['csv'],
+  'demo@example.invalid | Demo Kontakt Legacy, legacy-struktur@example.invalid'),
+  'legacy und strukturierter kontakt beide im finder-export');
+assertTrue(str_contains($withFinder['csv'],
+  'Demo Ueberbringer | Demo Ueberbringer Struktur, 09876 543210'),
+  'legacy und strukturierter ueberbringer beide im finder-export');
 $audit = $db->query("SELECT action, entity_type, entity_id, metadata FROM audit_events ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 assertTrue(count($audit) === 3, 'drei audit-eintraege');
 assertTrue($audit[2]['action'] === 'export.cases_csv' && $audit[2]['entity_type'] === 'tenant', 'audit aktion');
