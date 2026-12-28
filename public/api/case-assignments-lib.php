@@ -1596,11 +1596,16 @@ function hogcare_case_mark_release(
             );
         }
         if (($case['release_requested_at'] ?? null) === null) {
+            // release_requested_at ist DATETIME = Europe/Berlin-Wandzeit
+            // wie closed_at/intake_at; CURRENT_TIMESTAMP waere in der
+            // UTC-MySQL-Session UTC-Text und um 1-2h verschoben.
+            $releaseRequestedAt = (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
+                ->format('Y-m-d H:i:s');
             $db->prepare(
-                'UPDATE cases SET release_requested_at = CURRENT_TIMESTAMP,
+                'UPDATE cases SET release_requested_at = ?,
                         release_requested_by_membership_id = ?
                  WHERE tenant_id = ? AND id = ?'
-            )->execute([$actorMembershipId, $tenantId, $caseId]);
+            )->execute([$releaseRequestedAt, $actorMembershipId, $tenantId, $caseId]);
             hogcare_case_assignment_audit(
                 $db, $tenantId, $actorUserId, 'case.release_requested', $caseId,
                 ['membership_id' => $actorMembershipId]

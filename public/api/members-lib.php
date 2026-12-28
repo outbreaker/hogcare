@@ -28,8 +28,11 @@ function hogcare_members_actor(PDO $db, int $userId, int $tenantId, bool $lock =
     return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id, 'roles' => $roles];
 }
 
-function hogcare_members_list(PDO $db, array $actor): array {
+function hogcare_members_list(PDO $db, array $actor, ?DateTimeImmutable $nowBerlin = null): array {
     $tenantId = $actor['tenantId'];
+    // shift_date/starts_at sind Berliner Wandzeit; CURRENT_DATE/TIME
+    // waeren in der UTC-MySQL-Session um Mitternacht der falsche Tag.
+    $nowBerlin = ($nowBerlin ?? hogcare_berlin_now())->setTimezone(new DateTimeZone('Europe/Berlin'));
     $stmt = $db->prepare('SELECT m.id, m.user_id, m.is_active, m.offboarded_at, m.offboard_label, u.display_name, u.email,
         u.is_active AS user_active, u.memberships_disabled
         FROM tenant_memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? ORDER BY m.id');
@@ -44,8 +47,8 @@ function hogcare_members_list(PDO $db, array $actor): array {
     $shifts = $db->prepare('SELECT p.id, s.id AS slot_id, s.shift_date, s.label FROM shift_participations p
         JOIN shift_slots s ON s.id = p.slot_id AND s.tenant_id = p.tenant_id
         WHERE p.tenant_id = ? AND p.membership_id = ? AND p.ended_at IS NULL
-          AND s.is_active = 1 AND (s.shift_date > CURRENT_DATE
-              OR (s.shift_date = CURRENT_DATE AND s.starts_at > CURRENT_TIME))
+          AND s.is_active = 1 AND (s.shift_date > ?
+              OR (s.shift_date = ? AND s.starts_at > ?))
         ORDER BY s.shift_date, s.id');
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $id = (int)$row['id'];
@@ -57,7 +60,7 @@ function hogcare_members_list(PDO $db, array $actor): array {
         $memberCases = array_map(static fn(array $v): array => [
             'id' => (int)$v['id'], 'caseNumber' => (string)$v['case_number'],
         ], $cases->fetchAll(PDO::FETCH_ASSOC));
-        $shifts->execute([$tenantId, $id]);
+        $shifts->execute([$tenantId, $id, $nowBerlin->format('Y-m-d'), $nowBerlin->format('Y-m-d'), $nowBerlin->format('H:i:s')]);
         $memberShifts = array_map(static fn(array $v): array => [
             'id' => (int)$v['id'], 'slotId' => (int)$v['slot_id'], 'date' => (string)$v['shift_date'], 'label' => (string)$v['label'],
         ], $shifts->fetchAll(PDO::FETCH_ASSOC));
@@ -125,26 +128,28 @@ function hogcare_members_transition(PDO $db, int $actorUserId, int $tenantId, in
         if ($action === 'reactivate' && (int)$user['is_active'] !== 1 && (int)$user['memberships_disabled'] !== 1) {
             throw new HogcareMembersException('Das Benutzerkonto ist deaktiviert.', 409);
         }
+        // DATETIME-Felder sind Berliner Wandzeit, nicht UTC-Sessionzeit.
+        $berlinWallTime = hogcare_berlin_wall_time();
         if ($action === 'reactivate') {
             // Inactive memberships may have received new links; none may
             // become effective merely because the membership is restored.
             $db->prepare('UPDATE invitations SET revoked_at = CURRENT_TIMESTAMP WHERE tenant_id = ?
                 AND LOWER(TRIM(email)) = ? AND accepted_at IS NULL AND revoked_at IS NULL')
                 ->execute([$tenantId, hogcare_normalize_email((string)$user['email'])]);
-            $db->prepare('UPDATE tenant_memberships SET is_active = 1, reactivated_at = CURRENT_TIMESTAMP, reactivated_by_user_id = ? WHERE id = ? AND tenant_id = ?')
-                ->execute([$actorUserId, $membershipId, $tenantId]);
+            $db->prepare('UPDATE tenant_memberships SET is_active = 1, reactivated_at = ?, reactivated_by_user_id = ? WHERE id = ? AND tenant_id = ?')
+                ->execute([$berlinWallTime, $actorUserId, $membershipId, $tenantId]);
             if ((int)$user['memberships_disabled'] === 1) {
                 $db->prepare('UPDATE users SET is_active = 1, memberships_disabled = 0 WHERE id = ?')->execute([(int)$target['user_id']]);
             }
         } else {
             if ($active) {
-                $db->prepare('UPDATE tenant_memberships SET is_active = 0, deactivated_at = CURRENT_TIMESTAMP, deactivated_by_user_id = ? WHERE id = ? AND tenant_id = ?')
-                    ->execute([$actorUserId, $membershipId, $tenantId]);
+                $db->prepare('UPDATE tenant_memberships SET is_active = 0, deactivated_at = ?, deactivated_by_user_id = ? WHERE id = ? AND tenant_id = ?')
+                    ->execute([$berlinWallTime, $actorUserId, $membershipId, $tenantId]);
             }
             if ($action === 'offboard') {
-                $db->prepare('UPDATE tenant_memberships SET offboarded_at = CURRENT_TIMESTAMP, offboarded_by_user_id = ?,
-                    pseudonymized_at = CURRENT_TIMESTAMP, pseudonymized_by_user_id = ?, offboard_label = ?, role_key = ? WHERE id = ? AND tenant_id = ?')
-                    ->execute([$actorUserId, $actorUserId, 'Ehemaliges Mitglied #' . $membershipId, 'member', $membershipId, $tenantId]);
+                $db->prepare('UPDATE tenant_memberships SET offboarded_at = ?, offboarded_by_user_id = ?,
+                    pseudonymized_at = ?, pseudonymized_by_user_id = ?, offboard_label = ?, role_key = ? WHERE id = ? AND tenant_id = ?')
+                    ->execute([$berlinWallTime, $actorUserId, $berlinWallTime, $actorUserId, 'Ehemaliges Mitglied #' . $membershipId, 'member', $membershipId, $tenantId]);
                 $db->prepare('DELETE FROM membership_roles WHERE membership_id = ?')->execute([$membershipId]);
                 hogcare_audit_log($db, $tenantId, $actorUserId, 'member.pseudonymized', 'membership', $membershipId);
             }

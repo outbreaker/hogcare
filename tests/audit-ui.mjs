@@ -55,8 +55,12 @@ try {
   ]);
   assert.deepEqual(auditMetadataEntries(null), []);
 
-  // Zeit/Akteur ohne Umrechnung bzw. ohne Klarname ohne Mitgliedschaft.
+  // Zeit/Akteur: naive Wandzeit exakt, Instant in Berlin.
   assert.equal(auditTimeLabel('2026-12-27 10:18:05'), '27.12.2026, 10:18 Uhr');
+  // Regression: Audit createdAt ist TIMESTAMP/UTC mit Z, Anzeige Berlin.
+  assert.equal(auditTimeLabel('2026-12-27T10:18:05Z'), '27.12.2026, 11:18 Uhr'); // UTC->Berlin
+  assert.equal(auditTimeLabel('2026-12-27T10:18:05+05:00'), '27.12.2026, 06:18 Uhr');
+  assert.equal(auditTimeLabel('2026-02-31T10:18:05Z'), '2026-02-31T10:18:05Z');
   assert.equal(auditActorLabel({ actorName: 'Demo Leitung', actorUserId: 3 }), 'Demo Leitung');
   assert.equal(auditActorLabel({ actorName: null, actorUserId: 3 }), 'Nutzer-ID 3');
   assert.equal(auditActorLabel({ actorName: null, actorUserId: null }), 'System');

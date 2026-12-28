@@ -1,5 +1,9 @@
 <?php
 declare(strict_types=1);
+// App-Zeitzone ist Europe/Berlin: DATETIME/DATE/TIME sind Berliner
+// Wandzeit, TIMESTAMP ist per UTC-Session unten ein UTC-Instant.
+// Beides unabhaengig von PHP-/DB-Server-Defaults des Hostings.
+date_default_timezone_set('Europe/Berlin');
 // Gemeinsamer Einstieg für API-Endpunkte. Konfiguration per Umgebung oder
 // hogcare-config.php im App-Verzeichnis; eine Datei im Parent bleibt kompatibel.
 (function (): void {
@@ -30,7 +34,7 @@ function hogcare_json(array $data, int $status = 200): void {
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
-    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    echo json_encode(hogcare_mark_utc_instants($data), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 }
 function hogcare_respond(array $data, int $status = 200): never {
     hogcare_json($data, $status);
@@ -70,10 +74,67 @@ function hogcare_db(): PDO {
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]
         );
+        hogcare_mysql_utc_session($connection);
         return $connection;
     } catch (PDOException) {
         hogcare_respond(['error' => 'Datenbank ist gerade nicht erreichbar.'], 500);
     }
+}
+/**
+ * MySQL-Session immer UTC (+00:00 braucht keine TZ-Tabellen; benannte
+ * Zone Europe/Berlin scheitert ohne sie, DB unerreichbar). TIMESTAMP
+ * ist naive UTC, DATETIME bleibt Berliner Wandzeit. hogcare_json
+ * markiert Instant-Felder mit Z, UI rechnet nach Berlin um.
+ */
+function hogcare_mysql_utc_session(PDO $connection): void {
+    $connection->exec("SET time_zone = '+00:00'");
+}
+/**
+ * Aktueller Zeitpunkt in Europe/Berlin. Wegen der UTC-MySQL-Session
+ * duerfen Wandzeit-Spalten (DATETIME/DATE/TIME) nie CURRENT_TIMESTAMP/
+ * CURRENT_DATE/CURRENT_TIME nutzen; sie bekommen explizite Berlin-Werte.
+ * TIMESTAMP-Spalten bleiben dagegen UTC und duerfen CURRENT_TIMESTAMP
+ * weiter verwenden.
+ */
+function hogcare_berlin_now(?int $epoch = null): DateTimeImmutable {
+    $berlin = new DateTimeZone('Europe/Berlin');
+    if ($epoch === null) { return new DateTimeImmutable('now', $berlin); }
+    return (new DateTimeImmutable('@' . $epoch))->setTimezone($berlin);
+}
+function hogcare_berlin_wall_time(?int $epoch = null): string {
+    return hogcare_berlin_now($epoch)->format('Y-m-d H:i:s');
+}
+function hogcare_mark_utc_instants(mixed $value, ?string $key = null): mixed {
+    static $instantKeys = ['createdAt','updatedAt','assignedAt','recordedAt','expiresAt','revokedAt','acceptedAt','decidedAt','endedAt','lastLoginAt','lastSeenAt','created_at','updated_at','assigned_at','recorded_at','expires_at','revoked_at','accepted_at','decided_at','ended_at'];
+    if (is_array($value)) { $out=[]; foreach($value as $k=>$v){$out[$k]=hogcare_mark_utc_instants($v,is_string($k)?$k:null);} return $out; }
+    if ($key!==null && in_array($key,$instantKeys,true) && is_string($value)
+        && preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?$/',$value)) {
+        return str_replace(' ','T',$value).'Z';
+    }
+    return $value;
+}
+/**
+ * Naive DB-Zeit als Epoch lesen: MySQL-Session ist UTC (oben),
+ * SQLite CURRENT_TIMESTAMP ebenfalls UTC.
+ */
+function hogcare_utc_timestamp_epoch(string $value): ?int {
+    // Naive DB-TIMESTAMP-Werte sind UTC (MySQL-Session +00:00, SQLite
+    // CURRENT_TIMESTAMP); explizite Offsets/Z bleiben massgeblich.
+    // Nicht strtotime(): PHP-Default ist Europe/Berlin und wuerde
+    // naive UTC-Werte um 1-2 Stunden verschieben.
+    try {
+        $parsed = new DateTimeImmutable($value, new DateTimeZone('UTC'));
+    } catch (Throwable) {
+        return null;
+    }
+    $errors = DateTimeImmutable::getLastErrors();
+    if ($errors !== false && ($errors['warning_count'] || $errors['error_count'])) {
+        return null;
+    }
+    return $parsed->getTimestamp();
+}
+function hogcare_db_timestamp_epoch(PDO $db, string $value): ?int {
+    return hogcare_utc_timestamp_epoch($value);
 }
 function hogcare_request_data(): array {
     $body = file_get_contents('php://input');

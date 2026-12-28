@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './admin.css';
+import { formatGermanDateTime } from '../../date-time';
 
 // Audit-Lese-UI (Issue #20) auf der bestehenden API aus PR #137:
 // GET api/audit.php?tenantId=&from=&to=&action=&entityType=&entityId=
@@ -109,12 +110,8 @@ export function auditMetadataEntries(
 }
 
 export function auditTimeLabel(createdAt: string): string {
-  // Gespeicherte Zeit unverändert anzeigen (keine Zeitzonen-Zusage der API),
-  // nur deutsches Format ohne Umrechnung.
-  const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(createdAt);
-  return match
-    ? `${match[3]}.${match[2]}.${match[1]}, ${match[4]}:${match[5]} Uhr`
-    : createdAt;
+  // API liefert UTC-Instant mit Z; in Europe/Berlin anzeigen.
+  return formatGermanDateTime(createdAt, { fallback: createdAt, withUhr: true });
 }
 
 export function auditActorLabel(event: AuditEvent): string {
@@ -229,10 +226,10 @@ export default function AuditView({ tenantId }: { tenantId: number }) {
       gespeicherte Zeit des Ereignisses.</p>
     <form className="admin-audit-filters" onSubmit={applyFilters}>
       <label>Von
-        <input type="date" value={filters.from} onChange={set('from')} />
+        <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={filters.from} onChange={set('from')} />
       </label>
       <label>Bis
-        <input type="date" value={filters.to} onChange={set('to')} />
+        <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={filters.to} onChange={set('to')} />
       </label>
       <label>Aktion (Code)
         <input type="text" value={filters.action} onChange={set('action')}

@@ -56,6 +56,9 @@ hogcare_members_transition($db, 1, 1, 2, 'offboard');
 $after = $db->query('SELECT * FROM tenant_memberships WHERE id=2')->fetch();
 check($after['deactivated_at'] === $before['deactivated_at'] && $after['deactivated_by_user_id'] === $before['deactivated_by_user_id'], 'original deactivation metadata retained');
 check($after['offboard_label'] === 'Ehemaliges Mitglied #2', 'tenant label');
+check($after['offboarded_at'] === $after['pseudonymized_at']
+    && abs((new DateTimeImmutable($after['offboarded_at'], new DateTimeZone('Europe/Berlin')))->getTimestamp() - time()) < 120,
+    'offboarded/pseudonymized Berlin-Wandzeit, nicht UTC-Sessionzeit');
 check((int)$db->query('SELECT COUNT(*) FROM membership_roles WHERE membership_id=2')->fetchColumn() === 0, 'roles ended');
 $members = hogcare_members_list($db, hogcare_members_actor($db, 1, 1))['members'];
 $target = array_values(array_filter($members, fn(array $m): bool => $m['id'] === 2))[0];
@@ -92,4 +95,23 @@ check(!hogcare_can($db, 2, 1, 'members.manage'), 'offboarded admin has no permis
 $db->beginTransaction();
 check(hogcare_write_actor($db, 1, 2, 2) === null, 'offboarded writer rejected despite legacy reactivation');
 $db->rollBack();
+// Schichtfilter um Berliner Mitternacht: 2026-07-02 00:30 Berlin ist
+// 2026-07-01 22:30 UTC. Vergangene Berlin-Schichten duerfen nicht als
+// zukuenftig erscheinen, zukuenftige Berlin-Schichten nicht fehlen.
+$db->exec("INSERT INTO shift_slots VALUES
+ (2,1,'2026-07-01','Berlin gestern spaet',1,'23:59:00'),
+ (3,1,'2026-07-02','Berlin heute vergangen',1,'00:15:00'),
+ (4,1,'2026-07-02','Berlin heute zukuenftig',1,'00:45:00'),
+ (5,1,'2026-07-03','Berlin morgen',1,'00:15:00');
+ INSERT INTO shift_participations VALUES
+ (2,1,2,2,NULL),(3,1,3,2,NULL),(4,1,4,2,NULL),(5,1,5,2,NULL)");
+$midnightMembers = hogcare_members_list($db, hogcare_members_actor($db, 1, 1),
+    new DateTimeImmutable('2026-07-02 00:30:00', new DateTimeZone('Europe/Berlin')))['members'];
+$midnightTarget = array_values(array_filter($midnightMembers, fn(array $m): bool => $m['id'] === 2))[0];
+$midnightLabels = array_column($midnightTarget['shifts'], 'label');
+check(in_array('Berlin heute zukuenftig', $midnightLabels, true)
+    && in_array('Berlin morgen', $midnightLabels, true)
+    && !in_array('Berlin gestern spaet', $midnightLabels, true)
+    && !in_array('Berlin heute vergangen', $midnightLabels, true),
+    'Schichtfilter Berliner Mitternacht statt UTC-Datum');
 echo "members tests ok\n";

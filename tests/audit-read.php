@@ -27,17 +27,21 @@ $db->exec("INSERT INTO membership_roles VALUES
   (5,'innenpaeppler'),(6,'tierarzt'),(7,'stationsleitung')");
 
 $insert = $db->prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?,?)');
+// created_at ist TIMESTAMP = naive UTC (MySQL-Session +00:00, SQLite
+// CURRENT_TIMESTAMP UTC). Fixture-Werte sind UTC; Berliner Tage werden
+// in hogcare_audit_list nach UTC umgerechnet (Januar: [2025-12-31
+// 23:00, 2026-01-31 23:00) UTC).
 // Alt-Metadaten mit PII/Secret muessen beim Lesen herausfallen.
 $dirty = json_encode(['status' => 'offen', 'case_id' => 10,
     'finder_name' => 'Geheimer Finder', 'token' => 'geheim-token',
     'note' => 'Freitext mit Personendaten', 'email' => 'finder@example.invalid']);
-$insert->execute([1, 1, 2, 'case.created', 'case.created', 'case', '10', $dirty, '2026-01-01 00:00:00']);
+$insert->execute([1, 1, 2, 'case.created', 'case.created', 'case', '10', $dirty, '2025-12-31 23:00:00']);
 $insert->execute([2, 1, 4, 'case.assigned', 'case.assigned', 'case', '10',
-    json_encode(['status' => 'aktiv', 'membership_id' => 5]), '2026-01-15 12:00:00']);
-$insert->execute([3, 1, 2, 'team.updated', 'team.updated', 'team', '3', null, '2026-01-31 23:59:59']);
-$insert->execute([4, 1, 2, 'case.closed', 'case.closed', 'case', '10', null, '2026-02-01 00:00:00']);
-$insert->execute([5, 2, 7, 'case.created', 'case.created', 'case', '99', null, '2026-01-10 10:00:00']);
-$insert->execute([6, 1, null, 'auth.login', 'auth.login', 'user', '2', null, '2026-01-20 08:00:00']);
+    json_encode(['status' => 'aktiv', 'membership_id' => 5]), '2026-01-15 11:00:00']);
+$insert->execute([3, 1, 2, 'team.updated', 'team.updated', 'team', '3', null, '2026-01-31 22:59:59']);
+$insert->execute([4, 1, 2, 'case.closed', 'case.closed', 'case', '10', null, '2026-01-31 23:00:00']);
+$insert->execute([5, 2, 7, 'case.created', 'case.created', 'case', '99', null, '2026-01-10 09:00:00']);
+$insert->execute([6, 1, null, 'auth.login', 'auth.login', 'user', '2', null, '2026-01-20 07:00:00']);
 
 // Rechte-Matrix.
 $admin = hogcare_audit_actor($db, 1, 1);
@@ -99,8 +103,8 @@ foreach ([
 // actorName nur mit Mitgliedschaft im Verein; Offboard-Label bleibt.
 $db->exec("INSERT INTO users VALUES (8,'Demo Ehemalig','ehemalig@example.invalid',1)");
 $db->exec("INSERT INTO tenant_memberships VALUES (8,1,8,0,'2026-01-05 10:00:00','Ehemaliges Mitglied')");
-$insert->execute([7, 1, 7, 'case.created', 'case.created', 'case', '77', null, '2026-03-01 10:00:00']);
-$insert->execute([8, 1, 8, 'case.updated', 'case.updated', 'case', '10', null, '2026-03-01 11:00:00']);
+$insert->execute([7, 1, 7, 'case.created', 'case.created', 'case', '77', null, '2026-03-01 09:00:00']);
+$insert->execute([8, 1, 8, 'case.updated', 'case.updated', 'case', '10', null, '2026-03-01 10:00:00']);
 $foreignActor = hogcare_audit_list($db, $leitung, hogcare_audit_filters(['actorUserId' => '7']));
 assertTrue($foreignActor['events'][0]['actorUserId'] === 7
     && $foreignActor['events'][0]['actorName'] === null, 'ohne mitgliedschaft kein klarname');
@@ -110,7 +114,7 @@ assertTrue(!str_contains(json_encode($offboarded), 'Demo Ehemalig'), 'kein klarn
 
 // DTO-Haertung: Code-Felder mit Freitext/PII werden leer/null.
 $insert->execute([9, 1, 2, 'Freitext mit Finder Name', 'x', 'Finder Name', 'a b c',
-    null, '2026-03-02 10:00:00']);
+    null, '2026-03-02 09:00:00']);
 $dirtyDto = hogcare_audit_list($db, $leitung,
     hogcare_audit_filters(['from' => '2026-03-02', 'to' => '2026-03-02']));
 assertTrue($dirtyDto['events'][0]['action'] === ''

@@ -207,8 +207,8 @@ function hogcare_statistics(PDO $db, array $actor, array $period, ?int $stationI
         if ($row['action'] === 'order' || $row['action'] === 'revise') {
             $versionNames[$id] = isset($data['name']) && is_string($data['name']) ? trim($data['name']) : '';
             if ($row['action'] === 'order') {
-                $recorded = strtotime((string)$row['recorded_at']);
-                if ($recorded !== false) {
+                $recorded = hogcare_utc_timestamp_epoch((string)$row['recorded_at']);
+                if ($recorded !== null) {
                     $day = (new DateTimeImmutable('@' . $recorded))->setTimezone($berlin)->format('Y-m-d');
                     if ($day >= $period['from'] && $day <= $period['to']) { $ordersInPeriod++; }
                 }

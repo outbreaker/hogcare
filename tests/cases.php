@@ -206,7 +206,7 @@ assertTrue(str_contains($endpoint, "'idempotency_conflict'")
     && !str_contains($endpoint, 'legen Sie den Fall bei Bedarf neu an'),
     'idempotency conflict prevents accidental duplicate case creation');
 $app = (string)file_get_contents(__DIR__ . '/../src/App.tsx');
-assertTrue(str_contains($app, "timeZone: 'Europe/Berlin'"), 'intake default in Europe/Berlin');
+assertTrue(str_contains($app, "berlinDateTimeInput") && str_contains($app, "from './date-time'"), 'intake default in Europe/Berlin');
 assertTrue(str_contains($app, 'tenant.stations.filter(s => s.isActive !== false)') && str_contains($app, '{activeStations.map'), 'intake selector only active stations');
 $lib = (string)file_get_contents(__DIR__ . '/../public/api/cases-lib.php');
 // Copilot-Regression: kein Legacy-role_key als 3. Argument (nach #84 ist der

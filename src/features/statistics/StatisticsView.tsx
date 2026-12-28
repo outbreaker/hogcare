@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import './statistics.css';
+import {
+  berlinTodayInput, formatGermanDate, formatGermanMonth, formatGermanNumber,
+  formatGermanPercent,
+} from '../../date-time';
 
 /**
  * Statistik-UI (Issue #39) auf der bestehenden API aus PR #126
@@ -74,18 +78,16 @@ export function closureLabel(type: string): string {
   return CLOSURE_LABELS[type] ?? 'Unbekannt';
 }
 
-const numberFormat = new Intl.NumberFormat('de-DE');
-const decimalFormat = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
 
 /** Gezählte Werte inkl. echter 0; null bleibt „keine Daten“. */
 export function formatCount(value: number | null | undefined): string {
-  return value === null || value === undefined ? 'keine Daten' : numberFormat.format(value);
+  return value === null || value === undefined ? 'keine Daten' : formatGermanNumber(value);
 }
 
 export function formatDays(value: number | null | undefined): string {
   return value === null || value === undefined
     ? 'keine Daten'
-    : `${decimalFormat.format(value)} ${value === 1 ? 'Tag' : 'Tage'}`;
+    : `${formatGermanNumber(value, { maximumFractionDigits: 2 })} ${value === 1 ? 'Tag' : 'Tage'}`;
 }
 
 /** Deutscher Singular nur bei genau 1, sonst Plural (auch bei 0). */
@@ -97,32 +99,20 @@ export function pluralize(count: number, singular: string, plural: string): stri
 export function formatPercent(value: number | null | undefined): string {
   return value === null || value === undefined
     ? 'keine Daten'
-    : new Intl.NumberFormat('de-DE', {
-      style: 'percent', minimumFractionDigits: 0, maximumFractionDigits: 1,
-    }).format(value);
+    : formatGermanPercent(value);
 }
 
 export function monthLabel(month: string): string {
-  const match = /^(\d{4})-(\d{2})$/.exec(month);
-  if (!match) return month;
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
-  return new Intl.DateTimeFormat('de-DE', {
-    month: 'long', year: 'numeric', timeZone: 'UTC',
-  }).format(date);
+  return formatGermanMonth(month);
 }
 
 export function formatPeriodDate(value: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  return match ? `${match[3]}.${match[2]}.${match[1]}` : value;
+  return formatGermanDate(value, value);
 }
 
 /** Heutiges Datum als JJJJ-MM-TT in Europe/Berlin (API-Zeitzone). */
 export function berlinToday(now = new Date()): string {
-  const parts = new Intl.DateTimeFormat('de-DE', {
-    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(now);
-  const get = (type: string) => parts.find(part => part.type === type)?.value ?? '';
-  return `${get('year')}-${get('month')}-${get('day')}`;
+  return berlinTodayInput(now);
 }
 
 export function presetRange(preset: StatisticsPreset, today: string): { from: string; to: string } {
@@ -316,11 +306,11 @@ export function StatisticsView({ tenantId, stations }: {
       </div>
       <div className="statistics-filter-fields">
         <label>Von
-          <input type="date" value={from} max={to || undefined}
+          <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={from} max={to || undefined}
             onChange={event => setFrom(event.target.value)} required />
         </label>
         <label>Bis
-          <input type="date" value={to} min={from || undefined}
+          <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={to} min={from || undefined}
             onChange={event => setTo(event.target.value)} required />
         </label>
         <label>Station

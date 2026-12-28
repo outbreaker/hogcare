@@ -107,8 +107,8 @@ assert.match(clinicalCases,/generationRef = useRef\(0\)/);
 assert.match(clinicalCases,/generation !== generationRef\.current/);
 // Naive Berlin-Wandzeit nicht browser-lokal parsen (wie LabView),
 // Korrektur-Buttons nur mit serverseitigem canCorrect.
-assert.match(clinicalCases,/Date\.UTC\(/);
-assert.match(clinicalCases,/timeZone: naive \? 'UTC' : 'Europe\/Berlin'/);
+assert.match(clinicalCases,/import \{ berlinDateTimeInput, formatGermanDateTime \} from '..\/..\/date-time'/);
+assert.match(clinicalCases,/formatGermanDateTime\(value, \{ fallback: value \}\)/);
 assert.match(clinicalCases,/entry\.canCorrect/);
 const clinicalLib=readFileSync('public/api/case-clinical-lib.php','utf8');
 // Rechte/Replay erst unter Fallsperre (wie Verlauf/Labor), sonst
@@ -130,8 +130,10 @@ assert.match(labView,/function newIdempotencyKey\(\)/);
 assert.doesNotMatch(labView,/useRef\(crypto\.randomUUID\(\)\)/);
 // Naive API-Zeiten sind Europe/Berlin-Wandzeit und duerfen nicht als
 // Browser-lokale Zeit geparst werden (Copilot-Fund PR #96).
-assert.match(labView,/naive Europe\/Berlin-Wandzeiten/);
-assert.match(labView,/timeZone: naive \? 'UTC' : 'Europe\/Berlin'/);
+assert.match(labView,/formatGermanDateTimeMedium/);
+const dateTime=readFileSync('src/date-time.ts','utf8');
+assert.match(dateTime,/Naive Wandzeit exakt erhalten/);
+assert.match(dateTime,/timeZone: parsed\.naive \? 'UTC' : BERLIN_TIME_ZONE/);
 assert.match(labView,/generationRef = useRef\(0\)/);
 assert.match(labView,/if \(generation !== generationRef\.current\) return;/);
 assert.match(labView,/savingTokenRef\.current/);

@@ -202,7 +202,7 @@ function hogcare_retention_groups(array $cases, int $years, string $today): arra
 function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null): array {
     $tenantId = (int)$actor['tenantId'];
     $years = hogcare_retention_years($db, $tenantId);
-    $today ??= date('Y-m-d');
+    $today ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m-d');
     $cases = hogcare_retention_load_cases($db, $tenantId);
     $groups = hogcare_retention_groups($cases, $years, $today);
     $eligible = []; $blockedOpen = 0; $blockedFrist = 0; $ambiguousName = 0; $blockedAmbiguous = 0;
@@ -255,7 +255,7 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
  */
 function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today = null): array {
     $tenantId = (int)$actor['tenantId'];
-    $today ??= date('Y-m-d');
+    $today ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m-d');
     $db->beginTransaction();
     try {
         $fresh = hogcare_write_actor($db, $tenantId, (int)$actor['membershipId'], (int)$actor['userId']);
@@ -288,6 +288,9 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
         }
         $cases = hogcare_retention_load_cases($db, $tenantId);
         $groups = hogcare_retention_groups($cases, $years, $today);
+        // anonymized_at ist DATETIME = Berliner Wandzeit; CURRENT_TIMESTAMP
+        // waere in der UTC-MySQL-Session 1-2 Stunden zu frueh.
+        $anonymizedAt = hogcare_berlin_wall_time();
         $finderGroups = 0; $contactGroups = 0;
         $finderCases = []; $contactCases = [];
         foreach ($groups as $group) {
@@ -300,9 +303,9 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
                         "UPDATE case_finder_details
                          SET finder_name = 'Anonymisiert', find_location = 'Anonymisiert',
                              finder_contact = NULL, delivered_by = NULL,
-                             anonymized_at = CURRENT_TIMESTAMP
+                             anonymized_at = ?
                          WHERE tenant_id = ? AND case_id = ? AND anonymized_at IS NULL");
-                    $stmt->execute([$tenantId, $caseId]);
+                    $stmt->execute([$anonymizedAt, $tenantId, $caseId]);
                     if ($stmt->rowCount() !== 1) {
                         throw new HogcareRetentionException('Aufbewahrung konnte nicht verarbeitet werden.', 500);
                     }

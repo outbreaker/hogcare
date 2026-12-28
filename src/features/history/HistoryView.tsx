@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './history.css';
 import WeightChart, { type WeightPoint } from './WeightChart';
+import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 
 type EntryType = 'weight' | 'feeding' | 'observation' | 'urine' | 'feces';
 type Kind = 'normal' | 'correction' | 'void';
@@ -28,16 +29,9 @@ const statuses: Record<string, string> = { normal: 'Normal', auffaellig: 'Auffä
 const units: Record<string, string> = { g: 'g', ml: 'ml', stueck: 'Stück' };
 
 function berlinNow() {
-  const parts = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).format(new Date());
-  return parts.replace(' ', 'T');
+  return berlinDateTimeInput();
 }
-function formatTime(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(value);
-  return match ? `${match[3]}.${match[2]}.${match[1]}, ${match[4]}:${match[5]}` : value;
-}
+const formatTime = (value: string) => formatGermanDateTime(value, { fallback: value });
 function newKey() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   if (typeof crypto !== 'undefined' && 'getRandomValues' in crypto) {
@@ -272,7 +266,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       {form.target && <p>Eintrag #{form.target.id} · {labels[form.type]}. Das Original bleibt erhalten.</p>}
       <fieldset disabled={saving || uncertain} className="history-fields">
       {form.kind !== 'void' && <label>Datum und Uhrzeit (Berlin)
-        <input type="datetime-local" required value={draft.occurredAt} onChange={e => change('occurredAt', e.target.value)} />
+        <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={draft.occurredAt} onChange={e => change('occurredAt', e.target.value)} />
       </label>}
       {form.kind !== 'void' && form.type === 'weight' && <label>Gewicht in Gramm
         <input inputMode="numeric" required value={draft.weightGrams} onChange={e => change('weightGrams', e.target.value)} /></label>}

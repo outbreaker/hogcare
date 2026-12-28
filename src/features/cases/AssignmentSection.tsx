@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatGermanDateTimeMedium } from '../../date-time';
 
 export type Assignment = {
   id: number; membershipId: number; memberName: string | null;
@@ -48,11 +49,8 @@ export function eligiblePlaces(candidates: Candidates, stationId: number,
         && groups.includes(place.locationKind))));
 }
 
-function formatDateTime(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value
-    : date.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
-}
+const formatDateTime = (value: string | null) =>
+  formatGermanDateTimeMedium(value, value ?? '');
 
 export function AssignmentSection({ tenantId, caseId, stationId, status, assignment,
   history, candidates, canAssign, isAssignedToMe, csrfToken, onCsrfToken, onChanged }: {

@@ -127,7 +127,7 @@ function hogcare_medication_window(array $order, int $versionId): ?array {
         $start = strtotime($version['data']['startsAt']);
         $limit = strtotime($version['data']['endsAt']);
         foreach (array_slice($history, $i + 1) as $next) {
-            $boundary = $next['action'] === 'stop' ? strtotime($next['recordedAt']) : strtotime($next['data']['startsAt']);
+            $boundary = $next['action'] === 'stop' ? (hogcare_utc_timestamp_epoch((string)$next['recordedAt']) ?? $limit) : strtotime($next['data']['startsAt']);
             $limit = min($limit, $boundary);
         }
         return ['start'=>$start, 'limit'=>$limit, 'version'=>$version];

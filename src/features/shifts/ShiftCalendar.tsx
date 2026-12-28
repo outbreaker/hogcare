@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './shifts.css';
+import { berlinTodayInput, formatGermanTime, formatGermanWeekdayDate } from '../../date-time';
 
 type Station = { id: number; name: string };
 type Person = { membershipId: number; displayName: string };
@@ -23,23 +24,12 @@ const emptyForm = (): SlotForm => ({
   stationId: '', date: '', label: '', startsAt: '08:00', endsAt: '12:00', capacity: '1',
 });
 
-function formatDate(value: string) {
-  const [year, month, day] = value.split('-').map(Number);
-  return new Intl.DateTimeFormat('de-DE', {
-    weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
-  }).format(new Date(year, month - 1, day));
-}
+const formatDate = (value: string) => formatGermanWeekdayDate(value);
 
-function formatTime(value: string) {
-  return value.slice(0, 5);
-}
+const formatTime = (value: string) => formatGermanTime(value, { fallback: value });
 
 function localDateString() {
-  const parts = new Intl.DateTimeFormat('de-DE', {
-    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date());
-  const value = (type: string) => parts.find(part => part.type === type)?.value ?? '';
-  return `${value('year')}-${value('month')}-${value('day')}`;
+  return berlinTodayInput();
 }
 
 export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: number; csrfToken: string }) {
@@ -253,7 +243,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
             {/* min nur beim Anlegen: eine laufende Uebernacht-Schicht hat
                 ihr Startdatum gestern und muss editierbar bleiben; der
                 Server lehnt bereits beendete Zeiten ohnehin ab. */}
-            <input required type="date" min={editingId === null ? localDateString() : undefined} value={form.date}
+            <input required type="date" lang="de-DE" title="Format TT.MM.JJJJ" min={editingId === null ? localDateString() : undefined} value={form.date}
               onChange={e => setForm({ ...form, date: e.target.value })} />
           </label>
           <label className="shifts-wide" htmlFor="shift-slot-label">Bezeichnung
@@ -261,11 +251,11 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
               onChange={e => setForm({ ...form, label: e.target.value })} placeholder="z. B. Frühschicht" />
           </label>
           <label>Beginn
-            <input required type="time" value={form.startsAt}
+            <input required type="time" lang="de-DE" title="Format HH:MM" value={form.startsAt}
               onChange={e => setForm({ ...form, startsAt: e.target.value })} />
           </label>
           <label>Ende
-            <input required type="time" value={form.endsAt}
+            <input required type="time" lang="de-DE" title="Format HH:MM" value={form.endsAt}
               onChange={e => setForm({ ...form, endsAt: e.target.value })} />
           </label>
           <label>Plätze

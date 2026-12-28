@@ -376,24 +376,24 @@ foreach (['hogcare_shift_join', 'hogcare_shift_leave', 'hogcare_shift_assign',
 }
 $systemTimezone = date_default_timezone_get();
 date_default_timezone_set('UTC');
-$berlinPast = new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin'));
-$berlinPast = $berlinPast->modify('-5 minutes');
+// Feste Berliner Zeit kurz nach Mitternacht (UTC noch Vortag), damit
+// der Test nicht von der Ausfuehrungs-Uhrzeit abhaengt.
+$berlinNow = new DateTimeImmutable('2026-07-02 00:30:00', new DateTimeZone('Europe/Berlin'));
 assertTrue(hogcare_shift_is_past([
-    'shift_date' => $berlinPast->format('Y-m-d'),
-    'starts_at' => $berlinPast->modify('-1 hour')->format('H:i:s'),
-    'ends_at' => $berlinPast->format('H:i:s'),
-]), 'past check uses Berlin local time regardless of PHP default timezone');
-$berlinNow = new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin'));
-assertTrue(!hogcare_shift_is_past([
-    'shift_date' => $berlinNow->modify('-1 hour')->format('Y-m-d'),
-    'starts_at' => $berlinNow->modify('-1 hour')->format('H:i:s'),
-    'ends_at' => $berlinNow->modify('+1 hour')->format('H:i:s'),
-]), 'running shift is not past and stays open for substitution');
-assertTrue(!hogcare_shift_is_past([
-    'shift_date' => $berlinNow->format('Y-m-d'),
+    'shift_date' => '2026-07-01',
     'starts_at' => '23:00:00',
     'ends_at' => '23:59:00',
-]) || $berlinNow->format('H:i') >= '23:59', 'later shift today is not past');
+], $berlinNow), 'past check uses Berlin local time regardless of PHP default timezone');
+assertTrue(!hogcare_shift_is_past([
+    'shift_date' => '2026-07-01',
+    'starts_at' => '23:00:00',
+    'ends_at' => '01:00:00',
+], $berlinNow), 'running shift is not past and stays open for substitution');
+assertTrue(!hogcare_shift_is_past([
+    'shift_date' => '2026-07-02',
+    'starts_at' => '23:00:00',
+    'ends_at' => '23:59:00',
+], $berlinNow), 'later shift today is not past');
 date_default_timezone_set($systemTimezone);
 $shiftCalendar = (string)file_get_contents(__DIR__ . '/../src/features/shifts/ShiftCalendar.tsx');
 assertTrue(
