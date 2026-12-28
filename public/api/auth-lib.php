@@ -559,6 +559,30 @@ function hogcare_mail_from_header(?string $from, ?string $name): ?string {
     if ($chunk !== '') $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
     return implode(' ', $words) . ' <' . $from . '>';
 }
+/**
+ * Reset-Mail als fertige Nachricht (#122): Betreff RFC-2047-kodiert
+ * (rohes UTF-8 im Subject lehnen manche MTAs ab), Envelope-Sender
+ * gleich Absenderadresse, damit SPF/Hosting-Absenderpruefung nicht
+ * am PHP-Default-Sender scheitert. null bei ungueltiger Konfiguration.
+ */
+function hogcare_password_reset_mail_message(?string $from, ?string $name, ?string $publicUrl, string $token): ?array {
+    $url = hogcare_password_reset_mail_url($from, $publicUrl, $token);
+    $fromHeader = hogcare_mail_from_header($from, $name);
+    if ($url === null || $fromHeader === null || $from === null) return null;
+    return [
+        'subject' => '=?UTF-8?B?' . base64_encode('HogCare: Passwort zurücksetzen') . '?=',
+        'body' => "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.",
+        'headers' => 'From: ' . $fromHeader . "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8",
+        'envelope' => $from,
+    ];
+}
+function hogcare_send_password_reset_mail(string $email, array $message): bool {
+    $sent = @mail($email, $message['subject'], $message['body'], $message['headers'], '-f' . $message['envelope']);
+    // Nur Ergebnis loggen, nie Adresse/Token: sonst waere der
+    // Versand auf dem Hosting voellig unbeobachtbar (#122).
+    error_log('hogcare password reset mail ' . ($sent ? 'accepted by mail()' : 'REJECTED by mail()'));
+    return $sent;
+}
 function hogcare_password_reset_expiry(PDO $db): string {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
         ? "datetime('now', '+" . HOGCARE_PASSWORD_RESET_MINUTES . " minutes')"
