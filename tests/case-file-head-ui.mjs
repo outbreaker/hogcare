@@ -59,3 +59,5 @@ assert.doesNotMatch(css, /cases-(file|chips|phase)[^{]*\{[^}]*overflow-wrap:anyw
 assert.match(css, /overflow-wrap:normal/);
 assert.match(css, /\.cases-phase-bar\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
 console.log('case file head ui tests ok');
+
+// Preview-Neuanstoß nach Concurrency-Cancel.
