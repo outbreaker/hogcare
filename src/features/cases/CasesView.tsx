@@ -74,6 +74,109 @@ export function printWithMode(mode: 'cases-printing-file' | 'cases-printing-labe
   window.print();
 }
 
+
+// Kartenkopf (#162): deutsche Labels statt Roh-Codes, Phasenleiste
+// aus Zuweisung/Historie, Schnellaktionen nur auf bestehende
+// Abschnitte/Formulare (keine Fake-Funktionen, keine neue API).
+export const CASE_PHASE_STEPS = [
+  { key: 'aufnahme', label: 'Aufnahme' },
+  { key: 'station', label: 'Station' },
+  { key: 'innen', label: 'Innenpflege' },
+  { key: 'aussen', label: 'Außenpflege' },
+  { key: 'winterschlaf', label: 'Winterschlaf' },
+  { key: 'tierarzt', label: 'Tierarzt' },
+  { key: 'abschluss', label: 'Abschluss' },
+] as const;
+const PHASE_LABELS: Record<string, string> = {
+  station: 'Station', innen: 'Innenpflege', aussen: 'Außenpflege',
+  tierarzt: 'Tierarzt', innenpflege: 'Innenpflege',
+  aussenpflege: 'Außenpflege', winterschlaf: 'Winterschlaf',
+};
+export function germanPhaseLabel(phase: string | null | undefined,
+  fallback?: string | null): string | null {
+  if (phase && PHASE_LABELS[phase]) return PHASE_LABELS[phase];
+  // phaseLabel vom Server nur, wenn es kein bekannter Roh-Code ist.
+  if (fallback && !PHASE_LABELS[fallback] && fallback !== phase) return fallback;
+  return phase ? 'Phase unbekannt' : null;
+}
+const MASTER_VALUE_LABELS: Record<string, string> = {
+  adult: 'Ausgewachsen', juvenile: 'Jungtier', young: 'Jungtier',
+  baby: 'Baby', male: 'Männlich', female: 'Weiblich',
+  maennlich: 'Männlich', weiblich: 'Weiblich', unbekannt: 'Unbekannt',
+};
+export function germanMasterValue(value: string | null): string | null {
+  if (!value) return null;
+  return MASTER_VALUE_LABELS[value.trim().toLowerCase()] ?? value;
+}
+// Erreichte Phasen: Aufnahme immer, jede Phase aus Historie/aktueller
+// Zuweisung, Abschluss nur bei abgeschlossenem Fall. Reihenfolge
+// ist Anzeige, kein behaupteter linearer Verlauf.
+// Legacy-Codes (innenpflege/aussenpflege) und Winterschlaf auf die
+// Schritte der Phasenleiste abbilden; unbekannt bleibt null.
+export function normalizeCasePhase(phase: string | null | undefined): string | null {
+  if (!phase) return null;
+  if (phase === 'innenpflege') return 'innen';
+  if (phase === 'aussenpflege') return 'aussen';
+  return CASE_PHASE_STEPS.some(step => step.key === phase) ? phase : null;
+}
+export function reachedCasePhases(status: string,
+  assignment: Assignment | null, history: Assignment[]): Set<string> {
+  const reached = new Set<string>(['aufnahme']);
+  for (const entry of [...history, ...(assignment ? [assignment] : [])]) {
+    const phase = normalizeCasePhase(entry.phase);
+    if (phase) reached.add(phase);
+  }
+  if (status === 'abgeschlossen') reached.add('abschluss');
+  return reached;
+}
+// Genau ein aktueller Schritt (aria-current): Abschluss schlägt eine
+// noch gespeicherte Zuweisung, ohne Zuweisung ist es die Aufnahme.
+export function currentCasePhase(status: string,
+  assignment: Assignment | null): string | null {
+  if (status === 'abgeschlossen') return 'abschluss';
+  if (!assignment) return 'aufnahme';
+  return normalizeCasePhase(assignment.phase);
+}
+export function caseQuickActions(roles: string[], status: string,
+  isAssignedToMe: boolean): string[] {
+  const actions: string[] = [];
+  if (status === 'aktiv') {
+    const carer = roles.some(role => ['admin', 'stationsleitung',
+      'stationspersonal', 'innenpaeppler', 'aussenpaeppler'].includes(role));
+    if (carer) actions.push('gewicht', 'fuetterung');
+    const medication = roles.some(role => ['admin', 'stationsleitung',
+      'stationspersonal'].includes(role)) || isAssignedToMe;
+    if (medication) actions.push('medikation');
+  }
+  actions.push('etikett', 'druck');
+  return actions;
+}
+function scrollToCaseSection(id: string, buttonText?: string) {
+  const section = document.getElementById(id);
+  if (!section) return;
+  // Offener Verlauf-Entwurf bleibt erhalten: Schnellaktion öffnet das
+  // Formular nur, wenn keines offen ist, sonst nur scrollen/fokussieren
+  // (open() würde den Entwurf sonst verwerfen).
+  const openForm = buttonText ? section.querySelector('form.history-form') : null;
+  if (openForm) {
+    openForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    openForm.querySelector<HTMLElement>('input, textarea, select, button')
+      ?.focus({ preventScroll: true });
+    return;
+  }
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (buttonText) {
+    const button = [...section.querySelectorAll('button')]
+      .find(item => item.textContent?.trim() === buttonText);
+    button?.click();
+  }
+  const heading = section.querySelector<HTMLElement>('h3');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+}
+
 export function formatPrintDate(date = new Date()) {
   return formatGermanDate(date);
 }
@@ -368,6 +471,57 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           onClick={() => setDetailAttempt(attempt => attempt + 1)}>Fall erneut laden</button>
       </>
         : !detail ? <p>Fallakte wird geprüft …</p> : <>
+        <div className="cases-file-head">
+          <div className="cases-file-title">
+            <strong>{detail.caseNumber}</strong>
+            <span>{detail.stationName ?? 'Station unbekannt'} · Aufnahme {formatDate(detail.intakeAt)}</span>
+          </div>
+          <ul className="cases-chips" aria-label="Status und Zuordnung">
+            <li>{detail.status === 'abgeschlossen'
+              ? `Abgeschlossen${detail.closureLabel ? ` · ${detail.closureLabel}` : ''}` : 'Aktiv'}</li>
+            {germanPhaseLabel(detail.assignment?.phase, detail.assignment?.phaseLabel)
+              && <li>{germanPhaseLabel(detail.assignment?.phase, detail.assignment?.phaseLabel)}</li>}
+            {!detail.assignment && detail.status === 'aktiv' && <li>Nicht zugewiesen</li>}
+            {detail.assignment?.memberName && <li>Verantwortlich: {detail.assignment.memberName}</li>}
+            {detail.assignment?.placeName && <li>Platz: {detail.assignment.placeName}</li>}
+            {detail.weightGrams !== null && <li>Stammdaten-Gewicht: {detail.weightGrams} g</li>}
+            {germanMasterValue(detail.ageClass) && <li>Alter: {germanMasterValue(detail.ageClass)}</li>}
+            {germanMasterValue(detail.sex) && <li>Geschlecht: {germanMasterValue(detail.sex)}</li>}
+          </ul>
+          <ol className="cases-phase-bar" aria-label="Phasen des Falls">
+            {CASE_PHASE_STEPS.map(step => {
+              const reached = reachedCasePhases(detail.status, detail.assignment,
+                detail.history ?? []);
+              const current = step.key
+                === currentCasePhase(detail.status, detail.assignment);
+              return <li key={step.key}
+                className={current ? 'is-current' : reached.has(step.key) ? 'is-reached' : ''}
+                aria-current={current ? 'step' : undefined}>
+                <span>{step.label}</span>
+                <small>{current ? 'aktuell' : reached.has(step.key) ? 'erreicht' : 'offen'}</small>
+              </li>;
+            })}
+          </ol>
+          <nav className="cases-quick-actions" aria-label="Schnellaktionen">
+            {caseQuickActions(roles, detail.status, detail.isAssignedToMe).map(action => {
+              const config: Record<string, { label: string; run: () => void }> = {
+                gewicht: { label: 'Gewicht erfassen',
+                  run: () => scrollToCaseSection('fall-verlauf', 'Gewicht') },
+                fuetterung: { label: 'Fütterung erfassen',
+                  run: () => scrollToCaseSection('fall-verlauf', 'Fütterung') },
+                medikation: { label: 'Medikation',
+                  run: () => scrollToCaseSection('fall-medikation') },
+                etikett: { label: 'Boxenetikett',
+                  run: () => scrollToCaseSection('fall-etikett') },
+                druck: { label: 'Fallakte drucken',
+                  run: () => printWithMode('cases-printing-file') },
+              };
+              const item = config[action];
+              return item && <button key={action} type="button" className="ghost"
+                onClick={item.run}>{item.label}</button>;
+            })}
+          </nav>
+        </div>
         <dl className="cases-detail">
           <div><dt>Fallnummer</dt><dd>{detail.caseNumber}</dd></div>
           <div><dt>Status</dt><dd>{detail.status === 'abgeschlossen'
@@ -375,7 +529,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
             : 'Aktiv'}</dd></div>
           <div><dt>Aufnahme</dt><dd>{formatDate(detail.intakeAt)}</dd></div>
           {detail.stationName && <div><dt>Station</dt><dd>{detail.stationName}</dd></div>}
-          {detail.assignment && <div><dt>Phase</dt><dd>{detail.assignment.phaseLabel}</dd></div>}
+          {detail.assignment && <div><dt>Phase</dt><dd>{germanPhaseLabel(detail.assignment.phase, detail.assignment.phaseLabel)}</dd></div>}
           {detail.assignment?.memberName && <div><dt>Verantwortlich</dt>
             <dd>{detail.assignment.memberName}
               {detail.assignment.placeName ? ` · ${detail.assignment.placeName}` : ''}</dd></div>}
@@ -384,27 +538,27 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           {detail.condition && <div><dt>Zustand</dt><dd>{detail.condition}</dd></div>}
           {detail.notes && <div><dt>Notizen</dt><dd>{detail.notes}</dd></div>}
         </dl>
-        <AssignmentSection key={`assign-${tenant.id}-${detail.id}`} tenantId={tenant.id}
+        <div id="fall-zuweisung"><AssignmentSection key={`assign-${tenant.id}-${detail.id}`} tenantId={tenant.id}
           caseId={detail.id} stationId={detail.stationId} status={detail.status}
           assignment={detail.assignment} history={detail.history ?? []}
           candidates={candidates} canAssign={detail.canAssign}
           isAssignedToMe={detail.isAssignedToMe} csrfToken={csrfToken}
           onCsrfToken={onCsrfToken}
-          onChanged={() => setDetailAttempt(attempt => attempt + 1)} />
-        <CaseMasterDataSection key={`master-${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
+        <div id="fall-stammdaten"><CaseMasterDataSection key={`master-${tenant.id}-${detail.id}`} tenantId={tenant.id}
           caseId={detail.id} detail={detail} closureTypes={closureTypes}
           csrfToken={csrfToken} onCsrfToken={onCsrfToken}
-          onChanged={() => setDetailAttempt(attempt => attempt + 1)} />
-        <ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
+        <div id="fall-diagnose"><ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           caseId={detail.id} status={detail.status}
-          isAssignedToMe={detail.isAssignedToMe} />
-        <MedicationSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          isAssignedToMe={detail.isAssignedToMe} /></div>
+        <div id="fall-medikation"><MedicationSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
           caseId={detail.id} roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           status={detail.status} isAssignedToMe={detail.isAssignedToMe}
-          assignment={detail.assignment} />
-        {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen')}
-        <div className="cases-label-block">
+          assignment={detail.assignment} /></div>
+        <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen')}</div>
+        <div className="cases-label-block" id="fall-etikett">
         <h3>Boxenetikett</h3>
         <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Hinweise
           werden nicht gespeichert.</p>

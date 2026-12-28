@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'vite';
+
+const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
+try {
+  const mod = await server.ssrLoadModule('/src/features/cases/CasesView.tsx');
+  assert.equal(mod.germanPhaseLabel('station', 'station'), 'Station');
+  assert.equal(mod.germanPhaseLabel('innen', 'innen'), 'Innenpflege');
+  assert.equal(mod.germanPhaseLabel('unbekannt-code', 'unbekannt-code'), 'Phase unbekannt');
+  assert.equal(mod.germanMasterValue('adult'), 'Ausgewachsen');
+  assert.equal(mod.germanMasterValue('female'), 'Weiblich');
+  assert.equal(mod.germanMasterValue('eigenes Label'), 'eigenes Label');
+  const assignment = { phase: 'innen' };
+  const reached = mod.reachedCasePhases('aktiv', assignment,
+    [{ phase: 'station' }, { phase: 'tierarzt' }]);
+  assert.deepEqual([...reached].sort(), ['aufnahme', 'innen', 'station', 'tierarzt']);
+  assert.ok(mod.reachedCasePhases('abgeschlossen', null, []).has('abschluss'));
+  // Winterschlaf und Legacy-Codes: erreicht + genau ein aria-current.
+  assert.equal(mod.normalizeCasePhase('innenpflege'), 'innen');
+  assert.equal(mod.normalizeCasePhase('aussenpflege'), 'aussen');
+  assert.equal(mod.normalizeCasePhase('winterschlaf'), 'winterschlaf');
+  assert.equal(mod.normalizeCasePhase('labor'), null);
+  assert.ok(mod.reachedCasePhases('aktiv', { phase: 'winterschlaf' },
+    [{ phase: 'innenpflege' }]).has('winterschlaf'));
+  assert.ok(mod.reachedCasePhases('aktiv', null,
+    [{ phase: 'aussenpflege' }]).has('aussen'));
+  assert.equal(mod.currentCasePhase('aktiv', { phase: 'winterschlaf' }), 'winterschlaf');
+  assert.equal(mod.currentCasePhase('aktiv', { phase: 'innenpflege' }), 'innen');
+  assert.equal(mod.currentCasePhase('aktiv', null), 'aufnahme');
+  assert.equal(mod.currentCasePhase('abgeschlossen', { phase: 'station' }), 'abschluss');
+  assert.ok(mod.CASE_PHASE_STEPS.some(step => step.key === 'winterschlaf'));
+  // Schnellaktionen nur erlaubte bestehende Aktionen.
+  assert.deepEqual(mod.caseQuickActions(['labor'], 'aktiv', false), ['etikett', 'druck']);
+  assert.deepEqual(mod.caseQuickActions(['innenpaeppler'], 'aktiv', true),
+    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck']);
+  assert.deepEqual(mod.caseQuickActions(['admin'], 'abgeschlossen', false),
+    ['etikett', 'druck']);
+} finally { await server.close(); }
+
+const view = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
+const css = readFileSync('src/features/cases/cases.css', 'utf8');
+assert.match(view, /cases-file-head/);
+assert.match(view, /cases-chips/);
+assert.match(view, /cases-phase-bar/);
+assert.match(view, /aria-current=\{current \? 'step' : undefined\}/);
+assert.match(view, /Schnellaktionen/);
+assert.doesNotMatch(view, /\.finder\b/, 'Kopf ohne Finder-PII');
+for (const id of ['fall-verlauf', 'fall-medikation', 'fall-etikett']) {
+  assert.match(view, new RegExp(id));
+}
+assert.match(css, /\.cases-quick-actions button\{min-height:44px\}/);
+assert.match(view, /Stammdaten-Gewicht:/);
+assert.doesNotMatch(view, /<li>Gewicht:/);
+// Offener Verlauf-Entwurf wird nicht verworfen, Fokus mit tabIndex.
+assert.match(view, /form\.history-form/);
+assert.match(view, /heading\.tabIndex = -1/);
+assert.doesNotMatch(css, /cases-(file|chips|phase)[^{]*\{[^}]*overflow-wrap:anywhere/);
+assert.match(css, /overflow-wrap:normal/);
+assert.match(css, /\.cases-phase-bar\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
+console.log('case file head ui tests ok');
