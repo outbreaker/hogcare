@@ -43,6 +43,30 @@ foreach ([0, -5, 'abc', '1,5', 100001] as $bad) {
     'idempotencyKey' => 'kurz',
 ]);
 assertTrue(isset($errors['finderName'], $errors['idempotencyKey']), 'length + key format');
+// Strukturierte Kontakt-/Ueberbringer-Angaben (#159): Validierung wie
+// Kontaktperson, leer = keine Angabe, Legacy+strukturiert = Fehler.
+[$errors, $values] = hogcare_cases_validate([
+    'intakeAt' => '2026-12-23T10:00', 'finderName' => 'A', 'findLocation' => 'B',
+    'idempotencyKey' => 'test-key-person',
+    'finderContactDetails' => ['name' => 'Demo Kontakt', 'email' => 'kontakt@example.invalid'],
+    'deliveredByDetails' => ['name' => ''],
+]);
+assertTrue($errors === [] && $values['finderContactDetails']['name'] === 'Demo Kontakt'
+    && $values['deliveredByDetails'] === null, 'structured person validates, empty is none');
+[$errors] = hogcare_cases_validate([
+    'intakeAt' => '2026-12-23T10:00', 'finderName' => 'A', 'findLocation' => 'B',
+    'idempotencyKey' => 'test-key-person',
+    'finderContactDetails' => ['email' => 'keine-mail'],
+    'deliveredByDetails' => ['name' => str_repeat('x', 191)],
+]);
+assertTrue(isset($errors['finderContactDetails.email'], $errors['deliveredByDetails.name']),
+    'structured person field errors carry role prefix');
+[$errors] = hogcare_cases_validate([
+    'intakeAt' => '2026-12-23T10:00', 'finderName' => 'A', 'findLocation' => 'B',
+    'idempotencyKey' => 'test-key-person', 'finderContact' => 'legacy@example.invalid',
+    'finderContactDetails' => ['name' => 'Demo Kontakt'],
+]);
+assertTrue(isset($errors['finderContact']), 'legacy plus structured contact rejected');
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "case tests ok (sqlite skipped)\n"; exit(0); }
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
@@ -67,6 +91,10 @@ $db->exec('CREATE TABLE case_finder_details (tenant_id INTEGER NOT NULL, case_id
 $db->exec('CREATE TABLE case_contact_details (tenant_id INTEGER NOT NULL, case_id INTEGER PRIMARY KEY,
   name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT,
   relationship TEXT, note TEXT, intake_payload_hash TEXT,
+  FOREIGN KEY (tenant_id, case_id) REFERENCES cases(tenant_id, id) ON DELETE CASCADE)');
+$db->exec('CREATE TABLE case_person_details (tenant_id INTEGER NOT NULL, case_id INTEGER NOT NULL,
+  person_role TEXT NOT NULL, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT,
+  mobile TEXT, email TEXT, relationship TEXT, note TEXT, PRIMARY KEY (case_id, person_role),
   FOREIGN KEY (tenant_id, case_id) REFERENCES cases(tenant_id, id) ON DELETE CASCADE)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT,
   event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
@@ -164,6 +192,94 @@ try {
 } catch (RuntimeException $e) {
     assertTrue($e->getMessage() === 'idempotency_conflict', 'contact edit invalidates intake replay');
 }
+// Strukturierte Kontakt-/Ueberbringer-Angaben (#159) mit Aufnahme,
+// Replay identisch, geaendert Konflikt, Audit ohne PII, DTO nur Finder.
+$personAudit = [];
+$personAuditLog = static function (...$args) use (&$personAudit): void { $personAudit[] = $args; };
+$personPayload = $mk(['idempotencyKey' => 'test-key-person1', 'finderContact' => '']);
+[, $personPayload] = hogcare_cases_validate([
+    'intakeAt' => '2026-12-23T21:30', 'finderName' => 'Demo Finder', 'findLocation' => 'Demo-Ort',
+    'idempotencyKey' => 'test-key-person1',
+    'finderContactDetails' => ['name' => 'Demo Kontakt', 'email' => 'kontakt@example.invalid'],
+    'deliveredByDetails' => ['name' => 'Demo Ueberbringer', 'phone' => '01234 567890'],
+]);
+$personCase = hogcare_cases_create($db, 1, 1, 3, $personPayload, 1, $personAuditLog);
+$persons = hogcare_case_person_get_all($db, 1, (int)$personCase['case']['id']);
+assertTrue($persons['finder_contact']['email'] === 'kontakt@example.invalid'
+    && $persons['delivered_by']['name'] === 'Demo Ueberbringer', 'structured persons saved with intake');
+assertTrue(hogcare_case_person_get_all($db, 2, (int)$personCase['case']['id'])
+    === ['finder_contact' => null, 'delivered_by' => null], 'structured persons tenant-scoped');
+assertTrue(count($personAudit) === 3
+    && $personAudit[1][3] === 'case.finder_contact.created'
+    && $personAudit[2][3] === 'case.delivered_by.created'
+    && !str_contains(json_encode($personAudit), 'kontakt@example.invalid'),
+    'person create audit omits PII');
+assertTrue(hogcare_cases_create($db, 1, 1, 3, $personPayload)['replayed'],
+    'structured persons included in intake replay');
+[, $changedPersonPayload] = hogcare_cases_validate([
+    'intakeAt' => '2026-12-23T21:30', 'finderName' => 'Demo Finder', 'findLocation' => 'Demo-Ort',
+    'idempotencyKey' => 'test-key-person1',
+    'finderContactDetails' => ['name' => 'Andere Person'],
+]);
+try {
+    hogcare_cases_create($db, 1, 1, 3, $changedPersonPayload);
+    assertTrue(false, 'changed structured person with same key must conflict');
+} catch (RuntimeException $e) {
+    assertTrue($e->getMessage() === 'idempotency_conflict', 'changed structured person conflict');
+}
+// Race: Unique-Verletzung erst NACH der Personen-Schleife (hier ueber
+// den Kontakt-Audit simuliert). Der parallele Gewinner ist dann schon
+// committet; der Catch-Pfad muss ihn ueber den Idempotency-Key als
+// Replay finden. Regression: die Personen-Schleife ueberschrieb $key
+// mit 'deliveredByDetails', der Lookup lief ins Leere (Konflikt).
+[, $racePayload] = hogcare_cases_validate([
+    'intakeAt' => '2026-12-23T21:30', 'finderName' => 'Demo Finder', 'findLocation' => 'Demo-Ort',
+    'idempotencyKey' => 'test-key-race1',
+    'finderContactDetails' => ['name' => 'Demo Kontakt', 'email' => 'kontakt@example.invalid'],
+    'deliveredByDetails' => ['name' => 'Demo Ueberbringer', 'phone' => '01234 567890'],
+]);
+$racePayload['contact'] = $contactValues;
+$raceWinnerId = null;
+$raceAuditLog = static function ($db, $tenantId, $userId, $action, $entity, $entityId, $meta)
+    use (&$raceWinnerId, $racePayload, $contactValues): void {
+    if ($action !== 'case.contact.created' || $raceWinnerId !== null) { return; }
+    // Verlierer-Transaktion ist in der echten Race zurueckgerollt und
+    // der Gewinner committet; das hier nachstellen, dann die echte
+    // Unique-Verletzung des Verlierers ausloesen.
+    $db->commit();
+    $db->prepare('DELETE FROM cases WHERE tenant_id = 1 AND id = ?')->execute([(int)$entityId]);
+    $db->prepare(
+        'INSERT INTO cases (tenant_id, station_id, intake_at, case_number_year, case_number_seq,
+            case_number, created_by_membership_id, idempotency_key, contact_payload_state)
+         VALUES (1, 3, ?, 2026, 900, ?, 1, ?, 1)'
+    )->execute(['2026-12-23 21:30:00', '2026-ZWEI-0900', 'test-key-race1']);
+    $raceWinnerId = (int)$db->lastInsertId();
+    $db->prepare('INSERT INTO case_finder_details (tenant_id, case_id, finder_name, find_location)
+        VALUES (1, ?, ?, ?)')->execute([$raceWinnerId, 'Demo Finder', 'Demo-Ort']);
+    hogcare_case_person_insert($db, 1, $raceWinnerId, 'finder_contact', $racePayload['finderContactDetails']);
+    hogcare_case_person_insert($db, 1, $raceWinnerId, 'delivered_by', $racePayload['deliveredByDetails']);
+    $db->prepare(
+        'INSERT INTO case_contact_details
+            (tenant_id, case_id, name, email, intake_payload_hash) VALUES (1, ?, ?, ?, ?)'
+    )->execute([$raceWinnerId, $contactValues['name'], $contactValues['email'],
+        hogcare_case_contact_fingerprint($contactValues)]);
+    $db->prepare('INSERT INTO cases (tenant_id, station_id, intake_at, case_number_year,
+        case_number_seq, case_number, created_by_membership_id, idempotency_key)
+        VALUES (1, 3, ?, 2026, 901, ?, 1, ?)')
+        ->execute(['2026-12-23 21:30:00', '2026-ZWEI-0901', 'test-key-race1']);
+};
+$raceResult = hogcare_cases_create($db, 1, 1, 3, $racePayload, 1, $raceAuditLog);
+assertTrue($raceWinnerId !== null && $raceResult['replayed']
+    && (int)$raceResult['case']['id'] === $raceWinnerId,
+    'unique violation after person loop replays winner via idempotency key');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM cases WHERE idempotency_key = 'test-key-race1'")->fetchColumn() === 1,
+    'race created no duplicate case');
+$personFinder = hogcare_cases_finder($db, 1, (int)$personCase['case']['id'], ['stationspersonal']);
+$personDto = hogcare_cases_dto($personCase['case'], $personFinder, null, $persons);
+assertTrue($personDto['finder']['contactDetails']['name'] === 'Demo Kontakt'
+    && $personDto['finder']['contact'] === null, 'dto carries structured contact, legacy null');
+assertTrue(!str_contains(json_encode(hogcare_cases_dto($personCase['case'], null)), 'Demo Kontakt'),
+    'no structured person PII without finder');
 try {
     hogcare_cases_create($db, 1, 1, 2, $mk(['idempotencyKey' => 'test-key-0005']));
     assertTrue(false, 'foreign station must throw');
@@ -176,14 +292,14 @@ try {
 } catch (DomainException $e) {
     assertTrue($e->getMessage() === 'station_not_found', 'inactive station domain error');
 }
-assertTrue((int)$db->query('SELECT COUNT(*) FROM cases')->fetchColumn() === 5, 'no case for foreign/inactive station');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM cases')->fetchColumn() === 7, 'no case for foreign/inactive station');
 // Replay eines bereits angelegten Falls bleibt auch nach Deaktivierung
 // seiner Station die Antwort (kein neuer Fall, keine Seq verbraucht).
 $db->exec('UPDATE stations SET is_active = 0 WHERE id = 1');
 $replayInactive = hogcare_cases_create($db, 1, 1, 1, $mk());
 assertTrue($replayInactive['replayed'] && (int)$replayInactive['case']['id'] === (int)$first['case']['id'], 'replay after deactivation returns existing case');
-assertTrue((int)$db->query('SELECT COUNT(*) FROM cases')->fetchColumn() === 5, 'replay after deactivation created no case');
-assertTrue((int)$db->query('SELECT COUNT(*) FROM case_finder_details')->fetchColumn() === 5, 'finder rows separate');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM cases')->fetchColumn() === 7, 'replay after deactivation created no case');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_finder_details')->fetchColumn() === 7, 'finder rows separate');
 
 // DTO: ohne finder.view keine Finder-Felder (Labor-Pfad), mit schon.
 $dtoNoFinder = hogcare_cases_dto($first['case'], null);

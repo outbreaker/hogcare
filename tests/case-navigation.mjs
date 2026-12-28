@@ -96,7 +96,7 @@ assert.match(app, /visible=\{activeView === 'fallaufnahme'\}/);
 assert.match(app, /returnReloadCounter=\{caseListReturnReload\}/);
 assert.match(app, /onCreated=\{\(\) => setCaseListReturnReload\(value => value \+ 1\)\}/);
 assert.match(app, /resetForm\(\); onBack\(\); \}\}>Abbrechen<\/button>/);
-assert.match(app, /if \(!visible\) \{ setContactEditorOpen\(false\); if \(createdNumber\) resetForm\(\); \}/);
+assert.match(app, /if \(!visible\) \{ setEditorTarget\(null\); if \(createdNumber\) resetForm\(\); \}/);
 // Copilot #145: Akte über offener Aufnahme ersetzt den gepushten
 // Aufnahme-Eintrag (replaceState) statt einen weiteren zu pushen,
 // damit kein stale Intake-Eintrag unter der Akte zurückbleibt.
@@ -145,9 +145,9 @@ assert.match(tasks, /if \(loadedTenantRef\.current !== tenantId\) setLoading\(tr
 // gemountet bleibt; der Zähler löst den stillen Lade-Effect aus.
 assert.match(app, /const \[taskListReturnReload, setTaskListReturnReload\] = useState\(0\);/);
 assert.match(app, /const closeCaseTo = useCallback\(\(returnTo: CaseReturnView\) => \{\s*if \(returnTo === 'tagesliste'\) \{\s*setTaskListReturnReload\(value => value \+ 1\);\s*\}/);
-assert.match(app, /<TaskList tenantId=\{tenant\.id\}\s*returnReloadCounter=\{taskListReturnReload\}/);
+assert.match(app, /<TaskList tenantId=\{tenant\.id\} roles=\{tenant\.roles\} csrfToken=\{csrfToken\}\s*onCsrfToken=\{setCsrfToken\}\s*returnReloadCounter=\{taskListReturnReload\}/);
 assert.match(tasks, /returnReloadCounter: number;/);
-assert.match(tasks, /\}, \[tenantId, attempt, returnReloadCounter\]\);/);
+assert.match(tasks, /\}, \[tenantId, scope, attempt, returnReloadCounter\]\);/);
 // Copilot R2: stiller Listen-Reload beendet den Ladezustand.
 assert.match(cases, /\.finally\(\(\) => \{ if \(listGeneration\.current === current\) setLoading\(false\); \}\);/);
 assert.doesNotMatch(cases, /!cancelled && !silent/);

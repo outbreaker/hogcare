@@ -261,7 +261,8 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
           onClick={() => open(type)}>{labels[type]}</button>)}
       </div>
     </>}
-    {form && !closed && <form className="history-form" onSubmit={submit}>
+    {form && !closed && <form className="history-form" onSubmit={submit}
+      data-history-entry-type={form.type} data-history-entry-kind={form.kind}>
       <h4>{form.kind === 'normal' ? labels[form.type] : form.kind === 'void' ? 'Eintrag ungültig markieren' : 'Eintrag korrigieren'}</h4>
       {form.target && <p>Eintrag #{form.target.id} · {labels[form.type]}. Das Original bleibt erhalten.</p>}
       <fieldset disabled={saving || uncertain} className="history-fields">

@@ -93,6 +93,31 @@ beschrieben, dann umgesetzt.
 - Pflicht bei Aufnahme: Datum/Uhrzeit, Finder, Fundort. Optional:
   Kontakt soweit bekannt, Überbringer falls abweichend, Aufnahmegrund,
   Gewicht, Geschlecht, Alter, Zustand, Foto, Freitext.
+- Kontakt (soweit bekannt) und Überbringer (falls abweichend) werden
+  in der Aufnahme wie die Kontaktperson über ein Overlay-Formular
+  erfasst („Kontakt hinzufügen“/„Überbringer hinzufügen“, alle Angaben
+  freiwillig: Name, Straße/Hausnummer, PLZ, Ort, Telefon, Mobil,
+  E-Mail, Beziehung/Rolle, Notiz), danach als Zusammenfassung mit
+  Bearbeiten/Entfernen angezeigt; Abbrechen verwirft nur den
+  Overlay-Entwurf. Strukturierte Speicherung in
+  `case_person_details` (Migration 033, Rollen `finder_contact`/
+  `delivered_by`), Fallakte „Aufnahme und Fundort“ zeigt nur
+  vorhandene Felder, Druck nur bereits Sichtbares. Bestehende
+  Freitextwerte (`finder_contact`/`delivered_by`) bleiben lesbar und
+  werden als Legacy-Anzeige erhalten; die API akzeptiert sie weiter,
+  aber nie gleichzeitig mit strukturierten Angaben. Labor sieht
+  diese Angaben nie, Päppler nur bei eigenen Fällen, Cross-Tenant
+  404, Audit/Logs ohne Personendaten, Finder-Export nur mit Recht
+  und Audit (strukturiert als Zusammenfassung in Kontakt-/
+  Überbringer-Spalte, bei Legacy plus strukturiert beide Werte),
+  Standard-Export ohne sie. Retention erfasst strukturierte
+  Kontakt-/Überbringer-Zeilen als eigene Gruppen und bereinigt sie
+  unabhängig von der Finder-Gruppe, wenn ihre Gruppe löschfähig ist
+  oder die Zeile keinen starken Schlüssel hat und ihre Akte
+  abgelaufen ist - eine durch offene/nicht abgelaufene Zweitakte
+  blockierte Gruppe mit starkem Schlüssel bleibt erhalten.
+  Fallakte zeigt Legacy-Freitext und strukturierte Angaben
+  nebeneinander, wenn beide bestehen.
 - Fallnummer fortlaufend als Jahr-Stationskürzel-Nummer, bei einer Station
   optional Jahr-Nummer. Umgesetzt (#22): nur Stationsleitung,
   Stationspersonal und Admin legen Fälle an; die Nummer wird
@@ -119,10 +144,49 @@ beschrieben, dann umgesetzt.
   Platzkapazität des Vereins sehen nur `cases.view_all`-Rollen;
   Päppler sehen nur eigene Fälle ohne Vereinskennzahlen, Labor
   bekommt die Liste nicht (403 ohne Daten).
+- Umgesetzt (#161): Zusätzlich filtert die Fallliste serverseitig
+  nach Ort/Phase (Alle Orte, Station, Innenpflege, Außenpflege,
+  Winterschlaf als Zweck des aktuell zugewiesenen Platzes, Tierarzt,
+  Nicht zugewiesen; ungültiger Wert 422), kombinierbar mit Suche,
+  Status, Station, Zuweisung und Keyset-Pagination. Stationsleitung
+  und Stationspersonal starten mit „Station“ (Stations-Igel, auch
+  bei Mehrfachrollen mit Leitung/Personal), Admin, Päppler und
+  Tierarzt mit „Alle Orte“; der unberührte Stations-Default ist am
+  Filter als „Standard: Stations-Igel (aktiv)“ gekennzeichnet. Jede
+  manuelle Änderung von Ort/Phase löscht diese Kennzeichnung, auch
+  bei Rückkehr zu „Station“; „Filter zurücksetzen“ bleibt dann
+  sichtbar und stellt den unberührten Rollen-Default samt
+  Kennzeichnung wieder her, der Listenkontext bleibt beim
+  Öffnen/Zurück aus der Fallakte erhalten. Der Filter erweitert
+  keine Rechte: Päppler sehen nur eigene Fälle, Labor erhält 403
+  ohne Daten und nie Finder-Daten, fremde Vereine 404. Die
+  Bestand-/Kapazitätskennzahlen beziehen sich auf den gesamten
+  Verein, unabhängig vom Filter, und sind so gekennzeichnet.
 - Die Fallakte ist eine eigene Ansicht (Fallliste oder Tagesliste →
   Fall öffnen); „Zurück“ führt zur Ausgangsansicht mit unveränderter
   Suche und Scrollposition, auch über Browser-Zurück. Speichern in der
   Akte navigiert nicht weg, der Listenkontext bleibt erhalten.
+- Die Fallakte beginnt mit einem Kartenkopf (#162): Fallnummer,
+  Station und Aufnahme, eine Phasenleiste (Aufnahme, Station,
+  Innenpflege, Außenpflege, Tierarzt, Abschluss;
+  erreicht/aktuell/offen aus Zuweisung und Historie; auf Tablet-
+  breite drei, auf Mobilbreite zwei Schritte je Reihe, damit Labels
+  nicht überlappen) und Schnellaktionen nur für erlaubte bestehende
+  Aktionen (Gewicht/Fütterung öffnen das jeweilige Verlaufsformular;
+  ist bereits dasselbe Formular offen, wird es fokussiert, bei einem
+  anderen offenen Verlauf-Entwurf fragt eine Bestätigung mit sicherer
+  Vorauswahl „Entwurf behalten“, bevor der Entwurf verworfen wird,
+  Medikation – auch
+  für Tierarzt als Verordner – und Boxenetikett springen zum
+  Abschnitt, Druck wie bisher).
+  Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
+  Schnellaktion „Probe“ und keinen Labor-Schritt in der
+  Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
+  Rechten ist und in der Fallakte kein Proben-Formular existiert;
+  Winterschlaf ist ebenfalls kein Schritt, weil das Backend ihn
+  nicht als Fallphase führt. Eine Attrappe ohne Backend wird nicht
+  gebaut. Keine
+  Fake-Funktionen, Labor erhält über den Kopf keine Finder-Daten.
 - Die geöffnete Fallakte lässt sich über „Fallakte drucken“ im
   Browser-Druckdialog druckoptimiert ausgeben (Kopf mit Fallnummer,
   Station und Druckdatum; Navigation, Buttons und Formulare werden
@@ -194,11 +258,24 @@ beschrieben, dann umgesetzt.
   Änderung. Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
   Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe. Labor hat
   keinen Zugriff auf Meldungen. Beispielverein: Demo e.V.
-- Die Tagesliste zeigt heutige Medikationsfälligkeiten aus der
-  Medikations-API für Fälle, die die angemeldete Rolle sehen darf,
-  darunter Fütterungsplan und letztes wirksames Gewicht je aktivem
-  sichtbarem Fall. Weitere Aufgaben und rollenabhängige Templates
-  sind nicht Teil dieser Umsetzung. Erinnerungen bleiben später.
+- Die Tagesliste ist eine Heute-Ansicht (#163) mit Karten je Aufgabe
+  und Aufgabenart-Chips (Medikation, Fütterung, Wiegen), deutscher
+  Phase (Station/Innenpflege/Außenpflege) und serverseitigem Filter
+  Alle/Meine Fälle/Station/Innenpflege/Außenpflege. Sie zeigt nur
+  Fälle, die die angemeldete Rolle sehen darf (Päppler nur eigene,
+  Labor keine Tagesliste/Finder-Daten). Überfällige Medikationen
+  stehen offen zuerst und sind deutlich markiert. Fütterung erscheint
+  nur mit wirksamem Fütterungsplan, Wiegen je aktivem sichtbarem
+  Fall mit letztem Gewicht; Abhaken schreibt einen append-only
+  Verlaufseintrag (Fütterung aus dem Plan, Gewicht mit Gramm-Angabe)
+  und gilt als erledigt, wenn heute bereits ein wirksamer Eintrag
+  vorliegt. Fällige Medikation kann berechtigt als gegeben
+  dokumentiert werden (Station oder freigegebene zugewiesene
+  Pflegeperson, Intervall-Warnung nur nach ausdrücklicher
+  Bestätigung); reiner Tierarzt sieht Medikation nur lesend und
+  keine Fütterungs-/Wiege-Aufgaben. Keine Warnschwellen, keine Diagnose-/Therapieempfehlung,
+  keine Säubern-/Probe-Aufgaben und keine Erinnerungen in dieser
+  Umsetzung. Beispielverein: Demo e.V.
 
 ## Medikation und Behandlung
 
@@ -243,8 +320,8 @@ beschrieben, dann umgesetzt.
   Die Fallübergabe bleibt davon getrennt und muss durch die Station bearbeitet
   werden. Beim Fallabschluss wird die Fälligkeitsliste in Tagesliste und
   Fallakte ausgeblendet; dokumentierte Gaben bleiben für weiterhin
-  zugriffsberechtigte Rollen im append-only Verlauf lesbar. Es gibt keine wiederkehrenden
-  Nicht-Medikationsaufgaben in dieser Umsetzung.
+  zugriffsberechtigte Rollen im append-only Verlauf lesbar. Fütterungs-/Wiege-Aufgaben (#163) werden aus
+  Plan/Verlauf abgeleitet, nicht materialisiert.
   Finder-Daten sind nicht Teil des Tageslisten-DTO.
   Es gibt keine Dosisberechnung oder Therapieempfehlung.
 
@@ -400,7 +477,13 @@ beschrieben, dann umgesetzt.
   aktenübergreifend; erst nach ausdrücklicher Bestätigung löscht der Server
   unter Sperre und erneuter Prüfung Kontaktzeilen endgültig und anonymisiert
   Finder-Name, Fundort, Kontakt und Überbringer (anonymisierte Hülle bleibt,
-  Migration 029). Die Löschung ist je Verein explizit zu aktivieren
+  Migration 029); strukturierte Kontakt-/Überbringer-Zeilen (Migration
+  033) werden als eigene Gruppen verarbeitet und unabhängig von
+  der Finder-Gruppe bereinigt, wenn ihre Gruppe löschfähig ist
+  oder die Zeile keinen starken Schlüssel hat und ihre Akte
+  abgelaufen ist; blockierte Gruppen mit starkem Schlüssel
+  (offene/nicht abgelaufene Zweitakte) bleiben erhalten.
+  Die Löschung ist je Verein explizit zu aktivieren
   (`deletion_enabled`, Standard aus; nur Demo e.V. aktiviert), sonst
   kein Button und Server 409. Offene Akten, laufende Fristen und mehrdeutige Gruppen
   blockieren; Fallakten, Verlauf und Audit-Historie bleiben bestehen, das
@@ -430,9 +513,20 @@ beschrieben, dann umgesetzt.
   Katalog-Label, kein Freitext), Diagnosen-Häufigkeit je Monat
   (unterschiedliche Fälle je Monat/Diagnose, Monate ohne
   Katalog-Diagnose fehlen statt 0) und wirksame Medikations-Gaben.
-  Nur Stationsleitung/Stationspersonal (Admin über `*`), Labor und
-  Päppler erhalten 403, fremde Vereine/Stationen 404, keine
-  Finder-Personendaten. Kosten werden noch nicht erfasst und als
+  Sichtbarkeit je Verein konfigurierbar (Issue #160): Default nur
+  Admin und Stationsleitung, Admin behält immer Zugriff; ein Admin
+  stellt in der Verwaltung ein, welche Rollen die Statistik sehen
+  (alle Rollen auswählbar, „Auf Default zurücksetzen“ möglich,
+  unbekannte Rollen 422 ohne Teiländerung, Änderung auditiert mit
+  alter/neuer Rollenliste). Navigation (Sidebar, mobile Navigation
+  inkl. gespeicherter Reihenfolge) und API folgen derselben
+  serverseitigen Berechtigung; ohne konfigurierte Rolle 403 und
+  deutsche Keine-Berechtigung-Ansicht, fremde Vereine/Stationen
+  404. Auch freigeschaltetes Labor erhält nie Finder-/Kontakt-PII,
+  Export-Rechte werden nicht erweitert. Konfiguration über
+  `api/statistics-settings.php` (nur Admin), Persistenz in
+  `tenant_statistics_settings` (Migration 034, keine Zeile =
+  Default). Keine Finder-Personendaten in der Statistik. Kosten werden noch nicht erfasst und als
   `not_captured` mit `value: null` ausgewiesen, nie als 0; nicht
   berechenbare Werte sind ebenfalls `null`. Beispielverein: Demo e.V.
 - Audit-Log (Issue #20): Lese-UI in der Verwaltung nur mit Recht
@@ -556,6 +650,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
 | `shifts.php` | GET, POST | assign, create, deactivate, join, leave, remove, substitute, update | shifts.assign, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
 | `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |
-| `statistics.php` | GET | – | statistics.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
+| `statistics-settings.php` | GET, POST | – | statistics.configure | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics-settings.php` |
+| `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
 | `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |

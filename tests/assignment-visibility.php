@@ -55,6 +55,9 @@ $db->exec('CREATE TABLE case_finder_details (tenant_id INTEGER NOT NULL, case_id
 $db->exec('CREATE TABLE case_contact_details (tenant_id INTEGER NOT NULL, case_id INTEGER PRIMARY KEY,
   name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT,
   relationship TEXT, note TEXT)');
+$db->exec('CREATE TABLE case_person_details (tenant_id INTEGER NOT NULL, case_id INTEGER NOT NULL,
+  person_role TEXT NOT NULL, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT,
+  mobile TEXT, email TEXT, relationship TEXT, note TEXT, PRIMARY KEY (case_id, person_role))');
 $db->exec("CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
   owner_membership_id INTEGER, created_by_membership_id INTEGER, name TEXT NOT NULL, location_kind TEXT NOT NULL,
   notes TEXT, capacity INTEGER NOT NULL DEFAULT 1, occupied_count INTEGER NOT NULL DEFAULT 0,
@@ -119,6 +122,9 @@ $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year
          (3,2,2,'2026-12-24 12:00:00',2026,1,'2026-FREMD-0001',NULL,9)");
 $db->exec("INSERT INTO case_finder_details VALUES (1,1,'Geheim Finder','Geheim Ort','geheim@example.invalid','Geheim Ueberbringer')");
 $db->exec("INSERT INTO case_contact_details VALUES (1,1,'Geheim Kontakt',NULL,NULL,'Geheim Ort',NULL,NULL,NULL,'Finder',NULL)");
+$db->exec("INSERT INTO case_person_details VALUES
+  (1,1,'finder_contact','Geheim Kontaktperson',NULL,NULL,'Geheim Ort',NULL,NULL,'geheim-kontakt@example.invalid',NULL,NULL),
+  (1,1,'delivered_by','Geheim Ueberbringerperson',NULL,NULL,NULL,'01234 999999',NULL,NULL,NULL,NULL)");
 $db->exec("INSERT INTO case_history_entries (tenant_id,case_id,entry_type,occurred_at,author_membership_id,phase_snapshot,weight_grams,idempotency_key)
   VALUES (1,1,'weight','2026-12-24 12:00:00',2,'innen',450,'vis-hist-0001')");
 $db->exec("INSERT INTO case_samples (id,tenant_id,case_id,target_kind,sample_type,status,label_code,submitted_by_membership_id)
@@ -146,7 +152,7 @@ $assertAccess = static function (int $membershipId, bool $expected, string $labe
 };
 $noFinderLeak = static function (mixed $payload, string $label): void {
     $json = (string)json_encode($payload);
-    foreach (['Geheim', 'finder', 'findLocation', 'contactPerson'] as $needle) {
+    foreach (['Geheim', 'finder', 'findLocation', 'contactPerson', 'contactDetails', 'deliveredByDetails'] as $needle) {
         assertVis(!str_contains($json, $needle), "$label: no $needle");
     }
 };
@@ -159,6 +165,9 @@ $a1 = hogcare_case_assign($db, 1, 1, $roles(1), 1, [
 $assertAccess(2, true, 'assigned carer A');
 $detailA = hogcare_case_detail($db, 1, 2, $roles(2), 1);
 assertVis($detailA['finder']['name'] === 'Geheim Finder', 'assigned carer sees finder');
+assertVis($detailA['finder']['contactDetails']['email'] === 'geheim-kontakt@example.invalid'
+  && $detailA['finder']['deliveredByDetails']['name'] === 'Geheim Ueberbringerperson',
+  'assigned carer sees structured contact/deliverer (#159)');
 assertVis(count(hogcare_history_list($db, 1, $member(2), 1)) === 1, 'assigned carer history entries');
 assertVis(hogcare_case_list($db, 1, 2, $roles(2))['summary'] === null, 'carer gets no tenant summary');
 $noFinderLeak(hogcare_case_list($db, 1, 2, $roles(2)), 'carer list');

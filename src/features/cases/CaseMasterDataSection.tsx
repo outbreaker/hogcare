@@ -1,9 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatGermanDateTimeMedium } from '../../date-time';
 
+export type CasePersonDetails = {
+  name: string | null; street: string | null; postalCode: string | null;
+  city: string | null; phone: string | null; mobile: string | null;
+  email: string | null; relationship: string | null; note: string | null;
+};
 export type CaseFinder = {
   name: string; findLocation: string; contact: string | null; deliveredBy: string | null;
+  contactDetails?: CasePersonDetails | null;
+  deliveredByDetails?: CasePersonDetails | null;
 };
+
+function personLines(person: CasePersonDetails): string[] {
+  return [person.name, person.relationship, person.street,
+    [person.postalCode, person.city].filter(Boolean).join(' ') || null,
+    person.phone, person.mobile, person.email, person.note]
+    .filter((value): value is string => Boolean(value));
+}
+
+// Legacy-Freitext und strukturierte Angaben koennen nebeneinander
+// bestehen (Alt-/Seed-Daten): beide anzeigen statt den Legacy-Wert
+// hinter den strukturierten Angaben zu verstecken (Copilot #175).
+// Exakt gleiche Zeile nur einmal zeigen.
+function contactLines(legacy: string | null,
+  details: CasePersonDetails | null | undefined): string[] {
+  const lines = details ? personLines(details) : [];
+  if (legacy && !lines.includes(legacy)) lines.push(legacy);
+  return lines;
+}
 export type MasterDataValues = {
   intakeReason: string | null; weightGrams: number | null;
   sex: string | null; ageClass: string | null;
@@ -36,9 +61,20 @@ const FIELD_LABELS: Record<string, string> = {
   ageClass: 'Alter', condition: 'Zustand', notes: 'Notizen',
 };
 
+const MASTER_VALUE_LABELS: Record<string, string> = {
+  adult: 'Ausgewachsen', juvenile: 'Jungtier', young: 'Jungtier',
+  baby: 'Baby', male: 'Männlich', female: 'Weiblich',
+  maennlich: 'Männlich', weiblich: 'Weiblich', unbekannt: 'Unbekannt',
+};
+export function germanMasterDisplay(value: string | null) {
+  if (!value) return value;
+  return MASTER_VALUE_LABELS[value.trim().toLowerCase()] ?? value;
+}
 function formatMasterValue(field: string, value: string | number | null) {
   if (value === null || value === '') return '—';
-  return field === 'weightGrams' ? `${value} g` : String(value);
+  if (field === 'weightGrams') return `${value} g`;
+  return (field === 'sex' || field === 'ageClass')
+    ? germanMasterDisplay(String(value)) : String(value);
 }
 
 const formatDateTime = (value: string | null) =>
@@ -146,6 +182,10 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   }
 
   const closed = detail.status === 'abgeschlossen';
+  const contact = detail.finder
+    ? contactLines(detail.finder.contact, detail.finder.contactDetails) : [];
+  const deliveredBy = detail.finder
+    ? contactLines(detail.finder.deliveredBy, detail.finder.deliveredByDetails) : [];
   return <section className="cases-master-data" aria-label="Stammdaten und Abschluss">
     <h3>Stammdaten und Abschluss</h3>
     {error && <p className="error" role="alert">{error}</p>}
@@ -156,14 +196,16 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       <dl className="cases-detail">
         <div><dt>Finder</dt><dd>{detail.finder.name}</dd></div>
         <div><dt>Fundort</dt><dd>{detail.finder.findLocation}</dd></div>
-        {detail.finder.contact && <div><dt>Kontakt</dt><dd>{detail.finder.contact}</dd></div>}
-        {detail.finder.deliveredBy && <div><dt>Überbringer</dt><dd>{detail.finder.deliveredBy}</dd></div>}
+        {contact.length > 0 && <div><dt>Kontakt</dt><dd>{contact.map(
+          (line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</dd></div>}
+        {deliveredBy.length > 0 && <div><dt>Überbringer</dt><dd>{deliveredBy.map(
+          (line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</dd></div>}
       </dl>
     </div>}
 
     <dl className="cases-detail">
-      {detail.sex && <div><dt>Geschlecht</dt><dd>{detail.sex}</dd></div>}
-      {detail.ageClass && <div><dt>Alter</dt><dd>{detail.ageClass}</dd></div>}
+      {detail.sex && <div><dt>Geschlecht</dt><dd>{germanMasterDisplay(detail.sex)}</dd></div>}
+      {detail.ageClass && <div><dt>Alter</dt><dd>{germanMasterDisplay(detail.ageClass)}</dd></div>}
       {detail.releaseRequestedAt && <div><dt>Auswilderung markiert</dt>
         <dd>{formatDateTime(detail.releaseRequestedAt)}
           {detail.releaseRequestedByName ? ` · ${detail.releaseRequestedByName}` : ''}

@@ -58,6 +58,25 @@ function hogcare_cases_validate(array $data): array {
     $text('findLocation', 255, true, 'Fundort');
     $text('finderContact', 190, false, 'Kontakt');
     $text('deliveredBy', 190, false, 'Überbringer');
+    // Strukturierte Kontakt-/Ueberbringer-Angaben (Issue #159):
+    // gleiche Felder/Validierung wie Kontaktperson, alle freiwillig.
+    // Legacy-Freitext bleibt fuer alte Clients lesbar/akzeptiert,
+    // aber nie beides gleichzeitig (sonst waere unklar, welcher
+    // Stand gilt, und ein Wert ginge still verloren).
+    foreach ([
+        'finderContactDetails' => ['finderContact', 'Kontakt'],
+        'deliveredByDetails' => ['deliveredBy', 'Überbringer'],
+    ] as $detailsKey => [$legacyKey, $label]) {
+        $raw = $data[$detailsKey] ?? null;
+        if ($raw === null) { $values[$detailsKey] = null; continue; }
+        [$personErrors, $person] = hogcare_case_contact_validate($raw, $detailsKey);
+        $errors = array_merge($errors, $personErrors);
+        $values[$detailsKey] = hogcare_case_contact_is_empty($person) ? null : $person;
+        if ($values[$detailsKey] !== null && ($values[$legacyKey] ?? null) !== null
+            && !isset($errors[$legacyKey])) {
+            $errors[$legacyKey] = $label . ' bitte nur strukturiert oder als Freitext angeben, nicht beides.';
+        }
+    }
     $text('intakeReason', 255, false, 'Aufnahmegrund');
     // Geschlecht/Alter bewusst Freitext: Wertelisten sind noch offen.
     $text('sex', 64, false, 'Geschlecht');
@@ -145,7 +164,7 @@ function hogcare_cases_finder(PDO $db, int $tenantId, int $caseId, array $roles)
     return $row ?: null;
 }
 
-function hogcare_cases_dto(array $case, ?array $finder, ?array $contact = null): array {
+function hogcare_cases_dto(array $case, ?array $finder, ?array $contact = null, ?array $persons = null): array {
     $dto = [
         'id' => (int)$case['id'],
         'caseNumber' => (string)$case['case_number'],
@@ -158,6 +177,10 @@ function hogcare_cases_dto(array $case, ?array $finder, ?array $contact = null):
             'findLocation' => (string)$finder['find_location'],
             'contact' => $finder['finder_contact'] !== null ? (string)$finder['finder_contact'] : null,
             'deliveredBy' => $finder['delivered_by'] !== null ? (string)$finder['delivered_by'] : null,
+            // Strukturierte Angaben (#159) nur im Finder-Block, also
+            // nur mit finder.view; Legacy-Freitext bleibt daneben.
+            'contactDetails' => $persons['finder_contact'] ?? null,
+            'deliveredByDetails' => $persons['delivered_by'] ?? null,
         ];
     }
     if ($contact !== null) { $dto['contactPerson'] = $contact; }
@@ -194,6 +217,21 @@ function hogcare_cases_replay_matches(PDO $db, int $tenantId, array $existing, i
         && $text($finder['finder_contact']) === $text($values['finderContact'])
         && $text($finder['delivered_by']) === $text($values['deliveredBy']);
     if (!$matches) { return false; }
+    // Strukturierte Kontakt-/Ueberbringer-Angaben (#159) sind nach
+    // der Aufnahme nicht editierbar; der gespeicherte Stand ist der
+    // Replay-Vergleich. Nach Retention-Loeschung fehlt die Zeile
+    // und ein Replay mit Angaben ist ein Konflikt statt Wiederanlage.
+    $persons = hogcare_case_person_get_all($db, $tenantId, (int)$existing['id']);
+    foreach ([
+        'finderContactDetails' => 'finder_contact',
+        'deliveredByDetails' => 'delivered_by',
+    ] as $detailsKey => $role) {
+        $expected = $values[$detailsKey] ?? null;
+        if (hogcare_case_contact_fingerprint($expected)
+            !== hogcare_case_contact_fingerprint($persons[$role])) {
+            return false;
+        }
+    }
     $expectedContact = $values['contact'] ?? null;
     $state = (int)($existing['contact_payload_state'] ?? 0);
     if ($state === 2) { return false; }
@@ -239,15 +277,15 @@ function hogcare_cases_create(
     PDO $db, int $tenantId, int $membershipId, int $stationId, array $values,
     ?int $actorUserId = null, ?callable $audit = null
 ): array {
-    $key = $values['idempotencyKey'] ?? null;
+    $idempotencyKey = $values['idempotencyKey'] ?? null;
     $db->beginTransaction();
     try {
     $actor = hogcare_write_actor($db, $tenantId, $membershipId, $actorUserId);
     if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.create')) {
         throw new RuntimeException('cases_forbidden');
     }
-    if (is_string($key)) {
-        $existing = hogcare_cases_find_by_idempotency($db, $tenantId, $key);
+    if (is_string($idempotencyKey)) {
+        $existing = hogcare_cases_find_by_idempotency($db, $tenantId, $idempotencyKey);
         if ($existing !== null) {
             if (!hogcare_cases_replay_matches($db, $tenantId, $existing, $stationId, $values)) {
                 throw new RuntimeException('idempotency_conflict');
@@ -269,7 +307,7 @@ function hogcare_cases_create(
         )->execute([
             $tenantId, $stationId, $values['intakeAt'], $year, $seq, $number,
             $values['intakeReason'], $values['weightGrams'], $values['sex'], $values['ageClass'],
-            $values['condition'], $values['notes'], $membershipId, $key,
+            $values['condition'], $values['notes'], $membershipId, $idempotencyKey,
         ]);
         $caseId = (int)$db->lastInsertId();
         // Fallanlage selbst auditieren (bisher nur Kontaktanlage);
@@ -282,6 +320,20 @@ function hogcare_cases_create(
             'INSERT INTO case_finder_details (tenant_id, case_id, finder_name, find_location, finder_contact, delivered_by)
              VALUES (?, ?, ?, ?, ?, ?)'
         )->execute([$tenantId, $caseId, $values['finderName'], $values['findLocation'], $values['finderContact'], $values['deliveredBy']]);
+        foreach ([
+            'finderContactDetails' => ['finder_contact', 'case.finder_contact.created'],
+            'deliveredByDetails' => ['delivered_by', 'case.delivered_by.created'],
+        ] as $detailsKey => [$role, $action]) {
+            // Nicht $idempotencyKey ueberschreiben: der Catch-Pfad
+            // braucht ihn fuer den Replay-Lookup nach Unique-Verletzung.
+            $person = $values[$detailsKey] ?? null;
+            if (is_array($person) && !hogcare_case_contact_is_empty($person)) {
+                hogcare_case_person_insert($db, $tenantId, $caseId, $role, $person);
+                // Audit nur IDs/Codes, keine Personendaten.
+                $audit($db, $tenantId, (int)$actor['userId'], $action,
+                    'case_person', $caseId, ['case_id' => $caseId, 'kind' => $role]);
+            }
+        }
         $contact = $values['contact'] ?? null;
         if (is_array($contact) && !hogcare_case_contact_is_empty($contact)) {
             $db->prepare(
@@ -307,14 +359,14 @@ function hogcare_cases_create(
         // identischer Payload, sonst Konflikt wie im Lookup-Pfad.
         $isUniqueViolation = $e instanceof PDOException
             && ((string)$e->getCode() === '23000' || (int)($e->errorInfo[1] ?? 0) === 1062);
-        if ($isUniqueViolation && is_string($key)) {
+        if ($isUniqueViolation && is_string($idempotencyKey)) {
             $db->beginTransaction();
             try {
             $actor = hogcare_write_actor($db, $tenantId, $membershipId, $actorUserId);
             if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.create')) {
                 throw new RuntimeException('cases_forbidden');
             }
-            $existing = hogcare_cases_find_by_idempotency($db, $tenantId, $key);
+            $existing = hogcare_cases_find_by_idempotency($db, $tenantId, $idempotencyKey);
             if ($existing !== null) {
                 if (!hogcare_cases_replay_matches($db, $tenantId, $existing, $stationId, $values)) {
                     throw new RuntimeException('idempotency_conflict', 0, $e);
