@@ -205,7 +205,11 @@ beschrieben, dann umgesetzt.
   Fall mit letztem Gewicht; Abhaken schreibt einen append-only
   Verlaufseintrag (Fütterung aus dem Plan, Gewicht mit Gramm-Angabe)
   und gilt als erledigt, wenn heute bereits ein wirksamer Eintrag
-  vorliegt. Keine Warnschwellen, keine Diagnose-/Therapieempfehlung,
+  vorliegt. Fällige Medikation kann berechtigt als gegeben
+  dokumentiert werden (Station oder freigegebene zugewiesene
+  Pflegeperson, Intervall-Warnung nur nach ausdrücklicher
+  Bestätigung); reiner Tierarzt sieht Medikation nur lesend und
+  keine Fütterungs-/Wiege-Aufgaben. Keine Warnschwellen, keine Diagnose-/Therapieempfehlung,
   keine Säubern-/Probe-Aufgaben und keine Erinnerungen in dieser
   Umsetzung. Beispielverein: Demo e.V.
 

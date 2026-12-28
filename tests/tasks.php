@@ -57,7 +57,26 @@ $dto = hogcare_tasks_due_dto($case, [
 tasksAssert($dto !== null, 'gültige Fälligkeit wird ausgegeben');
 tasksAssert($dto['event']['status'] === 'gegeben', 'bestehendes append-only Ereignis bleibt sichtbar');
 tasksAssert(!isset($dto['finderName']) && !str_contains(json_encode($dto), 'Darf nicht ausgegeben werden'), 'DTO enthält keine Finder-Daten');
-tasksAssert(array_keys($dto) === ['type','caseId','caseNumber','stationName','phaseLabel','orderId','versionId','dueAt','medication','event','handoverToStationLead'], 'DTO enthält nur freigegebene Felder');
+tasksAssert(array_keys($dto) === ['type','caseId','caseNumber','stationName','phaseLabel','orderId','versionId','dueAt','medication','event','canComplete','handoverToStationLead'], 'DTO enthält nur freigegebene Felder');
+tasksAssert($dto['canComplete'] === false, 'Medikation ohne Berechtigungsprüfung nicht abhakbar');
+tasksAssert(!hogcare_tasks_can_complete_care(['tierarzt'])
+    && !hogcare_tasks_can_complete_care(['tierarzt', 'labor'])
+    && hogcare_tasks_can_complete_care(['tierarzt', 'stationspersonal'])
+    && hogcare_tasks_can_complete_care(['innenpaeppler']),
+    'Care-Aufgaben nur mit Verlauf-Schreibrecht, reiner Tierarzt ausgeschlossen');
+$assignedCase = ['assigneeId'=>7, 'assignmentId'=>11];
+tasksAssert(hogcare_tasks_can_document_medication(['stationspersonal'], $assignedCase, 1, []),
+    'Station darf Medikation dokumentieren');
+tasksAssert(!hogcare_tasks_can_document_medication(['tierarzt'], $assignedCase, 1, []),
+    'Tierarzt allein darf Gabe nicht dokumentieren');
+tasksAssert(!hogcare_tasks_can_document_medication(['innenpaeppler'], $assignedCase, 7, []),
+    'Päppler ohne Freigabe darf Gabe nicht dokumentieren');
+tasksAssert(hogcare_tasks_can_document_medication(['innenpaeppler'], $assignedCase, 7,
+    [['personId'=>7, 'active'=>true, 'assignmentId'=>11]]),
+    'Freigegebene zugewiesene Pflegeperson darf Gabe dokumentieren');
+tasksAssert(!hogcare_tasks_can_document_medication(['innenpaeppler'], $assignedCase, 7,
+    [['personId'=>7, 'active'=>true, 'assignmentId'=>12]]),
+    'Freigabe einer alten Zuweisung gilt nicht');
 tasksAssert($dto['type'] === 'medication' && $dto['phaseLabel'] === 'Station', 'Aufgabenart und deutsche Phase im DTO');
 tasksAssert(hogcare_tasks_phase_label('innen') === 'Innenpflege'
     && hogcare_tasks_phase_label('aussen') === 'Außenpflege'
@@ -140,6 +159,14 @@ tasksAssert($innen !== [] && array_unique(array_column($innen, 'caseId')) === [2
 $eigene = hogcare_tasks_load($db, 1, ['id'=>7,'roles'=>['stationsleitung']], $window, null, 'eigene');
 tasksAssert($eigene !== [] && array_unique(array_column($eigene, 'caseId')) === [2],
     'Filter eigene Fälle serverseitig');
+$vet = hogcare_tasks_load($db, 1, ['id'=>9,'roles'=>['tierarzt']], $window,
+    null, 'alle', new DateTimeImmutable('2026-12-26T09:00:00Z'));
+tasksAssert(array_filter($vet, static fn($t) => $t['type'] !== 'medication') === [],
+    'Reiner Tierarzt sieht keine Fütterungs-/Wiege-Aufgaben');
+tasksAssert($vet !== [] && array_filter($vet, static fn($t) => $t['canComplete']) === [],
+    'Reiner Tierarzt sieht Medikation nur lesend ohne Abhak-Aktion');
+tasksAssert(array_filter($loaded, static fn($t) => $t['type'] === 'medication' && !$t['canComplete']) === [],
+    'Stationsleitung darf fällige Medikation abhaken');
 try {
     hogcare_tasks_load($db, 1, ['id'=>9,'roles'=>['labor']], $window);
     tasksAssert(false, 'Labor bekommt keine Tagesliste');

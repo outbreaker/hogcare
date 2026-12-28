@@ -88,6 +88,9 @@ function hogcare_tasks_due_dto(array $case, array $due, array $state): ?array {
             'status' => (string)$event['current']['data']['status'],
             'administeredAt' => (string)$event['current']['data']['administeredAt'],
         ],
+        // Wird in hogcare_tasks_load() aus Rolle/Zuweisung/Freigabe
+        // gesetzt; ohne diese Prüfung keine Abhak-Aktion anbieten.
+        'canComplete' => false,
         'handoverToStationLead' => false,
     ];
 }
@@ -143,11 +146,45 @@ function hogcare_tasks_visible_cases(PDO $db, int $tenantId, array $membership, 
             'phase' => $row['phase'] !== null ? (string)$row['phase'] : 'station',
             'phaseLabel' => hogcare_tasks_phase_label($row['phase'] !== null ? (string)$row['phase'] : null),
             'assigneeId' => $row['assignee_id'] !== null ? (int)$row['assignee_id'] : null,
+            'assignmentId' => $row['assignment_id'] !== null ? (int)$row['assignment_id'] : null,
             'handoverToStationLead' => $row['assignment_id'] !== null
                 && ((int)$row['assignee_active'] !== 1 || $row['assignee_offboarded_at'] !== null),
         ];
     }
     return $cases;
+}
+
+/** Verlauf-Schreibrecht für Fütterung/Wiegen wie hogcare_history_create(). */
+function hogcare_tasks_can_complete_care(array $roles): bool {
+    $historyRoles = array_values(array_intersect($roles, [
+        'admin', 'stationsleitung', 'stationspersonal',
+        'innenpaeppler', 'aussenpaeppler', 'tierarzt',
+    ]));
+    // Tierarzt allein (auch mit Labor) dokumentiert nur Beobachtungen;
+    // mit Zusatzrolle Station/Päppler gilt die Rollen-Union.
+    return $historyRoles !== ['tierarzt'];
+}
+
+/** Medikations-Gabe wie hogcare_medication_write(): Station oder freigegebene zugewiesene Pflegeperson. */
+function hogcare_tasks_can_document_medication(
+    array $roles, array $case, int $membershipId, array $grants
+): bool {
+    if (array_intersect($roles, ['admin', 'stationsleitung', 'stationspersonal']) !== []) {
+        return true;
+    }
+    if (array_intersect($roles, ['innenpaeppler', 'aussenpaeppler']) === []
+        || ($case['assigneeId'] ?? null) !== $membershipId
+        || ($case['assignmentId'] ?? null) === null) {
+        return false;
+    }
+    foreach ($grants as $grant) {
+        if (($grant['personId'] ?? null) === $membershipId
+            && !empty($grant['active'])
+            && ($grant['assignmentId'] ?? null) === $case['assignmentId']) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -209,6 +246,7 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
             // Übergabe-Status der sichtbaren Fallzeile übernehmen;
             // hogcare_tasks_route_due() routet offene Aufgaben dann
             // wie Medikation nur an die Stationsleitung.
+            'canComplete' => true,
             'handoverToStationLead' => (bool)($case['handoverToStationLead'] ?? false),
         ];
         if (isset($plans[$case['id']])) {
@@ -278,13 +316,19 @@ function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $wi
         }
     }
     $tasks = [];
+    $grantsByCase = [];
     foreach ($rowsByCase as $caseId => $rows) {
         $cursor = null;
         for ($page = 0; $page < 100; $page++) {
             $state = hogcare_medication_state($rows, null, $window['from'], $window['until'], $cursor);
+            $grantsByCase[$caseId] = $state['grants'];
             foreach ($state['due'] as $due) {
                 $task = hogcare_tasks_due_dto($cases[$caseId], $due, $state);
-                if ($task !== null) $tasks[] = $task;
+                if ($task !== null) {
+                    $task['canComplete'] = hogcare_tasks_can_document_medication(
+                        $membership['roles'], $cases[$caseId], (int)$membership['id'], $state['grants']);
+                    $tasks[] = $task;
+                }
             }
             $cursor = $state['dueWindow']['nextCursor'];
             if (!$state['dueWindow']['truncated'] || $cursor === null) break;
@@ -301,7 +345,11 @@ function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $wi
         $task['overdue'] = $task['event'] === null && $task['dueAt'] < $nowUtc;
     }
     unset($task);
-    $tasks = [...$tasks, ...hogcare_tasks_care_tasks($db, $tenantId, $cases, $window)];
+    // Reiner Tierarzt sieht Medikationen lesend, aber keine nicht
+    // ausführbaren Fütterungs-/Wiege-Aufgaben (Verlauf 403).
+    if (hogcare_tasks_can_complete_care($membership['roles'])) {
+        $tasks = [...$tasks, ...hogcare_tasks_care_tasks($db, $tenantId, $cases, $window)];
+    }
     // Gebündelte Revalidierung: Zuweisungswechsel/Abschluss während des
     // Ladens darf keine Fälligkeit an die falsche Person ausgeben.
     if ($membershipRefresh !== null) {
@@ -315,6 +363,13 @@ function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $wi
     foreach ($tasks as $task) {
         $case = $current[$task['caseId']] ?? null;
         if ($case === null) continue;
+        if ($task['type'] !== 'medication'
+            && !hogcare_tasks_can_complete_care($membership['roles'])) continue;
+        if ($task['type'] === 'medication') {
+            $task['canComplete'] = hogcare_tasks_can_document_medication(
+                $membership['roles'], $case, (int)$membership['id'],
+                $grantsByCase[$task['caseId']] ?? []);
+        }
         $task['phaseLabel'] = $case['phaseLabel'];
         $routed = hogcare_tasks_route_due($task, $case['handoverToStationLead'], $membership['roles']);
         if ($routed !== null) $visible[] = $routed;

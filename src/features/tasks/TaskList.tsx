@@ -23,6 +23,7 @@ type Task = {
   };
   weighing?: { latestWeightGrams: number | null; latestWeightAt: string | null };
   event: { status: string; administeredAt: string } | null;
+  canComplete?: boolean;
   handoverToStationLead: boolean;
 };
 
@@ -59,6 +60,15 @@ function newKey() {
 
 export type PendingCompletion = { key: string; occurredAt: string };
 
+/** Tierarzt allein darf Fütterung/Wiegen nicht dokumentieren (Server prüft zusätzlich). */
+export function canCompleteCareTask(roles: string[] = []) {
+  const historyRoles = roles.filter(role => [
+    'admin', 'stationsleitung', 'stationspersonal',
+    'innenpaeppler', 'aussenpaeppler', 'tierarzt',
+  ].includes(role));
+  return !(historyRoles.length === 1 && historyRoles[0] === 'tierarzt');
+}
+
 /**
  * Ein Abhaken behält Schlüssel und Zeitpunkt, bis der Server den
  * Erfolg bestätigt. Geht die Antwort nach dem Speichern verloren,
@@ -79,9 +89,11 @@ export function pendingCompletionAttempt(
   return attempt;
 }
 
-export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase }: {
+export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnReloadCounter, onOpenCase }: {
   tenantId: number;
+  roles?: string[];
   csrfToken?: string;
+  onCsrfToken?: (token: string) => void;
   returnReloadCounter: number;
   onOpenCase: (caseId: number) => void;
 }) {
@@ -98,6 +110,7 @@ export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase 
   const generation = useRef(0);
   const loadedTenantRef = useRef<number | null>(null);
   const pendingCompletions = useRef(new Map<string, PendingCompletion>());
+  const pendingWarnings = useRef(new Map<string, number[]>());
 
   useEffect(() => {
     const current = ++generation.current;
@@ -142,50 +155,95 @@ export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase 
   }, [tenantId, scope, attempt, returnReloadCounter]);
 
   async function complete(task: Task) {
-    const key = `${task.type}:${task.caseId}`;
+    const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}`;
     const attemptKey = `${tenantId}:${key}:${task.dueAt}`;
     const completionAttempt = pendingCompletionAttempt(
       pendingCompletions.current, attemptKey, berlinDateTimeInput());
     setSaving(key);
     setNotice('');
-    const payload: Record<string, unknown> = {
-      tenantId, caseId: task.caseId, entryKind: 'normal',
-      occurredAt: completionAttempt.occurredAt, idempotencyKey: completionAttempt.key,
-    };
-    if (task.type === 'weighing') {
-      payload.entryType = 'weight';
-      payload.weightGrams = Number(weights[task.caseId]);
-    } else if (task.type === 'feeding' && task.feeding) {
-      payload.entryType = 'feeding';
-      payload.foodText = task.feeding.foodText;
-      if (task.feeding.amountValue && task.feeding.amountUnit) {
-        payload.amountValue = task.feeding.amountValue.replace('.', ',');
-        payload.amountUnit = task.feeding.amountUnit;
-      }
-    } else { setSaving(''); return; }
+    let endpoint = 'api/case-history.php';
+    let payload: Record<string, unknown>;
+    if (task.type === 'medication') {
+      if (!task.orderId || !task.versionId) { setSaving(''); return; }
+      endpoint = 'api/medication.php';
+      payload = {
+        tenantId, caseId: task.caseId, action: 'event',
+        orderId: task.orderId, versionId: task.versionId, dueAt: task.dueAt,
+        // „Gegeben“ gilt serverseitig nur zur Fälligkeit (wie in der
+        // Fallakte); künftige Fälligkeiten bieten keinen Button an.
+        administeredAt: task.dueAt, status: 'gegeben', reason: null,
+        idempotencyKey: completionAttempt.key,
+      };
+      const warningIds = pendingWarnings.current.get(attemptKey);
+      if (warningIds?.length) payload.warningEventIds = warningIds;
+    } else {
+      payload = {
+        tenantId, caseId: task.caseId, entryKind: 'normal',
+        occurredAt: completionAttempt.occurredAt, idempotencyKey: completionAttempt.key,
+      };
+      if (task.type === 'weighing') {
+        payload.entryType = 'weight';
+        payload.weightGrams = Number(weights[task.caseId]);
+      } else if (task.type === 'feeding' && task.feeding) {
+        payload.entryType = 'feeding';
+        payload.foodText = task.feeding.foodText;
+        if (task.feeding.amountValue && task.feeding.amountUnit) {
+          payload.amountValue = task.feeding.amountValue.replace('.', ',');
+          payload.amountUnit = task.feeding.amountUnit;
+        }
+      } else { setSaving(''); return; }
+    }
     try {
-      const response = await fetch('api/case-history.php', {
+      const bodyText = JSON.stringify(payload);
+      const send = (token: string) => fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json', 'X-HogCare-Request': '1',
-          'X-CSRF-Token': csrfToken ?? '',
+          'X-CSRF-Token': token,
         },
-        body: JSON.stringify(payload),
+        body: bodyText,
       });
-      const body = await response.json().catch(() => ({}));
+      let response = await send(csrfToken ?? '');
+      let body = await response.json().catch(() => ({}));
+      if (response.status === 403 && body.code === 'csrf_invalid') {
+        // Token-Rotation/Sitzungswechsel: frischen Token holen und
+        // denselben idempotenten Versuch einmal wiederholen.
+        const me = await fetch('api/me.php');
+        const fresh = me.ok ? await me.json().catch(() => null) : null;
+        if (fresh?.csrfToken) {
+          onCsrfToken?.(fresh.csrfToken);
+          response = await send(fresh.csrfToken);
+          body = await response.json().catch(() => ({}));
+        }
+      }
       if (!response.ok) {
+        if (response.status === 409 && body.code === 'near_administration'
+            && Array.isArray(body.warnings) && body.warnings.length > 0) {
+          pendingWarnings.current.set(attemptKey,
+            body.warnings.map((warning: { eventId: number }) => warning.eventId));
+          const details = body.warnings.map((warning: {
+            medication: string; administeredAt: string;
+          }) => `${warning.medication} um ${displayTime(warning.administeredAt)}`).join(', ');
+          setNotice(`Weitere Gabe innerhalb des Intervalls: ${details}. `
+            + 'Bitte prüfen und mit erneutem Klick ausdrücklich bestätigen.');
+          return;
+        }
         if (response.status === 409) {
           // Der Schlüssel gehört bereits zu einem gespeicherten
           // Eintrag mit anderen Angaben: Stand neu laden statt mit
           // demselben Schlüssel weiter zu versuchen.
           pendingCompletions.current.delete(attemptKey);
+          pendingWarnings.current.delete(attemptKey);
           setAttempt(value => value + 1);
         }
         throw new Error(body.fields?.weightGrams || body.error
           || 'Die Aufgabe konnte nicht abgehakt werden.');
       }
       pendingCompletions.current.delete(attemptKey);
-      setNotice(`${typeLabels[task.type]} für ${task.caseNumber} erledigt und im Verlauf dokumentiert.`);
+      pendingWarnings.current.delete(attemptKey);
+      setNotice(task.type === 'medication'
+        ? `Medikation für ${task.caseNumber} als gegeben dokumentiert.`
+        : `${typeLabels[task.type]} für ${task.caseNumber} erledigt und im Verlauf dokumentiert.`);
       setAttempt(value => value + 1);
     } catch (saveError) {
       setNotice(saveError instanceof Error ? saveError.message : 'Die Aufgabe konnte nicht abgehakt werden.');
@@ -249,7 +307,12 @@ export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase 
                   </span>}
                 </div>
                 <div className="tasks-actions">
-                  {!task.event && task.type === 'weighing' && <>
+                  {!task.event && task.type === 'medication' && task.canComplete
+                    && new Date(task.dueAt).getTime() <= Date.now() &&
+                    <button type="button" disabled={saving !== ''}
+                      onClick={() => complete(task)}>Medikation gegeben</button>}
+                  {!task.event && task.type === 'weighing' && canCompleteCareTask(roles)
+                    && task.canComplete !== false && <>
                     <label>Gewicht in Gramm
                       <input inputMode="numeric" pattern="[0-9]*" min="1" max="100000"
                         value={weights[task.caseId] ?? ''}
@@ -260,7 +323,8 @@ export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase 
                     <button type="button" disabled={!weights[task.caseId] || saving !== ''}
                       onClick={() => complete(task)}>Wiegen erledigt</button>
                   </>}
-                  {!task.event && task.type === 'feeding' &&
+                  {!task.event && task.type === 'feeding' && canCompleteCareTask(roles)
+                    && task.canComplete !== false &&
                     <button type="button" disabled={saving !== ''}
                       onClick={() => complete(task)}>Fütterung erledigt</button>}
                   <button type="button" className="ghost" onClick={() => onOpenCase(task.caseId)}>

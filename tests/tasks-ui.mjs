@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 process.env.TZ = 'Pacific/Honolulu';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
+  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt, canCompleteCareTask } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
   assert.equal(displayTime('2026-01-01T00:00:00Z'), '01:00 MEZ');
   assert.equal(displayTime('2026-07-01T00:00:00Z'), '02:00 MESZ');
   assert.equal(displayTime('invalid'), 'Ungültige Uhrzeit');
@@ -23,6 +23,15 @@ try {
   const source = readFileSync('src/features/tasks/TaskList.tsx', 'utf8');
   assert.match(source, /Überfällig/);
   assert.match(source, /Fütterung erledigt/);
+  assert.match(source, /Medikation gegeben/);
+  assert.match(source, /api\/medication\.php/);
+  assert.match(source, /csrf_invalid/);
+  assert.match(source, /api\/me\.php/);
+  assert.match(source, /near_administration/);
+  assert.equal(canCompleteCareTask(['tierarzt']), false, 'Tierarzt allein keine Care-Aktion');
+  assert.equal(canCompleteCareTask(['tierarzt', 'labor']), false);
+  assert.equal(canCompleteCareTask(['tierarzt', 'stationspersonal']), true);
+  assert.equal(canCompleteCareTask(['stationspersonal']), true);
   assert.match(source, /Wiegen erledigt/);
   assert.match(source, /scope=\$\{scope\}/);
   // Idempotenz: Schlüssel + Zeitpunkt bleiben pro Aufgabe stabil,
