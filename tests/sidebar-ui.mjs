@@ -4,12 +4,19 @@ import { readFileSync } from 'node:fs';
 const app = readFileSync('src/App.tsx', 'utf8');
 const css = readFileSync('src/styles.css', 'utf8');
 
-// #183: Chevron-Button mit aria-expanded/controls und deutschem Label.
+// #183: Panel-Symbol (Rechteck mit Seitenleiste + Pfeil) ohne
+// sichtbaren Text, mit aria-expanded/controls und deutschem
+// aria-label/Tooltip; Pfeilrichtung dreht sich mit dem Zustand.
 assert.match(app, /className="sidebar-toggle"/);
 assert.match(app, /aria-expanded=\{!sidebarCollapsed\}/);
 assert.match(app, /aria-controls="hauptnavigation"/);
-assert.match(app, /Seitenmenü ausklappen/);
-assert.match(app, /Seitenmenü einklappen/);
+assert.match(app, /aria-label=\{sidebarCollapsed \? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'\}/);
+assert.match(app, /title=\{sidebarCollapsed \? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'\}/);
+assert.match(app, /<rect x="3" y="4" width="18" height="16" rx="3" \/>/);
+assert.match(app, /<path d="M9 4v16" \/>/);
+assert.match(app, /<path d="m13 9 3 3-3 3" \/>/);
+assert.match(app, /<path d="m16 9-3 3 3 3" \/>/);
+assert.doesNotMatch(app, />\{sidebarCollapsed \? 'Ausklappen' : 'Einklappen'\}</);
 assert.match(app, /<nav id="hauptnavigation" aria-label="Hauptnavigation">/);
 // Eingeklappter Zustand kommt aus der User-Payload und wird
 // serverseitig je Nutzer gespeichert (kein localStorage).
@@ -31,6 +38,7 @@ assert.match(css, /\.shell\.sidebar-collapsed\{grid-template-columns:76px minmax
 assert.match(css, /\.shell\.sidebar-collapsed \.brand-text,\.shell\.sidebar-collapsed \.nav-label,\.shell\.sidebar-collapsed \.sidebar-user\{display:none\}/);
 assert.match(css, /\.nav-item\{min-height:48px\}/);
 assert.match(css, /\.sidebar-toggle\{[^}]*min-height:48px/);
+assert.match(css, /\.sidebar-toggle\{[^}]*min-width:48px/);
 // Tablet schmaler, Handy: Sidebar weiter aus, Bottom-Nav unveraendert.
 assert.match(css, /@media\(max-width:900px\)\{\s*\.shell\.sidebar-collapsed\{grid-template-columns:72px/);
 assert.match(css, /@media\(max-width:640px\)\{\s*\.shell\.sidebar-collapsed\{display:block\}/);

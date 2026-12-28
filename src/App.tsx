@@ -2056,13 +2056,14 @@ export default function App() {
         aria-label={sidebarCollapsed ? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'}
         title={sidebarCollapsed ? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'}
         onClick={() => void toggleSidebar()}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none"
-          stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none"
+          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="3" />
+          <path d="M9 4v16" />
           {sidebarCollapsed
-            ? <path d="m9 5 7 7-7 7" />
-            : <path d="m15 5-7 7 7 7" />}
+            ? <path d="m13 9 3 3-3 3" />
+            : <path d="m16 9-3 3 3 3" />}
         </svg>
-        <span className="nav-label">{sidebarCollapsed ? 'Ausklappen' : 'Einklappen'}</span>
       </button>
       <nav id="hauptnavigation" aria-label="Hauptnavigation">
         {nav.map(item => <button key={item.view} type="button"

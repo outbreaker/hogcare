@@ -219,7 +219,7 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
    auf dem Handy unveraendert. Eingeklappt nur Symbole, Inhalt
    bekommt die gewonnene Breite. */
 .shell{transition:grid-template-columns .2s ease}
-.sidebar-toggle{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:12px;display:flex;gap:10px;align-items:center;justify-content:center;padding:10px 12px;min-height:48px;font:inherit;cursor:pointer}
+.sidebar-toggle{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:12px;display:flex;align-items:center;justify-content:center;padding:0;width:48px;min-width:48px;min-height:48px;align-self:flex-end;font:inherit;cursor:pointer}
 .sidebar-toggle:hover:not(:disabled){background:rgba(255,255,255,.12)}
 .sidebar-toggle:disabled{opacity:.6;cursor:wait}
 .nav-item{min-height:48px}
@@ -228,7 +228,8 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .shell.sidebar-collapsed .sidebar{padding:22px 10px;align-items:stretch}
 .shell.sidebar-collapsed .brand{justify-content:center;padding-left:0;padding-right:0}
 .shell.sidebar-collapsed .brand-text,.shell.sidebar-collapsed .nav-label,.shell.sidebar-collapsed .sidebar-user{display:none}
-.shell.sidebar-collapsed .nav-item,.shell.sidebar-collapsed .sidebar-toggle{justify-content:center;padding-left:8px;padding-right:8px}
+.shell.sidebar-collapsed .nav-item{justify-content:center;padding-left:8px;padding-right:8px}
+.shell.sidebar-collapsed .sidebar-toggle{align-self:center}
 @media(max-width:900px){
   .shell.sidebar-collapsed{grid-template-columns:72px minmax(0,1fr)}
   .shell.sidebar-collapsed .sidebar{padding:20px 8px}
