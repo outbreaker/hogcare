@@ -30,32 +30,31 @@ Vorhandene Environment-Secrets und -Variablen in `dev` und `prod`:
 - `HOGCARE_ADMIN_EMAIL`, `HOGCARE_ADMIN_NAME`, `HOGCARE_ADMIN_PASSWORD`
 - Secrets: `FTP_HOST`, `FTP_PASSWORD`, `FTP_USER`
 - Variable: `FTP_TARGET_DIR` (kein Zugangsdaten-Secret; der Zielpfad ist keine Zugangsinformation)
-- Optional für Passwort-Reset-Mails (#122): Variablen `HOGCARE_MAIL_FROM`, optional `HOGCARE_MAIL_FROM_NAME` (Absendername, z. B. Vereinsname; ohne Steuerzeichen/spitze Klammern, Umlaute erlaubt) und kanonische `HOGCARE_PUBLIC_URL` (nur HTTPS, außer lokal) je Environment (`dev`/`prod`) als GitHub-Environment-**Variablen** (keine Secrets, keine Werte im Repo). `scripts/create-runtime-config.php` validiert sie und übernimmt sie in die Runtime-Config: `HOGCARE_MAIL_FROM`/`HOGCARE_PUBLIC_URL` zusammen oder keine, `HOGCARE_MAIL_FROM_NAME` nur zusammen mit ihnen; halb gesetzte/ungültige Werte brechen fail-closed ab (per Test belegt). **Offener Owner-Schritt:** Die beiden Deploy-Workflows reichen die Variablen noch nicht weiter (drei env-Zeilen je Workflow, Schritt 0) – Workflow-Dateien kann der Agent-Account nicht pushen (403, kein workflow-Scope). Bis der Owner-Schritt unten erledigt ist, kommt in der Runtime-Config nichts an, es gibt keinen Mailversand und der Admin-Reset-Link bleibt der Fallback; CI behauptet die Verdrahtung deshalb nicht als grün. Achtung `dev`: Dort ist `HOGCARE_PUBLIC_URL` nur die Basis der Testumgebung – die App läuft unter `pr-<nr>/`, der Preview-Workflow muss die PR-spezifische URL schreiben (Schritt 0 unten), sonst zeigen Reset-Links auf die falsche Adresse. Versand nur unter PHP-FPM (`fastcgi_finish_request`) über `mail()` des Hostings (SMTP/1blu), damit der Versand erst nach der Antwort läuft und keine Konto-Enumeration per Latenz möglich ist; sonst ebenfalls Admin-Link-Fallback.
+- Optional für Passwort-Reset-Mails (#122): Variablen `HOGCARE_MAIL_FROM`, optional `HOGCARE_MAIL_FROM_NAME` (Absendername, z. B. Vereinsname; ohne Steuerzeichen/spitze Klammern, Umlaute erlaubt) und kanonische `HOGCARE_PUBLIC_URL` (nur HTTPS, außer lokal) je Environment (`dev`/`prod`) als GitHub-Environment-**Variablen** (keine Secrets, keine Werte im Repo). Die Deploy-Workflows reichen sie an `scripts/create-runtime-config.php` weiter; das Skript validiert sie und übernimmt sie in die Runtime-Config: `HOGCARE_MAIL_FROM`/`HOGCARE_PUBLIC_URL` zusammen oder keine, `HOGCARE_MAIL_FROM_NAME` nur zusammen mit ihnen; halb gesetzte/ungültige Werte brechen fail-closed ab. In `dev` ergänzt der Preview-Workflow die Basis-URL um `pr-<nr>/`. Versand nur unter PHP-FPM (`fastcgi_finish_request`) über `mail()` des Hostings (SMTP/1blu), damit der Versand erst nach der Antwort läuft und keine Konto-Enumeration per Latenz möglich ist; sonst ebenfalls Admin-Link-Fallback.
 
 ### Passwort-Reset-Mail live testen (#122, Owner)
 
-0. **Workflow-Verdrahtung (Owner, einmalig):** In `.github/workflows/ci.yml` (Schritt „Add production runtime configuration“, Environment `prod`) im `env:`-Block ergänzen:
+Die Workflows reichen die Variablen im jeweiligen Runtime-Config-Schritt weiter. In `.github/workflows/ci.yml` (Environment `prod`):
 
-   ```yaml
-           HOGCARE_MAIL_FROM: ${{ vars.HOGCARE_MAIL_FROM }}
-           HOGCARE_MAIL_FROM_NAME: ${{ vars.HOGCARE_MAIL_FROM_NAME }}
-           HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL }}
-   ```
+```yaml
+HOGCARE_MAIL_FROM: ${{ vars.HOGCARE_MAIL_FROM }}
+HOGCARE_MAIL_FROM_NAME: ${{ vars.HOGCARE_MAIL_FROM_NAME }}
+HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL }}
+```
 
-   In `.github/workflows/deploy-pr.yml` (Schritt „Add preview runtime configuration“, Environment `dev`) dagegen **nicht** die dev-Basis-URL unverändert weiterreichen: Die App läuft dort nur unter `pr-<nr>/`, ein Reset-Link auf die Basis `https://hogcare.test.outbreaker.org` würde ins Leere bzw. auf die falsche App zeigen. Der Preview-Workflow muss die PR-spezifische URL in die Runtime-Config schreiben:
+In `.github/workflows/deploy-pr.yml` (Environment `dev`) ergänzt der Workflow die PR-Nummer:
 
-   ```yaml
-           HOGCARE_MAIL_FROM: ${{ vars.HOGCARE_MAIL_FROM }}
-           HOGCARE_MAIL_FROM_NAME: ${{ vars.HOGCARE_MAIL_FROM_NAME }}
-           HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}', vars.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}
-   ```
+```yaml
+HOGCARE_MAIL_FROM: ${{ vars.HOGCARE_MAIL_FROM }}
+HOGCARE_MAIL_FROM_NAME: ${{ vars.HOGCARE_MAIL_FROM_NAME }}
+HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', vars.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}
+```
 
-   Die Bedingung sorgt dafür, dass ohne gesetzte dev-Variable weiterhin ein leerer Wert ankommt (kein Mailversand, Admin-Link-Fallback) statt einer ungültigen URL, die jeden Preview-Deploy fail-closed abbrechen würde. Voraussetzung: `HOGCARE_PUBLIC_URL` in `dev` ohne abschließenden Schrägstrich und ohne `pr-<nr>`-Suffix setzen (siehe Schritt 1), sonst entsteht ein doppelter Schrägstrich bzw. ein falscher Pfad.
+Die Bedingung sorgt dafür, dass ohne gesetzte dev-Variable weiterhin ein leerer Wert ankommt (kein Mailversand, Admin-Link-Fallback) statt einer ungültigen URL, die jeden Preview-Deploy fail-closed abbrechen würde. Voraussetzung: `HOGCARE_PUBLIC_URL` in `dev` ohne abschließenden Schrägstrich und ohne `pr-<nr>`-Suffix setzen (siehe Schritt 1), sonst entsteht ein doppelter Schrägstrich bzw. ein falscher Pfad.
 
-   Erst danach erreichen die Environment-Variablen die Runtime-Config. Danach kann die Verdrahtungs-Assertion in `tests/deployment.mjs` wieder aufgenommen werden (Hinweis steht dort im Code); sie muss für den Preview-Workflow die PR-spezifische URL prüfen, nicht die unveränderte dev-Basis.
-1. In `dev` (Test) bzw. `prod` die Variablen setzen: `HOGCARE_MAIL_FROM` = Absenderadresse des Hostings, optional `HOGCARE_MAIL_FROM_NAME` = Anzeigename des Absenders (erscheint als `Name <adresse>` im From-Header; leer lassen für nur die Adresse), `HOGCARE_PUBLIC_URL` = kanonische Basis-URL der Umgebung ohne abschließenden Schrägstrich (prod: `https://hogcare.outbreaker.org`, dev: `https://hogcare.test.outbreaker.org`). In `prod` ist das zugleich die App-URL; in `dev` hängt erst der Preview-Workflow (Schritt 0) `/pr-<nr>` an, sodass Reset-Links auf genau die Vorschau zeigen, aus der sie angefordert wurden. Die dev-Basis allein ist **keine** gültige App-URL und darf nicht als Reset-Ziel verwendet werden.
+1. In `dev` (Test) bzw. `prod` die Variablen setzen: `HOGCARE_MAIL_FROM` = Absenderadresse des Hostings, optional `HOGCARE_MAIL_FROM_NAME` = Anzeigename des Absenders (erscheint als `Name <adresse>` im From-Header; leer lassen für nur die Adresse), `HOGCARE_PUBLIC_URL` = kanonische Basis-URL der Umgebung ohne abschließenden Schrägstrich (prod: `https://hogcare.outbreaker.org`, dev: `https://hogcare.test.outbreaker.org`). In `prod` ist das zugleich die App-URL; in `dev` hängt der Preview-Workflow `/pr-<nr>/` an, sodass Reset-Links auf genau die Vorschau zeigen, aus der sie angefordert wurden. Die dev-Basis allein ist **keine** gültige App-URL und darf nicht als Reset-Ziel verwendet werden.
 2. Deploy auslösen (Preview bzw. Main) und grünen Lauf abwarten; bei halb/ungültig gesetzten Variablen bricht der Runtime-Config-Schritt mit deutscher Meldung ab.
-3. Auf der Umgebung „Passwort vergessen“ mit einer eigenen Testadresse anfordern, Mail-Eingang prüfen (Absender inkl. Anzeigename, Link `#reset=…`, 60 Minuten gültig), Link öffnen, neues Passwort setzen, Login damit prüfen; alter Link darf kein zweites Mal funktionieren. Beim Preview-Test muss der Link auf `https://hogcare.test.outbreaker.org/pr-<nr>/#reset=…` derselben PR-Vorschau zeigen; zeigt er nur auf die dev-Basis, ist die Verdrahtung aus Schritt 0 nicht korrekt umgesetzt und der Test nicht bestanden. Solange Schritt 0 nicht erledigt ist, gibt es keinen Live-Mail-Test auf der Vorschau – dann bleibt nur der Admin-Reset-Link als Fallback, und der Mailversand ist ungeprüft.
+3. Auf der Umgebung „Passwort vergessen“ mit einer eigenen Testadresse anfordern, Mail-Eingang prüfen (Absender inkl. Anzeigename, Link `#reset=…`, 60 Minuten gültig), Link öffnen, neues Passwort setzen, Login damit prüfen; alter Link darf kein zweites Mal funktionieren. Beim Preview-Test muss der Link auf `https://hogcare.test.outbreaker.org/pr-<nr>/#reset=…` derselben PR-Vorschau zeigen; zeigt er nur auf die dev-Basis, ist der Test nicht bestanden.
 4. Gegenprobe ohne Variablen bzw. mit unbekannter Adresse: gleiche generische Antwort, kein Versand, Admin-Reset-Link in der Mitgliederverwaltung funktioniert weiter als Fallback.
 5. Kommt keine Mail an: Hosting-/SMTP-Einstellung (1blu) und Absenderberechtigung (SPF/DKIM) beim Provider prüfen; die App meldet bewusst keinen Unterschied zwischen bekannter/unbekannter Adresse.
 

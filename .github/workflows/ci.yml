@@ -177,6 +177,9 @@ jobs:
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_USER: ${{ secrets.DB_USER }}
+          HOGCARE_MAIL_FROM: ${{ vars.HOGCARE_MAIL_FROM }}
+          HOGCARE_MAIL_FROM_NAME: ${{ vars.HOGCARE_MAIL_FROM_NAME }}
+          HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL }}
         run: php scripts/create-runtime-config.php dist-package
       - name: Validate production artifact allowlist
         if: steps.configuration.outputs.enabled == 'true'

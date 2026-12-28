@@ -182,6 +182,9 @@ jobs:
           DB_HOST: ${{ secrets.DB_HOST }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_USER: ${{ secrets.DB_USER }}
+          HOGCARE_MAIL_FROM: ${{ vars.HOGCARE_MAIL_FROM }}
+          HOGCARE_MAIL_FROM_NAME: ${{ vars.HOGCARE_MAIL_FROM_NAME }}
+          HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}/', vars.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}
         run: php scripts/create-runtime-config.php dist-package
       - name: Validate preview package including runtime configuration
         if: steps.configuration.outputs.enabled == 'true'
