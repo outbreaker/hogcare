@@ -77,8 +77,10 @@ if ($membership === null) {
 $finder = hogcare_cases_finder($db, $tenantId, (int)$result['case']['id'], $membership['roles']);
 $contact = $finder === null ? null
     : hogcare_case_contact_get($db, $tenantId, (int)$result['case']['id']);
+$persons = $finder === null ? null
+    : hogcare_case_person_get_all($db, $tenantId, (int)$result['case']['id']);
 // ANNAHME (im PR markiert): Neuanlage 201, Idempotency-Replay 200.
 hogcare_respond(
-    ['case' => hogcare_cases_dto($result['case'], $finder, $contact), 'replayed' => $result['replayed']],
+    ['case' => hogcare_cases_dto($result['case'], $finder, $contact, $persons), 'replayed' => $result['replayed']],
     $result['replayed'] ? 200 : 201
 );

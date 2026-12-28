@@ -9,6 +9,12 @@ assert.match(view, /admin-dialog/, 'in-app modal');
 assert.match(view, /cancelButtonRef\.current\?\.focus\(\)/, 'focus cancel');
 assert.match(view, /nicht rückgängig/, 'consequence note');
 assert.match(view, /nur Zählwerte/, 'audit counts only');
+// Loesch-Ergebnis: alle vier Gruppenarten der API im Typ und in der
+// Erfolgsmeldung, damit die Aufschluesselung zur Gesamtzahl passt.
+assert.match(view, /finderContactGroupCount: number; deliveredByGroupCount: number;/,
+  'deletion type person counters');
+assert.match(view, /\$\{result\.finderContactGroupCount\} Kontakt/, 'message finder_contact count');
+assert.match(view, /\$\{result\.deliveredByGroupCount\} Überbringer/, 'message delivered_by count');
 // Dialog darf keine Dry-Run-Zahlen als bestaetigte Menge suggerieren:
 // der Server loescht alle beim Lauf loeschfaehigen Gruppen.
 const dialog = view.slice(view.indexOf('admin-retention-dialog-description'));

@@ -15,11 +15,12 @@ type DryRun = {
   eligibleGroupCount: number; eligibleCaseCount: number;
   blockedOpenGroupCount: number; blockedRetentionGroupCount: number;
   ambiguousNameGroupCount: number; blockedAmbiguousGroupCount: number;
-  eligible: { type: 'finder' | 'contact'; caseNumbers: string[]; caseCount: number }[];
+  eligible: { type: 'finder' | 'contact' | 'finder_contact' | 'delivered_by'; caseNumbers: string[]; caseCount: number }[];
 };
 type Deletion = {
   deletedGroupCount: number; deletedCaseCount: number;
   finderGroupCount: number; contactGroupCount: number;
+  finderContactGroupCount: number; deliveredByGroupCount: number;
   summary: DryRun;
 };
 
@@ -32,7 +33,8 @@ export function retentionDeletionMessage(result: Deletion): string {
   const cases = result.deletedCaseCount === 1
     ? '1 Akte' : `${result.deletedCaseCount} Akten`;
   return `${groups} in ${cases} gelöscht bzw. anonymisiert `
-    + `(${result.contactGroupCount} Kontakt, ${result.finderGroupCount} Finder). `
+    + `(${result.finderGroupCount} Finder, ${result.contactGroupCount} Kontaktperson, `
+    + `${result.finderContactGroupCount} Kontakt, ${result.deliveredByGroupCount} Überbringer). `
     + 'Die Akten selbst bleiben bestehen.';
 }
 
@@ -106,7 +108,9 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
     <p>Finder- und Kontaktdaten werden aktenübergreifend betrachtet. Löschfähig ist eine
       Person erst, wenn alle verknüpften Akten abgeschlossen sind und die Frist nach dem
       Abschlussjahr überschritten ist. Offene Akten und mehrdeutige Gruppen ohne eindeutige
-      E-Mail/Telefonnummer werden nie automatisch gelöscht. Die Vorschau (Dry-Run) löscht
+      E-Mail/Telefonnummer werden nie automatisch gelöscht; Ausnahme sind strukturierte
+      Kontakt-/Überbringer-Angaben ohne starken Schlüssel an einer abgelaufenen Akte, die
+      unabhängig von der Finder-Gruppe bereinigt werden. Die Vorschau (Dry-Run) löscht
       nichts; erst die bestätigte Löschung entfernt die Personendaten der löschfähigen
       Gruppen endgültig. Die Akten selbst bleiben bestehen.</p>
     {error && <p role="alert">{error}</p>}
@@ -127,7 +131,8 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
       {data.eligible.length > 0 && <ul className="rows">
         {data.eligible.map((g, i) => <li key={i}>
           <strong>{g.caseNumbers.join(', ')}</strong>
-          <span>{g.type === 'finder' ? 'Finder' : 'Kontaktperson'} · löschfähig</span>
+          <span>{{ finder: 'Finder', contact: 'Kontaktperson',
+            finder_contact: 'Kontakt', delivered_by: 'Überbringer' }[g.type]} · löschfähig</span>
         </li>)}
       </ul>}
       {canDelete && <div className="admin-retention-actions">
@@ -150,7 +155,9 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
         Das lässt sich nicht rückgängig machen. Die Akten, ihr Verlauf und das
         Audit-Log bleiben bestehen; im Audit stehen nur Zählwerte, keine
         Personendaten. Gruppen mit offenen Akten, laufender Frist oder
-        mehrdeutiger Identität bleiben unverändert. Der Server prüft die
+        mehrdeutiger Identität bleiben unverändert, außer strukturierten
+        Kontakt-/Überbringer-Angaben ohne starken Schlüssel an einer
+        abgelaufenen Akte. Der Server prüft die
         Löschfähigkeit beim Lauf erneut; die Anzahl kann sich seit der
         Vorschau geändert haben.
       </p>

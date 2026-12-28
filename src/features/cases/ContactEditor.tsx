@@ -22,8 +22,10 @@ const fields: { key: keyof ContactPerson; label: string; type?: string; autoComp
   { key: 'relationship', label: 'Beziehung/Rolle', wide: true },
 ];
 
-export function ContactEditor({ open, initialValue, externalErrors, onCancel, onSave }: {
+export function ContactEditor({ open, initialValue, externalErrors, onCancel, onSave,
+  label = 'Kontaktperson' }: {
   open: boolean;
+  label?: string;
   initialValue: ContactPerson | null;
   externalErrors?: Record<string, string>;
   onCancel: () => void;
@@ -109,7 +111,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         && typeof error.fieldErrors === 'object' && error.fieldErrors !== null) {
         setErrors(error.fieldErrors as Record<string, string>);
       }
-      setSaveError(error instanceof Error ? error.message : 'Kontaktperson konnte nicht gespeichert werden.');
+      setSaveError(error instanceof Error ? error.message : `${label} konnte nicht gespeichert werden.`);
     } finally {
       setSaving(false);
     }
@@ -120,7 +122,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
   }}>
     <section ref={dialogRef} className="cases-contact-dialog" role="dialog" aria-modal="true" aria-labelledby="contact-title">
       <header className="cases-contact-dialog-head">
-        <div><h2 id="contact-title">{initialValue ? 'Kontaktperson bearbeiten' : 'Kontaktperson hinzufügen'}</h2>
+        <div><h2 id="contact-title">{initialValue ? `${label} bearbeiten` : `${label} hinzufügen`}</h2>
           <p>Alle Angaben sind freiwillig.</p></div>
         <button type="button" className="ghost cases-contact-close" aria-label="Schließen"
           disabled={saving} onClick={onCancel}>×</button>
