@@ -21,9 +21,17 @@ foreach (['DB_HOST', 'DB_DATABASE', 'DB_USER', 'DB_PASSWORD'] as $name) {
 // oder keine: halb gesetzte/ungueltige Konfiguration bricht den
 // Deploy fail-closed ab, statt still ohne Mailversand zu laufen
 // (Admin-Reset-Link bleibt Fallback, wenn beide fehlen).
-$mailFrom = getenv('HOGCARE_MAIL_FROM');
+$mailFromRaw = getenv('HOGCARE_MAIL_FROM');
 $publicUrlRaw = getenv('HOGCARE_PUBLIC_URL');
-$mailFrom = $mailFrom === false ? '' : trim($mailFrom);
+// Nur Whitespace ist gesetzt, aber leer: fail-closed ablehnen statt
+// still als "keine Mail-Konfiguration" zu behandeln.
+foreach ([$mailFromRaw, $publicUrlRaw] as $raw) {
+    if ($raw !== false && $raw !== '' && trim($raw) === '') {
+        fwrite(STDERR, "HOGCARE_MAIL_FROM/HOGCARE_PUBLIC_URL ungueltig (nur Whitespace).\n");
+        exit(1);
+    }
+}
+$mailFrom = $mailFromRaw === false ? '' : trim($mailFromRaw);
 $publicUrl = $publicUrlRaw === false ? '' : trim($publicUrlRaw);
 if (($mailFrom === '') !== ($publicUrl === '')) {
     fwrite(STDERR, "HOGCARE_MAIL_FROM und HOGCARE_PUBLIC_URL muessen zusammen gesetzt sein.\n");
@@ -37,7 +45,10 @@ if ($mailFrom !== '') {
     $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1'], true);
     // Whitespace/Steuerzeichen in der URL ablehnen, auch am Rand
     // (Rohwert pruefen, trim wuerde sie sonst still entfernen).
-    $urlOk = preg_match('/[\x00-\x20\x7F]/', (string)$publicUrlRaw) !== 1
+    // Backslash ebenfalls ablehnen: Browser deuten ihn in speziellen
+    // URLs als Schraegstrich um, der Host koennte abweichen.
+    $urlOk = preg_match('/[\x00-\x20\x7F\\\\]/', (string)$publicUrlRaw) !== 1
+        && filter_var($publicUrl, FILTER_VALIDATE_URL) !== false
         && is_array($parts) && !empty($parts['host'])
         && !isset($parts['user']) && !isset($parts['pass'])
         && !isset($parts['query']) && !isset($parts['fragment'])

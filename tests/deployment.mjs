@@ -119,6 +119,13 @@ for (const jobName of ['deploy-pr']) {
         { HOGCARE_PUBLIC_URL: 'https://example.invalid/\r\nX: y' },
         { HOGCARE_PUBLIC_URL: 'https://example.invalid/\x01' },
         { HOGCARE_PUBLIC_URL: 'http://[2001:db8::1]' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid\\@evil.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://\\evil.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://exa\\mple.invalid' },
+        { HOGCARE_PUBLIC_URL: 'https://example.invalid/path\\x' },
+        { HOGCARE_MAIL_FROM: '   ', HOGCARE_PUBLIC_URL: '   ' },
+        { HOGCARE_MAIL_FROM: ' \t ' },
+        { HOGCARE_PUBLIC_URL: ' \n ' },
       ]) {
         const invalid = spawnSync('php', [runtimeConfigGenerator, directory], {
           env: { ...env, ...changes }, encoding: 'utf8',

@@ -497,8 +497,11 @@ const HOGCARE_PASSWORD_RESET_MINUTES = 60;
  */
 function hogcare_password_reset_mail_url(?string $from, ?string $publicUrl, string $token): ?string {
     if ($from === null || !hogcare_valid_email($from) || $publicUrl === null || $token === '') return null;
-    // Whitespace/Steuerzeichen in der URL nie in einen Mail-Link uebernehmen.
-    if (preg_match('/[\x00-\x20\x7F]/', $publicUrl) === 1) return null;
+    // Whitespace/Steuerzeichen/Backslash in der URL nie in einen
+    // Mail-Link uebernehmen: Browser deuten Backslash in speziellen
+    // URLs als Schraegstrich um, der Host koennte abweichen.
+    if (preg_match('/[\x00-\x20\x7F\\\\]/', $publicUrl) === 1) return null;
+    if (filter_var($publicUrl, FILTER_VALIDATE_URL) === false) return null;
     $parts = parse_url($publicUrl);
     if (!is_array($parts) || empty($parts['host'])
         || isset($parts['user']) || isset($parts['pass'])

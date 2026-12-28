@@ -81,4 +81,10 @@ check(hogcare_password_reset_mail_url('noreply@example.invalid', ' https://examp
 check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://user:pass@example.invalid', 'abc') === null, 'mail url credentials');
 check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/?x=1', 'abc') === null, 'mail url query');
 check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/#frag', 'abc') === null, 'mail url fragment');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid\\@evil.invalid', 'abc') === null, 'mail url backslash host confusion');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://\\evil.invalid', 'abc') === null, 'mail url backslash host');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://exa\\mple.invalid', 'abc') === null, 'mail url backslash in host');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/path\\x', 'abc') === null, 'mail url backslash path');
+check(hogcare_password_reset_mail_url('   ', 'https://example.invalid', 'abc') === null, 'mail url whitespace-only from');
+check(hogcare_password_reset_mail_url('noreply@example.invalid', '   ', 'abc') === null, 'mail url whitespace-only public url');
 echo "password reset tests ok\n";
