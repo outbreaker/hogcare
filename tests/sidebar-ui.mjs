@@ -46,7 +46,12 @@ assert.match(css, /\.sidebar-toggle\{[^}]*min-height:48px/);
 assert.match(css, /\.sidebar-toggle\{[^}]*min-width:48px/);
 // Fusszeile: Name/Rolle links, Button rechts; eingeklappt bleibt
 // die Fusszeile sichtbar und zentriert den Button unten.
-assert.match(css, /\.sidebar-footer\{margin-top:auto;display:flex;align-items:center;justify-content:space-between/);
+assert.match(css, /\.sidebar-footer\{flex:none;display:flex;align-items:center;justify-content:space-between/);
+// Niedrige Viewports: Sidebar ist exakt Viewport-hoch, Branding und
+// Fusszeile/Toggle schrumpfen nicht weg, nur die Navigation scrollt.
+assert.match(css, /\.sidebar\{height:100vh;height:100dvh;min-height:0\}/);
+assert.match(css, /\.sidebar \.brand\{flex:none\}/);
+assert.match(css, /\.sidebar nav\{flex:1 1 auto;min-height:0;overflow-y:auto;align-content:start/);
 assert.match(css, /\.shell\.sidebar-collapsed \.sidebar-footer\{justify-content:center\}/);
 // Tablet schmaler, Handy: Sidebar weiter aus, Bottom-Nav unveraendert.
 assert.match(css, /@media\(max-width:900px\)\{\s*\.shell\.sidebar-collapsed\{grid-template-columns:72px/);

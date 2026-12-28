@@ -597,7 +597,9 @@ beschrieben, dann umgesetzt.
   Tooltip und `aria-label`, der aktive Bereich bleibt hervorgehoben.
   Der Zustand ist eine persönliche Einstellung je Nutzer
   (serverseitig, geräteübergreifend, Default ausgeklappt, Migration
-  036) und ändert keine Sichtbarkeiten/Rechte. Auf dem Handy bleibt
+  036) und ändert keine Sichtbarkeiten/Rechte. Bei niedrigen
+  Viewports bleiben Branding und Fußzeile mit dem Panel-Symbol immer
+  sichtbar; nur die Navigation scrollt vertikal. Auf dem Handy bleibt
   die Bottom-Navigation unverändert.
 - Stationen haben ein Kürzel für Fallnummern (Demo-Station: `DEMO`).
 - Stationen verwalten (Issue #15): Nur ein Admin des Vereins kann
