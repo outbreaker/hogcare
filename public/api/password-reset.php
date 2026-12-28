@@ -10,20 +10,24 @@ if ($action === 'request') {
     $startedAt = microtime(true);
     $email = hogcare_normalize_email(is_string($data['email'] ?? null) ? $data['email'] : '');
     $token = hogcare_request_password_reset($db, $email, (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
-    $from = hogcare_env('HOGCARE_MAIL_FROM');
-    $fromHeader = hogcare_mail_from_header($from, hogcare_env('HOGCARE_MAIL_FROM_NAME'));
-    $publicUrl = hogcare_env('HOGCARE_PUBLIC_URL');
-    // Mail nur, wenn sie nach der Antwort laufen kann (PHP-FPM):
-    // ohne fastcgi_finish_request() wuerde mail() im Shutdown vor
-    // Antwortende laufen und bekannte Adressen per Latenz verraten
-    // (Copilot #123). Sonst kein Versand, Admin-Link bleibt Fallback.
-    $url = $token !== null ? hogcare_password_reset_mail_url($from, $publicUrl, $token) : null;
-    if ($url !== null && $fromHeader !== null && function_exists('fastcgi_finish_request')) {
-        register_shutdown_function(static function () use ($email, $url, $fromHeader): void { fastcgi_finish_request(); @mail($email, 'HogCare: Passwort zurücksetzen', "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.", 'From: ' . $fromHeader . "\r\nContent-Type: text/plain; charset=utf-8"); });
+    $message = $token !== null
+        ? hogcare_password_reset_mail_message(hogcare_env('HOGCARE_MAIL_FROM'), hogcare_env('HOGCARE_MAIL_FROM_NAME'), hogcare_env('HOGCARE_PUBLIC_URL'), $token)
+        : null;
+    if ($message !== null) {
+        if (function_exists('fastcgi_finish_request')) {
+            // Versand erst nach der Antwort (PHP-FPM), damit bekannte
+            // Adressen nicht per Latenz auffallen (Copilot #123).
+            register_shutdown_function(static function () use ($email, $message): void { fastcgi_finish_request(); hogcare_send_password_reset_mail($email, $message); });
+        } else {
+            // Shared Hosting ohne FPM (Apache/mod_php, CGI): frueher
+            // wurde hier gar nicht gesendet. Synchron senden und die
+            // Mindestantwortzeit unten maskiert die Latenz.
+            hogcare_send_password_reset_mail($email, $message);
+        }
     }
     // Mindestantwortzeit: bekannte/unbekannte Adressen gleich schnell.
     $elapsedMs = (microtime(true) - $startedAt) * 1000;
-    if ($elapsedMs < 300) { usleep((int)((300 - $elapsedMs) * 1000)); }
+    if ($elapsedMs < 2000) { usleep((int)((2000 - $elapsedMs) * 1000)); }
     hogcare_respond(['ok' => true, 'message' => 'Falls ein aktives Konto existiert und E-Mail-Versand eingerichtet ist, wurde ein Link gesendet. Sonst hilft die Stationsleitung mit einem Reset-Link.']);
 }
 if ($action === 'redeem') {
