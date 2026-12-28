@@ -43,7 +43,12 @@ $valid = [
     'name' => 'Box 1', 'locationKind' => 'innen', 'purposes' => ['box'],
     'capacity' => 1, 'notes' => null, 'stationId' => 1,
 ];
-assertPlaceError(fn() => hogcare_place_validate(array_merge($valid, ['name' => 'x'])), 422, 'name_invalid', 'name too short');
+// Name optional (#184): 1 Zeichen erlaubt, leer bekommt Vorbelegung,
+// nur zu lang/kein String ist ungueltig.
+assertTrue(hogcare_place_validate(array_merge($valid, ['name' => 'x']))['name'] === 'x', 'one-char name allowed');
+assertTrue(hogcare_place_validate(array_merge($valid, ['name' => '']))['name'] === 'Innenplatz Box', 'empty name default');
+assertPlaceError(fn() => hogcare_place_validate(array_merge($valid, ['name' => str_repeat('a', 161)])), 422, 'name_invalid', 'name too long');
+assertPlaceError(fn() => hogcare_place_validate(array_merge($valid, ['name' => 42])), 422, 'name_invalid', 'name not string');
 assertPlaceError(fn() => hogcare_place_validate(array_merge($valid, ['locationKind' => 'draussen'])), 422, 'location_invalid', 'location invalid');
 assertPlaceError(fn() => hogcare_place_validate(array_merge($valid, ['purposes' => []])), 422, 'purposes_invalid', 'purposes empty');
 assertPlaceError(fn() => hogcare_place_validate(array_merge($valid, ['purposes' => ['pool']])), 422, 'purposes_invalid', 'purpose unknown');
@@ -181,11 +186,11 @@ assertPlaceError(fn() => hogcare_place_deactivate($db, 2, $own['id'], 21, true),
     404, 'place_not_found', 'cross-tenant deactivate 404');
 // PATCH: Ziel/Autorisierung vor Payload-Validierung, sonst waeren
 // fremde Plaetze ueber 422 statt 404 unterscheidbar.
-assertPlaceError(fn() => hogcare_place_update($db, 2, $own['id'], 21, true, ['name' => 'x']),
+assertPlaceError(fn() => hogcare_place_update($db, 2, $own['id'], 21, true, ['name' => str_repeat('a', 161)]),
     404, 'place_not_found', 'cross-tenant invalid patch 404');
-assertPlaceError(fn() => hogcare_place_update($db, 1, 999999, 12, false, ['name' => 'x']),
+assertPlaceError(fn() => hogcare_place_update($db, 1, 999999, 12, false, ['name' => str_repeat('a', 161)]),
     404, 'place_not_found', 'nonexistent invalid patch 404');
-assertPlaceError(fn() => hogcare_place_update($db, 1, $own['id'], 12, false, ['name' => 'x']),
+assertPlaceError(fn() => hogcare_place_update($db, 1, $own['id'], 12, false, ['name' => str_repeat('a', 161)]),
     422, 'name_invalid', 'own invalid patch 422');
 
 // Eigenen Platz bearbeiten, Zwecke ersetzen; Besitzerwechsel nur Leitung.
