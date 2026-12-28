@@ -606,6 +606,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       <div className="cases-detail-actions">
         <IconButton icon="list" label={caseReturnLabel(returnTo)}
           mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
+        <div className="cases-detail-neighbors">
         <IconButton icon="previous" visibleLabel="Vorherige Akte"
           label={neighbors.previous
             ? `Vorherige Akte ${neighbors.previous.caseNumber} öffnen`
@@ -621,6 +622,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           mode={buttonDisplayMode} className="ghost"
           disabled={(!neighbors.next && !canLoadNextCase) || loadingMore}
           onClick={() => void openNextCase()} />
+        </div>
       </div>
       <h2 ref={detailHeadingRef} tabIndex={-1}>Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
     </div>

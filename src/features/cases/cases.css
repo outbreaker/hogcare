@@ -129,8 +129,19 @@
 /* Fallakte als eigene Seite (Issue #130). */
 .cases-detail-head{display:grid;gap:10px;justify-items:start}
 .cases-detail-head h2{margin:0}
-.cases-detail-actions{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+.cases-detail-actions{display:flex;flex-wrap:wrap;gap:8px;width:100%;max-width:100%}
 .cases-detail-head button{flex:0 1 auto;width:auto;max-width:100%;min-height:44px}
+/* Vorherige/Nächste immer nebeneinander in einer Zeile, gleich breit;
+   Zurück steht mobil darüber, wenn es daneben nicht passt. */
+.cases-detail-neighbors{display:flex;gap:8px;flex:1 1 auto;min-width:0}
+.cases-detail-neighbors button{flex:1 1 0;min-width:0;white-space:nowrap}
+.cases-detail-neighbors .icon-button-label{white-space:nowrap}
+@media(max-width:640px){
+  .cases-detail-neighbors{flex-basis:100%}
+  .cases-detail-neighbors button{gap:4px;padding:7px 6px;font-size:.88rem}
+  /* Nur-Symbol passt alles in eine Zeile. */
+  .cases-detail-actions:has(>.icon-button--icon) .cases-detail-neighbors{flex-basis:auto}
+}
 
 /* Zuweisungs-UI (Issue #33). */
 .cases-assignment{border-top:1px solid var(--sage);padding-top:16px;display:grid;gap:12px;min-width:0}

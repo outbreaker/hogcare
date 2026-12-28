@@ -95,7 +95,15 @@ assert.match(cases, /cases-detail-actions[\s\S]*icon="list"[\s\S]*icon="previous
 assert.equal((cases.match(/label: 'Fallakte drucken'/g) ?? []).length, 1,
   'Fallakte drucken nur als Schnellaktion');
 assert.doesNotMatch(cases, /label="Fallakte drucken"/);
-assert.match(casesCss, /\.cases-detail-actions\{display:flex;flex-wrap:wrap;gap:8px/);
+assert.match(casesCss, /\.cases-detail-actions\{display:flex;flex-wrap:wrap;gap:8px;width:100%/);
+// Vorherige/Nächste mobil nebeneinander in einer Zeile, gleich breit,
+// ohne Textumbruch; Zurück darüber, Nur-Symbol alles in einer Zeile.
+assert.match(cases, /cases-detail-neighbors[\s\S]*icon="previous"[\s\S]*icon="next"/);
+assert.match(casesCss, /\.cases-detail-neighbors\{display:flex;gap:8px;flex:1 1 auto;min-width:0\}/);
+assert.match(casesCss, /\.cases-detail-neighbors button\{flex:1 1 0;min-width:0;white-space:nowrap\}/);
+assert.match(casesCss, /@media\(max-width:640px\)\{[\s\S]*\.cases-detail-neighbors\{flex-basis:100%\}/);
+assert.match(casesCss, /\.cases-detail-actions:has\(>\.icon-button--icon\) \.cases-detail-neighbors\{flex-basis:auto\}/);
+assert.match(css, /\.cases-detail-neighbors \.icon-button--icon\{flex:none\}/);
 assert.doesNotMatch(casesCss, /\.cases-detail-head button\{width:100%\}/);
 assert.match(css, /\.cases-detail-actions \.icon-button--icon\{width:48px;height:48px;aspect-ratio:1/);
 console.log('icon buttons ui tests ok');
