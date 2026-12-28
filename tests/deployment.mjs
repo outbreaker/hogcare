@@ -80,6 +80,7 @@ for (const jobName of ['deploy-pr']) {
         DB_DATABASE: 'hogcare',
         DB_USER: 'hogcare-user',
         HOGCARE_MAIL_FROM: 'noreply@example.invalid',
+        HOGCARE_MAIL_FROM_NAME: 'HogCare Demo e.V.',
         HOGCARE_PUBLIC_URL: 'https://example.invalid',
         DB_PASSWORD: `quoted'\\$value\nsecond-line`,
       };
@@ -95,6 +96,7 @@ for (const jobName of ['deploy-pr']) {
         DB_DATABASE: 'hogcare',
         DB_USER: 'hogcare-user',
         HOGCARE_MAIL_FROM: 'noreply@example.invalid',
+        HOGCARE_MAIL_FROM_NAME: 'HogCare Demo e.V.',
         HOGCARE_PUBLIC_URL: 'https://example.invalid',
         DB_PASSWORD: `quoted'\\$value\nsecond-line`,
       });
@@ -126,6 +128,11 @@ for (const jobName of ['deploy-pr']) {
         { HOGCARE_MAIL_FROM: '   ', HOGCARE_PUBLIC_URL: '   ' },
         { HOGCARE_MAIL_FROM: ' \t ' },
         { HOGCARE_PUBLIC_URL: ' \n ' },
+        { HOGCARE_MAIL_FROM: '', HOGCARE_PUBLIC_URL: '' },
+        { HOGCARE_MAIL_FROM_NAME: '   ' },
+        { HOGCARE_MAIL_FROM_NAME: 'Boese\r\nBcc: x@example.invalid' },
+        { HOGCARE_MAIL_FROM_NAME: 'Name <x@example.invalid>' },
+        { HOGCARE_MAIL_FROM_NAME: 'a'.repeat(101) },
       ]) {
         const invalid = spawnSync('php', [runtimeConfigGenerator, directory], {
           env: { ...env, ...changes }, encoding: 'utf8',
@@ -142,13 +149,23 @@ for (const jobName of ['deploy-pr']) {
       });
       assert.equal(JSON.parse(loadedIpv6.stdout).HOGCARE_PUBLIC_URL, 'http://[::1]:8080');
       const noMail = spawnSync('php', [runtimeConfigGenerator, directory], {
-        env: { ...env, HOGCARE_MAIL_FROM: '', HOGCARE_PUBLIC_URL: '' }, encoding: 'utf8',
+        env: { ...env, HOGCARE_MAIL_FROM: '', HOGCARE_MAIL_FROM_NAME: '', HOGCARE_PUBLIC_URL: '' }, encoding: 'utf8',
       });
       assert.equal(noMail.status, 0, noMail.stderr);
       const loadedNoMail = spawnSync('php', ['-r', 'echo json_encode(require $argv[1]);', configFile], {
         encoding: 'utf8',
       });
       assert.equal('HOGCARE_MAIL_FROM' in JSON.parse(loadedNoMail.stdout), false);
+      // Absendername ist optional: ohne ihn bleibt die Konfiguration
+      // gueltig und der Schluessel fehlt in der Runtime-Config.
+      const noName = spawnSync('php', [runtimeConfigGenerator, directory], {
+        env: { ...env, HOGCARE_MAIL_FROM_NAME: '' }, encoding: 'utf8',
+      });
+      assert.equal(noName.status, 0, noName.stderr);
+      const loadedNoName = spawnSync('php', ['-r', 'echo json_encode(require $argv[1]);', configFile], {
+        encoding: 'utf8',
+      });
+      assert.equal('HOGCARE_MAIL_FROM_NAME' in JSON.parse(loadedNoName.stdout), false);
     } finally {
       rmSync(directory, { recursive: true });
     }

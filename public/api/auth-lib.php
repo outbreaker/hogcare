@@ -525,6 +525,22 @@ function hogcare_password_reset_mail_url(?string $from, ?string $publicUrl, stri
     if (($parts['scheme'] ?? '') !== 'https' && !(($parts['scheme'] ?? '') === 'http' && $isLocal)) return null;
     return rtrim($publicUrl, '/') . '/#reset=' . rawurlencode($token);
 }
+/**
+ * From-Header aus Absenderadresse + optionalem Absendernamen
+ * (HOGCARE_MAIL_FROM_NAME, #122). Ohne Namen nur die Adresse.
+ * Ungueltiger Name (Steuerzeichen, spitze Klammern, zu lang) oder
+ * ungueltige Adresse: null, kein Versand. Nicht-ASCII/Sonderzeichen
+ * im Namen werden als RFC-2047-Encoded-Word kodiert, damit der
+ * Header nie roh aus der Konfiguration uebernommen wird.
+ */
+function hogcare_mail_from_header(?string $from, ?string $name): ?string {
+    if ($from === null || !hogcare_valid_email($from)) return null;
+    $name = $name === null ? '' : trim($name);
+    if ($name === '') return $from;
+    if (strlen($name) > 100 || preg_match('/[\x00-\x1F\x7F<>]/', $name) === 1) return null;
+    if (preg_match("/^[A-Za-z0-9 .'-]+$/", $name) === 1) return $name . ' <' . $from . '>';
+    return '=?UTF-8?B?' . base64_encode($name) . '?= <' . $from . '>';
+}
 function hogcare_password_reset_expiry(PDO $db): string {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
         ? "datetime('now', '+" . HOGCARE_PASSWORD_RESET_MINUTES . " minutes')"

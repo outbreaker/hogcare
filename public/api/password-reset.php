@@ -11,14 +11,15 @@ if ($action === 'request') {
     $email = hogcare_normalize_email(is_string($data['email'] ?? null) ? $data['email'] : '');
     $token = hogcare_request_password_reset($db, $email, (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
     $from = hogcare_env('HOGCARE_MAIL_FROM');
+    $fromHeader = hogcare_mail_from_header($from, hogcare_env('HOGCARE_MAIL_FROM_NAME'));
     $publicUrl = hogcare_env('HOGCARE_PUBLIC_URL');
     // Mail nur, wenn sie nach der Antwort laufen kann (PHP-FPM):
     // ohne fastcgi_finish_request() wuerde mail() im Shutdown vor
     // Antwortende laufen und bekannte Adressen per Latenz verraten
     // (Copilot #123). Sonst kein Versand, Admin-Link bleibt Fallback.
     $url = $token !== null ? hogcare_password_reset_mail_url($from, $publicUrl, $token) : null;
-    if ($url !== null && $from !== null && function_exists('fastcgi_finish_request')) {
-        register_shutdown_function(static function () use ($email, $url, $from): void { fastcgi_finish_request(); @mail($email, 'HogCare: Passwort zurücksetzen', "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.", 'From: ' . $from . "\r\nContent-Type: text/plain; charset=utf-8"); });
+    if ($url !== null && $fromHeader !== null && function_exists('fastcgi_finish_request')) {
+        register_shutdown_function(static function () use ($email, $url, $fromHeader): void { fastcgi_finish_request(); @mail($email, 'HogCare: Passwort zurücksetzen', "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.", 'From: ' . $fromHeader . "\r\nContent-Type: text/plain; charset=utf-8"); });
     }
     // Mindestantwortzeit: bekannte/unbekannte Adressen gleich schnell.
     $elapsedMs = (microtime(true) - $startedAt) * 1000;

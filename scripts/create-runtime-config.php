@@ -22,19 +22,23 @@ foreach (['DB_HOST', 'DB_DATABASE', 'DB_USER', 'DB_PASSWORD'] as $name) {
 // Deploy fail-closed ab, statt still ohne Mailversand zu laufen
 // (Admin-Reset-Link bleibt Fallback, wenn beide fehlen).
 $mailFromRaw = getenv('HOGCARE_MAIL_FROM');
+$mailFromNameRaw = getenv('HOGCARE_MAIL_FROM_NAME');
 $publicUrlRaw = getenv('HOGCARE_PUBLIC_URL');
 // Nur Whitespace ist gesetzt, aber leer: fail-closed ablehnen statt
 // still als "keine Mail-Konfiguration" zu behandeln.
-foreach ([$mailFromRaw, $publicUrlRaw] as $raw) {
+foreach ([$mailFromRaw, $mailFromNameRaw, $publicUrlRaw] as $raw) {
     if ($raw !== false && $raw !== '' && trim($raw) === '') {
-        fwrite(STDERR, "HOGCARE_MAIL_FROM/HOGCARE_PUBLIC_URL ungueltig (nur Whitespace).\n");
+        fwrite(STDERR, "HOGCARE_MAIL_FROM/HOGCARE_MAIL_FROM_NAME/HOGCARE_PUBLIC_URL ungueltig (nur Whitespace).\n");
         exit(1);
     }
 }
 $mailFrom = $mailFromRaw === false ? '' : trim($mailFromRaw);
+// Optionaler Absendername (#122): nur zusammen mit der
+// Mail-Konfiguration, sonst fail-closed statt still ignoriert.
+$mailFromName = $mailFromNameRaw === false ? '' : trim($mailFromNameRaw);
 $publicUrl = $publicUrlRaw === false ? '' : trim($publicUrlRaw);
-if (($mailFrom === '') !== ($publicUrl === '')) {
-    fwrite(STDERR, "HOGCARE_MAIL_FROM und HOGCARE_PUBLIC_URL muessen zusammen gesetzt sein.\n");
+if (($mailFrom === '') !== ($publicUrl === '') || ($mailFromName !== '' && $mailFrom === '')) {
+    fwrite(STDERR, "HOGCARE_MAIL_FROM und HOGCARE_PUBLIC_URL muessen zusammen gesetzt sein; HOGCARE_MAIL_FROM_NAME nur zusammen mit ihnen.\n");
     exit(1);
 }
 if ($mailFrom !== '') {
@@ -53,11 +57,18 @@ if ($mailFrom !== '') {
         && !isset($parts['user']) && !isset($parts['pass'])
         && !isset($parts['query']) && !isset($parts['fragment'])
         && (($parts['scheme'] ?? '') === 'https' || (($parts['scheme'] ?? '') === 'http' && $isLocal));
-    if (strlen($mailFrom) > 190 || filter_var($mailFrom, FILTER_VALIDATE_EMAIL) === false || !$urlOk) {
-        fwrite(STDERR, "HOGCARE_MAIL_FROM/HOGCARE_PUBLIC_URL ungueltig (Absender-E-Mail, kanonische HTTPS-URL ohne Zugangsdaten/Query/Fragment).\n");
+    // Absendername: keine Steuerzeichen/Zeilenumbrueche (Header-
+    // Injection), keine spitzen Klammern, Laenge begrenzt. Umlaute
+    // sind erlaubt und werden beim Versand RFC-2047-kodiert.
+    $nameOk = $mailFromName === ''
+        || (strlen($mailFromName) <= 100
+            && preg_match('/[\x00-\x1F\x7F<>]/', $mailFromName) !== 1);
+    if (strlen($mailFrom) > 190 || filter_var($mailFrom, FILTER_VALIDATE_EMAIL) === false || !$urlOk || !$nameOk) {
+        fwrite(STDERR, "HOGCARE_MAIL_FROM/HOGCARE_MAIL_FROM_NAME/HOGCARE_PUBLIC_URL ungueltig (Absender-E-Mail, Absendername ohne Steuerzeichen/<> , kanonische HTTPS-URL ohne Zugangsdaten/Query/Fragment).\n");
         exit(1);
     }
     $config['HOGCARE_MAIL_FROM'] = $mailFrom;
+    if ($mailFromName !== '') $config['HOGCARE_MAIL_FROM_NAME'] = $mailFromName;
     $config['HOGCARE_PUBLIC_URL'] = $publicUrl;
 }
 

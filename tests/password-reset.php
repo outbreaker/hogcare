@@ -87,4 +87,15 @@ check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://exa\\m
 check(hogcare_password_reset_mail_url('noreply@example.invalid', 'https://example.invalid/path\\x', 'abc') === null, 'mail url backslash path');
 check(hogcare_password_reset_mail_url('   ', 'https://example.invalid', 'abc') === null, 'mail url whitespace-only from');
 check(hogcare_password_reset_mail_url('noreply@example.invalid', '   ', 'abc') === null, 'mail url whitespace-only public url');
+// From-Header mit optionalem Absendernamen (#122).
+check(hogcare_mail_from_header('noreply@example.invalid', null) === 'noreply@example.invalid', 'from header no name');
+check(hogcare_mail_from_header('noreply@example.invalid', '  ') === 'noreply@example.invalid', 'from header blank name');
+check(hogcare_mail_from_header('noreply@example.invalid', 'HogCare Demo e.V.') === 'HogCare Demo e.V. <noreply@example.invalid>', 'from header plain name');
+check(hogcare_mail_from_header('noreply@example.invalid', 'Igelstation Übung') === '=?UTF-8?B?' . base64_encode('Igelstation Übung') . '?= <noreply@example.invalid>', 'from header umlaut encoded');
+check(hogcare_mail_from_header('noreply@example.invalid', 'Demo, e.V.') === '=?UTF-8?B?' . base64_encode('Demo, e.V.') . '?= <noreply@example.invalid>', 'from header comma encoded');
+check(hogcare_mail_from_header('noreply@example.invalid', "Boese\r\nBcc: x@example.invalid") === null, 'from header crlf rejected');
+check(hogcare_mail_from_header('noreply@example.invalid', 'Name <x@example.invalid>') === null, 'from header angle brackets rejected');
+check(hogcare_mail_from_header('noreply@example.invalid', str_repeat('a', 101)) === null, 'from header too long');
+check(hogcare_mail_from_header('keine-mail', 'HogCare') === null, 'from header invalid address');
+check(hogcare_mail_from_header(null, 'HogCare') === null, 'from header no address');
 echo "password reset tests ok\n";
