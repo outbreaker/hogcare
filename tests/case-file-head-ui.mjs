@@ -16,24 +16,31 @@ try {
     [{ phase: 'station' }, { phase: 'tierarzt' }]);
   assert.deepEqual([...reached].sort(), ['aufnahme', 'innen', 'station', 'tierarzt']);
   assert.ok(mod.reachedCasePhases('abgeschlossen', null, []).has('abschluss'));
-  // Winterschlaf und Legacy-Codes: erreicht + genau ein aria-current.
+  // Legacy-Codes: erreicht + genau ein aria-current. Winterschlaf ist
+  // keine Backend-Phase und darf weder Schritt noch aktuelle Phase sein.
   assert.equal(mod.normalizeCasePhase('innenpflege'), 'innen');
   assert.equal(mod.normalizeCasePhase('aussenpflege'), 'aussen');
-  assert.equal(mod.normalizeCasePhase('winterschlaf'), 'winterschlaf');
+  assert.equal(mod.normalizeCasePhase('winterschlaf'), null);
   assert.equal(mod.normalizeCasePhase('labor'), null);
-  assert.ok(mod.reachedCasePhases('aktiv', { phase: 'winterschlaf' },
+  assert.equal(mod.germanPhaseLabel('winterschlaf', 'winterschlaf'), 'Phase unbekannt');
+  assert.ok(!mod.reachedCasePhases('aktiv', { phase: 'winterschlaf' },
     [{ phase: 'innenpflege' }]).has('winterschlaf'));
   assert.ok(mod.reachedCasePhases('aktiv', null,
     [{ phase: 'aussenpflege' }]).has('aussen'));
-  assert.equal(mod.currentCasePhase('aktiv', { phase: 'winterschlaf' }), 'winterschlaf');
+  assert.equal(mod.currentCasePhase('aktiv', { phase: 'winterschlaf' }), null);
   assert.equal(mod.currentCasePhase('aktiv', { phase: 'innenpflege' }), 'innen');
   assert.equal(mod.currentCasePhase('aktiv', null), 'aufnahme');
   assert.equal(mod.currentCasePhase('abgeschlossen', { phase: 'station' }), 'abschluss');
-  assert.ok(mod.CASE_PHASE_STEPS.some(step => step.key === 'winterschlaf'));
+  assert.deepEqual(mod.CASE_PHASE_STEPS.map(step => step.key),
+    ['aufnahme', 'station', 'innen', 'aussen', 'tierarzt', 'abschluss']);
   // Schnellaktionen nur erlaubte bestehende Aktionen.
   assert.deepEqual(mod.caseQuickActions(['labor'], 'aktiv', false), ['etikett', 'druck']);
   assert.deepEqual(mod.caseQuickActions(['innenpaeppler'], 'aktiv', true),
     ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck']);
+  // Tierarzt darf Medikation anordnen und bekommt die Schnellaktion
+  // auch ohne eigene Zuweisung, aber keine Pflege-Schnellaktionen.
+  assert.deepEqual(mod.caseQuickActions(['tierarzt'], 'aktiv', false),
+    ['medikation', 'etikett', 'druck']);
   assert.deepEqual(mod.caseQuickActions(['admin'], 'abgeschlossen', false),
     ['etikett', 'druck']);
 } finally { await server.close(); }
@@ -57,7 +64,10 @@ assert.match(view, /form\.history-form/);
 assert.match(view, /heading\.tabIndex = -1/);
 assert.doesNotMatch(css, /cases-(file|chips|phase)[^{]*\{[^}]*overflow-wrap:anywhere/);
 assert.match(css, /overflow-wrap:normal/);
-assert.match(css, /\.cases-phase-bar\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
+assert.match(css, /\.cases-phase-bar\{[^}]*grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
+// Tablet-Breakpoint: zwei Reihen à drei Schritte, keine Label-Überlappung.
+assert.match(css, /@media\(max-width:900px\)\{\s*\.cases-phase-bar\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}\s*\}/);
+assert.match(css, /\.cases-phase-bar li span,\.cases-phase-bar li small\{max-width:100%;min-width:0;overflow-wrap:normal\}/);
 console.log('case file head ui tests ok');
 
 // Preview-Neuanstoß nach Concurrency-Cancel.

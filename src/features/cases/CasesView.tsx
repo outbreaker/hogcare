@@ -83,14 +83,13 @@ export const CASE_PHASE_STEPS = [
   { key: 'station', label: 'Station' },
   { key: 'innen', label: 'Innenpflege' },
   { key: 'aussen', label: 'Außenpflege' },
-  { key: 'winterschlaf', label: 'Winterschlaf' },
   { key: 'tierarzt', label: 'Tierarzt' },
   { key: 'abschluss', label: 'Abschluss' },
 ] as const;
 const PHASE_LABELS: Record<string, string> = {
   station: 'Station', innen: 'Innenpflege', aussen: 'Außenpflege',
   tierarzt: 'Tierarzt', innenpflege: 'Innenpflege',
-  aussenpflege: 'Außenpflege', winterschlaf: 'Winterschlaf',
+  aussenpflege: 'Außenpflege',
 };
 export function germanPhaseLabel(phase: string | null | undefined,
   fallback?: string | null): string | null {
@@ -111,8 +110,9 @@ export function germanMasterValue(value: string | null): string | null {
 // Erreichte Phasen: Aufnahme immer, jede Phase aus Historie/aktueller
 // Zuweisung, Abschluss nur bei abgeschlossenem Fall. Reihenfolge
 // ist Anzeige, kein behaupteter linearer Verlauf.
-// Legacy-Codes (innenpflege/aussenpflege) und Winterschlaf auf die
-// Schritte der Phasenleiste abbilden; unbekannt bleibt null.
+// Legacy-Codes (innenpflege/aussenpflege) auf die Schritte der
+// Phasenleiste abbilden; unbekannt bleibt null. Winterschlaf ist
+// keine Backend-Phase und daher kein Schritt der Leiste.
 export function normalizeCasePhase(phase: string | null | undefined): string | null {
   if (!phase) return null;
   if (phase === 'innenpflege') return 'innen';
@@ -145,7 +145,7 @@ export function caseQuickActions(roles: string[], status: string,
       'stationspersonal', 'innenpaeppler', 'aussenpaeppler'].includes(role));
     if (carer) actions.push('gewicht', 'fuetterung');
     const medication = roles.some(role => ['admin', 'stationsleitung',
-      'stationspersonal'].includes(role)) || isAssignedToMe;
+      'stationspersonal', 'tierarzt'].includes(role)) || isAssignedToMe;
     if (medication) actions.push('medikation');
   }
   actions.push('etikett', 'druck');

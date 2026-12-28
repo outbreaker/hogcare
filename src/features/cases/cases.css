@@ -180,18 +180,23 @@
 .cases-file-title span{color:#43543f;overflow-wrap:normal}
 .cases-chips{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0}
 .cases-chips li{border:1px solid var(--green);border-radius:999px;padding:6px 12px;background:#fff;color:var(--dark);font-weight:600;overflow-wrap:normal}
-.cases-phase-bar{list-style:none;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:0;padding:0}
+.cases-phase-bar{list-style:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0;padding:0}
 .cases-phase-bar li{display:grid;gap:2px;justify-items:center;text-align:center;border-top:4px solid var(--sage);padding-top:8px;color:#5a6b5a;min-width:0}
-.cases-phase-bar li span{font-weight:600;overflow-wrap:normal}
+.cases-phase-bar li span,.cases-phase-bar li small{max-width:100%;min-width:0;overflow-wrap:normal}
+.cases-phase-bar li span{font-weight:600}
 .cases-phase-bar li.is-reached{border-top-color:var(--green);color:var(--dark)}
 .cases-phase-bar li.is-current{border-top-color:var(--lime);color:var(--dark)}
 .cases-phase-bar li.is-current span{background:var(--lime);border-radius:999px;padding:2px 10px}
 .cases-quick-actions{display:flex;flex-wrap:wrap;gap:8px}
 .cases-quick-actions button{min-height:44px}
 .cases-view [id^="fall-"]{scroll-margin-top:16px;min-width:0}
+/* Tablet: sechs Schritte wären neben der Sidebar zu schmal und die
+   Labels würden überlappen; zwei Reihen à drei Schritte bleiben lesbar. */
+@media(max-width:900px){
+  .cases-phase-bar{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 @media(max-width:640px){
   .cases-file-head{padding:14px}
-  .cases-phase-bar{grid-template-columns:repeat(3,minmax(0,1fr))}
   .cases-quick-actions{display:grid;grid-template-columns:1fr}
   .cases-quick-actions button{width:100%}
 }
