@@ -19,7 +19,7 @@ const css = readFileSync('src/features/cases/cases.css', 'utf8');
 // Button nur bei geladener, bereits sichtbarer Akte; kein neuer
 // Datenabruf fuer den Druck (Labor nur Sichtbares, nie Finder-PII
 // ueber das bestehende DTO hinaus).
-assert.match(view, /\{detail && <button type="button" className="ghost cases-print-button"/);
+assert.match(view, /\{detail && <IconButton icon="print" label="Fallakte drucken"/);
 assert.match(view, /Fallakte drucken/);
 assert.match(view, /printWithMode\('cases-printing-file'\)/);
 assert.match(view, /printWithMode\('cases-printing-labels'\)/);

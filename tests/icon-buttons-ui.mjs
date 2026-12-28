@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'vite';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
+try {
+  const mod = await server.ssrLoadModule('/src/IconButton.tsx');
+  assert.equal(mod.DEFAULT_BUTTON_DISPLAY_MODE, 'icon');
+  assert.deepEqual(mod.BUTTON_DISPLAY_MODES, ['icon', 'icon-text', 'text']);
+  assert.equal(mod.normalizeButtonDisplayMode('text'), 'text');
+  assert.equal(mod.normalizeButtonDisplayMode('icon-text'), 'icon-text');
+  assert.equal(mod.normalizeButtonDisplayMode(undefined), 'icon');
+  assert.equal(mod.normalizeButtonDisplayMode('emoji'), 'icon');
+
+  const render = props => renderToStaticMarkup(
+    React.createElement(mod.default, { icon: 'print', label: 'Fallakte drucken', ...props }));
+  // Icon-Modus: Symbol, kein sichtbarer Text, aber aria-label + Tooltip.
+  const iconOnly = render({ mode: 'icon' });
+  assert.match(iconOnly, /<svg/);
+  assert.match(iconOnly, /aria-label="Fallakte drucken"/);
+  assert.match(iconOnly, /title="Fallakte drucken"/);
+  assert.doesNotMatch(iconOnly, /icon-button-label/);
+  // Icon+Text und Text.
+  const both = render({ mode: 'icon-text' });
+  assert.match(both, /<svg/);
+  assert.match(both, /icon-button-label">Fallakte drucken</);
+  const textOnly = render({ mode: 'text' });
+  assert.doesNotMatch(textOnly, /<svg/);
+  assert.match(textOnly, /icon-button-label">Fallakte drucken</);
+  // Primaer/kritisch: immer Text, auch im Icon-Modus.
+  const primary = render({ mode: 'icon', alwaysText: true });
+  assert.match(primary, /icon-button-label">Fallakte drucken</);
+  // alwaysText bricht den Nur-Text-Modus nicht: Text ja, Symbol nein.
+  const primaryText = render({ mode: 'text', alwaysText: true });
+  assert.doesNotMatch(primaryText, /<svg/);
+  assert.match(primaryText, /icon-button-label">Fallakte drucken</);
+  // Kein Emoji als Symbol.
+  assert.doesNotMatch(iconOnly + both + textOnly, /[\u{1F300}-\u{1FAFF}]/u);
+} finally { await server.close(); }
+
+const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
+const app = readFileSync('src/App.tsx', 'utf8');
+const css = readFileSync('src/icon-button.css', 'utf8');
+const component = readFileSync('src/IconButton.tsx', 'utf8');
+// Versuchsscheibe: Fallliste + Fallakte nutzen die zentrale Komponente.
+for (const label of ['Filter zurücksetzen', 'Weitere Fälle laden',
+  'Fallakte drucken', 'Fall erneut laden', 'Etiketten drucken',
+  'Neuen Fall aufnehmen']) {
+  assert.ok(cases.includes(label), `CasesView enthaelt ${label}`);
+}
+assert.match(cases, /icon="open" label=\{`Fall \$\{item\.caseNumber\} öffnen`\}/);
+assert.match(cases, /icon="back" label=\{caseReturnLabel\(returnTo\)\}/);
+for (const icon of ['weight', 'feeding', 'medication', 'label', 'print']) {
+  assert.ok(cases.includes(`icon: '${icon}'`), `Schnellaktion ${icon}`);
+}
+// Kritische Entwurfs-Aktionen bleiben Text-Buttons (Ausnahme).
+assert.match(cases, /Entwurf behalten/);
+assert.match(cases, /Entwurf verwerfen und zu/);
+// Settings-Seite: drei Modi, sofort wirksam, serverseitig gespeichert.
+for (const label of ['Nur Symbol', 'Symbol und Text', 'Nur Text', 'Button-Darstellung']) {
+  assert.ok(app.includes(label), `Einstellungen enthaelt ${label}`);
+}
+assert.match(app, /buttonDisplayMode: nextMode/);
+assert.match(app, /buttonDisplayMode=\{buttonDisplayMode\}/);
+// Touch-Ziel und Fokus.
+assert.match(css, /min-width:44px;min-height:44px/);
+assert.match(component, /aria-hidden="true" focusable="false"/);
+console.log('icon buttons ui tests ok');

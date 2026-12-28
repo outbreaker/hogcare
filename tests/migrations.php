@@ -92,4 +92,8 @@ foreach (['name', 'street', 'postal_code', 'city', 'phone', 'mobile', 'email', '
         "017 optional $field");
 }
 assertTrue(!str_contains($m017, 'CREATE TABLE IF NOT EXISTS contacts'), '017 no contact register');
+// 035: Button-Darstellung je Nutzer, idempotent, Default Icon, additiv.
+$m035 = file_get_contents(__DIR__ . '/../database/migrations/035_user_button_display_mode.sql');
+assertTrue(str_contains($m035, 'information_schema.COLUMNS') && str_contains($m035, "button_display_mode VARCHAR(16) NOT NULL DEFAULT ''icon''"), '035 guarded default icon');
+assertTrue(!str_contains($m035, 'DROP') && !str_contains($m035, 'UPDATE users'), '035 nur additiv');
 echo "migration tests ok\n";

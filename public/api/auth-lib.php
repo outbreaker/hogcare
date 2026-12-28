@@ -46,6 +46,66 @@ function hogcare_set_session_cookie(string $token, int $expires): void {
 function hogcare_clear_session_cookie(): void {
     hogcare_set_session_cookie('', time() - 3600);
 }
+const HOGCARE_BUTTON_DISPLAY_MODES = ['icon', 'icon-text', 'text'];
+/** Gespeicherte Button-Darstellung (#180) sicher lesen: unbekannt/fehlend = Default 'icon'. */
+function hogcare_button_display_mode_decode(mixed $raw): string {
+    return is_string($raw) && in_array($raw, HOGCARE_BUTTON_DISPLAY_MODES, true) ? $raw : 'icon';
+}
+/** Eingabe pruefen: nur die drei bekannten Modi, sonst Fehler (422 im Endpunkt). */
+function hogcare_button_display_mode_validate(mixed $value): string {
+    if (!is_string($value) || !in_array($value, HOGCARE_BUTTON_DISPLAY_MODES, true)) {
+        throw new InvalidArgumentException('button_display_mode');
+    }
+    return $value;
+}
+/**
+ * Eigene Button-Darstellung nur fuer den eigenen aktiven Nutzer
+ * speichern (#180). Kein Verein noetig: die Einstellung gilt je
+ * Nutzer, andere Nutzer bleiben unveraendert. Die Sperre auf der
+ * users-Zeile serialisiert gegen gleichzeitige Deaktivierung.
+ * Fehlt die Spalte (Migration 035 noch nicht gelaufen), schlaegt das
+ * Speichern ehrlich fehl statt still nichts zu tun.
+ */
+function hogcare_save_button_display_mode(PDO $db, int $userId, string $mode): bool {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+        $stmt->execute([$userId]);
+        if ((int)$stmt->fetchColumn() !== 1) {
+            if ($ownTransaction) { $db->rollBack(); }
+            return false;
+        }
+        $db->prepare('UPDATE users SET button_display_mode = ? WHERE id = ?')
+            ->execute([$mode, $userId]);
+        if ($ownTransaction) { $db->commit(); }
+        return true;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+/**
+ * Button-Darstellung fuer die Payload lesen. Fehlende Spalte vor
+ * Migration 035 (Alt-/Test-Schema) ergibt den Default statt eines
+ * Fehlers; echte DB-Fehler werden weitergereicht.
+ */
+function hogcare_button_display_mode(PDO $db, int $userId): string {
+    try {
+        $stmt = $db->prepare('SELECT button_display_mode FROM users WHERE id = ?');
+        $stmt->execute([$userId]);
+        return hogcare_button_display_mode_decode($stmt->fetchColumn());
+    } catch (PDOException $e) {
+        $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+        $driverCode = (int)($e->errorInfo[1] ?? 0);
+        if ($sqlState === '42S22' || $driverCode === 1054
+            || str_contains($e->getMessage(), 'no such column: button_display_mode')) {
+            return 'icon';
+        }
+        throw $e;
+    }
+}
 const HOGCARE_MOBILE_NAV_VIEWS = ['uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams', 'schichten', 'statistik', 'verwaltung'];
 /** Gespeicherte Reihenfolge sicher lesen: nur bekannte Schluessel, ohne Duplikate; korrupt = Standard (null). */
 function hogcare_mobile_nav_order_decode(?string $raw): ?array {
@@ -213,6 +273,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
         'id' => (int)$user['id'],
         'email' => (string)$user['email'],
         'displayName' => (string)$user['display_name'],
+        'buttonDisplayMode' => hogcare_button_display_mode($db, (int)$user['id']),
         'tenants' => $tenants,
     ];
 }
