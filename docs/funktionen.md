@@ -140,6 +140,27 @@ beschrieben, dann umgesetzt.
   Fall öffnen); „Zurück“ führt zur Ausgangsansicht mit unveränderter
   Suche und Scrollposition, auch über Browser-Zurück. Speichern in der
   Akte navigiert nicht weg, der Listenkontext bleibt erhalten.
+- Die Fallakte beginnt mit einem Kartenkopf (#162): Fallnummer,
+  Station und Aufnahme, eine Phasenleiste (Aufnahme, Station,
+  Innenpflege, Außenpflege, Tierarzt, Abschluss;
+  erreicht/aktuell/offen aus Zuweisung und Historie; auf Tablet-
+  breite drei, auf Mobilbreite zwei Schritte je Reihe, damit Labels
+  nicht überlappen) und Schnellaktionen nur für erlaubte bestehende
+  Aktionen (Gewicht/Fütterung öffnen das jeweilige Verlaufsformular;
+  ist bereits dasselbe Formular offen, wird es fokussiert, bei einem
+  anderen offenen Verlauf-Entwurf fragt eine Bestätigung mit sicherer
+  Vorauswahl „Entwurf behalten“, bevor der Entwurf verworfen wird,
+  Medikation – auch
+  für Tierarzt als Verordner – und Boxenetikett springen zum
+  Abschnitt, Druck wie bisher).
+  Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
+  Schnellaktion „Probe“ und keinen Labor-Schritt in der
+  Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
+  Rechten ist und in der Fallakte kein Proben-Formular existiert;
+  Winterschlaf ist ebenfalls kein Schritt, weil das Backend ihn
+  nicht als Fallphase führt. Eine Attrappe ohne Backend wird nicht
+  gebaut. Keine
+  Fake-Funktionen, Labor erhält über den Kopf keine Finder-Daten.
 - Die geöffnete Fallakte lässt sich über „Fallakte drucken“ im
   Browser-Druckdialog druckoptimiert ausgeben (Kopf mit Fallnummer,
   Station und Druckdatum; Navigation, Buttons und Formulare werden
@@ -211,11 +232,24 @@ beschrieben, dann umgesetzt.
   Änderung. Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
   Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe. Labor hat
   keinen Zugriff auf Meldungen. Beispielverein: Demo e.V.
-- Die Tagesliste zeigt heutige Medikationsfälligkeiten aus der
-  Medikations-API für Fälle, die die angemeldete Rolle sehen darf,
-  darunter Fütterungsplan und letztes wirksames Gewicht je aktivem
-  sichtbarem Fall. Weitere Aufgaben und rollenabhängige Templates
-  sind nicht Teil dieser Umsetzung. Erinnerungen bleiben später.
+- Die Tagesliste ist eine Heute-Ansicht (#163) mit Karten je Aufgabe
+  und Aufgabenart-Chips (Medikation, Fütterung, Wiegen), deutscher
+  Phase (Station/Innenpflege/Außenpflege) und serverseitigem Filter
+  Alle/Meine Fälle/Station/Innenpflege/Außenpflege. Sie zeigt nur
+  Fälle, die die angemeldete Rolle sehen darf (Päppler nur eigene,
+  Labor keine Tagesliste/Finder-Daten). Überfällige Medikationen
+  stehen offen zuerst und sind deutlich markiert. Fütterung erscheint
+  nur mit wirksamem Fütterungsplan, Wiegen je aktivem sichtbarem
+  Fall mit letztem Gewicht; Abhaken schreibt einen append-only
+  Verlaufseintrag (Fütterung aus dem Plan, Gewicht mit Gramm-Angabe)
+  und gilt als erledigt, wenn heute bereits ein wirksamer Eintrag
+  vorliegt. Fällige Medikation kann berechtigt als gegeben
+  dokumentiert werden (Station oder freigegebene zugewiesene
+  Pflegeperson, Intervall-Warnung nur nach ausdrücklicher
+  Bestätigung); reiner Tierarzt sieht Medikation nur lesend und
+  keine Fütterungs-/Wiege-Aufgaben. Keine Warnschwellen, keine Diagnose-/Therapieempfehlung,
+  keine Säubern-/Probe-Aufgaben und keine Erinnerungen in dieser
+  Umsetzung. Beispielverein: Demo e.V.
 
 ## Medikation und Behandlung
 
@@ -260,8 +294,8 @@ beschrieben, dann umgesetzt.
   Die Fallübergabe bleibt davon getrennt und muss durch die Station bearbeitet
   werden. Beim Fallabschluss wird die Fälligkeitsliste in Tagesliste und
   Fallakte ausgeblendet; dokumentierte Gaben bleiben für weiterhin
-  zugriffsberechtigte Rollen im append-only Verlauf lesbar. Es gibt keine wiederkehrenden
-  Nicht-Medikationsaufgaben in dieser Umsetzung.
+  zugriffsberechtigte Rollen im append-only Verlauf lesbar. Fütterungs-/Wiege-Aufgaben (#163) werden aus
+  Plan/Verlauf abgeleitet, nicht materialisiert.
   Finder-Daten sind nicht Teil des Tageslisten-DTO.
   Es gibt keine Dosisberechnung oder Therapieempfehlung.
 
