@@ -4,14 +4,14 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { buildCaseListQuery, hasActiveCaseFilters, mergeCasePages, reloadCaseListPages, CASE_LIST_PAGE_SIZE } =
+  const { buildCaseListQuery, defaultCaseListFilters, defaultCasePhaseFilter, hasActiveCaseFilters, isStationDefaultActive, mergeCasePages, reloadCaseListPages, CASE_LIST_PAGE_SIZE } =
     await server.ssrLoadModule('/src/features/cases/case-list.ts');
 
-  const empty = { search: '', status: '', stationId: '', assignment: '' };
+  const empty = { search: '', status: '', stationId: '', assignment: '', phase: '' };
   assert.equal(buildCaseListQuery(1, empty, null),
     `api/case-assignments.php?tenantId=1&limit=${CASE_LIST_PAGE_SIZE}`);
   const filtered = buildCaseListQuery(2, {
-    search: '  Innenpflege ', status: 'aktiv', stationId: '3', assignment: 'unassigned',
+    search: '  Innenpflege ', status: 'aktiv', stationId: '3', assignment: 'unassigned', phase: 'innen',
   }, { cursorIntakeAt: '2026-12-27T09:00:00', cursorCaseId: 42 });
   const params = new URLSearchParams(filtered.split('?')[1]);
   assert.equal(params.get('tenantId'), '2');
@@ -19,6 +19,7 @@ try {
   assert.equal(params.get('status'), 'aktiv');
   assert.equal(params.get('stationId'), '3');
   assert.equal(params.get('assignment'), 'unassigned');
+  assert.equal(params.get('phase'), 'innen');
   assert.equal(params.get('cursorIntakeAt'), '2026-12-27T09:00:00');
   assert.equal(params.get('cursorCaseId'), '42');
 
@@ -26,6 +27,34 @@ try {
   assert.equal(hasActiveCaseFilters(empty), false);
   assert.equal(hasActiveCaseFilters({ ...empty, search: '  ' }), false);
   assert.equal(hasActiveCaseFilters({ ...empty, status: 'aktiv' }), true);
+  // Rollen-Default Ort/Phase (#161): Leitung/Personal Station,
+  // Admin/Paeppler/Tierarzt Alle Orte, Mehrfachrollen Union.
+  assert.equal(defaultCasePhaseFilter(['stationsleitung']), 'station');
+  assert.equal(defaultCasePhaseFilter(['stationspersonal']), 'station');
+  assert.equal(defaultCasePhaseFilter(['admin']), '');
+  assert.equal(defaultCasePhaseFilter(['innenpaeppler']), '');
+  assert.equal(defaultCasePhaseFilter(['tierarzt']), '');
+  assert.equal(defaultCasePhaseFilter(['admin', 'stationspersonal']), 'station');
+  assert.equal(defaultCasePhaseFilter(['labor', 'innenpaeppler']), '');
+  assert.deepEqual(defaultCaseListFilters(['stationsleitung']),
+    { search: '', status: '', stationId: '', assignment: '', phase: 'station' });
+  // Stations-Default ist keine Abweichung, Alle Orte bei Leitung schon.
+  assert.equal(hasActiveCaseFilters(defaultCaseListFilters(['stationsleitung']), ['stationsleitung']), false);
+  assert.equal(hasActiveCaseFilters(empty, ['stationsleitung']), true);
+  assert.equal(hasActiveCaseFilters({ ...empty, phase: 'winterschlaf' }, ['admin']), true);
+  // Sichtbare Kennzeichnung „Standard: Stations-Igel“ nur bei
+  // aktivem Rollen-Default, nicht bei manuellem Station (Admin)
+  // und nicht nach Wegwechseln vom Default.
+  assert.equal(isStationDefaultActive(
+    defaultCaseListFilters(['stationsleitung']), ['stationsleitung']), true);
+  assert.equal(isStationDefaultActive(
+    defaultCaseListFilters(['admin', 'stationspersonal']),
+    ['admin', 'stationspersonal']), true);
+  assert.equal(isStationDefaultActive(
+    { ...empty, phase: 'station' }, ['admin']), false);
+  assert.equal(isStationDefaultActive(empty, ['stationsleitung']), false);
+  assert.equal(isStationDefaultActive(
+    { ...empty, phase: 'innen' }, ['stationspersonal']), false);
 
   assert.deepEqual(
     mergeCasePages([{ id: 3 }, { id: 2 }], [{ id: 2 }, { id: 1 }]).map(item => item.id),
@@ -61,6 +90,15 @@ try {
   assert.doesNotMatch(view, /höchstens 200 Fälle/);
   assert.match(view, /Weitere Fälle laden/);
   assert.match(view, /Filter zurücksetzen/);
+  assert.match(view, /<label>Ort\/Phase/);
+  for (const label of ['Alle Orte', 'Station', 'Innenpflege', 'Außenpflege',
+    'Winterschlaf', 'Tierarzt', 'Nicht zugewiesen']) {
+    assert.match(view, new RegExp(`>${label}</option>`), `phase option ${label}`);
+  }
+  assert.match(view, /defaultCaseListFilters\(roles\)/);
+  assert.match(view, /isStationDefaultActive\(filters, roles\)/);
+  assert.match(view, /Standard: Stations-Igel \(aktiv\)/);
+  assert.match(view, /Gesamter Verein, unabhängig vom Filter/);
   assert.match(view, /Keine passenden Fälle gefunden\./);
   assert.match(view, /Noch keine Fälle vorhanden\./);
   // Kennzahlen/Kapazitaet nur aus summary (view_all), Zuweisungs-

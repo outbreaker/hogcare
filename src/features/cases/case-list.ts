@@ -3,12 +3,43 @@
 // eigentliche Filterung macht immer das Backend; hier wird nur die
 // Anfrage zusammengestellt.
 
+export type CasePhaseFilter = '' | 'station' | 'innen' | 'aussen'
+  | 'winterschlaf' | 'tierarzt' | 'unassigned';
+
 export type CaseListFilters = {
   search: string;
   status: '' | 'aktiv' | 'abgeschlossen';
   stationId: string;
   assignment: '' | 'mine' | 'unassigned' | 'assigned';
+  phase: CasePhaseFilter;
 };
+
+// Rollen-Default Ort/Phase (Issue #161): Stationsleitung und
+// Stationspersonal starten mit den Stations-Igeln, alle anderen
+// (Admin, Päppler, Tierarzt) mit „Alle Orte“. Mehrfachrollen als
+// Union: enthält sie Leitung/Personal, gilt der Stations-Default.
+export function defaultCasePhaseFilter(roles: string[]): CasePhaseFilter {
+  return roles.includes('stationsleitung') || roles.includes('stationspersonal')
+    ? 'station' : '';
+}
+
+export function defaultCaseListFilters(roles: string[]): CaseListFilters {
+  return {
+    search: '', status: '', stationId: '', assignment: '',
+    phase: defaultCasePhaseFilter(roles),
+  };
+}
+
+// Sichtbare Kennzeichnung des Stations-Defaults (#161): nur wenn
+// der Rollen-Default „Station“ ist und aktuell auch gewählt ist.
+// Manuell gewähltes „Station“ ohne Default-Rolle ist kein Standard,
+// ein weggewechselter Default ist nicht mehr aktiv.
+export function isStationDefaultActive(
+  filters: CaseListFilters, roles: string[],
+): boolean {
+  return defaultCasePhaseFilter(roles) === 'station'
+    && filters.phase === 'station';
+}
 
 export type CaseListCursor = { cursorIntakeAt: string; cursorCaseId: number };
 
@@ -29,6 +60,7 @@ export function buildCaseListQuery(
   if (filters.status) params.set('status', filters.status);
   if (filters.stationId) params.set('stationId', filters.stationId);
   if (filters.assignment) params.set('assignment', filters.assignment);
+  if (filters.phase) params.set('phase', filters.phase);
   if (cursor) {
     params.set('cursorIntakeAt', cursor.cursorIntakeAt);
     params.set('cursorCaseId', String(cursor.cursorCaseId));
@@ -36,9 +68,15 @@ export function buildCaseListQuery(
   return `api/case-assignments.php?${params.toString()}`;
 }
 
-export function hasActiveCaseFilters(filters: CaseListFilters): boolean {
+// Aktiv = weicht vom Rollen-Default ab (für „Filter zurücksetzen“
+// und den Leerzustand); der Stations-Default selbst ist sichtbar
+// als gewählter Ort/Phase erkennbar, zählt aber nicht als Abweichung.
+export function hasActiveCaseFilters(
+  filters: CaseListFilters, roles: string[] = [],
+): boolean {
   return filters.search.trim() !== '' || filters.status !== ''
-    || filters.stationId !== '' || filters.assignment !== '';
+    || filters.stationId !== '' || filters.assignment !== ''
+    || filters.phase !== defaultCasePhaseFilter(roles);
 }
 
 // Keyset-Seiten koennen sich bei parallelen Aenderungen ueberlappen;
