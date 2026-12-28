@@ -1144,3 +1144,5 @@ test('rollback rehearsal reverts only an isolated fixture repository', () => {
     rmSync(directory, { recursive: true });
   }
 });
+
+// Preview-Neuanstoß nach Concurrency-Cancel.
