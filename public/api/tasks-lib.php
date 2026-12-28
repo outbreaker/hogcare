@@ -206,7 +206,10 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
             'phaseLabel' => $case['phaseLabel'],
             'dueAt' => $window['from'],
             'overdue' => false,
-            'handoverToStationLead' => false,
+            // Übergabe-Status der sichtbaren Fallzeile übernehmen;
+            // hogcare_tasks_route_due() routet offene Aufgaben dann
+            // wie Medikation nur an die Stationsleitung.
+            'handoverToStationLead' => (bool)($case['handoverToStationLead'] ?? false),
         ];
         if (isset($plans[$case['id']])) {
             $plan = $plans[$case['id']];

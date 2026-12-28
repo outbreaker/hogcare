@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 process.env.TZ = 'Pacific/Honolulu';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { TaskList, displayTime, displayDosage } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
+  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
   assert.equal(displayTime('2026-01-01T00:00:00Z'), '01:00 MEZ');
   assert.equal(displayTime('2026-07-01T00:00:00Z'), '02:00 MESZ');
   assert.equal(displayTime('invalid'), 'Ungültige Uhrzeit');
@@ -25,6 +25,21 @@ try {
   assert.match(source, /Fütterung erledigt/);
   assert.match(source, /Wiegen erledigt/);
   assert.match(source, /scope=\$\{scope\}/);
+  // Idempotenz: Schlüssel + Zeitpunkt bleiben pro Aufgabe stabil,
+  // bis der Erfolg bestätigt ist; erst dann wird rotiert.
+  const pending = new Map();
+  let created = 0;
+  const createKey = () => `key-${++created}`;
+  const first = pendingCompletionAttempt(pending, '1:feeding:42:2026-12-26', '2026-12-26T08:00', createKey);
+  const retry = pendingCompletionAttempt(pending, '1:feeding:42:2026-12-26', '2026-12-26T08:05', createKey);
+  assert.equal(retry, first, 'Retry nach verlorener Antwort nutzt denselben Versuch');
+  assert.equal(retry.key, 'key-1');
+  assert.equal(retry.occurredAt, '2026-12-26T08:00', 'Zeitpunkt stabil für Replay-Abgleich');
+  pending.delete('1:feeding:42:2026-12-26');
+  const next = pendingCompletionAttempt(pending, '1:feeding:42:2026-12-26', '2026-12-26T09:00', createKey);
+  assert.equal(next.key, 'key-2', 'Nach Erfolg neuer Schlüssel');
+  assert.doesNotMatch(source, /idempotencyKey: newKey\(\)/,
+    'Kein neuer Idempotenzschlüssel pro Aufruf');
   assert.match(markup, /role="status"/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
     /handoverToStationLead && <span>Übernahme durch Stationsleitung<\/span>/);

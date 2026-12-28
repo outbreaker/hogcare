@@ -104,6 +104,10 @@ $db->exec("INSERT INTO case_feeding_plans VALUES (1, 1, 1, 'normal', NULL, 'Test
 $db->exec("INSERT INTO case_history_entries VALUES (1, 1, 1, 'feeding', 'normal', NULL, '2026-12-26 07:00:00', NULL)");
 $db->exec("INSERT INTO case_history_entries VALUES (2, 1, 1, 'weight', 'normal', NULL, '2026-12-26 07:05:00', 650)");
 $db->exec("INSERT INTO tenant_memberships VALUES (7, 1, 1, NULL)");
+// Fall 3 ist einer inaktiven/offboardeten Person zugewiesen:
+// offene Aufgaben gehen an die Stationsleitung (Übergabe).
+$db->exec("INSERT INTO tenant_memberships VALUES (8, 1, 0, '2026-12-20 10:00:00')");
+$db->exec("INSERT INTO case_feeding_plans VALUES (3, 1, 3, 'normal', NULL, 'Testfutter', 20, 'g', '2x täglich')");
 $db->exec("INSERT INTO case_assignments VALUES (2, 1, 2, 7, 'innen', NULL)");
 $db->exec("INSERT INTO case_assignments VALUES (3, 1, 3, 8, 'aussen', NULL)");
 $db->prepares = 0;
@@ -113,13 +117,23 @@ $loaded = hogcare_tasks_load($db, 1, ['id'=>1,'roles'=>['stationsleitung']], $wi
 $byType = array_count_values(array_column($loaded, 'type'));
 tasksAssert(($byType['medication'] ?? 0) === 30, 'alle sichtbaren Fälligkeiten, keine fremden');
 tasksAssert(($byType['weighing'] ?? 0) === 30, 'Wiege-Aufgabe je sichtbarem aktivem Fall');
-tasksAssert(($byType['feeding'] ?? 0) === 1, 'Fütterung nur mit wirksamem Plan');
+tasksAssert(($byType['feeding'] ?? 0) === 2, 'Fütterung nur mit wirksamem Plan');
 tasksAssert($db->prepares === 5, 'konstante Abfragezahl statt N+1, war ' . $db->prepares);
 $case1 = array_values(array_filter($loaded, static fn($t) => $t['caseId'] === 1));
 tasksAssert(array_filter($case1, static fn($t) => $t['type'] !== 'medication' && $t['event'] !== null) !== []
     && count(array_filter($case1, static fn($t) => $t['type'] !== 'medication' && $t['event'] === null)) === 0,
     'Fütterung und Wiegen heute erledigt über Verlauf');
 tasksAssert(($loaded[0]['overdue'] ?? false) === true, 'Überfällige Medikation zuerst markiert');
+$handover = array_values(array_filter($loaded, static fn($t) => $t['caseId'] === 3));
+tasksAssert(array_column($handover, 'type') !== []
+    && array_diff(['medication', 'feeding', 'weighing'], array_column($handover, 'type')) === []
+    && array_filter($handover, static fn($t) => $t['event'] === null
+        && $t['handoverToStationLead'] !== true) === [],
+    'Offene Fütterung/Wiegen/Medikation bei Übergabe an Stationsleitung markiert');
+$staff = hogcare_tasks_load($db, 1, ['id'=>1,'roles'=>['stationspersonal']], $window,
+    null, 'alle', new DateTimeImmutable('2026-12-26T09:00:00Z'));
+tasksAssert(array_filter($staff, static fn($t) => $t['caseId'] === 3) === [],
+    'Stationspersonal sieht keine offenen Übergabe-Aufgaben (Fütterung/Wiegen/Medikation)');
 $innen = hogcare_tasks_load($db, 1, ['id'=>1,'roles'=>['stationsleitung']], $window, null, 'innen');
 tasksAssert($innen !== [] && array_unique(array_column($innen, 'caseId')) === [2],
     'Filter Innenpflege serverseitig');

@@ -57,6 +57,28 @@ function newKey() {
   return `task-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
+export type PendingCompletion = { key: string; occurredAt: string };
+
+/**
+ * Ein Abhaken behält Schlüssel und Zeitpunkt, bis der Server den
+ * Erfolg bestätigt. Geht die Antwort nach dem Speichern verloren,
+ * wiederholt der nächste Versuch dieselbe Anfrage und erhält das
+ * Replay statt einen zweiten Verlaufseintrag anzulegen.
+ */
+export function pendingCompletionAttempt(
+  pending: Map<string, PendingCompletion>,
+  taskKey: string,
+  occurredAt: string,
+  createKey: () => string = newKey,
+): PendingCompletion {
+  let attempt = pending.get(taskKey);
+  if (!attempt) {
+    attempt = { key: createKey(), occurredAt };
+    pending.set(taskKey, attempt);
+  }
+  return attempt;
+}
+
 export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase }: {
   tenantId: number;
   csrfToken?: string;
@@ -75,6 +97,7 @@ export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase 
   const [saving, setSaving] = useState('');
   const generation = useRef(0);
   const loadedTenantRef = useRef<number | null>(null);
+  const pendingCompletions = useRef(new Map<string, PendingCompletion>());
 
   useEffect(() => {
     const current = ++generation.current;
@@ -120,11 +143,14 @@ export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase 
 
   async function complete(task: Task) {
     const key = `${task.type}:${task.caseId}`;
+    const attemptKey = `${tenantId}:${key}:${task.dueAt}`;
+    const completionAttempt = pendingCompletionAttempt(
+      pendingCompletions.current, attemptKey, berlinDateTimeInput());
     setSaving(key);
     setNotice('');
     const payload: Record<string, unknown> = {
       tenantId, caseId: task.caseId, entryKind: 'normal',
-      occurredAt: berlinDateTimeInput(), idempotencyKey: newKey(),
+      occurredAt: completionAttempt.occurredAt, idempotencyKey: completionAttempt.key,
     };
     if (task.type === 'weighing') {
       payload.entryType = 'weight';
@@ -136,7 +162,7 @@ export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase 
         payload.amountValue = task.feeding.amountValue.replace('.', ',');
         payload.amountUnit = task.feeding.amountUnit;
       }
-    } else return;
+    } else { setSaving(''); return; }
     try {
       const response = await fetch('api/case-history.php', {
         method: 'POST',
@@ -148,9 +174,17 @@ export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase 
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
+        if (response.status === 409) {
+          // Der Schlüssel gehört bereits zu einem gespeicherten
+          // Eintrag mit anderen Angaben: Stand neu laden statt mit
+          // demselben Schlüssel weiter zu versuchen.
+          pendingCompletions.current.delete(attemptKey);
+          setAttempt(value => value + 1);
+        }
         throw new Error(body.fields?.weightGrams || body.error
           || 'Die Aufgabe konnte nicht abgehakt werden.');
       }
+      pendingCompletions.current.delete(attemptKey);
       setNotice(`${typeLabels[task.type]} für ${task.caseNumber} erledigt und im Verlauf dokumentiert.`);
       setAttempt(value => value + 1);
     } catch (saveError) {
