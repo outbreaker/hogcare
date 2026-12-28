@@ -15,8 +15,16 @@ try {
   const markup = renderToStaticMarkup(React.createElement(TaskList, {
     tenantId: 1, returnReloadCounter: 0, onOpenCase: () => {},
   }));
-  assert.match(markup, /Tagesliste/);
+  assert.match(markup, /Heute: Tagesliste/);
+  assert.match(markup, /Meine Fälle/);
+  assert.match(markup, /Innenpflege/);
+  assert.match(markup, /Außenpflege/);
   assert.match(markup, /Tagesliste wird geladen/);
+  const source = readFileSync('src/features/tasks/TaskList.tsx', 'utf8');
+  assert.match(source, /Überfällig/);
+  assert.match(source, /Fütterung erledigt/);
+  assert.match(source, /Wiegen erledigt/);
+  assert.match(source, /scope=\$\{scope\}/);
   assert.match(markup, /role="status"/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
     /handoverToStationLead && <span>Übernahme durch Stationsleitung<\/span>/);

@@ -2029,7 +2029,7 @@ export default function App() {
       {(activeView === 'tagesliste'
         || (activeView === 'fallakte' && caseTarget?.returnTo === 'tagesliste'))
         && <div hidden={activeView !== 'tagesliste'}>
-          <TaskList tenantId={tenant.id}
+          <TaskList tenantId={tenant.id} csrfToken={csrfToken}
             returnReloadCounter={taskListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
           <FeedingOverview key={tenant.id} tenantId={tenant.id}

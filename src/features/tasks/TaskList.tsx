@@ -1,17 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import './tasks.css';
 import {
-  formatGermanNumber, formatGermanTime, formatGermanWeekdayDate,
+  berlinDateTimeInput, formatGermanDateTime, formatGermanNumber, formatGermanTime,
+  formatGermanWeekdayDate,
 } from '../../date-time';
 
+type TaskType = 'medication' | 'feeding' | 'weighing';
 type Task = {
+  type: TaskType;
   caseId: number;
   caseNumber: string;
   stationName: string;
-  orderId: number;
-  versionId: number;
+  phaseLabel: string;
   dueAt: string;
-  medication: { name: string; dosage: string; unit: string; application: string };
+  overdue?: boolean;
+  orderId?: number;
+  versionId?: number;
+  medication?: { name: string; dosage: string; unit: string; application: string };
+  feeding?: {
+    foodText: string; amountValue: string | null; amountUnit: string | null;
+    scheduleText: string | null;
+  };
+  weighing?: { latestWeightGrams: number | null; latestWeightAt: string | null };
   event: { status: string; administeredAt: string } | null;
   handoverToStationLead: boolean;
 };
@@ -21,7 +31,16 @@ const statusLabels: Record<string, string> = {
   vergessen: 'Vergessen',
   verspaetet: 'Verspätet',
   abgelehnt: 'Abgelehnt',
+  erledigt: 'Erledigt',
 };
+const typeLabels: Record<TaskType, string> = {
+  medication: 'Medikation', feeding: 'Fütterung', weighing: 'Wiegen',
+};
+const scopes = [
+  ['alle', 'Alle'], ['eigene', 'Meine Fälle'], ['station', 'Station'],
+  ['innen', 'Innenpflege'], ['aussen', 'Außenpflege'],
+] as const;
+const units: Record<string, string> = { g: 'g', ml: 'ml', stueck: 'Stück' };
 
 export function displayTime(value: string) {
   return formatGermanTime(value, { fallback: 'Ungültige Uhrzeit', timeZoneName: true });
@@ -33,17 +52,27 @@ export function displayDosage(value: string) {
     ? formatGermanNumber(dosage, { maximumFractionDigits: 6 }) : value;
 }
 
-export function TaskList({ tenantId, returnReloadCounter, onOpenCase }: {
+function newKey() {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `task-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function TaskList({ tenantId, csrfToken, returnReloadCounter, onOpenCase }: {
   tenantId: number;
+  csrfToken?: string;
   returnReloadCounter: number;
   onOpenCase: (caseId: number) => void;
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [date, setDate] = useState('');
+  const [scope, setScope] = useState<string>('alle');
   const [loadedTenant, setLoadedTenant] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [weights, setWeights] = useState<Record<number, string>>({});
+  const [saving, setSaving] = useState('');
   const generation = useRef(0);
   const loadedTenantRef = useRef<number | null>(null);
 
@@ -55,7 +84,7 @@ export function TaskList({ tenantId, returnReloadCounter, onOpenCase }: {
     // sichtbarer Ladezustand, wenn die Liste für diesen Verein
     // bereits geladen ist; der Listenstand bleibt stehen.
     if (loadedTenantRef.current !== tenantId) setLoading(true);
-    fetch(`api/tasks.php?tenantId=${tenantId}`)
+    fetch(`api/tasks.php?tenantId=${tenantId}&scope=${scope}`)
       .then(async response => {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error || 'Die Tagesliste konnte nicht geladen werden.');
@@ -87,32 +116,125 @@ export function TaskList({ tenantId, returnReloadCounter, onOpenCase }: {
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
     };
-  }, [tenantId, attempt, returnReloadCounter]);
+  }, [tenantId, scope, attempt, returnReloadCounter]);
+
+  async function complete(task: Task) {
+    const key = `${task.type}:${task.caseId}`;
+    setSaving(key);
+    setNotice('');
+    const payload: Record<string, unknown> = {
+      tenantId, caseId: task.caseId, entryKind: 'normal',
+      occurredAt: berlinDateTimeInput(), idempotencyKey: newKey(),
+    };
+    if (task.type === 'weighing') {
+      payload.entryType = 'weight';
+      payload.weightGrams = Number(weights[task.caseId]);
+    } else if (task.type === 'feeding' && task.feeding) {
+      payload.entryType = 'feeding';
+      payload.foodText = task.feeding.foodText;
+      if (task.feeding.amountValue && task.feeding.amountUnit) {
+        payload.amountValue = task.feeding.amountValue.replace('.', ',');
+        payload.amountUnit = task.feeding.amountUnit;
+      }
+    } else return;
+    try {
+      const response = await fetch('api/case-history.php', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json', 'X-HogCare-Request': '1',
+          'X-CSRF-Token': csrfToken ?? '',
+        },
+        body: JSON.stringify(payload),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(body.fields?.weightGrams || body.error
+          || 'Die Aufgabe konnte nicht abgehakt werden.');
+      }
+      setNotice(`${typeLabels[task.type]} für ${task.caseNumber} erledigt und im Verlauf dokumentiert.`);
+      setAttempt(value => value + 1);
+    } catch (saveError) {
+      setNotice(saveError instanceof Error ? saveError.message : 'Die Aufgabe konnte nicht abgehakt werden.');
+    } finally {
+      setSaving('');
+    }
+  }
 
   const currentTenant = loadedTenant === tenantId;
+  const open = tasks.filter(task => !task.event).length;
+  const overdue = tasks.filter(task => task.overdue).length;
   return <section className="card tasks-view">
-    <h2>Tagesliste</h2>
+    <h2>Heute: Tagesliste</h2>
+    <div className="tasks-filters" role="group" aria-label="Tagesliste filtern">
+      {scopes.map(([value, label]) => <button key={value} type="button"
+        className={scope === value ? 'tasks-filter-active' : 'ghost'}
+        aria-pressed={scope === value} onClick={() => setScope(value)}>{label}</button>)}
+    </div>
+    {notice && <p role="status">{notice}</p>}
     {loading || !currentTenant ? <p role="status">Tagesliste wird geladen …</p>
       : error ? <div role="alert"><p className="error">{error}</p>
         <button type="button" onClick={() => setAttempt(value => value + 1)}>Erneut laden</button></div>
         : <>
-          <p className="tasks-date">{date ? formatGermanWeekdayDate(date) : 'Heute'}</p>
-          {tasks.length === 0 ? <p>Heute sind keine Medikationsfälligkeiten vorhanden.</p>
-            : <ul className="tasks-list">{tasks.map(task => <li
-              key={`${task.caseId}:${task.orderId}:${task.versionId}:${task.dueAt}`}>
-              <div>
-                <strong>{task.medication.name}</strong>
-                {task.handoverToStationLead && <span>Übernahme durch Stationsleitung</span>}
-                <span>{displayDosage(task.medication.dosage)} {task.medication.unit} · {task.medication.application}</span>
-                <span>{displayTime(task.dueAt)} · {task.caseNumber} · {task.stationName}</span>
-                {task.event && <span className="tasks-completed">
-                  {statusLabels[task.event.status] ?? task.event.status} · dokumentiert um {displayTime(task.event.administeredAt)}
-                </span>}
-              </div>
-              <button type="button" className="ghost" onClick={() => onOpenCase(task.caseId)}>
-                {task.event ? 'Verlauf öffnen' : 'Fallakte öffnen'}
-              </button>
-            </li>)}</ul>}
+          <p className="tasks-date">{date ? formatGermanWeekdayDate(date) : 'Heute'}
+            {' · '}{open} offen{overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
+          {tasks.length === 0 ? <p>Heute sind keine Aufgaben in dieser Auswahl vorhanden.</p>
+            : <ul className="tasks-list">{tasks.map(task => {
+              const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}:${task.dueAt}`;
+              const title = task.type === 'medication' ? task.medication?.name
+                : task.type === 'feeding' ? task.feeding?.foodText : 'Gewicht dokumentieren';
+              return <li key={key} className={task.overdue ? 'tasks-overdue' : undefined}>
+                <div>
+                  <span className="tasks-chips">
+                    <span className="tasks-chip">{typeLabels[task.type]}</span>
+                    <span className="tasks-chip">{task.phaseLabel}</span>
+                    {task.overdue && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}
+                    {task.event && <span className="tasks-chip">Erledigt</span>}
+                  </span>
+                  <strong>{title}</strong>
+                  {task.handoverToStationLead && <span>Übernahme durch Stationsleitung</span>}
+                  {task.type === 'medication' && task.medication && <>
+                    <span>{displayDosage(task.medication.dosage)} {task.medication.unit} · {task.medication.application}</span>
+                    <span>{displayTime(task.dueAt)} · {task.caseNumber} · {task.stationName}</span>
+                  </>}
+                  {task.type === 'feeding' && task.feeding && <span>
+                    {[task.feeding.amountValue
+                      ? `${displayDosage(task.feeding.amountValue)} ${units[task.feeding.amountUnit ?? ''] ?? ''}` : null,
+                    task.feeding.scheduleText, task.caseNumber, task.stationName]
+                      .filter(Boolean).join(' · ')}
+                  </span>}
+                  {task.type === 'weighing' && <span>
+                    {task.weighing?.latestWeightGrams
+                      ? `Letztes Gewicht ${formatGermanNumber(task.weighing.latestWeightGrams)} g`
+                        + (task.weighing.latestWeightAt
+                          ? ` · ${formatGermanDateTime(task.weighing.latestWeightAt)}` : '')
+                      : 'Noch kein Gewicht dokumentiert'}
+                    {' · '}{task.caseNumber} · {task.stationName}
+                  </span>}
+                  {task.event && <span className="tasks-completed">
+                    {statusLabels[task.event.status] ?? 'Erledigt'} · dokumentiert um {displayTime(task.event.administeredAt)}
+                  </span>}
+                </div>
+                <div className="tasks-actions">
+                  {!task.event && task.type === 'weighing' && <>
+                    <label>Gewicht in Gramm
+                      <input inputMode="numeric" pattern="[0-9]*" min="1" max="100000"
+                        value={weights[task.caseId] ?? ''}
+                        onChange={event => setWeights(value => ({
+                          ...value, [task.caseId]: event.target.value.replace(/\D/g, ''),
+                        }))} />
+                    </label>
+                    <button type="button" disabled={!weights[task.caseId] || saving !== ''}
+                      onClick={() => complete(task)}>Wiegen erledigt</button>
+                  </>}
+                  {!task.event && task.type === 'feeding' &&
+                    <button type="button" disabled={saving !== ''}
+                      onClick={() => complete(task)}>Fütterung erledigt</button>}
+                  <button type="button" className="ghost" onClick={() => onOpenCase(task.caseId)}>
+                    {task.event ? 'Verlauf öffnen' : 'Fallakte öffnen'}
+                  </button>
+                </div>
+              </li>;
+            })}</ul>}
         </>}
   </section>;
 }
