@@ -435,6 +435,21 @@ test('preview forwards optional bootstrap secrets to the reusable workflow', () 
 // Owner-Anleitung mit den exakten Zeilen: docs/setup-und-deploy.md,
 // Abschnitt "Passwort-Reset-Mail live testen". Nach dem Owner-Schritt
 // kann die Verdrahtungs-Assertion wieder aufgenommen werden.
+// Die Anleitung selbst wird assertiert: In dev laeuft die App nur
+// unter pr-<nr>/, die dev-Basis-URL allein waere ein falsches
+// Reset-Ziel. Der Preview-Workflow muss die PR-spezifische URL
+// schreiben; die Doku darf den Live-Test nicht als Preview-Test mit
+// Basis-URL beschreiben.
+
+test('mail owner instructions require PR-specific preview URL, not dev base', () => {
+  const setup = readFileSync('docs/setup-und-deploy.md', 'utf8');
+  assert.ok(setup.includes(
+    "HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL && format('{0}/pr-{1}', vars.HOGCARE_PUBLIC_URL, steps.preview-inputs.outputs.pr_number) || '' }}",
+  ), 'Preview workflow must write PR-specific public URL');
+  assert.match(setup, /dev-Basis allein ist \*\*keine\*\* gültige App-URL/);
+  assert.match(setup, /pr-<nr>\/#reset=/);
+  assert.doesNotMatch(setup, /Reset-Links zeigen dann auf diese Basis/);
+});
 
 test('CI runs database integrations against the migrated and seeded MySQL service', () => {
   const migration = workflow.match(/^      - name: Migrate demo database twice\n([\s\S]*?)(?=^  build-pr:)/m)?.[1];
