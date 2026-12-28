@@ -109,6 +109,7 @@ foreach ($encodedWords[0] as $i => $word) {
     $decodedName .= base64_decode($encodedWords[1][$i], true);
 }
 check($decodedName === $longName, 'from header long name roundtrip');
+check(hogcare_mail_from_header('noreply@example.invalid', "HogCare\xC3\x28") === null, 'from header invalid utf8 rejected');
 check(hogcare_mail_from_header('noreply@example.invalid', 'Name <x@example.invalid>') === null, 'from header angle brackets rejected');
 check(hogcare_mail_from_header('noreply@example.invalid', str_repeat('a', 101)) === null, 'from header too long');
 check(hogcare_mail_from_header('keine-mail', 'HogCare') === null, 'from header invalid address');

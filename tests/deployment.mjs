@@ -142,6 +142,14 @@ for (const jobName of ['deploy-pr']) {
         assert.equal(invalid.status, 1, JSON.stringify(changes));
         assert.match(invalid.stderr, /HOGCARE_MAIL_FROM/);
       }
+      // Ungueltige UTF-8-Bytes lassen sich nicht als JS-String in env
+      // uebergeben; Bash erzeugt sie per printf. Der Deploy muss sie
+      // fail-closed ablehnen statt spaeter Mails still zu ueberspringen.
+      const invalidUtf8Name = spawnSync('bash', ['-c',
+        'HOGCARE_MAIL_FROM_NAME=$(printf \'HogCare\\303\\050\') exec php "$1" "$2"',
+        'bash', runtimeConfigGenerator, directory], { env, encoding: 'utf8' });
+      assert.equal(invalidUtf8Name.status, 1, invalidUtf8Name.stderr);
+      assert.match(invalidUtf8Name.stderr, /HOGCARE_MAIL_FROM/);
       const ipv6Local = spawnSync('php', [runtimeConfigGenerator, directory], {
         env: { ...env, HOGCARE_PUBLIC_URL: 'http://[::1]:8080' }, encoding: 'utf8',
       });
