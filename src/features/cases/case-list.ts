@@ -71,14 +71,22 @@ export function buildCaseListQuery(
 }
 
 // Aktiv = weicht vom Rollen-Default ab (für „Filter zurücksetzen“
-// und den Leerzustand); der Stations-Default selbst ist sichtbar
-// als gewählter Ort/Phase erkennbar, zählt aber nicht als Abweichung.
+// und den Leerzustand); der unberührte Stations-Default selbst ist
+// sichtbar als gewählter Ort/Phase erkennbar, zählt aber nicht als
+// Abweichung. Wurde Ort/Phase manuell geändert und danach wieder
+// „Station“ gewählt, bleibt der Default-Marker gelöscht; dann muss
+// „Filter zurücksetzen“ sichtbar bleiben, damit der unberührte
+// Rollen-Default in diesem Listenkontext wiederherstellbar ist
+// (#161, Copilot #172).
 export function hasActiveCaseFilters(
   filters: CaseListFilters, roles: string[] = [],
+  phaseDefaultUntouched: boolean = true,
 ): boolean {
   return filters.search.trim() !== '' || filters.status !== ''
     || filters.stationId !== '' || filters.assignment !== ''
-    || filters.phase !== defaultCasePhaseFilter(roles);
+    || filters.phase !== defaultCasePhaseFilter(roles)
+    || (!phaseDefaultUntouched
+      && defaultCasePhaseFilter(roles) === 'station');
 }
 
 // Keyset-Seiten koennen sich bei parallelen Aenderungen ueberlappen;

@@ -455,7 +455,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
     return () => { cancelled = true; };
   }, [qrUrl]);
 
-  const filtersActive = hasActiveCaseFilters(filters, roles);
+  const filtersActive = hasActiveCaseFilters(filters, roles, phaseDefaultUntouched);
   // Zuweisungsfilter nur mit cases.view_all aus tenant.permissions
   // (UI-Quelle der Wahrheit wie App.can), keine hartkodierte
   // Rollenliste; Paeppler sehen serverseitig nur eigene Faelle.

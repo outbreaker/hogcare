@@ -59,6 +59,18 @@ try {
   // Weggewechselt und manuell zurück zu Station: kein Marker mehr.
   assert.equal(isStationDefaultActive(
     { ...empty, phase: 'station' }, ['stationsleitung'], false), false);
+  // Aber „Filter zurücksetzen“ bleibt dann sichtbar, damit der
+  // unberührte Rollen-Default wiederherstellbar ist (Copilot #172).
+  assert.equal(hasActiveCaseFilters(
+    { ...empty, phase: 'station' }, ['stationsleitung'], false), true);
+  assert.equal(hasActiveCaseFilters(
+    { ...empty, phase: 'station' }, ['stationspersonal'], false), true);
+  // Unberührter Default: kein Reset nötig.
+  assert.equal(hasActiveCaseFilters(
+    defaultCaseListFilters(['stationsleitung']), ['stationsleitung'], true), false);
+  // Ohne Stations-Default (Admin) erzeugt ein gelöschter Marker
+  // allein keinen Reset-Button.
+  assert.equal(hasActiveCaseFilters(empty, ['admin'], false), false);
 
   assert.deepEqual(
     mergeCasePages([{ id: 3 }, { id: 2 }], [{ id: 2 }, { id: 1 }]).map(item => item.id),
@@ -101,6 +113,7 @@ try {
   }
   assert.match(view, /defaultCaseListFilters\(roles\)/);
   assert.match(view, /isStationDefaultActive\(filters, roles, phaseDefaultUntouched\)/);
+  assert.match(view, /hasActiveCaseFilters\(filters, roles, phaseDefaultUntouched\)/);
   // Manuelle Ort/Phase-Änderung löscht den Standard-Marker,
   // „Filter zurücksetzen“ stellt den unberührten Default her.
   assert.match(view, /setPhaseDefaultUntouched\(false\)/);

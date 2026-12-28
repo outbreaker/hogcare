@@ -129,8 +129,9 @@ beschrieben, dann umgesetzt.
   Tierarzt mit „Alle Orte“; der unberührte Stations-Default ist am
   Filter als „Standard: Stations-Igel (aktiv)“ gekennzeichnet. Jede
   manuelle Änderung von Ort/Phase löscht diese Kennzeichnung, auch
-  bei Rückkehr zu „Station“. „Filter zurücksetzen“ stellt den
-  Rollen-Default wieder her, der Listenkontext bleibt beim
+  bei Rückkehr zu „Station“; „Filter zurücksetzen“ bleibt dann
+  sichtbar und stellt den unberührten Rollen-Default samt
+  Kennzeichnung wieder her, der Listenkontext bleibt beim
   Öffnen/Zurück aus der Fallakte erhalten. Der Filter erweitert
   keine Rechte: Päppler sehen nur eigene Fälle, Labor erhält 403
   ohne Daten und nie Finder-Daten, fremde Vereine 404. Die
