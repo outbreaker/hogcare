@@ -111,6 +111,10 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   // bleibt beim Öffnen/Zurück aus der Akte erhalten.
   const [filters, setFilters] = useState<CaseListFilters>(
     () => defaultCaseListFilters(roles));
+  // Marker „Standard: Stations-Igel“ nur für den unberührten
+  // Rollen-Default; manuelles Ändern von Ort/Phase löscht ihn,
+  // auch bei Rückkehr zu „Station“ (#161, Copilot #172).
+  const [phaseDefaultUntouched, setPhaseDefaultUntouched] = useState(true);
   const [summary, setSummary] = useState<CaseListSummary | null>(null);
   const [stations, setStations] = useState<CaseListStation[]>([]);
   const [nextCursor, setNextCursor] = useState<CaseListCursor | null>(null);
@@ -308,9 +312,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
         </select></label>
       <label>Ort/Phase
         <select value={filters.phase}
-          onChange={event => setFilters(previous => ({
-            ...previous, phase: event.target.value as CaseListFilters['phase'],
-          }))}>
+          onChange={event => {
+            setPhaseDefaultUntouched(false);
+            setFilters(previous => ({
+              ...previous, phase: event.target.value as CaseListFilters['phase'],
+            }));
+          }}>
           <option value="">Alle Orte</option>
           <option value="station">Station</option>
           <option value="innen">Innenpflege</option>
@@ -319,7 +326,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           <option value="tierarzt">Tierarzt</option>
           <option value="unassigned">Nicht zugewiesen</option>
         </select>
-        {isStationDefaultActive(filters, roles)
+        {isStationDefaultActive(filters, roles, phaseDefaultUntouched)
           && <span className="muted cases-phase-default-hint">
             Standard: Stations-Igel (aktiv)</span>}</label>
       {canViewAll && <label>Zuweisung
@@ -336,6 +343,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
         onClick={() => {
           setSearch('');
           setFilters(defaultCaseListFilters(roles));
+          setPhaseDefaultUntouched(true);
         }}>Filter zurücksetzen</button>}
     </div>
     {loading ? <p role="status">Fälle werden geladen …</p>

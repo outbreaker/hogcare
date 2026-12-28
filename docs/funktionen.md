@@ -126,9 +126,10 @@ beschrieben, dann umgesetzt.
   Status, Station, Zuweisung und Keyset-Pagination. Stationsleitung
   und Stationspersonal starten mit „Station“ (Stations-Igel, auch
   bei Mehrfachrollen mit Leitung/Personal), Admin, Päppler und
-  Tierarzt mit „Alle Orte“; der aktive Stations-Default ist am
-  Filter als „Standard: Stations-Igel (aktiv)“ gekennzeichnet und
-  verschwindet beim Wegwechseln. „Filter zurücksetzen“ stellt den
+  Tierarzt mit „Alle Orte“; der unberührte Stations-Default ist am
+  Filter als „Standard: Stations-Igel (aktiv)“ gekennzeichnet. Jede
+  manuelle Änderung von Ort/Phase löscht diese Kennzeichnung, auch
+  bei Rückkehr zu „Station“. „Filter zurücksetzen“ stellt den
   Rollen-Default wieder her, der Listenkontext bleibt beim
   Öffnen/Zurück aus der Fallakte erhalten. Der Filter erweitert
   keine Rechte: Päppler sehen nur eigene Fälle, Labor erhält 403

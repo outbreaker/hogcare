@@ -43,18 +43,22 @@ try {
   assert.equal(hasActiveCaseFilters(empty, ['stationsleitung']), true);
   assert.equal(hasActiveCaseFilters({ ...empty, phase: 'winterschlaf' }, ['admin']), true);
   // Sichtbare Kennzeichnung „Standard: Stations-Igel“ nur bei
-  // aktivem Rollen-Default, nicht bei manuellem Station (Admin)
-  // und nicht nach Wegwechseln vom Default.
+  // unberührtem Rollen-Default. Manuelle Änderung löscht den
+  // Marker dauerhaft, auch bei Rückkehr zu „Station“; manuelles
+  // Station ohne Default-Rolle (Admin) ist nie ein Standard.
   assert.equal(isStationDefaultActive(
-    defaultCaseListFilters(['stationsleitung']), ['stationsleitung']), true);
+    defaultCaseListFilters(['stationsleitung']), ['stationsleitung'], true), true);
   assert.equal(isStationDefaultActive(
     defaultCaseListFilters(['admin', 'stationspersonal']),
-    ['admin', 'stationspersonal']), true);
+    ['admin', 'stationspersonal'], true), true);
   assert.equal(isStationDefaultActive(
-    { ...empty, phase: 'station' }, ['admin']), false);
-  assert.equal(isStationDefaultActive(empty, ['stationsleitung']), false);
+    { ...empty, phase: 'station' }, ['admin'], true), false);
+  assert.equal(isStationDefaultActive(empty, ['stationsleitung'], true), false);
   assert.equal(isStationDefaultActive(
-    { ...empty, phase: 'innen' }, ['stationspersonal']), false);
+    { ...empty, phase: 'innen' }, ['stationspersonal'], false), false);
+  // Weggewechselt und manuell zurück zu Station: kein Marker mehr.
+  assert.equal(isStationDefaultActive(
+    { ...empty, phase: 'station' }, ['stationsleitung'], false), false);
 
   assert.deepEqual(
     mergeCasePages([{ id: 3 }, { id: 2 }], [{ id: 2 }, { id: 1 }]).map(item => item.id),
@@ -96,7 +100,11 @@ try {
     assert.match(view, new RegExp(`>${label}</option>`), `phase option ${label}`);
   }
   assert.match(view, /defaultCaseListFilters\(roles\)/);
-  assert.match(view, /isStationDefaultActive\(filters, roles\)/);
+  assert.match(view, /isStationDefaultActive\(filters, roles, phaseDefaultUntouched\)/);
+  // Manuelle Ort/Phase-Änderung löscht den Standard-Marker,
+  // „Filter zurücksetzen“ stellt den unberührten Default her.
+  assert.match(view, /setPhaseDefaultUntouched\(false\)/);
+  assert.match(view, /setPhaseDefaultUntouched\(true\)/);
   assert.match(view, /Standard: Stations-Igel \(aktiv\)/);
   assert.match(view, /Gesamter Verein, unabhängig vom Filter/);
   assert.match(view, /Keine passenden Fälle gefunden\./);

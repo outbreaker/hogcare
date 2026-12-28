@@ -30,14 +30,16 @@ export function defaultCaseListFilters(roles: string[]): CaseListFilters {
   };
 }
 
-// Sichtbare Kennzeichnung des Stations-Defaults (#161): nur wenn
-// der Rollen-Default „Station“ ist und aktuell auch gewählt ist.
-// Manuell gewähltes „Station“ ohne Default-Rolle ist kein Standard,
-// ein weggewechselter Default ist nicht mehr aktiv.
+// Sichtbare Kennzeichnung des Stations-Defaults (#161): nur bei
+// unberührtem Rollen-Default „Station“. Jede manuelle Änderung des
+// Ort/Phase-Filters löscht den Marker dauerhaft, auch wenn danach
+// wieder „Station“ gewählt wird; erst „Filter zurücksetzen“ stellt
+// den unberührten Default wieder her.
 export function isStationDefaultActive(
-  filters: CaseListFilters, roles: string[],
+  filters: CaseListFilters, roles: string[], phaseDefaultUntouched: boolean,
 ): boolean {
-  return defaultCasePhaseFilter(roles) === 'station'
+  return phaseDefaultUntouched
+    && defaultCasePhaseFilter(roles) === 'station'
     && filters.phase === 'station';
 }
 
