@@ -30,10 +30,18 @@ Vorhandene Environment-Secrets und -Variablen in `dev` und `prod`:
 - `HOGCARE_ADMIN_EMAIL`, `HOGCARE_ADMIN_NAME`, `HOGCARE_ADMIN_PASSWORD`
 - Secrets: `FTP_HOST`, `FTP_PASSWORD`, `FTP_USER`
 - Variable: `FTP_TARGET_DIR` (kein Zugangsdaten-Secret; der Zielpfad ist keine Zugangsinformation)
-- Optional für Passwort-Reset-Mails (#122): Variablen `HOGCARE_MAIL_FROM` und kanonische `HOGCARE_PUBLIC_URL` (nur HTTPS, außer lokal) je Environment (`dev`/`prod`) als GitHub-Environment-**Variablen** (keine Secrets, keine Werte im Repo). Beide Deploy-Workflows reichen sie an `scripts/create-runtime-config.php` weiter, das sie validiert in die Runtime-Config übernimmt: beide zusammen oder keine; halb gesetzte/ungültige Werte brechen den Deploy fail-closed ab. Ohne beide kein Mailversand, Admin-Reset-Link bleibt Fallback. Versand nur unter PHP-FPM (`fastcgi_finish_request`) über `mail()` des Hostings (SMTP/1blu), damit der Versand erst nach der Antwort läuft und keine Konto-Enumeration per Latenz möglich ist; sonst ebenfalls Admin-Link-Fallback.
+- Optional für Passwort-Reset-Mails (#122): Variablen `HOGCARE_MAIL_FROM` und kanonische `HOGCARE_PUBLIC_URL` (nur HTTPS, außer lokal) je Environment (`dev`/`prod`) als GitHub-Environment-**Variablen** (keine Secrets, keine Werte im Repo). `scripts/create-runtime-config.php` validiert sie und übernimmt sie in die Runtime-Config: beide zusammen oder keine; halb gesetzte/ungültige Werte brechen fail-closed ab (per Test belegt). **Offener Owner-Schritt:** Die beiden Deploy-Workflows reichen die Variablen noch nicht weiter – Workflow-Dateien kann der Agent-Account nicht pushen (403, kein workflow-Scope). Bis der Owner-Schritt unten erledigt ist, kommt in der Runtime-Config nichts an, es gibt keinen Mailversand und der Admin-Reset-Link bleibt der Fallback; CI behauptet die Verdrahtung deshalb nicht als grün. Versand nur unter PHP-FPM (`fastcgi_finish_request`) über `mail()` des Hostings (SMTP/1blu), damit der Versand erst nach der Antwort läuft und keine Konto-Enumeration per Latenz möglich ist; sonst ebenfalls Admin-Link-Fallback.
 
 ### Passwort-Reset-Mail live testen (#122, Owner)
 
+0. **Workflow-Verdrahtung (Owner, einmalig):** In `.github/workflows/ci.yml` (Schritt „Add production runtime configuration“) und `.github/workflows/deploy-pr.yml` (Schritt „Add preview runtime configuration“) jeweils im `env:`-Block ergänzen:
+
+   ```yaml
+           HOGCARE_MAIL_FROM: ${{ vars.HOGCARE_MAIL_FROM }}
+           HOGCARE_PUBLIC_URL: ${{ vars.HOGCARE_PUBLIC_URL }}
+   ```
+
+   Erst danach erreichen die Environment-Variablen die Runtime-Config. Danach kann die Verdrahtungs-Assertion in `tests/deployment.mjs` wieder aufgenommen werden (Hinweis steht dort im Code).
 1. In `dev` (Test) bzw. `prod` die Variablen setzen: `HOGCARE_MAIL_FROM` = Absenderadresse des Hostings, `HOGCARE_PUBLIC_URL` = kanonische Basis-URL der Umgebung (prod: `https://hogcare.outbreaker.org`, dev: Basis der Testumgebung; Reset-Links zeigen dann auf diese Basis, nicht auf eine PR-Vorschau).
 2. Deploy auslösen (Preview bzw. Main) und grünen Lauf abwarten; bei halb/ungültig gesetzten Variablen bricht der Runtime-Config-Schritt mit deutscher Meldung ab.
 3. Auf der Umgebung „Passwort vergessen“ mit einer eigenen Testadresse anfordern, Mail-Eingang prüfen (Absender, Link `#reset=…`, 60 Minuten gültig), Link öffnen, neues Passwort setzen, Login damit prüfen; alter Link darf kein zweites Mal funktionieren.
