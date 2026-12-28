@@ -14,6 +14,25 @@ if ($method === 'POST') {
     hogcare_require_json_request();
     hogcare_require_csrf($session);
     $data = hogcare_request_data();
+    if (array_key_exists('buttonDisplayMode', $data)) {
+        // Persoenliche Button-Darstellung (#180): nur eigener Nutzer
+        // aus der Session, kein Verein, keine Rechteaenderung.
+        try {
+            $mode = hogcare_button_display_mode_validate($data['buttonDisplayMode']);
+        } catch (InvalidArgumentException) {
+            hogcare_respond(['error' => 'Die Button-Darstellung ist ungültig.'], 422);
+        }
+        try {
+            $saved = hogcare_save_button_display_mode($db, (int)$session['user']['id'], $mode);
+        } catch (PDOException $e) {
+            error_log('hogcare button display mode failed: ' . $e->getCode());
+            hogcare_respond(['error' => 'Die Button-Darstellung konnte nicht gespeichert werden. Bitte erneut versuchen.'], 500);
+        }
+        if (!$saved) {
+            hogcare_respond(['error' => 'Konto nicht gefunden.'], 404);
+        }
+        hogcare_respond(['buttonDisplayMode' => $mode]);
+    }
     $tenantId = $data['tenantId'] ?? null;
     if (!is_int($tenantId) || $tenantId < 1 || !array_key_exists('order', $data)) {
         hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);

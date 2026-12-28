@@ -1,0 +1,13 @@
+/* Zentrale Icon-Buttons (#180): Touch-Ziel mindestens 44x44px,
+   sichtbarer Fokus ueber die globale button:focus-visible-Regel,
+   Symbol und Text nebeneinander ohne Wortumbruch im Symbolmodus. */
+.icon-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px}
+.icon-button-icon{flex:none;display:block}
+.icon-button-label{overflow-wrap:normal}
+.icon-button--icon{padding:10px}
+@media(max-width:640px){
+  .cases-quick-actions .icon-button,.cases-list .icon-button{width:100%}
+}
+@media print{
+  .icon-button{display:none!important}
+}

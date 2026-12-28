@@ -88,7 +88,7 @@ assert.doesNotMatch(cases, /linkedCaseId/);
 assert.match(app, /'fallaufnahme'/);
 assert.match(app, /<div hidden=\{activeView !== 'fallaufnahme'\}>\s*<IntakeForm/);
 assert.match(app, /<div hidden=\{activeView === 'fallaufnahme'\}><CasesView/);
-assert.match(cases, /canCreate && <button type="button" onClick=\{onCreateCase\}>Neuen Fall aufnehmen<\/button>/);
+assert.match(cases, /canCreate && <IconButton icon="plus" label="Neuen Fall aufnehmen" mode=\{buttonDisplayMode\} alwaysText onClick=\{onCreateCase\} \/>/);
 assert.match(app, /onCreateCase=\{\(\) => openIntake\(tenant\.id, 'faelle'\)\}/);
 assert.match(app, /openIntake\(tenant\.id, 'uebersicht'\)[^<]*>Neuen Fall aufnehmen<\/button>/);
 assert.doesNotMatch(app, /setView\('faelle'\)\}>Fall aufnehmen<\/button>/);
