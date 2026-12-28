@@ -66,5 +66,12 @@ assert.match(app, /buttonDisplayMode: nextMode/);
 assert.match(app, /buttonDisplayMode=\{buttonDisplayMode\}/);
 // Touch-Ziel und Fokus.
 assert.match(css, /min-width:44px;min-height:44px/);
+// Mobil: Schnellaktionen kompakt nebeneinander, Symbol quadratisch,
+// kein Vollbreiten-Stapel; Waage/Futternapf eindeutig gezeichnet.
+const casesCss = readFileSync('src/features/cases/cases.css', 'utf8');
+assert.doesNotMatch(casesCss, /\.cases-quick-actions\{display:grid;grid-template-columns:1fr\}/);
+assert.match(css, /\.cases-quick-actions \.icon-button--icon\{width:48px;height:48px;aspect-ratio:1/);
+assert.match(component, /Balkenwaage/);
+assert.match(component, /Futternapf mit Futterhügel und Löffel/);
 assert.match(component, /aria-hidden="true" focusable="false"/);
 console.log('icon buttons ui tests ok');

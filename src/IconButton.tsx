@@ -30,8 +30,10 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   back: <><path d="M15 5l-7 7 7 7" /></>,
   print: <><path d="M7 8V4h10v4" /><path d="M5 8h14v8h-3" /><path d="M7 13h10v7H7z" /></>,
   retry: <><path d="M20 5v5h-5" /><path d="M19.5 10a8 8 0 1 0 1 6" /></>,
-  weight: <><path d="M5 8h14l-1.5 11h-11z" /><path d="M9 8a3 3 0 0 1 6 0" /><path d="M12 12v3" /></>,
-  feeding: <><path d="M4 12h16a8 8 0 0 1-16 0z" /><path d="M8 8c1-2 3-2 4 0M13 8c1-2 3-2 4 0" /></>,
+  // Balkenwaage: Mittelständer, Querbalken, zwei Waagschalen, Fuß.
+  weight: <><path d="M12 3v13M5 6h14" /><circle cx="12" cy="5" r="1.4" /><path d="M5 6l-2.5 5h5zM19 6l-2.5 5h5z" /><path d="M2.5 11a2.8 2.8 0 0 0 5 0M16.5 11a2.8 2.8 0 0 0 5 0" /><path d="M8 20h8M12 16v4" /></>,
+  // Futternapf mit Futterhügel und Löffel.
+  feeding: <><path d="M3 13h18a9 9 0 0 1-18 0z" /><path d="M7 13a5 4 0 0 1 10 0" /><circle cx="10" cy="10.5" r=".6" fill="currentColor" /><circle cx="13.5" cy="9.5" r=".6" fill="currentColor" /><path d="M16 4l3.5 6" /><ellipse cx="15" cy="4" rx="2.2" ry="1.4" transform="rotate(-35 15 4)" /></>,
   medication: <><path d="M10.5 3.5a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7-7z" /><path d="M7 7l10 10" /></>,
   label: <><path d="M4 4h7l9 9-7 7-9-9z" /><circle cx="8.5" cy="8.5" r="1.6" /></>,
 };

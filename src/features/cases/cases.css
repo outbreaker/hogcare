@@ -201,8 +201,8 @@
 @media(max-width:640px){
   .cases-file-head{padding:14px}
   .cases-phase-bar{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .cases-quick-actions{display:grid;grid-template-columns:1fr}
-  .cases-quick-actions button{width:100%}
+  .cases-quick-actions{display:flex;flex-wrap:wrap;gap:8px}
+  .cases-quick-actions button{flex:0 1 auto;width:auto;max-width:100%}
   .cases-history-switch-actions{display:grid;grid-template-columns:1fr}
   .cases-history-switch-actions button{width:100%}
 }
