@@ -89,3 +89,5 @@ assert.match(casesCss, /\.cases-detail-actions\{display:flex;flex-wrap:wrap;gap:
 assert.doesNotMatch(casesCss, /\.cases-detail-head button\{width:100%\}/);
 assert.match(css, /\.cases-detail-actions \.icon-button--icon\{width:48px;height:48px;aspect-ratio:1/);
 console.log('icon buttons ui tests ok');
+
+// Preview-Neuanstoß.
