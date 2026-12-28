@@ -96,7 +96,7 @@ assert.match(app, /visible=\{activeView === 'fallaufnahme'\}/);
 assert.match(app, /returnReloadCounter=\{caseListReturnReload\}/);
 assert.match(app, /onCreated=\{\(\) => setCaseListReturnReload\(value => value \+ 1\)\}/);
 assert.match(app, /resetForm\(\); onBack\(\); \}\}>Abbrechen<\/button>/);
-assert.match(app, /if \(!visible\) \{ setEditorTarget\(null\); if \(createdNumber\) resetForm\(\); \}/);
+assert.match(app, /if \(!visible\) \{ setContactEditorOpen\(false\); if \(createdNumber\) resetForm\(\); \}/);
 // Copilot #145: Akte über offener Aufnahme ersetzt den gepushten
 // Aufnahme-Eintrag (replaceState) statt einen weiteren zu pushen,
 // damit kein stale Intake-Eintrag unter der Akte zurückbleibt.
@@ -192,3 +192,5 @@ assert.match(cases, /Nächste Akte \$\{neighbors\.next\.caseNumber\} öffnen/);
 assert.match(cases, /icon="previous" visibleLabel="Vorherige Akte"/);
 assert.match(cases, /icon="next" visibleLabel="Nächste Akte"/);
 console.log('case navigation tests ok');
+
+// CI erneut
