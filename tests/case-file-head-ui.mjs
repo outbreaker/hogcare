@@ -43,9 +43,22 @@ try {
     ['medikation', 'etikett', 'druck']);
   assert.deepEqual(mod.caseQuickActions(['admin'], 'abgeschlossen', false),
     ['etikett', 'druck']);
+  // Zielaktion bei offenem Verlauf-Formular: nur dasselbe neue
+  // Formular fokussieren, sonst Wechsel erst nach Bestätigung.
+  assert.equal(mod.historyQuickActionDecision(null, null, 'weight'), 'open');
+  assert.equal(mod.historyQuickActionDecision('weight', 'normal', 'weight'), 'focus');
+  assert.equal(mod.historyQuickActionDecision('feeding', 'normal', 'weight'),
+    'confirm-switch');
+  assert.equal(mod.historyQuickActionDecision('weight', 'correction', 'weight'),
+    'confirm-switch');
+  assert.equal(mod.historyQuickActionDecision('feeding', 'void', 'feeding'),
+    'confirm-switch');
+  assert.equal(mod.historyFormLabel('feeding', 'normal'), 'Fütterung');
+  assert.equal(mod.historyFormLabel('weight', 'correction'), 'Korrektur: Gewicht');
 } finally { await server.close(); }
 
 const view = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
+const historyView = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
 const css = readFileSync('src/features/cases/cases.css', 'utf8');
 assert.match(view, /cases-file-head/);
 assert.match(view, /cases-chips/);
@@ -62,11 +75,24 @@ assert.doesNotMatch(view, /<li>Gewicht:/);
 // Offener Verlauf-Entwurf wird nicht verworfen, Fokus mit tabIndex.
 assert.match(view, /form\.history-form/);
 assert.match(view, /heading\.tabIndex = -1/);
+// Zielunterscheidung über stabile Formular-Kennung statt nur Klasse;
+// Wechsel nur über ausdrückliche Bestätigung, sichere Vorauswahl.
+assert.match(historyView, /data-history-entry-type=\{form\.type\}/);
+assert.match(historyView, /data-history-entry-kind=\{form\.kind\}/);
+assert.match(view, /dataset\.historyEntryType/);
+assert.match(view, /dataset\.historyEntryKind/);
+assert.match(view, /Entwurf behalten/);
+assert.match(view, /Entwurf verwerfen und zu/);
+assert.match(view, /historySwitchKeepRef\.current\?\.focus\(\)/);
+assert.doesNotMatch(view, /window\.confirm|[^a-z]confirm\(/);
+assert.match(css, /\.cases-history-switch-actions button\{min-height:44px\}/);
 assert.doesNotMatch(css, /cases-(file|chips|phase)[^{]*\{[^}]*overflow-wrap:anywhere/);
 assert.match(css, /overflow-wrap:normal/);
 assert.match(css, /\.cases-phase-bar\{[^}]*grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
 // Tablet-Breakpoint: zwei Reihen à drei Schritte, keine Label-Überlappung.
 assert.match(css, /@media\(max-width:900px\)\{\s*\.cases-phase-bar\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}\s*\}/);
+// Mobil: Phasenleiste zwei Spalten unter 640px.
+assert.match(css, /@media\(max-width:640px\)\{\s*\.cases-file-head\{padding:14px\}\s*\.cases-phase-bar\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 assert.match(css, /\.cases-phase-bar li span,\.cases-phase-bar li small\{max-width:100%;min-width:0;overflow-wrap:normal\}/);
 console.log('case file head ui tests ok');
 

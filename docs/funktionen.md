@@ -128,10 +128,13 @@ beschrieben, dann umgesetzt.
   aus echten Feldern, eine Phasenleiste (Aufnahme, Station,
   Innenpflege, Außenpflege, Tierarzt, Abschluss;
   erreicht/aktuell/offen aus Zuweisung und Historie; auf Tablet-
-  und Mobilbreite zwei Reihen à drei Schritte, damit Labels nicht
-  überlappen) und Schnellaktionen nur für erlaubte bestehende
-  Aktionen (Gewicht/Fütterung öffnen das Verlaufsformular, ohne
-  einen offenen Verlauf-Entwurf zu verwerfen, Medikation – auch
+  breite drei, auf Mobilbreite zwei Schritte je Reihe, damit Labels
+  nicht überlappen) und Schnellaktionen nur für erlaubte bestehende
+  Aktionen (Gewicht/Fütterung öffnen das jeweilige Verlaufsformular;
+  ist bereits dasselbe Formular offen, wird es fokussiert, bei einem
+  anderen offenen Verlauf-Entwurf fragt eine Bestätigung mit sicherer
+  Vorauswahl „Entwurf behalten“, bevor der Entwurf verworfen wird,
+  Medikation – auch
   für Tierarzt als Verordner – und Boxenetikett springen zum
   Abschnitt, Druck wie bisher).
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine

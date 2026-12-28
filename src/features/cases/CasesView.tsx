@@ -151,30 +151,122 @@ export function caseQuickActions(roles: string[], status: string,
   actions.push('etikett', 'druck');
   return actions;
 }
-function scrollToCaseSection(id: string, buttonText?: string) {
+export type HistoryQuickActionTarget = 'weight' | 'feeding';
+const HISTORY_ENTRY_LABELS: Record<string, string> = {
+  weight: 'Gewicht', feeding: 'Fütterung', observation: 'Beobachtung',
+  urine: 'Urin', feces: 'Kot',
+};
+export function historyFormLabel(type: string, kind: string): string {
+  const label = HISTORY_ENTRY_LABELS[type] ?? 'Verlaufseintrag';
+  if (kind === 'correction') return `Korrektur: ${label}`;
+  if (kind === 'void') return `Ungültig-Markierung: ${label}`;
+  return label;
+}
+// Nur dasselbe neue Formular darf direkt fokussiert werden. Ein
+// anderes Ziel (oder eine Korrektur/Ungültig-Markierung) würde beim
+// Öffnen den offenen Entwurf verwerfen und braucht eine Bestätigung.
+export function historyQuickActionDecision(
+  openType: string | null, openKind: string | null,
+  targetType: HistoryQuickActionTarget,
+): 'open' | 'focus' | 'confirm-switch' {
+  if (!openType) return 'open';
+  return openType === targetType && openKind === 'normal'
+    ? 'focus' : 'confirm-switch';
+}
+type PendingHistorySwitch = {
+  targetType: HistoryQuickActionTarget; targetLabel: string;
+  buttonText: string; openType: string; openKind: string;
+  openLabel: string; canSwitch: boolean;
+};
+function focusHistoryForm(form: Element) {
+  form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  form.querySelector<HTMLElement>('input, textarea, select, button')
+    ?.focus({ preventScroll: true });
+}
+function findHistoryActionButton(section: HTMLElement, buttonText: string) {
+  return [...section.querySelectorAll('button')]
+    .find(item => item.textContent?.trim() === buttonText);
+}
+function scrollToCaseSection(id: string) {
   const section = document.getElementById(id);
   if (!section) return;
-  // Offener Verlauf-Entwurf bleibt erhalten: Schnellaktion öffnet das
-  // Formular nur, wenn keines offen ist, sonst nur scrollen/fokussieren
-  // (open() würde den Entwurf sonst verwerfen).
-  const openForm = buttonText ? section.querySelector('form.history-form') : null;
-  if (openForm) {
-    openForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    openForm.querySelector<HTMLElement>('input, textarea, select, button')
-      ?.focus({ preventScroll: true });
-    return;
-  }
   section.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  if (buttonText) {
-    const button = [...section.querySelectorAll('button')]
-      .find(item => item.textContent?.trim() === buttonText);
-    button?.click();
-  }
   const heading = section.querySelector<HTMLElement>('h3');
   if (heading) {
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
   }
+}
+function requestHistoryQuickAction(
+  targetType: HistoryQuickActionTarget, buttonText: string,
+  onDecision: (pending: PendingHistorySwitch | null) => void,
+) {
+  const section = document.getElementById('fall-verlauf');
+  if (!section) return;
+  const openForm = section.querySelector<HTMLElement>('form.history-form');
+  const openType = openForm?.dataset.historyEntryType ?? null;
+  const openKind = openForm?.dataset.historyEntryKind ?? null;
+  const decision = historyQuickActionDecision(openType, openKind, targetType);
+  if (decision === 'focus' && openForm) {
+    onDecision(null);
+    focusHistoryForm(openForm);
+    return;
+  }
+  if (decision === 'confirm-switch' && openType && openKind) {
+    const button = findHistoryActionButton(section, buttonText);
+    onDecision({
+      targetType, targetLabel: HISTORY_ENTRY_LABELS[targetType], buttonText,
+      openType, openKind, openLabel: historyFormLabel(openType, openKind),
+      canSwitch: Boolean(button && !button.disabled),
+    });
+    return;
+  }
+  onDecision(null);
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  findHistoryActionButton(section, buttonText)?.click();
+  const heading = section.querySelector<HTMLElement>('h3');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+}
+function confirmHistorySwitch(
+  pending: PendingHistorySwitch,
+): PendingHistorySwitch | null {
+  const section = document.getElementById('fall-verlauf');
+  if (!section) return null;
+  const openForm = section.querySelector<HTMLElement>('form.history-form');
+  const openType = openForm?.dataset.historyEntryType ?? null;
+  const openKind = openForm?.dataset.historyEntryKind ?? null;
+  // Hat sich das offene Formular seit dem Hinweis geändert, gilt die
+  // Bestätigung nicht für den neuen Entwurf: Hinweis aktualisieren
+  // statt ungeprüft zu verwerfen.
+  if (openForm && openType && openKind
+    && (openType !== pending.openType || openKind !== pending.openKind)) {
+    if (historyQuickActionDecision(openType, openKind, pending.targetType) === 'focus') {
+      focusHistoryForm(openForm);
+      return null;
+    }
+    const button = findHistoryActionButton(section, pending.buttonText);
+    return {
+      ...pending, openType, openKind,
+      openLabel: historyFormLabel(openType, openKind),
+      canSwitch: Boolean(button && !button.disabled),
+    };
+  }
+  const button = findHistoryActionButton(section, pending.buttonText);
+  if (!button || button.disabled) return { ...pending, canSwitch: false };
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  button.click();
+  window.requestAnimationFrame(() => {
+    const form = section.querySelector('form.history-form');
+    if (form) focusHistoryForm(form);
+  });
+  return null;
+}
+function cancelHistorySwitch() {
+  const form = document.querySelector('#fall-verlauf form.history-form');
+  if (form) focusHistoryForm(form);
 }
 
 export function formatPrintDate(date = new Date()) {
@@ -216,10 +308,18 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
   const listGeneration = useRef(0);
   const generation = useRef(0);
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  const [pendingHistorySwitch, setPendingHistorySwitch] =
+    useState<PendingHistorySwitch | null>(null);
+  const historySwitchKeepRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    setPendingHistorySwitch(null);
     if (detailCaseId !== null) detailHeadingRef.current?.focus();
   }, [detailCaseId]);
+  useEffect(() => {
+    // Sichere Vorauswahl: Entwurf behalten, nicht verwerfen.
+    if (pendingHistorySwitch) historySwitchKeepRef.current?.focus();
+  }, [pendingHistorySwitch]);
 
   // Suche serverseitig mit Debounce; Filterwechsel setzt die
   // Pagination zurueck (erster Seitenlauf unten).
@@ -506,9 +606,11 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
             {caseQuickActions(roles, detail.status, detail.isAssignedToMe).map(action => {
               const config: Record<string, { label: string; run: () => void }> = {
                 gewicht: { label: 'Gewicht erfassen',
-                  run: () => scrollToCaseSection('fall-verlauf', 'Gewicht') },
+                  run: () => requestHistoryQuickAction('weight', 'Gewicht',
+                    setPendingHistorySwitch) },
                 fuetterung: { label: 'Fütterung erfassen',
-                  run: () => scrollToCaseSection('fall-verlauf', 'Fütterung') },
+                  run: () => requestHistoryQuickAction('feeding', 'Fütterung',
+                    setPendingHistorySwitch) },
                 medikation: { label: 'Medikation',
                   run: () => scrollToCaseSection('fall-medikation') },
                 etikett: { label: 'Boxenetikett',
@@ -521,6 +623,25 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
                 onClick={item.run}>{item.label}</button>;
             })}
           </nav>
+          {pendingHistorySwitch && <div className="cases-history-switch"
+            role="alert">
+            <p>Im Verlauf ist bereits „{pendingHistorySwitch.openLabel}“
+              geöffnet. {pendingHistorySwitch.canSwitch
+                ? `Beim Wechsel zu „${pendingHistorySwitch.targetLabel}“ wird der ungespeicherte Entwurf verworfen.`
+                : `Ein Wechsel zu „${pendingHistorySwitch.targetLabel}“ ist gerade nicht möglich, der Entwurf bleibt erhalten.`}</p>
+            <div className="cases-history-switch-actions">
+              <button ref={historySwitchKeepRef} type="button" className="ghost"
+                onClick={() => {
+                  setPendingHistorySwitch(null);
+                  cancelHistorySwitch();
+                }}>Entwurf behalten</button>
+              {pendingHistorySwitch.canSwitch && <button type="button"
+                onClick={() => setPendingHistorySwitch(
+                  confirmHistorySwitch(pendingHistorySwitch))}>
+                Entwurf verwerfen und zu {pendingHistorySwitch.targetLabel} wechseln
+              </button>}
+            </div>
+          </div>}
         </div>
         <dl className="cases-detail">
           <div><dt>Fallnummer</dt><dd>{detail.caseNumber}</dd></div>
