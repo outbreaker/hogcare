@@ -589,8 +589,9 @@ beschrieben, dann umgesetzt.
   Sidebar auf PC/Tablet, Bottom-Navigation auf dem Handy, Ansichten
   Übersicht, Tagesliste, Fälle, Teams und Verwaltung (rollenabhängig sichtbar).
 - Seitenmenü einklappen (Issue #183): Auf PC/Tablet lässt sich die
-  Sidebar per Panel-Symbol (Rechteck mit Seitenleiste und Pfeil, ohne
-  sichtbaren Text, deutsches `aria-label`/Tooltip) auf nur Symbole
+  Sidebar per Panel-Symbol in der Fußzeile rechts neben Name/Rolle
+  (eingeklappt zentriert unten; Rechteck mit Seitenleiste und Pfeil,
+  ohne sichtbaren Text, deutsches `aria-label`/Tooltip) auf nur Symbole
   einklappen; Inhalt wird
   breiter, Branding reduziert sich aufs Logo, jeder Eintrag behält
   Tooltip und `aria-label`, der aktive Bereich bleibt hervorgehoben.

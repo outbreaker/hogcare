@@ -18,6 +18,11 @@ assert.match(app, /<path d="m13 9 3 3-3 3" \/>/);
 assert.match(app, /<path d="m16 9-3 3 3 3" \/>/);
 assert.doesNotMatch(app, />\{sidebarCollapsed \? 'Ausklappen' : 'Einklappen'\}</);
 assert.match(app, /<nav id="hauptnavigation" aria-label="Hauptnavigation">/);
+// Panel-Button sitzt in der Sidebar-Fusszeile rechts neben
+// Nutzername/Rolle (nach der Navigation), nicht oben.
+assert.match(app, /<div className="sidebar-footer">\s*<div className="sidebar-user">\s*<strong>\{user\.displayName\}<\/strong>\s*<span>\{tenant\.roleLabels\.join\(', '\) \|\| 'Mitglied'\}<\/span>\s*<\/div>\s*<button type="button" className="sidebar-toggle"/);
+assert.ok(app.indexOf('<nav id="hauptnavigation"') < app.indexOf('className="sidebar-footer"'),
+  'sidebar footer with toggle must come after the navigation');
 // Eingeklappter Zustand kommt aus der User-Payload und wird
 // serverseitig je Nutzer gespeichert (kein localStorage).
 assert.match(app, /sidebarCollapsed\?: boolean/);
@@ -39,6 +44,10 @@ assert.match(css, /\.shell\.sidebar-collapsed \.brand-text,\.shell\.sidebar-coll
 assert.match(css, /\.nav-item\{min-height:48px\}/);
 assert.match(css, /\.sidebar-toggle\{[^}]*min-height:48px/);
 assert.match(css, /\.sidebar-toggle\{[^}]*min-width:48px/);
+// Fusszeile: Name/Rolle links, Button rechts; eingeklappt bleibt
+// die Fusszeile sichtbar und zentriert den Button unten.
+assert.match(css, /\.sidebar-footer\{margin-top:auto;display:flex;align-items:center;justify-content:space-between/);
+assert.match(css, /\.shell\.sidebar-collapsed \.sidebar-footer\{justify-content:center\}/);
 // Tablet schmaler, Handy: Sidebar weiter aus, Bottom-Nav unveraendert.
 assert.match(css, /@media\(max-width:900px\)\{\s*\.shell\.sidebar-collapsed\{grid-template-columns:72px/);
 assert.match(css, /@media\(max-width:640px\)\{\s*\.shell\.sidebar-collapsed\{display:block\}/);

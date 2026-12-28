@@ -2051,20 +2051,6 @@ export default function App() {
           : <img className="brand-logo" src={branding.logo} alt={`Logo ${branding.clubName}`}
               onError={() => setLogoFailed(true)} />}
         <div className="brand-text"><strong>{branding.productName}</strong><span>{tenant.name}</span></div></div>
-      <button type="button" className="sidebar-toggle" disabled={sidebarSaving}
-        aria-expanded={!sidebarCollapsed} aria-controls="hauptnavigation"
-        aria-label={sidebarCollapsed ? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'}
-        title={sidebarCollapsed ? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'}
-        onClick={() => void toggleSidebar()}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none"
-          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="4" width="18" height="16" rx="3" />
-          <path d="M9 4v16" />
-          {sidebarCollapsed
-            ? <path d="m13 9 3 3-3 3" />
-            : <path d="m16 9-3 3 3 3" />}
-        </svg>
-      </button>
       <nav id="hauptnavigation" aria-label="Hauptnavigation">
         {nav.map(item => <button key={item.view} type="button"
           className={navView === item.view ? 'nav-item active' : 'nav-item'}
@@ -2078,9 +2064,25 @@ export default function App() {
           }}>
           <span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-label">{item.label}</span></button>)}
       </nav>
-      <div className="sidebar-user">
-        <strong>{user.displayName}</strong>
-        <span>{tenant.roleLabels.join(', ') || 'Mitglied'}</span>
+      <div className="sidebar-footer">
+        <div className="sidebar-user">
+          <strong>{user.displayName}</strong>
+          <span>{tenant.roleLabels.join(', ') || 'Mitglied'}</span>
+        </div>
+        <button type="button" className="sidebar-toggle" disabled={sidebarSaving}
+          aria-expanded={!sidebarCollapsed} aria-controls="hauptnavigation"
+          aria-label={sidebarCollapsed ? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'}
+          title={sidebarCollapsed ? 'Seitenmenü ausklappen' : 'Seitenmenü einklappen'}
+          onClick={() => void toggleSidebar()}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none"
+            stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M9 4v16" />
+            {sidebarCollapsed
+              ? <path d="m13 9 3 3-3 3" />
+              : <path d="m16 9-3 3 3 3" />}
+          </svg>
+        </button>
       </div>
     </aside>
     <div className="content">
