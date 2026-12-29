@@ -95,7 +95,9 @@ assert.doesNotMatch(app, /setView\('faelle'\)\}>Fall aufnehmen<\/button>/);
 assert.match(app, /visible=\{activeView === 'fallaufnahme'\}/);
 assert.match(app, /returnReloadCounter=\{caseListReturnReload\}/);
 assert.match(app, /onCreated=\{\(\) => setCaseListReturnReload\(value => value \+ 1\)\}/);
-assert.match(app, /resetForm\(\); onBack\(\); \}\}>Abbrechen<\/button>/);
+// Abbrechen in der Aufnahme ist IconButton (Button-Darstellung),
+// Verhalten unveraendert: Entwurf verwerfen und zurueck.
+assert.match(app, /icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}[\s\S]*onClick=\{\(\) => \{ resetForm\(\); onBack\(\); \}\}/);
 assert.match(app, /if \(!visible\) \{ setEditorTarget\(null\); if \(createdNumber\) resetForm\(\); \}/);
 // Copilot #145: Akte über offener Aufnahme ersetzt den gepushten
 // Aufnahme-Eintrag (replaceState) statt einen weiteren zu pushen,

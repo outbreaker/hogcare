@@ -2060,7 +2060,7 @@ export default function App() {
         <p>{tenant.name} · {tenant.roleLabels.join(', ') || 'Mitglied'}</p>
         <section className="button-display-setting" aria-labelledby="button-display-title">
           <p id="button-display-title" className="mobile-nav-order-title">Button-Darstellung</p>
-          <p className="mobile-nav-order-hint">Gilt für Fallakte, Fallliste und Kontakt-Dialoge, wird sofort wirksam und für Ihr Konto gespeichert. Primäre und kritische Aktionen zeigen immer Text.</p>
+          <p className="mobile-nav-order-hint">Gilt für Fallakte, Fallliste, Kontakt-Dialoge und Fallaufnahme, wird sofort wirksam und für Ihr Konto gespeichert. Einzelne primäre und kritische Aktionen zeigen immer Text.</p>
           <div className="button-display-options" role="radiogroup" aria-label="Button-Darstellung">
             {([
               { value: 'icon', label: 'Nur Symbol' },

@@ -475,8 +475,10 @@ beschrieben, dann umgesetzt.
   `api/me.php`), sofort wirksam, überlebt die Anmeldung, andere
   Nutzer bleiben unverändert; keine Rechteänderung. Umgestellt sind
   die Kontakt-Dialoge (bekannte Kontakte, Issue #177: Neuanlage,
-  Auswählen und Abbrechen folgen der Einstellung, Speichern
-  als Primäraktion immer mit Text; im Neuanlage-Formular gibt es
+  Auswählen, Abbrechen und auch Speichern folgen der Einstellung
+  (Entscheidung 2026-12-29: im Nur-Symbol-Modus zeigt auch
+  Speichern nur das Symbol, aria-label/Tooltip tragen den Text);
+  im Neuanlage-Formular gibt es
   keinen Zurück-zur-Suche-Button, die Aktionszeile bleibt kompakt
   in einer Reihe, Nur-Symbol quadratisch), die Fallliste (Filter
   zurücksetzen, Fall öffnen, Weitere Fälle laden) und die Fallakte
@@ -495,7 +497,8 @@ beschrieben, dann umgesetzt.
   Ausnahme: Primäre Aktionen (Neuen Fall aufnehmen, Etiketten
   drucken) und kritische Aktionen (Entwurf behalten/verwerfen)
   zeigen immer Text, damit Hauptweg und Folgen nie nur an einem
-  Symbol hängen. Weitere Bereiche folgen erst nach Auswertung der
+  Symbol hängen. In der Fallaufnahme stehen „Fall aufnehmen“ und
+  „Abbrechen“ nebeneinander rechts und folgen der Einstellung. Weitere Bereiche folgen erst nach Auswertung der
   Versuchsscheibe.
 
 ## Datenschutz, Auth, Export, Statistik
