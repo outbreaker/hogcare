@@ -59,3 +59,15 @@ const master=readFileSync('src/features/cases/CaseMasterDataSection.tsx','utf8')
 assert.match(master,/ContactEditor/);
 assert.match(master,/caseId=\{caseId\}/);
 assert.match(master,/Kontaktperson hinzufügen/);
+
+// CSRF-403 ist kein Paeppler-Fallback: Token-Refresh + Retry, danach
+// sichtbarer Fehler; nur echter Rechte-403 darf Snapshot sein.
+assert.match(editor,/data\.code === 'csrf_invalid'/);
+assert.match(editor,/fetch\('api\/me\.php'\)/);
+assert.match(editor,/onCsrfToken\?\.\(fresh\.csrfToken\)/);
+assert.match(editor,/response = await request\(fresh\.csrfToken\)/);
+assert.match(editor,/Die Sitzung muss erneut angemeldet werden/);
+const csrfGuard = editor.indexOf("data.code === 'csrf_invalid'", editor.indexOf('Echter Rechte-403') - 2000);
+assert.ok(editor.indexOf('csrf_invalid') < editor.indexOf('Echter Rechte-403'), 'csrf vor fallback geprueft');
+assert.match(app,/onCsrfToken=\{onCsrfToken\}/);
+assert.match(master,/onCsrfToken=\{onCsrfToken\}/);

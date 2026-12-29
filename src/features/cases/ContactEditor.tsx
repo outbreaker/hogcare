@@ -24,8 +24,9 @@ const fields: { key: Exclude<keyof ContactPerson, 'knownContactId'>; label: stri
 ];
 
 export function ContactEditor({ open, initialValue, externalErrors, onCancel, onSave,
-  label = 'Kontaktperson', tenantId, caseId, csrfToken }: {
+  label = 'Kontaktperson', tenantId, caseId, csrfToken, onCsrfToken }: {
   open: boolean; tenantId?: number; caseId?: number; csrfToken?: string;
+  onCsrfToken?: (token: string) => void;
   label?: string;
   initialValue: ContactPerson | null;
   externalErrors?: Record<string, string>;
@@ -138,12 +139,25 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
       ) as ContactPerson;
       if (!Object.values(normalized).some(Boolean)) { await onSave(null); onCancel(); return; }
       if (!initialValue && tenantId && createdId === null) {
-        const response = await fetch('api/known-contacts.php', {
+        const request = (token: string) => fetch('api/known-contacts.php', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken ?? '' },
+          headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
           body: JSON.stringify({ tenantId, contact: normalized, confirmDuplicate: duplicates.length > 0 }),
         });
-        const data = await response.json().catch(() => ({}));
+        let response = await request(csrfToken ?? '');
+        let data = await response.json().catch(() => ({}));
+        if (response.status === 403 && data.code === 'csrf_invalid') {
+          // Rotiertes/veraltetes Token ist kein Rechte-Fehler: frisches
+          // Token holen und einmal wiederholen (Muster wie sonst im
+          // Code), statt still auf den Snapshot zurueckzufallen.
+          const me = await fetch('api/me.php');
+          const fresh = me.ok ? await me.json().catch(() => null) : null;
+          if (fresh?.csrfToken) {
+            onCsrfToken?.(fresh.csrfToken);
+            response = await request(fresh.csrfToken);
+            data = await response.json().catch(() => ({}));
+          }
+        }
         if (response.status === 409 && Array.isArray(data.duplicates)) {
           setDuplicates(data.duplicates.map((c: Partial<ContactPerson>) => ({
             ...emptyContactPerson(), ...Object.fromEntries(Object.entries(c).map(([k,v]) => [k, v ?? ''])),
@@ -151,9 +165,14 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           setSaveError('Möglicher vorhandener Kontakt: Bitte auswählen oder ausdrücklich neu anlegen.');
           return;
         }
-        if (!response.ok && response.status === 403 && caseId) {
-          // Paeppler im eigenen Fall: keine Vereinsliste/Anlage,
-          // Kontakt wird als Fall-Snapshot gespeichert (ohne Referenz).
+        if (!response.ok && response.status === 403 && data.code === 'csrf_invalid') {
+          // Auch nach Refresh ungueltig: sichtbar fehlschlagen, nie
+          // als Paeppler-Fallback einen Snapshot ohne Referenz speichern.
+          throw new Error('Die Sitzung muss erneut angemeldet werden.');
+        } else if (!response.ok && response.status === 403 && caseId) {
+          // Echter Rechte-403: Paeppler im eigenen Fall, keine
+          // Vereinsliste/Anlage, Kontakt wird als Fall-Snapshot
+          // gespeichert (ohne Referenz).
           normalized.knownContactId = null;
         } else if (!response.ok) {
           // Server-Feldfehler (contact.<feld>) ans Formular uebernehmen

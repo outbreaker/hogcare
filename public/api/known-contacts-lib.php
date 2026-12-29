@@ -20,12 +20,18 @@ function hogcare_known_contact_dto(array $r): array {
  foreach(HOGCARE_CASE_CONTACT_FIELDS as $k=>[$col]) $c[$k]=$r[$col]===null?null:(string)$r[$col];
  return $c;
 }
-function hogcare_known_contacts_search(PDO $db,array $actor,string $q): array {
+/** Gemeinsamer Suchfilter (Name/Telefon/E-Mail/Ort) fuer Tenant- und
+ * fallgebundene Suche, damit beide Pfade q identisch anwenden. */
+function hogcare_known_contacts_query_filter(string $q,array &$params): string {
  $q=trim($q); if(mb_strlen($q)>100) throw new HogcareKnownContactsException('Suche ist zu lang.',422);
+ if($q==='') return '';
+ $like='%'.strtr($q,['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
+ array_push($params,$like,$like,$like,$like,$like);
+ return " AND (name LIKE ? ESCAPE '!' OR phone LIKE ? ESCAPE '!' OR mobile LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!' OR city LIKE ? ESCAPE '!')";
+}
+function hogcare_known_contacts_search(PDO $db,array $actor,string $q): array {
  $sql='SELECT * FROM known_contacts WHERE tenant_id=?'; $p=[$actor['tenantId']];
- if($q!==''){ $like='%'.strtr($q,['!'=>'!!','%'=>'!%','_'=>'!_']).'%';
-  $sql.=" AND (name LIKE ? ESCAPE '!' OR phone LIKE ? ESCAPE '!' OR mobile LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!' OR city LIKE ? ESCAPE '!')";
-  array_push($p,$like,$like,$like,$like,$like); }
+ $sql.=hogcare_known_contacts_query_filter($q,$p);
  $sql.=' ORDER BY name IS NULL, name, id LIMIT 50';
  $stmt=$db->prepare($sql); $stmt->execute($p);
  return ['contacts'=>array_map('hogcare_known_contact_dto',$stmt->fetchAll(PDO::FETCH_ASSOC))];
@@ -96,7 +102,7 @@ function hogcare_known_contacts_create(PDO $db,array $actor,array $data): array 
  * sichtbarer Fall, Labor/Tierarzt ohne Finder-Recht und fremder
  * Verein ergeben einheitlich 404.
  */
-function hogcare_known_contacts_for_case(PDO $db,int $userId,int $tenantId,int $caseId): array {
+function hogcare_known_contacts_for_case(PDO $db,int $userId,int $tenantId,int $caseId,string $q=''): array {
  $membership=hogcare_cases_membership($db,$userId,$tenantId);
  if($membership===null) throw new HogcareKnownContactsException('Fall nicht gefunden.',404);
  $access=hogcare_case_access($db,$tenantId,$membership['id'],$membership['roles'],$caseId);
@@ -112,9 +118,42 @@ function hogcare_known_contacts_for_case(PDO $db,int $userId,int $tenantId,int $
   $stmt->execute([$tenantId,$caseId]); $ids=array_merge($ids,$stmt->fetchAll(PDO::FETCH_COLUMN));
  }
  $ids=array_values(array_unique(array_map('intval',$ids)));
+ // q auch ohne verknuepfte Kontakte validieren (wie Tenant-Suche).
+ $filterParams=[]; $filter=hogcare_known_contacts_query_filter($q,$filterParams);
  if($ids===[]) return ['contacts'=>[]];
  $marks=implode(',',array_fill(0,count($ids),'?'));
- $stmt=$db->prepare("SELECT * FROM known_contacts WHERE tenant_id=? AND id IN ($marks) ORDER BY name IS NULL, name, id");
- $stmt->execute([$tenantId,...$ids]);
+ $params=[$tenantId,...$ids,...$filterParams];
+ $sql="SELECT * FROM known_contacts WHERE tenant_id=? AND id IN ($marks)".$filter;
+ $sql.=' ORDER BY name IS NULL, name, id';
+ $stmt=$db->prepare($sql);
+ $stmt->execute($params);
  return ['contacts'=>array_map('hogcare_known_contact_dto',$stmt->fetchAll(PDO::FETCH_ASSOC))];
+}
+
+/**
+ * Scope-Entscheidung der Suche, serverseitig: Ohne Fall gilt die
+ * Tenant-Suche (nur finder.view). Mit Fall bekommen Berechtigte mit
+ * finder.view (Stationsrollen/Admin) ebenfalls die vereinsweite
+ * Tenant-Suche, damit sie in der Fallakte auch nicht verknuepfte
+ * Kontakte auswaehlen koennen; der Fall muss dafuer im eigenen
+ * Verein sichtbar sein (fremd/nicht vorhanden = 404). Nur wer kein
+ * finder.view hat (zugewiesene Paeppler), wird auf die an diesem
+ * Fall verknuepften Kontakte begrenzt. Labor/Tierarzt ohne
+ * Finder-Recht am Fall erhalten dort einheitlich 404, nie PII.
+ */
+function hogcare_known_contacts_search_scoped(PDO $db,int $userId,int $tenantId,?int $caseId,string $q): array {
+ if($caseId===null){
+  $actor=hogcare_known_contacts_actor($db,$userId,$tenantId);
+  return hogcare_known_contacts_search($db,$actor,$q);
+ }
+ $membership=hogcare_cases_membership($db,$userId,$tenantId);
+ if($membership===null) throw new HogcareKnownContactsException('Fall nicht gefunden.',404);
+ if(hogcare_cases_roles_can($membership['roles'],'finder.view')){
+  $access=hogcare_case_access($db,$tenantId,$membership['id'],$membership['roles'],$caseId);
+  if($access===null||!$access['canFinder'])
+   throw new HogcareKnownContactsException('Fall nicht gefunden.',404);
+  $actor=['userId'=>$userId,'tenantId'=>$tenantId,'membershipId'=>$membership['id'],'roles'=>$membership['roles']];
+  return hogcare_known_contacts_search($db,$actor,$q);
+ }
+ return hogcare_known_contacts_for_case($db,$userId,$tenantId,$caseId,$q);
 }

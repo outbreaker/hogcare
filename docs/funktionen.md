@@ -569,10 +569,13 @@ beschrieben, dann umgesetzt.
   dadurch nicht geändert und historische Akten werden nicht still
   verfälscht. Nur `finder.view` (Admin/Stationsleitung/-personal)
   darf suchen/anlegen; Labor/Tierarzt 403 ohne Trefferzahlen,
-  fremde Vereine 404, Audit ohne PII-Werte. Zugewiesene Päppler
-  bekommen keine Vereinsliste, sondern nur die an ihrem Fall
-  verknüpften Kontakte (`GET known-contacts.php?caseId=`) und dürfen
-  keine fremde Referenz setzen. Retention löscht
+  fremde Vereine 404, Audit ohne PII-Werte. Auch in der Fallakte
+  erhalten Rollen mit `finder.view` die vereinsweite Suche.
+  Zugewiesene Päppler bekommen keine Vereinsliste, sondern nur die
+  an ihrem Fall verknüpften Kontakte
+  (`GET known-contacts.php?caseId=`); die Suche (`q` auf
+  Name/Telefon/E-Mail/Ort) filtert auch dort. Sie dürfen keine
+  fremde Referenz setzen. Retention löscht
   bekannte Kontakte erst ohne verbleibende Fall-Referenz.
 - Audit-Log (Issue #20): Lese-UI in der Verwaltung nur mit Recht
   `audit.view` (Admin/Stationsleitung) auf der Audit-Lese-API

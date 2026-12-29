@@ -52,6 +52,38 @@ $db->prepare('INSERT INTO case_contact_details(tenant_id,case_id,name,city,email
   ->execute([$a['name'],$a['city'],$a['email'],$a['knownContactId']]);
 $linked=hogcare_known_contacts_for_case($db,3,1,1)['contacts'];
 assertTrue(count($linked)===1&&$linked[0]['knownContactId']===$a['knownContactId'],'paeppler nur fallgebunden');
+// q gilt auch fallgebunden (Name/Telefon/E-Mail/Ort wie Tenant-Suche):
+// zweiter verknuepfter Kontakt, Suche muss ihn bzw. a herausfiltern.
+$db->prepare('UPDATE known_contacts SET phone=? WHERE id=?')->execute(['0123 456789',$a['knownContactId']]);
+$c=hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>'Demo Zweite','city'=>'Zweiter Ort','email'=>'zweite@example.org']])['contact'];
+$db->prepare('INSERT INTO case_person_details(tenant_id,case_id,person_role,name,city,email,known_contact_id) VALUES(1,1,?,?,?,?,?)')
+  ->execute(['contact',$c['name'],$c['city'],$c['email'],$c['knownContactId']]);
+assertTrue(count(hogcare_known_contacts_for_case($db,3,1,1)['contacts'])===2,'paeppler beide verknuepft');
+$byCity=hogcare_known_contacts_for_case($db,3,1,1,'Demo-Ort')['contacts'];
+assertTrue(count($byCity)===1&&$byCity[0]['knownContactId']===$a['knownContactId'],'fallgebunden q ort');
+$byMail=hogcare_known_contacts_for_case($db,3,1,1,'zweite@example')['contacts'];
+assertTrue(count($byMail)===1&&$byMail[0]['knownContactId']===$c['knownContactId'],'fallgebunden q email');
+$byPhone=hogcare_known_contacts_for_case($db,3,1,1,'456789')['contacts'];
+assertTrue(count($byPhone)===1&&$byPhone[0]['knownContactId']===$a['knownContactId'],'fallgebunden q telefon');
+assertTrue(count(hogcare_known_contacts_for_case($db,3,1,1,'Demo')['contacts'])===2,'fallgebunden q name');
+assertTrue(hogcare_known_contacts_for_case($db,3,1,1,'gibtsnicht')['contacts']===[],'fallgebunden q ohne treffer');
+assertTrue(hogcare_known_contacts_for_case($db,3,1,1,'%')['contacts']===[],'fallgebunden q wildcard escaped');
+expectStatus(fn()=>hogcare_known_contacts_for_case($db,3,1,1,str_repeat('x',101)),422,'fallgebunden q zu lang');
+// Scope mit caseId: finder.view (Station) bekommt Tenant-Suche inkl.
+// nicht verknuepfter Kontakte, Paeppler bleibt fallgebunden.
+$stationScoped=hogcare_known_contacts_search_scoped($db,1,1,1,'Nur Name Demo')['contacts'];
+assertTrue(count($stationScoped)===1&&$stationScoped[0]['knownContactId']===$onlyName['knownContactId'],'station fallakte tenant-suche unverknuepft');
+assertTrue(count(hogcare_known_contacts_search_scoped($db,5,1,1,'Demo Kontakt')['contacts'])>=2,'stationsleitung fallakte tenant-suche');
+$paepplerScoped=hogcare_known_contacts_search_scoped($db,3,1,1,'Nur Name Demo')['contacts'];
+assertTrue($paepplerScoped===[],'paeppler fallakte kein unverknuepfter kontakt');
+assertTrue(count(hogcare_known_contacts_search_scoped($db,3,1,1,'Demo-Ort')['contacts'])===1,'paeppler fallakte q');
+expectStatus(fn()=>hogcare_known_contacts_search_scoped($db,2,1,1,''),404,'labor fallakte 404');
+expectStatus(fn()=>hogcare_known_contacts_search_scoped($db,4,1,1,''),404,'tierarzt fallakte 404');
+expectStatus(fn()=>hogcare_known_contacts_search_scoped($db,3,1,2,''),404,'paeppler fremder fall scoped 404');
+expectStatus(fn()=>hogcare_known_contacts_search_scoped($db,1,1,999,''),404,'station unbekannter fall 404');
+expectStatus(fn()=>hogcare_known_contacts_search_scoped($db,1,2,1,''),404,'station cross-tenant scoped 404');
+expectStatus(fn()=>hogcare_known_contacts_search_scoped($db,2,1,null,''),403,'labor ohne fall 403');
+assertTrue(count(hogcare_known_contacts_search_scoped($db,1,1,null,'Demo Kontakt')['contacts'])>=2,'station ohne fall tenant-suche');
 expectStatus(fn()=>hogcare_known_contacts_for_case($db,3,1,2),404,'paeppler fremder fall 404');
 expectStatus(fn()=>hogcare_known_contacts_for_case($db,2,1,1),404,'labor fallgebunden 404');
 expectStatus(fn()=>hogcare_known_contacts_for_case($db,4,1,1),404,'tierarzt fallgebunden 404');
@@ -61,7 +93,7 @@ $snapshotB=['name'=>$b['name'],'street'=>null,'postalCode'=>null,'city'=>$b['cit
 try{ hogcare_case_contact_save($db,1,3,['innenpaeppler'],3,1,$snapshotB);
   assertTrue(false,'paeppler fremde referenz'); }
 catch(DomainException $e){ assertTrue($e->getMessage()==='known_contact_not_found','paeppler fremde referenz 422'); }
-$snapshotA=['name'=>$a['name'],'street'=>null,'postalCode'=>null,'city'=>$a['city'],'phone'=>null,'mobile'=>null,'email'=>$a['email'],'relationship'=>null,'note'=>null,'knownContactId'=>$a['knownContactId']];
+$snapshotA=['name'=>$a['name'],'street'=>null,'postalCode'=>null,'city'=>$a['city'],'phone'=>'0123 456789','mobile'=>null,'email'=>$a['email'],'relationship'=>null,'note'=>null,'knownContactId'=>$a['knownContactId']];
 $saved=hogcare_case_contact_save($db,1,3,['innenpaeppler'],3,1,$snapshotA);
 assertTrue(($saved['knownContactId']??null)===$a['knownContactId'],'paeppler bestehende referenz bleibt');
 echo "known contacts tests ok\n";

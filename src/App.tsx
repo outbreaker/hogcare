@@ -716,7 +716,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         initialValue={editorTarget === 'finderContact' ? finderContact
           : editorTarget === 'deliveredBy' ? deliveredBy : contact}
         externalErrors={contactErrors}
-        tenantId={tenant.id} csrfToken={csrfToken}
+        tenantId={tenant.id} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
         onCancel={closeContactEditor} onSave={persistContact} />
 
       {clinicalError && <>
@@ -832,7 +832,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         initialValue={editorTarget === 'finderContact' ? finderContact
           : editorTarget === 'deliveredBy' ? deliveredBy : contact}
         externalErrors={contactErrors}
-        tenantId={tenant.id} csrfToken={csrfToken}
+        tenantId={tenant.id} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
         onCancel={closeContactEditor} onSave={persistContact} />
   </section>;
 }

@@ -7,13 +7,14 @@ try{
  if(($_SERVER['REQUEST_METHOD']??'GET')==='GET'){
   $tenantId=filter_input(INPUT_GET,'tenantId',FILTER_VALIDATE_INT);
   if(!$tenantId||$tenantId<1) hogcare_respond(['error'=>'Verein fehlt.'],422);
+  $caseId=null;
   if(isset($_GET['caseId'])){
    $caseId=filter_input(INPUT_GET,'caseId',FILTER_VALIDATE_INT);
    if(!$caseId||$caseId<1) hogcare_respond(['error'=>'Fall fehlt.'],422);
-   hogcare_respond(hogcare_known_contacts_for_case($db,(int)$session['user']['id'],$tenantId,$caseId));
   }
-  $actor=hogcare_known_contacts_actor($db,(int)$session['user']['id'],$tenantId);
-  hogcare_respond(hogcare_known_contacts_search($db,$actor,is_string($_GET['q']??null)?$_GET['q']:''));
+  // Scope serverseitig: finder.view = Tenant-Suche (auch in der
+  // Fallakte), sonst nur fallgebunden (Paeppler). q gilt in beiden.
+  hogcare_respond(hogcare_known_contacts_search_scoped($db,(int)$session['user']['id'],$tenantId,$caseId,is_string($_GET['q']??null)?$_GET['q']:''));
  }
  hogcare_require_json_request(); hogcare_require_csrf($session);
  $data=hogcare_request_data(); $tenantId=is_int($data['tenantId']??null)?$data['tenantId']:0;

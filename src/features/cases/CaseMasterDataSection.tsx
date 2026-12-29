@@ -253,7 +253,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       </div>}
       <ContactEditor open={contactEditorOpen} label="Kontaktperson"
         initialValue={contactPerson} tenantId={tenantId} caseId={caseId}
-        csrfToken={csrfToken} onCancel={() => setContactEditorOpen(false)}
+        csrfToken={csrfToken} onCsrfToken={onCsrfToken} onCancel={() => setContactEditorOpen(false)}
         onSave={persistContactPerson} />
     </div>}
 
