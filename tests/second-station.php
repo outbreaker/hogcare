@@ -29,7 +29,7 @@ $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, 
 // code_upper + Unique-Key spiegeln Migration 013.
 $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, code_upper TEXT GENERATED ALWAYS AS (UPPER(code)) STORED, is_active INTEGER NOT NULL DEFAULT 1, updated_at TEXT, UNIQUE(tenant_id, slug), UNIQUE(tenant_id, code), UNIQUE(tenant_id, code_upper), UNIQUE(tenant_id, id))');
 $db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
-  intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL,
+  intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL, animal_name TEXT,
   intake_reason TEXT, weight_grams INTEGER, sex TEXT, age_class TEXT, condition_notes TEXT, notes TEXT,
   created_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
   contact_payload_state INTEGER NOT NULL DEFAULT 0,

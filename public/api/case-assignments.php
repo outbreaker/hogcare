@@ -70,6 +70,12 @@ try {
                 ),
             ]);
         }
+        if (filter_input(INPUT_GET, 'suggestions', FILTER_UNSAFE_RAW) === '1') {
+            $suggestions = hogcare_case_search_suggestions(
+                $db, $tenantId, $membershipId, $roles,
+                (string)(filter_input(INPUT_GET, 'q', FILTER_UNSAFE_RAW) ?? ''));
+            hogcare_respond(['suggestions' => $suggestions]);
+        }
         $stationId = filter_input(INPUT_GET, 'stationId', FILTER_VALIDATE_INT);
         $result = hogcare_case_list($db, $tenantId, $membershipId, $roles, [
             'status' => filter_input(INPUT_GET, 'status', FILTER_UNSAFE_RAW),

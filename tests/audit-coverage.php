@@ -29,7 +29,7 @@ $db->exec("CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NU
 $db->exec('CREATE TABLE place_purposes (tenant_id INTEGER NOT NULL, place_id INTEGER NOT NULL, purpose TEXT NOT NULL, PRIMARY KEY (place_id, purpose))');
 $db->exec('CREATE TABLE clinical_list_items (id INTEGER PRIMARY KEY, tenant_id INTEGER, list_key TEXT, code TEXT, label TEXT, sort_order INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, UNIQUE(tenant_id, list_key, code))');
 $db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
-  intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL,
+  intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL, animal_name TEXT,
   intake_reason TEXT, weight_grams INTEGER, sex TEXT, age_class TEXT, condition_notes TEXT, notes TEXT,
   created_by_membership_id INTEGER NOT NULL, idempotency_key TEXT, contact_payload_state INTEGER NOT NULL DEFAULT 0,
   UNIQUE(tenant_id, id), UNIQUE(tenant_id, case_number), UNIQUE(tenant_id, idempotency_key))');

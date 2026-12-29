@@ -104,13 +104,15 @@ function newIdempotencyKey(): string {
 const formatDateTime = (value: string | null) =>
   formatGermanDateTimeMedium(value, value ?? '–');
 
-export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampleId, onTargetOpened }: {
+export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampleId, onTargetOpened, focusSampleId = null, onFocusOpened }: {
   tenantId: number;
   csrfToken: string;
   canManage: boolean;
   canSubmit: boolean;
   linkedSampleId: number | null;
   onTargetOpened: () => void;
+  focusSampleId?: number | null;
+  onFocusOpened?: () => void;
 }) {
   const canCreate = canManage || canSubmit;
   const [data, setData] = useState<LabResponse | null>(null);
@@ -316,6 +318,24 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     };
   }, [tenantId, canManage, canSubmit]);
 
+  // Fall-oeffnen-Suche (#179): Probe in der Liste fokussieren statt
+  // Etikett-Vorschau; bei Bedarf weitere Seiten nachladen.
+  useEffect(() => {
+    if (focusSampleId === null || !data) return;
+    const el = document.getElementById(`lab-sample-${focusSampleId}`);
+    if (el) {
+      el.scrollIntoView({ block: 'center' });
+      el.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+      onFocusOpened?.();
+    } else if (data.hasMore && !loading) {
+      void loadMore();
+    } else if (!data.hasMore) {
+      onFocusOpened?.();
+    }
+    // loadMore liest aktuellen data-State; Effekt laeuft je Seite erneut.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusSampleId, data, loading]);
+
   useEffect(() => {
     if (linkedSampleId === null) return;
     void showLabel(linkedSampleId);
@@ -481,7 +501,7 @@ if (generation !== generationRef.current) return null;
       )}
       <div className="cards lab-cards">
         {(data?.samples ?? []).map(sample => (
-          <article className={`card lab-sample-card ${labStatusClass(sample.status)}`} key={sample.id}>
+          <article id={`lab-sample-${sample.id}`} className={`card lab-sample-card ${labStatusClass(sample.status)}`} key={sample.id}>
             <div className="lab-sample-head">
               <div>
                 <p className="eyebrow">{sample.caseNumber}</p>

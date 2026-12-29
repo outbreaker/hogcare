@@ -249,7 +249,7 @@ function hogcare_case_master_data_snapshot(mixed $json): ?array {
     $values = json_decode($json, true);
     if (!is_array($values)) { return null; }
     $limits = [
-        'intakeReason' => 255, 'sex' => 64, 'ageClass' => 64,
+        'animalName' => 190, 'intakeReason' => 255, 'sex' => 64, 'ageClass' => 64,
         'condition' => 2000, 'notes' => 2000,
     ];
     foreach (array_keys($values) as $key) {
@@ -260,10 +260,14 @@ function hogcare_case_master_data_snapshot(mixed $json): ?array {
         || ($weight !== null && (!is_int($weight) || $weight < 1 || $weight > 100000))) {
         return null;
     }
-    $snapshot = ['intakeReason' => null, 'weightGrams' => $weight,
+    $snapshot = ['animalName' => null, 'intakeReason' => null, 'weightGrams' => $weight,
         'sex' => null, 'ageClass' => null, 'condition' => null, 'notes' => null];
     foreach ($limits as $key => $max) {
-        if (!array_key_exists($key, $values)) { return null; }
+        // Tiername (#179) fehlt in Snapshots vor Migration 038.
+        if (!array_key_exists($key, $values)) {
+            if ($key === 'animalName') { continue; }
+            return null;
+        }
         $value = $values[$key];
         if ($value === null) { continue; }
         if (!is_string($value) || mb_strlen(trim($value)) > $max) { return null; }
@@ -361,6 +365,7 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
         'releaseRequestedByName' => hogcare_case_membership_name(
             $db, $tenantId, $case['release_requested_by_membership_id'] ?? null),
         'intakeAt' => str_replace(' ', 'T', (string)$case['intake_at']),
+        'animalName' => ($case['animal_name'] ?? null) === null ? null : (string)$case['animal_name'],
         'intakeReason' => $case['intake_reason'] === null ? null : (string)$case['intake_reason'],
         'weightGrams' => $case['weight_grams'] === null ? null : (int)$case['weight_grams'],
         'sex' => $case['sex'] === null ? null : (string)$case['sex'],
@@ -413,6 +418,137 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
         }
     }
     return $detail;
+}
+
+
+/**
+ * Live-Suche "Fall öffnen" (#179): Teiltreffer auf Fallnummer
+ * (laufende Nummer ohne führende Nullen/Präfix tolerant), Tiername
+ * und - nur mit finder.view - Findername. Sichtbarkeit serverseitig:
+ * view_all alle, Päppler nur aktuell zugewiesene, Labor nur Fälle
+ * mit Probe im Labor-Sichtfenster (ausstehend oder 14 Tage nach
+ * Befund/Ablehnung, wie lab-lib). Finder-Join und Finder-Feld
+ * existieren nur im finder.view-Zweig; Labor/Tierarzt/Päppler
+ * erhalten strukturell kein Finder-Feld und können nicht nach
+ * Findername suchen. Keine Kontakt-PII in Vorschlägen.
+ * Leere Eingabe = keine Vorschläge (UI zeigt Hinweis).
+ */
+function hogcare_case_search_suggestions(
+    PDO $db, int $tenantId, int $membershipId, array $roles, string $query, ?string $now = null
+): array {
+    $query = trim($query);
+    if ($query === '') { return []; }
+    if (mb_strlen($query) > 100) {
+        throw new HogcareCaseAssignmentException('Die Suche ist zu lang.', 422, 'search_invalid');
+    }
+    $canViewAll = hogcare_cases_roles_can($roles, 'cases.view_all');
+    $canAssigned = hogcare_cases_roles_can($roles, 'cases.view_assigned');
+    $canLabor = hogcare_cases_roles_can($roles, 'samples.view_pending')
+        && hogcare_cases_roles_can($roles, 'samples.result');
+    if (!$canViewAll && !$canAssigned && !$canLabor) {
+        throw new HogcareCaseAssignmentException(
+            'Fälle sind für Ihre Rolle nicht verfügbar.', 403, 'cases_forbidden');
+    }
+    $canFinder = hogcare_cases_roles_can($roles, 'finder.view');
+    $now ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
+        ->format('Y-m-d H:i:s');
+    $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query) . '%';
+    $match = ["LOWER(c.case_number) LIKE LOWER(?) ESCAPE '!'",
+        "LOWER(c.animal_name) LIKE LOWER(?) ESCAPE CHAR(33)"];
+    $params = [$like, $like];
+    if (preg_match('/^\d+$/', $query)) {
+        // Nur laufende Nummer, führende Nullen egal ("7" wie "0007").
+        $match[] = 'c.case_number_seq = ?';
+        $params[] = (int)$query;
+    }
+    if ($canFinder) {
+        $match[] = "LOWER(COALESCE(f.finder_name, '')) LIKE LOWER(?) ESCAPE '!'";
+        $params[] = $like;
+    }
+    $visibility = [];
+    $visibilityParams = [];
+    if ($canViewAll) { $visibility[] = '1 = 1'; }
+    if ($canAssigned) {
+        $visibility[] = 'a.membership_id = ?';
+        $visibilityParams[] = $membershipId;
+    }
+    if ($canLabor) {
+        $visibility[] = "EXISTS (SELECT 1 FROM case_samples ls
+            WHERE ls.tenant_id = c.tenant_id AND ls.case_id = c.id
+              AND ls.target_kind = 'labor'
+              AND (ls.status IN ('erstellt', 'angenommen')
+                   OR (ls.status IN ('befundet', 'abgelehnt')
+                       AND ls.lab_visible_until > ?)))";
+        $visibilityParams[] = $now;
+    }
+    $finderSelect = $canFinder ? ', f.finder_name' : '';
+    $finderJoin = $canFinder
+        ? ' LEFT JOIN case_finder_details f ON f.tenant_id = c.tenant_id AND f.case_id = c.id' : '';
+    // Neueste sichtbare Labor-Probe fuer den Labor-Einstieg (Labor
+    // allein oeffnet keine Fallakte, sondern die Laboransicht).
+    $labSelect = $canLabor ? ", (SELECT ls2.id FROM case_samples ls2
+            WHERE ls2.tenant_id = c.tenant_id AND ls2.case_id = c.id
+              AND ls2.target_kind = 'labor'
+              AND (ls2.status IN ('erstellt', 'angenommen')
+                   OR (ls2.status IN ('befundet', 'abgelehnt')
+                       AND ls2.lab_visible_until > ?))
+            ORDER BY CASE WHEN ls2.status IN ('erstellt', 'angenommen') THEN 0 ELSE 1 END,
+                     ls2.id DESC LIMIT 1) AS lab_sample_id" : ', NULL AS lab_sample_id';
+    $sql = 'SELECT c.id, c.case_number, c.animal_name, c.status, c.intake_at,
+                   s.name AS station_name, a.phase, a.membership_id AS assignment_membership_id,
+                   COALESCE(m.offboard_label, u.display_name) AS member_name'
+        . $finderSelect . $labSelect . '
+            FROM cases c
+            JOIN stations s ON s.id = c.station_id AND s.tenant_id = c.tenant_id'
+        . $finderJoin . '
+            LEFT JOIN case_assignments a
+              ON a.case_id = c.id AND a.tenant_id = c.tenant_id AND a.ended_at IS NULL
+            LEFT JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = c.tenant_id
+            LEFT JOIN users u ON u.id = m.user_id
+            WHERE c.tenant_id = ? AND (' . implode(' OR ', $match) . ')
+              AND (' . implode(' OR ', $visibility) . ')
+            ORDER BY CASE WHEN c.case_number_seq = ? THEN 0
+                          WHEN LOWER(c.case_number) = LOWER(?) THEN 0
+                          WHEN LOWER(c.animal_name) LIKE LOWER(?) ESCAPE CHAR(33) THEN 1
+                          ELSE 2 END,
+                     c.intake_at DESC, c.id DESC LIMIT 10';
+    $stmt = $db->prepare($sql);
+    $prefixLike = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query) . '%';
+    $stmt->execute([
+        ...($canLabor ? [$now] : []),
+        $tenantId, ...$params, ...$visibilityParams,
+        preg_match('/^\d+$/', $query) ? (int)$query : -1, $query, $prefixLike,
+    ]);
+    return array_map(static function (array $row) use ($canFinder, $canViewAll, $canAssigned, $membershipId): array {
+        $suggestion = [
+            'id' => (int)$row['id'],
+            'caseNumber' => (string)$row['case_number'],
+            'animalName' => ($row['animal_name'] ?? null) === null ? null : (string)$row['animal_name'],
+            'status' => (string)$row['status'],
+            'statusLabel' => $row['status'] === 'abgeschlossen' ? 'Abgeschlossen' : 'Aktiv',
+            'phase' => $row['phase'] === null ? null : (string)$row['phase'],
+            'phaseLabel' => $row['phase'] === null ? 'Nicht zugewiesen'
+                : (HOGCARE_CASE_PHASES[(string)$row['phase']] ?? (string)$row['phase']),
+            'stationName' => (string)$row['station_name'],
+            'responsibleName' => ($canViewAll || $canFinder
+                || ($canAssigned && ($row['assignment_membership_id'] ?? null) !== null
+                    && (int)$row['assignment_membership_id'] === $membershipId))
+                && $row['member_name'] !== null ? (string)$row['member_name'] : null,
+            'intakeAt' => str_replace(' ', 'T', (string)$row['intake_at']),
+            'labSampleId' => ($row['lab_sample_id'] ?? null) === null ? null : (int)$row['lab_sample_id'],
+            // Pro Vorschlag, nicht global: Labor+Paeppler sieht per
+            // Labor-Fenster auch fremde Faelle, darf deren Akte aber
+            // nicht oeffnen (sonst 404 statt Laboransicht).
+            'canOpenCase' => $canViewAll
+                || ($canAssigned && ($row['assignment_membership_id'] ?? null) !== null
+                    && (int)$row['assignment_membership_id'] === $membershipId),
+        ];
+        if ($canFinder) {
+            $suggestion['finderName'] = ($row['finder_name'] ?? null) === null
+                ? null : (string)$row['finder_name'];
+        }
+        return $suggestion;
+    }, $stmt->fetchAll(PDO::FETCH_ASSOC));
 }
 
 /**
@@ -530,7 +666,7 @@ function hogcare_case_list(
     }
     $limit = max(1, min(200, (int)($filters['limit'] ?? 100)));
     $offset = max(0, (int)($filters['offset'] ?? 0));
-    $sql = 'SELECT c.id, c.case_number, c.status, c.closure_type, c.intake_at, c.station_id,
+    $sql = 'SELECT c.id, c.case_number, c.animal_name, c.status, c.closure_type, c.intake_at, c.station_id,
                    s.name AS station_name, s.code AS station_code,
                    a.id AS assignment_id, a.membership_id, a.place_id, a.phase,
                    COALESCE(m.offboard_label, u.display_name) AS member_name, p.name AS place_name,
@@ -564,6 +700,7 @@ function hogcare_case_list(
         $cases[] = [
             'id' => (int)$row['id'],
             'caseNumber' => (string)$row['case_number'],
+            'animalName' => ($row['animal_name'] ?? null) === null ? null : (string)$row['animal_name'],
             'status' => (string)$row['status'],
             'closureType' => $row['closure_type'] === null ? null : (string)$row['closure_type'],
             'intakeAt' => str_replace(' ', 'T', (string)$row['intake_at']),
@@ -1194,6 +1331,7 @@ function hogcare_case_decline(
 
 function hogcare_case_master_data_current(array $case): array {
     return [
+        'animalName' => ($case['animal_name'] ?? null) === null ? null : (string)$case['animal_name'],
         'intakeReason' => $case['intake_reason'] === null ? null : (string)$case['intake_reason'],
         'weightGrams' => $case['weight_grams'] === null ? null : (int)$case['weight_grams'],
         'sex' => $case['sex'] === null ? null : (string)$case['sex'],
@@ -1220,12 +1358,12 @@ function hogcare_case_master_data_write(
         if ($current[$key] !== $value) { $changed[] = $key; }
     }
     $stmt = $db->prepare(
-        'UPDATE cases SET intake_reason = ?, weight_grams = ?, sex = ?, age_class = ?,
+        'UPDATE cases SET animal_name = ?, intake_reason = ?, weight_grams = ?, sex = ?, age_class = ?,
                 condition_notes = ?, notes = ?, master_data_version = master_data_version + 1
          WHERE tenant_id = ? AND id = ? AND status = \'aktiv\' AND master_data_version = ?'
     );
     $stmt->execute([
-        $values['intakeReason'], $values['weightGrams'], $values['sex'], $values['ageClass'],
+        $values['animalName'] ?? null, $values['intakeReason'], $values['weightGrams'], $values['sex'], $values['ageClass'],
         $values['condition'], $values['notes'], $tenantId, $caseId, $version,
     ]);
     if ($stmt->rowCount() !== 1) {
@@ -1259,7 +1397,7 @@ function hogcare_case_master_data_write(
     }
     $changeId = (int)$db->lastInsertId();
     $auditFields = array_map(static fn(string $field): string => match ($field) {
-        'intakeReason' => 'intake_reason', 'weightGrams' => 'weight_grams',
+        'animalName' => 'animal_name', 'intakeReason' => 'intake_reason', 'weightGrams' => 'weight_grams',
         'ageClass' => 'age_class', default => $field,
     }, $changed);
     $metadata = ['changed_fields' => $auditFields, 'changed_count' => count($changed),
@@ -1298,11 +1436,15 @@ function hogcare_case_update_master_data(
         throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'master_data_invalid');
     }
     $limits = [
-        'intakeReason' => 255, 'sex' => 64, 'ageClass' => 64,
+        'animalName' => 190, 'intakeReason' => 255, 'sex' => 64, 'ageClass' => 64,
         'condition' => 2000, 'notes' => 2000,
     ];
+    $animalNameProvided = array_key_exists('animalName', $fields);
     $values = [];
     foreach ($limits as $key => $max) {
+        if ($key === 'animalName' && !$animalNameProvided) {
+            $values[$key] = null; continue;
+        }
         if (!array_key_exists($key, $fields)) {
             throw new HogcareCaseAssignmentException('Ungültige Anfrage.', 422, 'master_data_invalid');
         }
@@ -1319,6 +1461,7 @@ function hogcare_case_update_master_data(
     // Gleiche Schluesselreihenfolge wie $current unten, damit der
     // identische Retry per === als Replay erkannt wird.
     $values = [
+        'animalName' => $values['animalName'],
         'intakeReason' => $values['intakeReason'],
         'weightGrams' => $fields['weightGrams'],
         'sex' => $values['sex'], 'ageClass' => $values['ageClass'],
@@ -1342,6 +1485,8 @@ function hogcare_case_update_master_data(
             throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
         }
         $current = hogcare_case_master_data_current($case);
+        // Alte Clients ohne Tiername-Feld loeschen ihn nicht still.
+        if (!$animalNameProvided) { $values['animalName'] = $current['animalName']; }
         $version = max(1, (int)($case['master_data_version'] ?? 1));
         if (($case['status'] ?? 'aktiv') !== 'aktiv') {
             throw new HogcareCaseAssignmentException(
