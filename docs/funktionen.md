@@ -366,6 +366,18 @@ beschrieben, dann umgesetzt.
   Person), Labor erhält keine Platzdaten. Die freie Zahl ist immer
   Kapazität minus Belegung; Belegung wird transaktionssicher gezählt
   (keine Überbuchung, auch nicht parallel), Deaktivieren statt Löschen.
+  Platzanlage vereinfacht (#184): Außenpäppler nur Außenplatz mit
+  Gehege (Standard) plus optional Auswilderung, Innenpäppler nur
+  Innenplatz mit Box/Gehege, Mehrfachrollen wählen die Art;
+  Stationsplätze behalten alle Zwecke. Name ist persönlich und
+  optional, unzulässige Kombinationen lehnt die API mit 422 ab,
+  Legacy-Zwecke bleiben unverändert erhalten. Station/Leitung sehen
+  je Päppler die Anzahl der Innen-/Außenplätze sowie deren Kapazität
+  gesamt, frei und belegt; Labor keine
+  Platzsicht. Anlage/Bearbeitung als Overlay, mobil Vollbild.
+  In der Zuweisungs-Auswahl stehen Name, Art, Zweck, interne
+  Kennung sowie freie Kapazität/Belegung, damit gleiche persönliche
+  Namen sicher unterscheidbar bleiben.
   Die Zuweisung von Fällen zu Personen und Plätzen erfolgt in der
   Fallakte (#33): Stationsleitung/-personal wählen verantwortliche
   Person, optional einen freien Platz der Station und eine

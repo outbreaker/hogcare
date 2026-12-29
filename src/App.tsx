@@ -162,19 +162,28 @@ type Place = {
   ownerMembershipId: number | null; ownerName: string | null; canEdit: boolean;
 };
 type PlaceOption = { key: string; label: string };
-type PlaceMember = { membershipId: number; displayName: string };
+type PlaceMember = { membershipId: number; displayName: string; roles?: string[] };
+type PlaceCounts = { places: number; capacity: number; occupied: number; free: number };
+type CaregiverSummary = {
+  membershipId: number; displayName: string; roles: string[];
+  innen: PlaceCounts; aussen: PlaceCounts;
+};
 type PlacesResponse = {
-  viewerMembershipId: number; canManageAll: boolean; places: Place[];
-  stations: Station[]; members: PlaceMember[];
+  viewerMembershipId: number; canManageAll: boolean; viewerRoles?: string[];
+  places: Place[]; stations: Station[]; members: PlaceMember[];
   purposes: PlaceOption[]; locations: PlaceOption[];
+  caregiverSummary?: CaregiverSummary[];
 };
 
 function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }) {
   const [data, setData] = useState<PlacesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [stationId, setStationId] = useState<number | ''>('');
@@ -184,7 +193,33 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
   const [notes, setNotes] = useState('');
   const [ownerMembershipId, setOwnerMembershipId] = useState<string>('');
   const [isActive, setIsActive] = useState(true);
-  const nameRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  // Rollen der Person, der der Platz gehoert (#184): Stationsplatz
+  // (keine Person) behaelt alle Zwecke, Paeppler nur ihre Art.
+  const ownerRoles = !data ? tenant.roles
+    : data.canManageAll
+      ? (ownerMembershipId === '' ? [] : data.members.find(m => String(m.membershipId) === ownerMembershipId)?.roles ?? [])
+      : (data.viewerRoles ?? tenant.roles);
+  const isStationPlace = !!data?.canManageAll && ownerMembershipId === '';
+  const isInnen = ownerRoles.includes('innenpaeppler');
+  const isAussen = ownerRoles.includes('aussenpaeppler');
+  const isCaregiverPlace = !isStationPlace && (isInnen || isAussen);
+  const allowedKinds = isCaregiverPlace
+    ? [...(isInnen ? ['innen'] : []), ...(isAussen ? ['aussen'] : [])]
+    : ['innen', 'aussen'];
+  const allowedPurposes = !isCaregiverPlace ? null
+    : locationKind === 'innen' ? ['box', 'gehege'] : ['gehege', 'auswilderung'];
+  const legacyPurposes = editingId !== null && isCaregiverPlace
+    && (!allowedKinds.includes(locationKind)
+      || purposes.some(purpose => !(allowedPurposes ?? []).includes(purpose)));
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (formOpen && !dialog.open) dialog.showModal();
+    if (!formOpen && dialog.open) dialog.close();
+  }, [formOpen, data]);
 
   async function load() {
     setLoading(true);
@@ -196,7 +231,7 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
       const places = body as PlacesResponse;
       setData(places);
       setStationId(current => current === '' ? (places.stations[0]?.id ?? '') : current);
-      setOwnerMembershipId(current => current === '' ? String(places.viewerMembershipId) : current);
+      setOwnerMembershipId(current => current === '' && !places.canManageAll ? String(places.viewerMembershipId) : current);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Plätze konnten nicht geladen werden.');
     } finally {
@@ -206,18 +241,40 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
 
   useEffect(() => { void load(); }, [tenant.id]);
 
-  function resetForm() {
+  function defaultFor(kind: string) {
+    return kind === 'aussen' ? ['gehege'] : ['box'];
+  }
+  function chooseKind(kind: string) {
+    setLocationKind(kind);
+    setPurposes(defaultFor(kind));
+  }
+  function chooseOwner(value: string) {
+    setOwnerMembershipId(value);
+    if (!data) return;
+    const roles = value === '' ? [] : data.members.find(m => String(m.membershipId) === value)?.roles ?? [];
+    const kinds = [...(roles.includes('innenpaeppler') ? ['innen'] : []),
+      ...(roles.includes('aussenpaeppler') ? ['aussen'] : [])];
+    // Personenwechsel: Zwecke auf den einfachen Standard der Art
+    // zuruecksetzen, sonst wuerde die API Alt-Zwecke der bisherigen
+    // Person fuer die neue Person ablehnen.
+    if (kinds.length > 0 && !kinds.includes(locationKind)) chooseKind(kinds[0]);
+    else if (kinds.length > 0) setPurposes(defaultFor(locationKind));
+  }
+
+  function openCreate() {
     setEditingId(null);
-    setName('');
-    setLocationKind('innen');
-    setPurposes(['box']);
-    setCapacity('1');
-    setNotes('');
-    setIsActive(true);
+    setName(''); setCapacity('1'); setNotes(''); setIsActive(true);
+    setFormError(''); setError(''); setNotice('');
     if (data) {
       setStationId(data.stations[0]?.id ?? '');
-      setOwnerMembershipId(String(data.viewerMembershipId));
+      const owner = data.canManageAll ? '' : String(data.viewerMembershipId);
+      setOwnerMembershipId(owner);
+      const roles = data.canManageAll ? [] : (data.viewerRoles ?? tenant.roles);
+      const kind = roles.includes('aussenpaeppler') && !roles.includes('innenpaeppler') ? 'aussen' : 'innen';
+      setLocationKind(kind);
+      setPurposes(defaultFor(kind));
     }
+    setFormOpen(true);
   }
 
   function edit(place: Place) {
@@ -230,10 +287,8 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
     setNotes(place.notes ?? '');
     setOwnerMembershipId(place.ownerMembershipId === null ? '' : String(place.ownerMembershipId));
     setIsActive(place.isActive);
-    setError('');
-    setNotice('');
-    nameRef.current?.focus();
-    nameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setFormError(''); setError(''); setNotice('');
+    setFormOpen(true);
   }
 
   async function request(method: string, payload: Record<string, unknown>) {
@@ -255,8 +310,7 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
     event.preventDefault();
     if (saving || !data) return;
     setSaving(true);
-    setError('');
-    setNotice('');
+    setFormError('');
     const payload: Record<string, unknown> = {
       tenantId: tenant.id,
       name,
@@ -278,10 +332,10 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
         await request('PATCH', { ...payload, id: editingId });
         setNotice('Platz gespeichert.');
       }
-      resetForm();
+      setFormOpen(false);
       await load();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Die Änderung konnte nicht gespeichert werden.');
+      setFormError(saveError instanceof Error ? saveError.message : 'Die Änderung konnte nicht gespeichert werden.');
     } finally {
       setSaving(false);
     }
@@ -295,7 +349,7 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
     try {
       if (place.isActive) {
         await request('DELETE', { tenantId: tenant.id, id: place.id });
-        setNotice(`„${place.name}“ wurde deaktiviert.`);
+        setNotice('Platz wurde deaktiviert.');
       } else {
         await request('PATCH', {
           tenantId: tenant.id, id: place.id, name: place.name,
@@ -304,9 +358,8 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
           notes: place.notes, isActive: true,
           ...(data?.canManageAll ? { ownerMembershipId: place.ownerMembershipId } : {}),
         });
-        setNotice(`„${place.name}“ wurde aktiviert.`);
+        setNotice('Platz wurde aktiviert.');
       }
-      if (editingId === place.id) resetForm();
       await load();
     } catch (toggleError) {
       setError(toggleError instanceof Error ? toggleError.message : 'Die Änderung konnte nicht gespeichert werden.');
@@ -324,26 +377,53 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
       <button type="button" onClick={() => void load()}>Erneut versuchen</button></section>;
   }
 
+  const summary = (data.caregiverSummary ?? []).filter(person =>
+    person.displayName.toLowerCase().includes(search.trim().toLowerCase()));
+  const counts = (value: PlaceCounts) =>
+    `${value.places} ${value.places === 1 ? 'Platz' : 'Plätze'} · Kapazität ${value.capacity} gesamt · ${value.free} frei · ${value.occupied} belegt`;
+
   return <>
+    {(data.caregiverSummary?.length ?? 0) > 0 && <section className="card">
+      <h2>Päppler-Plätze im Überblick</h2>
+      <p className="muted">Je Person Anzahl der Innen- und Außenplätze sowie deren
+        Kapazität gesamt, frei und belegt.
+        Persönliche Platznamen stehen unten bei den Plätzen.</p>
+      <label>Person suchen<input value={search} onChange={e => setSearch(e.target.value)}
+        placeholder="Name" /></label>
+      <div className="place-summary">
+        {summary.map(person => <article key={person.membershipId} className="place-card">
+          <strong>{person.displayName}</strong>
+          <p>Innen: {counts(person.innen)}</p>
+          <p>Außen: {counts(person.aussen)}</p>
+        </article>)}
+        {summary.length === 0 && <p>Keine Person gefunden.</p>}
+      </div>
+    </section>}
     <section className="card">
       <h2>{data.canManageAll ? 'Alle Plätze im Verein' : 'Meine Plätze'}</h2>
-      <p className="muted">Innen- und Außenplätze mit mehreren Zwecken, Notizen und Kapazität.
-        Die freie Zahl wird automatisch berechnet (Kapazität minus Belegung).
+      <p className="muted">Die freie Zahl wird automatisch berechnet (Kapazität minus Belegung).
         {data.canManageAll
           ? ' Als Stationsleitung können Sie alle Plätze anpassen und Stationsplätze anlegen.'
           : ' Sie pflegen Ihre eigenen Plätze selbst.'}
         {' '}Die Zuweisung von Fällen zu Personen und Plätzen erfolgt in der Fallakte.</p>
       {notice && <p className="ok" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
+      <div className="place-actions">
+        <button type="button" disabled={saving || data.stations.length === 0} onClick={openCreate}>
+          Platz anlegen</button>
+      </div>
+      {data.stations.length === 0 &&
+        <p className="error" role="alert">Für diesen Verein ist keine aktive Station verfügbar.</p>}
       {data.places.length === 0
-        ? <p>Noch keine Plätze angelegt. Legen Sie unten den ersten Platz an.</p>
+        ? <p>Noch keine Plätze angelegt.</p>
         : <div className="place-grid">
           {data.places.map(place => <article key={place.id} className={place.isActive ? 'place-card' : 'place-card inactive'}>
             <div className="place-head">
-              <strong>{place.name}</strong>
+              <strong>{data.canManageAll && place.ownerName ? place.ownerName : place.name}</strong>
               <span className="badge">{place.locationLabel}</span>
               {!place.isActive && <span className="badge muted-badge">Deaktiviert</span>}
             </div>
+            {data.canManageAll && place.ownerName && <p className="muted">Persönlicher Name: {place.name}</p>}
             <p className="badges">{place.purposeLabels.map(label =>
               <span key={label} className="badge purpose">{label}</span>)}</p>
             <p className="place-free">{place.isActive
@@ -354,71 +434,99 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
               {' · '}{place.ownerName ?? 'Stationsplatz'}</p>
             {place.notes && <p>{place.notes}</p>}
             {place.canEdit && <div className="place-actions">
-              <button type="button" className="ghost" disabled={saving} onClick={() => edit(place)}>Bearbeiten</button>
+              <button type="button" className="ghost" disabled={saving} onClick={() => edit(place)}
+                aria-label={`Platz ${place.name} bearbeiten`}>✎ Bearbeiten</button>
               <button type="button" className="ghost" disabled={saving} onClick={() => void toggleActive(place)}>
                 {place.isActive ? 'Deaktivieren' : 'Aktivieren'}</button>
             </div>}
           </article>)}
         </div>}
     </section>
-    <section className="card">
-      <h2>{editingId === null ? 'Platz anlegen' : 'Platz bearbeiten'}</h2>
-      {data.stations.length === 0
-        ? <p className="error" role="alert">Für diesen Verein ist keine aktive Station verfügbar.</p>
-        : <form className="place-form" onSubmit={save}>
-          <div className="form-grid">
-            <label>Name<input ref={nameRef} required minLength={2} maxLength={160}
-              placeholder="z. B. Box 1 oder Außengehege Garten"
+    <dialog ref={dialogRef} className="place-dialog" aria-labelledby="place-dialog-title"
+      onCancel={() => setFormOpen(false)} onClose={() => setFormOpen(false)}>
+      <form className="place-form" onSubmit={save}>
+        <h2 id="place-dialog-title">{editingId === null ? 'Platz anlegen' : 'Platz bearbeiten'}</h2>
+        {formError && <p className="error" role="alert">{formError}</p>}
+        <div className="form-grid">
+          <label>{isCaregiverPlace ? 'Persönlicher Name (optional)' : 'Name (optional)'}
+            <input maxLength={160}
+              placeholder={locationKind === 'aussen' ? 'z. B. Garten' : 'z. B. Box 1'}
               value={name} onChange={e => setName(e.target.value)} /></label>
-            <label>Station<select required value={stationId}
-              onChange={e => setStationId(Number(e.target.value))}>
-              {editingId !== null && !data.stations.some(station => station.id === stationId) &&
-                <option value={stationId} disabled>
-                  {data.places.find(place => place.id === editingId)?.stationName ?? 'Station'} (deaktiviert)
-                </option>}
-              {data.stations.map(station =>
-                <option key={station.id} value={station.id}>{station.name} ({station.code})</option>)}
-            </select></label>
-            <label>Art<select value={locationKind} onChange={e => setLocationKind(e.target.value)}>
-              {data.locations.map(location =>
-                <option key={location.key} value={location.key}>{location.label}</option>)}
-            </select></label>
-            <label>Kapazität<input type="number" required min={1} max={1000} step={1}
-              value={capacity} onChange={e => setCapacity(e.target.value)} /></label>
-            {data.canManageAll && <label>Gehört zu<select value={ownerMembershipId}
-              onChange={e => setOwnerMembershipId(e.target.value)}>
-              <option value="">Stationsplatz (keine Person)</option>
-              {data.members.map(member =>
-                <option key={member.membershipId} value={member.membershipId}>
-                  {member.displayName}{member.membershipId === data.viewerMembershipId ? ' (ich)' : ''}
-                </option>)}
-            </select></label>}
-          </div>
-          <fieldset className="purposes">
-            <legend>Zwecke (mehrere möglich)</legend>
-            <div className="purpose-grid">
-              {data.purposes.map(purpose => <label key={purpose.key} className="check">
-                <input type="checkbox" checked={purposes.includes(purpose.key)}
-                  onChange={e => setPurposes(current => e.target.checked
-                    ? [...current, purpose.key]
-                    : current.filter(key => key !== purpose.key))} />
-                {purpose.label}</label>)}
-            </div>
-          </fieldset>
-          <label>Notizen<textarea rows={3} maxLength={2000}
-            placeholder="z. B. ruhiger Raum, Zaun geprüft, nur für Jungtiere"
-            value={notes} onChange={e => setNotes(e.target.value)} /></label>
-          <label className="check"><input type="checkbox" checked={isActive}
-            onChange={e => setIsActive(e.target.checked)} /> Aktiv (belegbar)</label>
-          <div className="place-actions">
-            <button type="submit" disabled={saving || purposes.length === 0}>
-              {saving ? 'Speichern läuft …' : editingId === null ? 'Platz anlegen' : 'Änderungen speichern'}</button>
-            {editingId !== null && <button type="button" className="ghost" disabled={saving}
-              onClick={resetForm}>Abbrechen</button>}
-          </div>
-          {purposes.length === 0 && <p className="error">Bitte mindestens einen Zweck auswählen.</p>}
-        </form>}
-    </section>
+          <label>Station<select required value={stationId}
+            onChange={e => setStationId(Number(e.target.value))}>
+            {editingId !== null && !data.stations.some(station => station.id === stationId) &&
+              <option value={stationId} disabled>
+                {data.places.find(place => place.id === editingId)?.stationName ?? 'Station'} (deaktiviert)
+              </option>}
+            {data.stations.map(station =>
+              <option key={station.id} value={station.id}>{station.name} ({station.code})</option>)}
+          </select></label>
+          {allowedKinds.length > 1
+            ? <label>Art<select value={locationKind} onChange={e => chooseKind(e.target.value)}>
+                {data.locations.filter(location => allowedKinds.includes(location.key)).map(location =>
+                  <option key={location.key} value={location.key}>{location.label}</option>)}
+              </select></label>
+            : <p className="place-kind"><span>Art</span>
+                <strong>{locationKind === 'aussen' ? 'Außenplatz' : 'Innenplatz'}</strong></p>}
+          <label>Kapazität<input type="number" required min={1} max={1000} step={1}
+            value={capacity} onChange={e => setCapacity(e.target.value)} /></label>
+          {data.canManageAll && <label>Gehört zu<select value={ownerMembershipId}
+            onChange={e => chooseOwner(e.target.value)}>
+            <option value="">Stationsplatz (keine Person)</option>
+            {data.members.map(member =>
+              <option key={member.membershipId} value={member.membershipId}>
+                {member.displayName}{member.membershipId === data.viewerMembershipId ? ' (ich)' : ''}
+              </option>)}
+          </select></label>}
+        </div>
+        {legacyPurposes
+          ? <fieldset className="purposes">
+              <legend>Bestehende Zwecke</legend>
+              <p>{purposes.map(purpose =>
+                data.purposes.find(option => option.key === purpose)?.label ?? purpose).join(', ')}
+                {' '}bleiben erhalten.</p>
+              <button type="button" className="ghost"
+                onClick={() => chooseKind(allowedKinds.includes(locationKind)
+                  ? locationKind : allowedKinds[0])}>
+                Auf einfache Zwecke umstellen</button>
+            </fieldset>
+          : isCaregiverPlace && locationKind === 'aussen'
+            ? <fieldset className="purposes">
+                <legend>Zweck</legend>
+                <p><strong>Gehege</strong></p>
+                <label className="check">
+                  <input type="checkbox" checked={purposes.includes('auswilderung')}
+                    onChange={e => setPurposes(e.target.checked
+                      ? ['gehege', 'auswilderung'] : ['gehege'])} />
+                  Auch für Auswilderung geeignet</label>
+              </fieldset>
+            : <fieldset className="purposes">
+                <legend>{isCaregiverPlace ? 'Zweck' : 'Zwecke (mehrere möglich)'}</legend>
+                <div className="purpose-grid">
+                  {data.purposes
+                    .filter(purpose => allowedPurposes === null || allowedPurposes.includes(purpose.key))
+                    .map(purpose => <label key={purpose.key} className="check">
+                      <input type="checkbox" checked={purposes.includes(purpose.key)}
+                        onChange={e => setPurposes(current => e.target.checked
+                          ? [...current, purpose.key]
+                          : current.filter(key => key !== purpose.key))} />
+                      {purpose.label}</label>)}
+                </div>
+              </fieldset>}
+        <label>Notizen<textarea rows={3} maxLength={2000}
+          placeholder="Optional"
+          value={notes} onChange={e => setNotes(e.target.value)} /></label>
+        <label className="check"><input type="checkbox" checked={isActive}
+          onChange={e => setIsActive(e.target.checked)} /> Aktiv (belegbar)</label>
+        <div className="place-actions">
+          <button type="submit" disabled={saving || purposes.length === 0}>
+            {saving ? 'Speichern läuft …' : editingId === null ? 'Platz anlegen' : 'Änderungen speichern'}</button>
+          <button type="button" className="ghost" disabled={saving}
+            onClick={() => setFormOpen(false)}>Abbrechen</button>
+        </div>
+        {purposes.length === 0 && <p className="error">Bitte mindestens einen Zweck auswählen.</p>}
+      </form>
+    </dialog>
   </>;
 }
 

@@ -13,6 +13,7 @@ export type Candidates = {
   members: { membershipId: number; displayName: string; roles: string[] }[];
   places: { id: number; name: string; stationId: number;
     ownerMembershipId: number | null; locationKind: string;
+    locationLabel?: string; purposes?: string[]; purposeLabels?: string[];
     capacity: number; occupied: number; free: number }[];
 } | null;
 
@@ -47,6 +48,20 @@ export function eligiblePlaces(candidates: Candidates, stationId: number,
     && (place.ownerMembershipId === null
       || (place.ownerMembershipId === membershipId
         && groups.includes(place.locationKind))));
+}
+
+const LOCATION_LABELS: Record<string, string> = {
+  innen: 'Innenplatz', aussen: 'Außenplatz',
+};
+
+// Auswahltext mit Art/Zweck und interner Kennung (#184): Der
+// persoenliche Name ist optional und nicht eindeutig, gleiche Namen
+// derselben Person bleiben so sicher unterscheidbar.
+export function placeOptionLabel(place: NonNullable<Candidates>['places'][number]): string {
+  const kind = place.locationLabel ?? LOCATION_LABELS[place.locationKind] ?? place.locationKind;
+  const purposes = (place.purposeLabels ?? []).join(', ');
+  return `${place.name} · ${kind}${purposes ? ` · ${purposes}` : ''} (#${place.id})`
+    + ` (${place.free} frei von ${place.capacity}, ${place.occupied} belegt)`;
 }
 
 const formatDateTime = (value: string | null) =>
@@ -181,10 +196,11 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
             onChange={event => setPlaceId(event.target.value)}>
             <option value="">Kein Platz</option>
             {currentPlaceMissing && assignment?.placeId &&
-              <option value={assignment.placeId}>{assignment.placeName} (aktuell)</option>}
+              <option value={assignment.placeId}>
+                {assignment.placeName} (#{assignment.placeId}, aktuell)</option>}
             {places.map(place =>
               <option key={place.id} value={place.id}>
-                {place.name} ({place.free} frei von {place.capacity})</option>)}
+                {placeOptionLabel(place)}</option>)}
           </select></label>
         {!placeId && groups.length > 1 && <label>Phase
           <select required value={phase} disabled={busy}
