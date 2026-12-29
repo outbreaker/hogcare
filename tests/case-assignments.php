@@ -48,7 +48,9 @@ assertTrue(!str_contains($m032, 'DROP TABLE') && !str_contains($m032, 'DROP COLU
 $m039 = (string)file_get_contents(__DIR__ . '/../database/migrations/039_assignment_targets.sql');
 foreach (['CREATE TABLE IF NOT EXISTS veterinarians', 'station_id', 'veterinarian_id',
     'target_type', 'MODIFY membership_id BIGINT UNSIGNED NULL', 'chk_assignment_target',
-    'information_schema.COLUMNS'] as $needle) {
+    'information_schema.COLUMNS', 'idx_assignment_tenant_station',
+    'fk_assignment_vet_tenant', 'SET target_type = phase',
+    'target_type = phase'] as $needle) {
     assertTrue(str_contains($m039, $needle), "039 contains $needle");
 }
 assertTrue(!str_contains($m039, 'DROP TABLE') && !str_contains($m039, 'DROP COLUMN'), '039 additive');
@@ -830,8 +832,27 @@ expectError(fn() => hogcare_veterinarian_create($db,1,1,$roles(1),1,
     ['name'=>'Demo Praxis','city'=>'Demo-Ort']), 409,'veterinarian_duplicate','vet duplicate guard');
 expectError(fn() => hogcare_veterinarian_create($db,1,5,$roles(5),5,
     ['name'=>'Labor Praxis']), 403,'assign_forbidden','labor cannot create vet');
+// Duplikat auch bei abweichendem Namen ueber E-Mail; bestaetigte
+// Anlage danach moeglich. Audit zeigt auf den Tierarzt, nicht Fall.
+$vetMail = hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'Demo Tierklinik','email'=>'demo@example.org'])['veterinarian'];
+expectError(fn() => hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'Andere Praxis','email'=>'DEMO@example.org']),
+    409,'veterinarian_duplicate','vet duplicate by email');
+$vetConfirmed = hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'Andere Praxis','email'=>'demo@example.org','confirmDuplicate'=>true])['veterinarian'];
+assertTrue($vetConfirmed['id'] !== $vetMail['id'], 'vet duplicate confirmed creates');
+$auditVet = $db->query("SELECT entity_type, entity_id FROM audit_events
+  WHERE action = 'veterinarian.created' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+assertTrue($auditVet['entity_type'] === 'veterinarian'
+    && (int)$auditVet['entity_id'] === $vetConfirmed['id'], 'vet audit entity');
+$db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active)
+  VALUES (23,1,1,4,'Frei','aussen',1,0,1)");
 $candidates204 = hogcare_case_assignment_candidates($db,1,$roles(2));
-assertTrue(array_column($candidates204['veterinarians'], 'id') === [$vet['id']]
+assertTrue(array_column($candidates204['veterinarians'], 'id') === [$vetConfirmed['id'], $vet['id'], $vetMail['id']]
+    && array_filter($candidates204['placeTotals'], static fn(array $t): bool =>
+        $t['ownerMembershipId'] === 4 && $t['stationId'] === 1
+        && $t['locationKind'] === 'aussen' && $t['free'] >= 2) !== []
     && array_column($candidates204['stations'], 'id') === [1, 3]
     && $candidates204['placeTotals'] !== [], 'candidates stations/vets/totals');
 $vetAssign = hogcare_case_assign($db,1,1,$roles(1),1,[

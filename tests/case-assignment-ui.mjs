@@ -141,6 +141,16 @@ try {
     assert.ok(component.includes(needle), `assignment target UI: ${needle}`);
   }
   assert.doesNotMatch(component, /winterschlaf: 'Winterschlaf'/);
+  // Copilot-Funde #210: Notiz nur ans Originalziel, aktueller
+  // (voller) Stationsplatz sichtbar, Duplikatbestaetigung erlischt
+  // bei Feldänderung, Enter in Suche speichert nicht, kritische
+  // Aktionen immer mit Text.
+  for (const needle of ['function noteFor', 'chooseStation', 'chooseVet',
+    'aktuell zugewiesen', 'Trotzdem anlegen', 'alwaysText',
+    "event.key === 'Enter'", 'aria-pressed']) {
+    assert.ok(component.includes(needle), `assignment copilot fix: ${needle}`);
+  }
+  assert.doesNotMatch(component, /role="listbox"/);
   const casesCss = readFileSync('src/features/cases/cases.css', 'utf8');
   assert.match(casesCss, /\.cases-assignment-targets input\[type=radio\]:focus\{outline:none\}/);
   assert.match(casesCss, /input\[type=radio\]:focus-visible\{outline:2px solid var\(--green\)/);

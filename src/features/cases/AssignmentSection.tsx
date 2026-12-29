@@ -253,7 +253,11 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   const selectedPerson = persons.find(person => String(person.membershipId) === memberId)
     ?? candidates?.members.find(member => String(member.membershipId) === memberId);
   const selectedPlace = [...places, ...stationPlaces]
-    .find(place => String(place.id) === placeId);
+    .find(place => String(place.id) === placeId)
+    ?? (assignment?.placeId && String(assignment.placeId) === placeId
+      ? { id: assignment.placeId, name: assignment.placeName ?? 'Aktueller Platz' } as
+        NonNullable<Candidates>['places'][number]
+      : undefined);
   const selectedStation = (candidates?.stations ?? [])
     .find(station => String(station.id) === stationSel);
   const selectedVet = allVets.find(vet => String(vet.id) === vetId);
@@ -264,18 +268,47 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       : `${TARGET_LABELS[target]}: ${selectedPerson?.displayName ?? '—'}`
         + `${selectedPlace ? ` · ${placeOptionLabel(selectedPlace)}` : ''}`;
 
+  // Uebergabe-Info gehoert zum urspruenglichen Ziel: nur bei exakt
+  // diesem Ziel (Typ + ID) wiederherstellen, sonst leeren, damit
+  // sie nicht ans falsche Ziel geht oder still geloescht wird.
+  function noteFor(nextTarget: TargetType, nextMember: string,
+    nextStation: string, nextVet: string) {
+    const original = assignmentTarget(assignment);
+    const isOriginal = nextTarget === original && (
+      (nextTarget === 'station'
+        && nextStation === String(assignment?.stationId ?? stationId))
+      || (nextTarget === 'tierarzt' && assignment?.veterinarianId
+        ? nextVet === String(assignment.veterinarianId)
+        : nextMember !== '' && nextMember === String(assignment?.membershipId ?? '')));
+    setHandoverNote(isOriginal ? assignment?.handoverNote ?? '' : '');
+  }
   function chooseTarget(next: TargetType) {
     setTarget(next); setSearch(''); setError('');
     setMemberId(''); setPlaceId(''); setVetId(''); setVetCreate(false);
     setVetDuplicates([]);
-    setHandoverNote('');
+    noteFor(next, '', stationSel, '');
   }
   function choosePerson(id: string) {
     setMemberId(id); setVetId('');
     const own = targetPlaces(candidates, target, stationId, Number(id));
-    setPlaceId(own.length === 1 ? String(own[0].id) : '');
-    setHandoverNote(assignment && Number(id) === assignment.membershipId
-      ? assignment.handoverNote ?? '' : '');
+    setPlaceId(own.length === 1 ? String(own[0].id)
+      : assignment && Number(id) === assignment.membershipId && assignment.placeId
+        ? String(assignment.placeId) : '');
+    noteFor(target, id, stationSel, '');
+  }
+  function chooseStation(id: string) {
+    setStationSel(id);
+    setPlaceId(assignment?.stationId && String(assignment.stationId) === id
+      && assignment.placeId ? String(assignment.placeId) : '');
+    noteFor('station', '', id, '');
+  }
+  function chooseVet(id: string) {
+    setVetId(id); setMemberId('');
+    noteFor('tierarzt', '', stationSel, id);
+  }
+  function chooseVetMember(id: string) {
+    setMemberId(id); setVetId('');
+    noteFor('tierarzt', id, stationSel, '');
   }
 
   async function createVet(confirmDuplicate: boolean) {
@@ -285,6 +318,9 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       setExtraVets(current => [...(current ?? []), body.veterinarian]);
       setVetId(String(body.veterinarian.id)); setMemberId('');
       setVetCreate(false); setVetDuplicates([]);
+      setVetFields({ name: '', contactPerson: '', phone: '', email: '',
+        street: '', postalCode: '', city: '', note: '' });
+      noteFor('tierarzt', '', stationSel, String(body.veterinarian.id));
       setNotice('Tierarzt angelegt und ausgewählt.');
     }
   }
@@ -351,16 +387,18 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
         <label>2. Person suchen
           <input type="search" value={search} disabled={busy}
             placeholder="Name" aria-label="Person suchen"
+            onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
             onChange={event => setSearch(event.target.value)} /></label>
-        <div className="cases-assignment-list" role="listbox" aria-label="Personen">
+        <div className="cases-assignment-list" role="group" aria-label="Personen">
           {persons.map(person =>
-            <button key={person.membershipId} type="button" role="option"
-              aria-selected={String(person.membershipId) === memberId}
+            <button key={person.membershipId} type="button" aria-pressed={String(person.membershipId) === memberId}
               className={String(person.membershipId) === memberId ? 'selected' : 'ghost'}
-              disabled={busy || person.free === 0}
+              disabled={busy || (person.free === 0 && String(person.membershipId) !== String(assignment?.membershipId ?? ''))}
               onClick={() => choosePerson(String(person.membershipId))}>
               {person.displayName} · {person.free > 0
-                ? `${person.free} frei von ${person.total}` : 'kein freier Platz'}
+                ? `${person.free} frei von ${person.total}`
+                : String(person.membershipId) === String(assignment?.membershipId ?? '')
+                  ? 'aktuell zugewiesen' : 'kein freier Platz'}
             </button>)}
           {persons.length === 0 &&
             <p className="muted">Keine passende Person gefunden.</p>}
@@ -381,7 +419,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       {target === 'station' && <>
         <label>2. Station
           <select required value={stationSel} disabled={busy}
-            onChange={event => { setStationSel(event.target.value); setPlaceId(''); }}>
+            onChange={event => chooseStation(event.target.value)}>
             {(candidates.stations ?? []).map(station =>
               <option key={station.id} value={station.id}>
                 {station.name}{station.code ? ` (${station.code})` : ''}</option>)}
@@ -391,6 +429,10 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
           <select value={placeId} disabled={busy}
             onChange={event => setPlaceId(event.target.value)}>
             <option value="">Kein Platz</option>
+            {assignment?.placeId && String(assignment.stationId ?? stationId) === stationSel
+              && !stationPlaces.some(place => place.id === assignment.placeId) &&
+              <option value={assignment.placeId}>
+                {assignment.placeName} (#{assignment.placeId}, aktuell)</option>}
             {stationPlaces.map(place =>
               <option key={place.id} value={place.id}>{placeOptionLabel(place)}</option>)}
           </select></label>
@@ -400,23 +442,22 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
         <label>2. Tierarzt suchen
           <input type="search" value={search} disabled={busy}
             placeholder="Name, Praxis oder Ort" aria-label="Tierarzt suchen"
+            onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
             onChange={event => setSearch(event.target.value)} /></label>
-        <div className="cases-assignment-list" role="listbox" aria-label="Tierärzte">
+        <div className="cases-assignment-list" role="group" aria-label="Tierärzte">
           {vets.map(vet =>
-            <button key={`vet-${vet.id}`} type="button" role="option"
-              aria-selected={String(vet.id) === vetId}
+            <button key={`vet-${vet.id}`} type="button" aria-pressed={String(vet.id) === vetId}
               className={String(vet.id) === vetId ? 'selected' : 'ghost'}
               disabled={busy}
-              onClick={() => { setVetId(String(vet.id)); setMemberId(''); }}>
+              onClick={() => chooseVet(String(vet.id))}>
               {vet.name}{vet.city ? ` · ${vet.city}` : ''}
               {vet.contactPerson ? ` · ${vet.contactPerson}` : ''}
             </button>)}
           {vetMembers.map(member =>
-            <button key={`member-${member.membershipId}`} type="button" role="option"
-              aria-selected={String(member.membershipId) === memberId}
+            <button key={`member-${member.membershipId}`} type="button" aria-pressed={String(member.membershipId) === memberId}
               className={String(member.membershipId) === memberId ? 'selected' : 'ghost'}
               disabled={busy}
-              onClick={() => { setMemberId(String(member.membershipId)); setVetId(''); }}>
+              onClick={() => chooseVetMember(String(member.membershipId))}>
               {member.displayName} · Tierarzt (Benutzer)
             </button>)}
           {vets.length === 0 && vetMembers.length === 0 &&
@@ -426,7 +467,8 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
           <IconButton icon="plus" label="Neuen Tierarzt anlegen" className="ghost"
             mode={buttonDisplayMode} disabled={busy}
             onClick={() => { setVetCreate(true); setVetDuplicates([]);
-              setVetFields(fields => ({ ...fields, name: search.trim() })); }} />
+              setVetFields({ name: search.trim(), contactPerson: '', phone: '',
+                email: '', street: '', postalCode: '', city: '', note: '' }); }} />
         </div>
       </>}
 
@@ -441,8 +483,9 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
                 <input value={vetFields[key]} disabled={busy}
                   required={key === 'name'}
                   type="text" inputMode={key === 'email' ? 'email' : undefined}
-                  onChange={event => setVetFields(fields =>
-                    ({ ...fields, [key]: event.target.value }))} /></label>)}
+                  onChange={event => { setVetDuplicates([]);
+                    setVetFields(fields =>
+                      ({ ...fields, [key]: event.target.value })); }} /></label>)}
         </div>
         {(vetDuplicates ?? []).length > 0 && <div>
           <p className="error" role="alert">Möglicher vorhandener Tierarzt:</p>
@@ -450,20 +493,24 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
             {(vetDuplicates ?? []).map(vet =>
               <button key={vet.id} type="button" className="ghost" disabled={busy}
                 onClick={() => { setExtraVets(current => [...(current ?? []), vet]);
-                  setVetId(String(vet.id)); setMemberId('');
-                  setVetCreate(false); setVetDuplicates([]); }}>
+                  setVetCreate(false); setVetDuplicates([]);
+                  setVetFields({ name: '', contactPerson: '', phone: '', email: '',
+                    street: '', postalCode: '', city: '', note: '' });
+                  chooseVet(String(vet.id)); }}>
                 {vet.name}{vet.city ? ` · ${vet.city}` : ''} auswählen
               </button>)}
           </div>
         </div>}
         <div className="cases-assignment-actions">
-          <IconButton icon="save" label="Tierarzt anlegen" mode={buttonDisplayMode}
+          <IconButton icon="save" label={(vetDuplicates ?? []).length > 0 ? 'Trotzdem anlegen' : 'Tierarzt anlegen'} mode={buttonDisplayMode}
             disabled={busy || !vetFields.name.trim()}
             onClick={() => void createVet((vetDuplicates ?? []).length > 0)
               .catch(() => undefined)} />
           <IconButton icon="close" label="Zurück zur Suche"
             className="ghost cases-assignment-cancel" mode={buttonDisplayMode}
-            disabled={busy} onClick={() => setVetCreate(false)} />
+            disabled={busy} onClick={() => { setVetCreate(false); setVetDuplicates([]);
+              setVetFields({ name: '', contactPerson: '', phone: '', email: '',
+                street: '', postalCode: '', city: '', note: '' }); }} />
         </div>
       </>}
 
@@ -474,11 +521,11 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       <p aria-live="polite"><strong>Zusammenfassung:</strong> {summary}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="cases-assignment-actions form-sheet-actions">
-        <IconButton icon="save" type="submit" mode={buttonDisplayMode}
+        <IconButton icon="save" type="submit" alwaysText mode={buttonDisplayMode}
           label={assignment ? 'Übergabe speichern' : 'Zuweisen'}
           disabled={busy || vetCreate} />
         {cancelButton}
-        {assignment && <IconButton icon="close" label="Zuweisung entziehen"
+        {assignment && <IconButton icon="trash" alwaysText label="Zuweisung entziehen"
           className="ghost" mode={buttonDisplayMode} disabled={busy}
           onClick={() => void post({ action: 'unassign',
             expectedCurrentAssignmentId: assignment.id },
@@ -514,7 +561,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
           onChange={event => setDeclineReason(event.target.value)} /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="cases-assignment-actions form-sheet-actions">
-        <IconButton icon="check" type="submit" label="Ablehnen" className="ghost"
+        <IconButton icon="check" type="submit" alwaysText label="Ablehnen" className="ghost"
           mode={buttonDisplayMode} disabled={busy} />
         {cancelButton}
       </div>

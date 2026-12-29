@@ -2,6 +2,8 @@
 -- Tierarzt-Verzeichnis (Kontakt, kein User). Additiv/rueckwaerts-
 -- kompatibel: bestehende Zuweisungen (Person) bleiben gueltig,
 -- membership_id wird nur nullable, neue Spalten sind optional.
+-- Idempotent auch bei Teil-Laeufen: Spalte, Index und FK werden
+-- jeweils einzeln geprueft und ggf. nachgezogen.
 CREATE TABLE IF NOT EXISTS veterinarians (
   tenant_id BIGINT UNSIGNED NOT NULL,
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -23,17 +25,42 @@ CREATE TABLE IF NOT EXISTS veterinarians (
 SET @s=(SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='stations' AND INDEX_NAME='uq_station_tenant_id');
 SET @q=IF(@s=0,'ALTER TABLE stations ADD UNIQUE KEY uq_station_tenant_id (tenant_id, id)','DO 1');
 PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
+-- station_id: Spalte, Index, FK einzeln.
 SET @s=(SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='case_assignments' AND COLUMN_NAME='station_id');
-SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD COLUMN station_id BIGINT UNSIGNED NULL, ADD KEY idx_assignment_tenant_station (tenant_id, station_id, ended_at), ADD CONSTRAINT fk_assignment_station_tenant FOREIGN KEY (tenant_id, station_id) REFERENCES stations(tenant_id, id)','DO 1');
+SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD COLUMN station_id BIGINT UNSIGNED NULL','DO 1');
 PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s=(SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='case_assignments' AND INDEX_NAME='idx_assignment_tenant_station');
+SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD KEY idx_assignment_tenant_station (tenant_id, station_id, ended_at)','DO 1');
+PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s=(SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='case_assignments' AND CONSTRAINT_NAME='fk_assignment_station_tenant');
+SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD CONSTRAINT fk_assignment_station_tenant FOREIGN KEY (tenant_id, station_id) REFERENCES stations(tenant_id, id)','DO 1');
+PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
+-- veterinarian_id: Spalte, Index, FK einzeln.
 SET @s=(SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='case_assignments' AND COLUMN_NAME='veterinarian_id');
-SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD COLUMN veterinarian_id BIGINT UNSIGNED NULL, ADD KEY idx_assignment_tenant_vet (tenant_id, veterinarian_id, ended_at), ADD CONSTRAINT fk_assignment_vet_tenant FOREIGN KEY (tenant_id, veterinarian_id) REFERENCES veterinarians(tenant_id, id)','DO 1');
+SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD COLUMN veterinarian_id BIGINT UNSIGNED NULL','DO 1');
+PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s=(SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='case_assignments' AND INDEX_NAME='idx_assignment_tenant_vet');
+SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD KEY idx_assignment_tenant_vet (tenant_id, veterinarian_id, ended_at)','DO 1');
+PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s=(SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='case_assignments' AND CONSTRAINT_NAME='fk_assignment_vet_tenant');
+SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD CONSTRAINT fk_assignment_vet_tenant FOREIGN KEY (tenant_id, veterinarian_id) REFERENCES veterinarians(tenant_id, id)','DO 1');
 PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
 SET @s=(SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='case_assignments' AND COLUMN_NAME='target_type');
 SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD COLUMN target_type VARCHAR(16) NULL','DO 1');
 PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
 -- Person darf bei Station/Tierarzt-Kontakt leer sein.
 ALTER TABLE case_assignments MODIFY membership_id BIGINT UNSIGNED NULL;
+-- Altbestand angleichen: Zieltyp = Phase, Station aus dem Fall.
+UPDATE case_assignments SET target_type = phase WHERE target_type IS NULL;
+UPDATE case_assignments a JOIN cases c ON c.tenant_id = a.tenant_id AND c.id = a.case_id
+  SET a.station_id = c.station_id
+  WHERE a.phase = 'station' AND a.station_id IS NULL;
+-- Ziel-CHECK: exklusive Kombinationen je Phase, target_type = phase.
+-- Alt-Station-Zuweisungen mit Person bleiben zulaessig; neue
+-- Station-Zuweisungen ohne Person brauchen die Station.
+SET @c=(SELECT CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND CONSTRAINT_NAME='chk_assignment_target');
+SET @q=IF(@c IS NOT NULL AND @c NOT LIKE '%target_type%', 'ALTER TABLE case_assignments DROP CHECK chk_assignment_target', 'DO 1');
+PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
 SET @s=(SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='case_assignments' AND CONSTRAINT_NAME='chk_assignment_target');
-SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD CONSTRAINT chk_assignment_target CHECK ((phase IN (''innen'',''aussen'') AND membership_id IS NOT NULL) OR (phase=''station'' AND veterinarian_id IS NULL) OR (phase=''tierarzt'' AND (membership_id IS NOT NULL OR veterinarian_id IS NOT NULL)))','DO 1');
+SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD CONSTRAINT chk_assignment_target CHECK ((target_type IS NULL OR target_type = phase) AND ((phase IN (''innen'',''aussen'') AND membership_id IS NOT NULL AND station_id IS NULL AND veterinarian_id IS NULL) OR (phase = ''station'' AND veterinarian_id IS NULL AND (membership_id IS NOT NULL OR station_id IS NOT NULL)) OR (phase = ''tierarzt'' AND station_id IS NULL AND ((membership_id IS NOT NULL) <> (veterinarian_id IS NOT NULL)))))','DO 1');
 PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;

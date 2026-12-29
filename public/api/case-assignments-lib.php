@@ -69,7 +69,8 @@ final class HogcareCaseAssignmentException extends RuntimeException {
 }
 
 function hogcare_case_assignment_audit(
-    PDO $db, int $tenantId, int $actorUserId, string $action, int $caseId, array $metadata = []
+    PDO $db, int $tenantId, int $actorUserId, string $action, int $caseId, array $metadata = [],
+    string $entityType = 'case'
 ): void {
     // Kanonisches Audit-Schema (007/008), nur IDs und Codes, keine
     // Freitexte (Uebergabe-/Ablehnungsgruende stehen in der Historie).
@@ -77,7 +78,7 @@ function hogcare_case_assignment_audit(
         'INSERT INTO audit_events (tenant_id, actor_user_id, action, event_type, entity_type, entity_id, metadata)
          VALUES (?, ?, ?, ?, ?, ?, ?)'
     )->execute([
-        $tenantId, $actorUserId, $action, $action, 'case', (string)$caseId,
+        $tenantId, $actorUserId, $action, $action, $entityType, (string)$caseId,
         $metadata === [] ? null : json_encode($metadata, JSON_UNESCAPED_SLASHES),
     ]);
 }
@@ -179,19 +180,35 @@ function hogcare_case_assignment_dto(array $row): array {
 }
 
 function hogcare_case_assignment_has_target_columns(PDO $db): bool {
+    // WeakMap pro Verbindung (wie Snapshot-Erkennung unten): ein
+    // globaler Cache wuerde den Schema-Stand einer anderen DB liefern.
+    // Vollstaendig nur mit allen drei Spalten UND Tierarzt-Tabelle,
+    // sonst wuerden Detail/Liste im JOIN auf fehlende Tabelle laufen.
     static $cache = null;
-    if ($cache !== null) return $cache;
+    $cache ??= new WeakMap();
+    if (isset($cache[$db])) return $cache[$db];
     try {
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
             $cols = $db->query("PRAGMA table_info(case_assignments)")->fetchAll(PDO::FETCH_ASSOC);
             $names = array_column($cols, 'name');
-            $cache = in_array('station_id', $names, true) && in_array('veterinarian_id', $names, true);
+            $table = $db->query(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'veterinarians'"
+            )->fetchColumn();
+            $result = in_array('station_id', $names, true)
+                && in_array('veterinarian_id', $names, true)
+                && in_array('target_type', $names, true) && (int)$table === 1;
         } else {
-            $stmt = $db->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'case_assignments' AND COLUMN_NAME IN ('station_id','veterinarian_id','target_type')");
-            $stmt->execute(); $cache = (int)$stmt->fetchColumn() === 3;
+            $stmt = $db->prepare(
+                "SELECT (SELECT COUNT(*) FROM information_schema.COLUMNS
+                          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'case_assignments'
+                            AND COLUMN_NAME IN ('station_id','veterinarian_id','target_type'))
+                      + (SELECT COUNT(*) FROM information_schema.TABLES
+                          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'veterinarians')"
+            );
+            $stmt->execute(); $result = (int)$stmt->fetchColumn() === 4;
         }
-    } catch (Throwable) { $cache = false; }
-    return $cache;
+    } catch (Throwable) { $result = false; }
+    return $cache[$db] = $result;
 }
 function hogcare_case_assignment_select(PDO $db): string {
     $extra = hogcare_case_assignment_has_target_columns($db)
@@ -836,7 +853,7 @@ function hogcare_case_list(
                 : (($row['veterinarian_name'] ?? null) !== null ? (string)$row['veterinarian_name']
                 : ($row['phase'] === 'station' && $row['assignment_id'] !== null
                     ? (string)$row['station_name'] : null)),
-            'targetType' => ($row['target_type'] ?? null) === null ? null : (string)$row['target_type'],
+            'targetType' => ($row['target_type'] ?? null) === null ? (string)$row['phase'] : (string)$row['target_type'],
             'placeId' => $row['place_id'] === null ? null : (int)$row['place_id'],
             'placeName' => $row['place_name'] === null ? null : (string)$row['place_name'],
             'placeCapacity' => $row['place_capacity'] === null ? null : (int)$row['place_capacity'],
@@ -965,14 +982,22 @@ function hogcare_veterinarian_create(
         }
         $norm = static fn($x): string => mb_strtolower(trim((string)$x));
         $digits = static fn($x): string => (string)preg_replace('/\D+/', '', (string)$x);
-        $stmt = $db->prepare('SELECT * FROM veterinarians WHERE tenant_id = ? AND LOWER(TRIM(name)) = ? ORDER BY id LIMIT 50');
-        $stmt->execute([$tenantId, $norm($v['name'])]);
+        // Kandidaten ueber Name, E-Mail oder Telefon (Ziffern):
+        // Vergleich in PHP, weil Telefonformate variieren. Tenant-
+        // Zeile ist per hogcare_write_actor gesperrt, Pruefung und
+        // Insert sind damit gegen Parallelanlagen serialisiert.
+        $stmt = $db->prepare('SELECT * FROM veterinarians WHERE tenant_id = ? ORDER BY id');
+        $stmt->execute([$tenantId]);
         $dups = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $sameCity = $v['city'] !== null && $norm($row['city']) === $norm($v['city']);
-            $sameEmail = $v['email'] !== null && $norm($row['email']) === $norm($v['email']);
-            $samePhone = strlen($digits($v['phone'])) >= 6 && $digits($row['phone']) === $digits($v['phone']);
-            if ($sameCity || $sameEmail || $samePhone || ($v['city'] === null && $v['email'] === null && $v['phone'] === null)) {
+            $sameName = $norm($row['name']) === $norm($v['name']);
+            $sameCity = $sameName && $v['city'] !== null && $norm($row['city']) === $norm($v['city']);
+            $sameEmail = $v['email'] !== null && ($row['email'] ?? null) !== null
+                && $norm($row['email']) === $norm($v['email']);
+            $samePhone = strlen($digits($v['phone'])) >= 6
+                && $digits($row['phone']) === $digits($v['phone']);
+            if ($sameCity || $sameEmail || $samePhone
+                || ($sameName && $v['city'] === null && $v['email'] === null && $v['phone'] === null)) {
                 $dups[] = hogcare_veterinarian_dto($row);
             }
         }
@@ -988,7 +1013,7 @@ function hogcare_veterinarian_create(
             $v['street'], $v['postalCode'], $v['city'], $v['note']]);
         $id = (int)$db->lastInsertId();
         hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'veterinarian.created', $id,
-            ['veterinarian_id' => $id]);
+            ['veterinarian_id' => $id], 'veterinarian');
         $db->commit();
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
@@ -1075,7 +1100,7 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
     $totals = [];
     $totalStmt = $db->prepare(
         'SELECT p.owner_membership_id, p.station_id, p.location_kind,
-                SUM(p.capacity) AS total, SUM(p.capacity - p.occupied_count) AS free
+                SUM(p.capacity) AS total, SUM(CASE WHEN p.capacity > p.occupied_count THEN p.capacity - p.occupied_count ELSE 0 END) AS free
          FROM places p WHERE p.tenant_id = ? AND p.is_active = 1
            AND p.owner_membership_id IS NOT NULL
          GROUP BY p.owner_membership_id, p.station_id, p.location_kind'
@@ -1308,6 +1333,10 @@ function hogcare_case_assign_tx(
         $targetRoles = [];
         $effectiveStationId = (int)$case['station_id'];
         if ($targetType === 'station') {
+            if (!hogcare_case_assignment_has_target_columns($db)) {
+                throw new HogcareCaseAssignmentException(
+                    'Station-Zuweisung ist noch nicht verfügbar.', 409, 'station_targets_unavailable');
+            }
             if ($targetId !== null || $veterinarianId !== null) {
                 throw new HogcareCaseAssignmentException('Station-Zuweisung erfolgt ohne Einzelperson.', 422, 'target_invalid');
             }
@@ -1335,7 +1364,7 @@ function hogcare_case_assign_tx(
             if ($targetId === null) {
                 throw new HogcareCaseAssignmentException('Bitte eine Person auswählen.', 422, 'target_invalid');
             }
-            if ($veterinarianId !== null) {
+            if ($veterinarianId !== null || $stationId !== null) {
                 throw new HogcareCaseAssignmentException('Ungültiges Zuweisungsziel.', 422, 'target_invalid');
             }
             $stmt = $db->prepare(

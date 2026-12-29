@@ -221,7 +221,7 @@
 .cases-assignment-actions{justify-content:flex-end}
 .cases-assignment-actions .cases-assignment-cancel{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0}
 .cases-assignment-form input[type=search],.cases-assignment-fields input{width:100%;min-width:0;min-height:44px}
-@media(max-width:640px){.cases-assignment-actions{flex-wrap:nowrap}.cases-assignment-actions button{flex:1 1 auto;min-width:0}}
+@media(max-width:640px){.cases-assignment-actions{flex-wrap:wrap}.cases-assignment-actions button{flex:1 1 auto;min-width:0}}
 
 /* Stammdaten, Finder und Fallabschluss (Issue #24). */
 .cases-master-data{border-top:1px solid var(--sage);padding-top:16px;display:grid;gap:12px;min-width:0}
