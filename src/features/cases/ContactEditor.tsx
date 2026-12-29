@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import IconButton from '../../IconButton';
 import './cases.css';
 
 export type ContactPerson = {
@@ -226,7 +227,10 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           disabled={saving} onClick={onCancel}>×</button>
       </header>
       {mode === 'search' ? <div className="cases-contact-form">
-        <p>Zuerst bekannte Kontakte suchen und auswählen. Nur wenn es den Kontakt noch nicht gibt, neu anlegen.</p>
+        <p>Bekannten Kontakt suchen und auswählen oder direkt neu anlegen.</p>
+        <IconButton icon="plus" label="Neuen Kontakt anlegen" alwaysText
+          className="cases-contact-create" disabled={saving}
+          onClick={() => { searchSeq.current++; setResults([]); setMode('form'); }} />
         <label>Suche (Name, Telefon, E-Mail oder Ort)
           <input autoFocus value={query} onChange={event => { searchSeq.current++; setResults([]); setQuery(event.target.value); }} /></label>
         {searchState === 'loading' && <p>Suche läuft …</p>}
@@ -244,7 +248,6 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         </ul>
         {saveError && <p className="error" role="alert">{saveError}</p>}
         <div className="cases-contact-actions">
-          <button type="button" onClick={() => { searchSeq.current++; setResults([]); setMode('form'); }}>Neuen Kontakt anlegen</button>
           <button type="button" className="ghost" onClick={onCancel}>Abbrechen</button>
         </div>
       </div> : <form className="cases-contact-form" noValidate onSubmit={submit}>

@@ -38,8 +38,13 @@ assert.match(styles, /\.cases-contact-overlay\{[^}]*place-items:center/);
 assert.match(styles, /@media\(max-width:640px\)[\s\S]*?\.cases-contact-overlay\{align-items:end/);
 assert.match(styles, /\.cases-contact-dialog\{[^}]*max-height:min\(88vh,760px\)/);
 assert.doesNotMatch(globalStyles, /\.cases-contact-|\.contact-overlay/);
-assert.match(editor,/Zuerst bekannte Kontakte suchen/);
+assert.match(editor,/Bekannten Kontakt suchen und auswählen oder direkt neu anlegen/);
 assert.match(editor,/Neuen Kontakt anlegen/);
+// Neuanlage oben mit Plus-Icon vor Suche/Liste, nicht erst darunter.
+assert.ok(editor.indexOf('label="Neuen Kontakt anlegen"') < editor.indexOf('Suche (Name, Telefon'), 'Neuanlage vor Suche');
+assert.ok(editor.indexOf('label="Neuen Kontakt anlegen"') < editor.indexOf('cases-known-contacts'), 'Neuanlage vor Liste');
+assert.match(editor,/icon="plus" label="Neuen Kontakt anlegen" alwaysText/);
+assert.match(styles,/\.cases-contact-create\{[^}]*width:100%[^}]*min-height:48px/);
 assert.match(editor,/Möglicher vorhandener Kontakt/);
 assert.match(editor,/known-contacts\.php/);
 console.log('case contact UI ok');

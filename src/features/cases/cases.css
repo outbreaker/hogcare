@@ -16,6 +16,7 @@
 .cases-contact-fields input,.cases-contact-fields textarea{width:100%;min-width:0}
 .cases-contact-form textarea{max-width:100%}
 .cases-contact-form .cases-contact-actions{margin-top:4px}
+.cases-contact-create{width:100%;min-height:48px;margin:4px 0 14px}
 @media(max-width:640px){
   .cases-contact-summary{align-items:stretch;flex-direction:column}
   .cases-contact-summary .cases-contact-actions button{flex:1 1 auto}
