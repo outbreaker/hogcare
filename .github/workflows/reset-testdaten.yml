@@ -1,0 +1,48 @@
+name: Testdaten-Mandant rotieren
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Zum Bestätigen exakt RESET eingeben"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  rotate-test-tenant:
+    if: github.ref == 'refs/heads/main'
+    name: Geteilte DEV-Testdaten rotieren
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: hogcare-dev-preview
+      cancel-in-progress: false
+    environment: dev
+    env:
+      DB_DATABASE: ${{ secrets.DB_DATABASE }}
+      DB_HOST: ${{ secrets.DB_HOST }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      DB_USER: ${{ secrets.DB_USER }}
+      HOGCARE_ENVIRONMENT: dev
+      HOGCARE_RESET_CONFIRMATION: ${{ inputs.confirmation }}
+      HOGCARE_TEST_RESET_ENABLED: "true"
+    steps:
+      - name: Warnung zur geteilten Vorschau-DB
+        run: |
+          echo "::warning::Die Test-DB wird von allen PR-Previews geteilt. Nicht während laufender Desktop- oder Mobil-Finaltests ausführen."
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Der Reset darf ausschließlich vom main-Branch gestartet werden." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+      - name: Rotieren und neuen Demo-Stand seeden
+        run: php scripts/rotate-demo-tenant.php

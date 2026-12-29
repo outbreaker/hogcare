@@ -55,6 +55,13 @@ jobs:
             sleep 1
           done
           bash scripts/check-anonymous-auth.sh http://127.0.0.1:8080
+      - name: Test demo tenant rotation
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: hogcare_demo
+          DB_USER: root
+          DB_PASSWORD: root
+        run: php tests/test-data-rotation-integration.php
   build-pr:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     needs: validate
