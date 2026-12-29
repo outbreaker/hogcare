@@ -7,7 +7,8 @@ import {
 } from '../../date-time';
 import {
   absMinutes, addDays, filterShiftSlots, findShiftConflicts, isShiftGap,
-  layoutShiftDay, minutesOf, mondayOf, shiftTimeRange, slotInterval, weekDays,
+  layoutShiftEntries, minutesOf, mondayOf, shiftDayEntries, shiftGapBadge,
+  shiftTimeRange, slotInterval, weekDays,
 } from './shift-calendar.js';
 
 // Wochenkalender (Issue #178): Default Woche Mo-So mit Zeitachse,
@@ -296,17 +297,18 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
 
   const days = weekDays(weekStart);
   const visibleDays = viewMode === 'week' ? days : [selectedDate];
-  const weekSlots = (data?.slots ?? []).filter(
-    slot => slot.date >= weekStart && slot.date <= addDays(weekStart, 6));
   const filtersActive = stationFilter !== '' || personFilter !== '' || onlyOpen;
-  const filteredWeek = filterShiftSlots(weekSlots, {
+  const shiftFilters = {
     stationId: stationFilter, personId: personFilter, onlyOpen,
-  });
-  const cardSlots = viewMode === 'week'
-    ? filteredWeek
-    : filteredWeek.filter(slot => slot.date === selectedDate);
-  const { fromHour, toHour } = shiftTimeRange(
-    filteredWeek.filter(slot => visibleDays.includes(slot.date)));
+  };
+  const filteredAll = filterShiftSlots(data?.slots ?? [], shiftFilters);
+  // Karten auch fuer die Fortsetzung einer Uebernacht-Schicht vom
+  // Vortag (z. B. Sonntag vor der Woche -> Montag), damit der
+  // Fortsetzungs-Block seine Karte findet.
+  const visibleSlotIds = new Set(visibleDays.flatMap(date =>
+    shiftDayEntries(data?.slots ?? [], date).map(entry => entry.slot.id)));
+  const cardSlots = filteredAll.filter(slot => visibleSlotIds.has(slot.id));
+  const { fromHour, toHour } = shiftTimeRange(filteredAll, visibleDays);
   const hours = Array.from({ length: toHour - fromHour }, (_, i) => fromHour + i);
   const editingSlot = editingId === null
     ? null : (data?.slots ?? []).find(slot => slot.id === editingId) ?? null;
@@ -316,14 +318,14 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   const dataStale = data !== null && loadedWeek !== weekStart;
 
   const stationOptions = [...(data?.stations ?? [])];
-  for (const slot of weekSlots) {
+  for (const slot of (data?.slots ?? []).filter(slot => visibleSlotIds.has(slot.id))) {
     if (!stationOptions.some(station => station.id === slot.stationId)) {
       stationOptions.push({ id: slot.stationId, name: slot.stationName });
     }
   }
   const personOptions = new Map<number, string>();
   for (const person of data?.members ?? []) personOptions.set(person.membershipId, person.displayName);
-  for (const slot of weekSlots) {
+  for (const slot of (data?.slots ?? []).filter(slot => visibleSlotIds.has(slot.id))) {
     for (const person of slot.participants) {
       if (!personOptions.has(person.membershipId)) {
         personOptions.set(person.membershipId, person.displayName);
@@ -658,13 +660,11 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                 style={{ height: HOUR_HEIGHT }}>{formatTime(timeFromMinutes(hour * 60))}</div>)}
             </div>
             {visibleDays.map(date => {
-              const daySlotsAll = weekSlots.filter(slot => slot.date === date);
-              const daySlots = filteredWeek.filter(slot => slot.date === date);
-              const gapSlots = daySlotsAll.filter(isShiftGap);
-              const freeSum = gapSlots.reduce((sum, slot) => sum + slot.free, 0);
-              const hasActive = daySlotsAll.some(slot => slot.isActive && slot.stationActive);
+              const dayEntriesAll = shiftDayEntries(data.slots, date);
+              const dayEntries = shiftDayEntries(filteredAll, date);
+              const gapBadge = shiftGapBadge(dayEntriesAll, dayEntries, shiftFilters);
               return <section key={date}
-                className={`shifts-cal-day ${date === today ? 'shifts-today' : ''} ${!hasActive ? 'shifts-day-gap' : ''}`}
+                className={`shifts-cal-day ${date === today ? 'shifts-today' : ''} ${gapBadge.type === 'empty' ? 'shifts-day-gap' : ''}`}
                 aria-label={formatDate(date)}>
                 <header className="shifts-cal-day-head">
                   <button type="button" className="ghost shifts-day-title"
@@ -674,10 +674,10 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                     <strong>{formatGermanDayMonth(date)}</strong>
                     {date === today && <span className="badge">Heute</span>}
                   </button>
-                  {!hasActive
+                  {gapBadge.type === 'empty'
                     ? <span className="badge shifts-gap-badge">Lücke: keine Schicht</span>
-                    : gapSlots.length > 0 &&
-                      <span className="badge shifts-gap-badge">Lücke · {freeSum} frei</span>}
+                    : gapBadge.type === 'free' &&
+                      <span className="badge shifts-gap-badge">Lücke · {gapBadge.free} frei</span>}
                   {data.canManage && date >= today && data.stations.length > 0 &&
                     <button type="button" className="ghost shifts-day-add"
                       aria-label={`Schicht am ${formatDate(date)} anlegen`}
@@ -688,17 +688,17 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                   title={data.canManage && date >= today
                     ? 'Klicken, um hier eine Schicht anzulegen' : undefined}
                   onClick={event => createAt(date, event)}>
-                  {daySlots.length === 0 && <p className="shifts-cal-empty">
-                    {filtersActive && daySlotsAll.length > 0
+                  {dayEntries.length === 0 && <p className="shifts-cal-empty">
+                    {filtersActive && dayEntriesAll.length > 0
                       ? 'Keine Schicht (Filter aktiv)'
                       : 'Keine Schicht – Lücke'}
                   </p>}
-                  {layoutShiftDay(daySlots).map(item => {
+                  {layoutShiftEntries(dayEntries).map(item => {
                     const slot = item.slot;
                     const gap = isShiftGap(slot);
                     const substitutes = slot.participants.filter(p => p.replacesDisplayName);
-                    return <button key={slot.id} type="button"
-                      className={`shifts-block ${gap ? 'shifts-block-gap' : ''} ${!slot.isActive || !slot.stationActive ? 'shifts-block-inactive' : ''} ${slot.isPast ? 'shifts-block-past' : ''} ${selectedSlotId === slot.id ? 'shifts-block-selected' : ''}`}
+                    return <button key={`${slot.id}-${item.continuation ? 'fortsetzung' : 'start'}`} type="button"
+                      className={`shifts-block ${item.continuation ? 'shifts-block-continuation' : ''} ${gap ? 'shifts-block-gap' : ''} ${!slot.isActive || !slot.stationActive ? 'shifts-block-inactive' : ''} ${slot.isPast ? 'shifts-block-past' : ''} ${selectedSlotId === slot.id ? 'shifts-block-selected' : ''}`}
                       style={{
                         top: ((item.topMin - fromHour * 60) / 60) * HOUR_HEIGHT,
                         height: Math.max(HOUR_HEIGHT,
@@ -706,10 +706,12 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                         left: `calc(${(item.column / item.columns) * 100}% + 2px)`,
                         width: `calc(${100 / item.columns}% - 4px)`,
                       }}
-                      aria-label={`${slot.label}, ${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}, ${slot.stationName}, ${slot.occupied} von ${slot.capacity} Plätzen belegt${gap ? `, Lücke: ${slot.free} frei` : ''}. ${slot.participants.length > 0 ? `Eingetragen: ${slot.participants.map(p => p.replacesDisplayName ? `${p.displayName} (Vertretung für ${p.replacesDisplayName})` : p.displayName).join(', ')}.` : 'Noch niemand eingetragen.'} Details unten anzeigen.`}
+                      aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}, ${slot.occupied} von ${slot.capacity} Plätzen belegt${gap ? `, Lücke: ${slot.free} frei` : ''}. ${slot.participants.length > 0 ? `Eingetragen: ${slot.participants.map(p => p.replacesDisplayName ? `${p.displayName} (Vertretung für ${p.replacesDisplayName})` : p.displayName).join(', ')}.` : 'Noch niemand eingetragen.'} Details unten anzeigen.`}
                       onClick={event => { event.stopPropagation(); focusCard(slot); }}>
                       <span className="shifts-block-time">
-                        {formatTime(slot.startsAt)}–{formatTime(slot.endsAt)}{item.overnight ? ' Folgetag' : ''}
+                        {item.continuation
+                          ? `00:00–${formatTime(slot.endsAt)} · Fortsetzung`
+                          : `${formatTime(slot.startsAt)}–${formatTime(slot.endsAt)}${item.overnight ? ' Folgetag' : ''}`}
                       </span>
                       <strong>{slot.label}</strong>
                       <span>{slot.stationName}</span>
@@ -731,6 +733,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
           </div>
           <p className="shifts-legend">
             <span className="shifts-legend-gap">Lücke</span> = keine Schicht oder freie Plätze.
+            Übernacht-Schichten stehen am Folgetag als Fortsetzung.
             Schichtblock antippen zeigt die Details mit Eintragen, Zuteilen und Vertretung unten.
             {data.canManage ? ' Leere Zeit im Kalender antippen legt dort eine Schicht an.' : ''}
           </p>

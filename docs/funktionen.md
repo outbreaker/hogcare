@@ -438,8 +438,12 @@ beschrieben, dann umgesetzt.
   vordefinierte Kategorien.
 - Der Schichtplan ist ein Wochenkalender (Montag bis Sonntag) mit
   Zeitachse und Schichtblöcken (Person, Zeit, Station, Kapazität und,
-  soweit vorhanden, Vertretung). Lücken sind erkennbar: Tage ohne
-  Schicht und Schichten mit freien Plätzen sind markiert. Mit
+  soweit vorhanden, Vertretung). Übernacht-Schichten stehen am
+  Folgetag zusätzlich als Fortsetzung (00:00 Uhr bis Ende), auch vom
+  Sonntag vor der gezeigten Woche auf den Montag. Lücken sind
+  erkennbar: Tage ohne Schicht und Schichten mit freien Plätzen sind
+  markiert; das Lücken-Badge zählt nur die gefiltert sichtbaren
+  Schichten. Mit
   Zurück/Weiter/Heute geht es wochenweise (optional tagesweise in der
   Tagesansicht) auch in ältere Wochen; geladen wird nur das sichtbare
   Fenster plus beide Randtage für Übernacht-Schichten. Filter nach Station,
@@ -456,7 +460,9 @@ beschrieben, dann umgesetzt.
   im Formular sichtbar: Ende gleich Beginn, bereits beendete Schicht,
   Kapazität unter der Belegung, doppelte Schicht und Doppelbelegung
   der gewählten Person (auch Übernacht vom Vortag) werden vor dem
-  Speichern gezeigt. Nach dem Speichern oder Abbrechen geht es zurück
+  Speichern gezeigt und serverseitig in der Schreibtransaktion
+  erzwungen (Anlegen, Bearbeiten, Eintragen, Zuteilen, Vertretung),
+  damit parallele Anfragen keinen Konflikt durchlassen. Nach dem Speichern oder Abbrechen geht es zurück
   in dieselbe Woche mit denselben Filtern. Eintragen, Abmelden,
   Zuteilen, Entfernen, Vertretung und Deaktivieren (mit Bestätigung)
   bleiben in den Karten unter dem Kalender. Rollen und aktive

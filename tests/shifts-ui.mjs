@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   addDays, filterShiftSlots, findShiftConflicts, isShiftGap, layoutShiftDay,
-  mondayOf, shiftTimeRange, slotInterval, weekDays,
+  layoutShiftEntries, mondayOf, shiftDayEntries, shiftGapBadge,
+  shiftTimeRange, slotInterval, weekDays,
 } from '../src/features/shifts/shift-calendar.js';
 
 const calendar = readFileSync('src/features/shifts/ShiftCalendar.tsx', 'utf8');
@@ -95,6 +96,44 @@ assert.deepEqual(layout.map(item => [item.slot.id, item.column, item.columns]),
 assert.equal(layout[3].overnight, true);
 assert.equal(layout[3].endMin, 1440);
 
+// Uebernacht-Fortsetzung am Folgetag, auch vom Sonntag vor der
+// Woche auf den Montag; Zeitachse beginnt dann um 00:00 Uhr.
+const sundayNight = slot({
+  id: 20, date: '2026-12-27', startsAt: '22:00', endsAt: '06:00',
+});
+assert.deepEqual(shiftDayEntries([sundayNight], '2026-12-27')
+  .map(e => [e.continuation, e.topMin, e.endMin]), [[false, 1320, 1440]]);
+assert.deepEqual(shiftDayEntries([sundayNight], '2026-12-28')
+  .map(e => [e.continuation, e.topMin, e.endMin]), [[true, 0, 360]]);
+assert.deepEqual(shiftDayEntries([sundayNight], '2026-12-29'), []);
+assert.equal(shiftTimeRange([sundayNight], ['2026-12-28']).fromHour, 0);
+assert.deepEqual(layoutShiftDay([sundayNight], '2026-12-28')
+  .map(e => [e.continuation, e.column, e.columns]), [[true, 0, 1]]);
+assert.deepEqual(layoutShiftEntries(shiftDayEntries(
+  [sundayNight, slot({ id: 21, date: '2026-12-28', startsAt: '05:00', endsAt: '09:00' })],
+  '2026-12-28')).map(e => [e.slot.id, e.column, e.columns]),
+  [[20, 0, 2], [21, 1, 2]], 'Fortsetzung ueberlappt Fruehschicht in Spalten');
+
+// Luecken-Badge aus gefilterten Eintraegen: freie Plaetze nur
+// sichtbar, Personen-/Offen-Filter erzeugen keine falsche Luecke.
+const gapDay = [
+  slot({ id: 30, stationId: 1, free: 2, participants: [{ membershipId: 7 }] }),
+  slot({ id: 31, stationId: 2, free: 3 }),
+];
+const badgeFor = (filters) => shiftGapBadge(
+  shiftDayEntries(gapDay, '2026-12-29'),
+  shiftDayEntries(filterShiftSlots(gapDay, filters), '2026-12-29'),
+  filters);
+assert.deepEqual(badgeFor({}), { type: 'free', free: 5 });
+assert.deepEqual(badgeFor({ stationId: '1' }), { type: 'free', free: 2 });
+assert.deepEqual(badgeFor({ stationId: '9' }), { type: 'empty', free: 0 });
+assert.deepEqual(badgeFor({ personId: '99' }), { type: 'none', free: 0 });
+assert.deepEqual(shiftGapBadge(
+  shiftDayEntries([slot({ id: 32, free: 0 })], '2026-12-29'), [],
+  { onlyOpen: true }), { type: 'none', free: 0 },
+  'volle Schicht ist bei nur-offen keine Luecke');
+assert.deepEqual(shiftGapBadge([], [], {}), { type: 'empty', free: 0 });
+
 // UI: Wochen-Default Mo-So, Navigation, optional Tag, Filter, Luecken.
 assert.match(calendar, /useState<'week' \| 'day'>\('week'\)/);
 assert.match(calendar, /mondayOf\(today\)/);
@@ -104,7 +143,12 @@ for (const text of ['Vorherige Woche', 'Nächste Woche', 'Heute', 'Woche', 'Tag'
   'Schichten dieser Woche']) {
   assert.ok(calendar.includes(text), `Kalender fehlt: ${text}`);
 }
-assert.match(calendar, /layoutShiftDay\(daySlots\)/);
+assert.match(calendar, /layoutShiftEntries\(dayEntries\)/);
+assert.match(calendar, /shiftDayEntries\(filteredAll, date\)/);
+assert.match(calendar, /shiftGapBadge\(dayEntriesAll, dayEntries, shiftFilters\)/);
+assert.match(calendar, /Fortsetzung vom Vortag/);
+assert.match(calendar, /shifts-block-continuation/);
+assert.match(css, /\.shifts-block-continuation\{/);
 assert.match(calendar, /shifts-time-axis/);
 // Klick auf Tag/Zeit waehlt vor, Block-Klick zeigt Karte darunter.
 assert.match(calendar, /onClick=\{event => createAt\(date, event\)\}/);
@@ -156,6 +200,11 @@ assert.match(api, /'from'/);
 assert.match(api, /date_invalid/);
 assert.match(lib, /\?string \$fromDate = null, \?string \$toDate = null/);
 assert.match(lib, /replaces_membership_id/);
+// Konfliktpruefung serverseitig in der Transaktion (Vereins-Sperre).
+assert.match(lib, /function hogcare_shift_assert_no_duplicate/);
+assert.match(lib, /function hogcare_shift_assert_person_free/);
+assert.match(lib, /'shift_duplicate'/);
+assert.match(lib, /'shift_person_conflict'/);
 assert.match(lib, /'replacesDisplayName'/);
 // Ohne Fenster bleibt das alte Verhalten (14 Tage zurueck + Zukunft).
 assert.match(lib, /modify\('-14 days'\)/);

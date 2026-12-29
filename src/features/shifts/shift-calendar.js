@@ -83,6 +83,52 @@ export function isShiftGap(slot) {
   return Boolean(slot?.isActive && slot?.stationActive && !slot?.isPast && slot.free > 0);
 }
 
+/**
+ * Eintraege eines Kalendertags: Schichten, die an diesem Tag
+ * beginnen, plus die Fortsetzung einer Uebernacht-Schicht vom
+ * Vortag (00:00 bis Ende). Ohne Fortsetzung wuerde eine
+ * Nachtschicht am Folgetag unsichtbar, obwohl sie dort laeuft.
+ */
+export function shiftDayEntries(slots, date) {
+  const entries = [];
+  for (const slot of slots ?? []) {
+    const start = minutesOf(slot.startsAt);
+    const end = minutesOf(slot.endsAt);
+    if (start === null || end === null || start === end) continue;
+    if (slot.date === date) {
+      entries.push({
+        slot, continuation: false, topMin: start,
+        endMin: end < start ? 1440 : end, overnight: end < start,
+      });
+    } else if (end < start && addDays(slot.date, 1) === date) {
+      entries.push({
+        slot, continuation: true, topMin: 0, endMin: end, overnight: false,
+      });
+    }
+  }
+  return entries;
+}
+
+/**
+ * Luecken-Badge eines Tages aus den gefilterten Eintraegen: freie
+ * Plaetze zaehlen nur fuer sichtbare (gefilterte) Schichten. Ein
+ * Tag ohne aktive Schicht ist eine Luecke, ausser ein Personen-
+ * Filter blendet sie nur aus oder "nur offene" blendet volle
+ * Schichten aus - dann ist Abwesenheit keine Luecke.
+ */
+export function shiftGapBadge(allEntries, filteredEntries, filters = {}) {
+  const gapEntries = (filteredEntries ?? []).filter((entry) => isShiftGap(entry.slot));
+  if (gapEntries.length > 0) {
+    return { type: 'free', free: gapEntries.reduce((sum, entry) => sum + entry.slot.free, 0) };
+  }
+  const hasActive = (entries) => (entries ?? []).some(
+    (entry) => entry.slot.isActive && entry.slot.stationActive);
+  if (hasActive(filteredEntries)) return { type: 'none', free: 0 };
+  if (filters.personId) return { type: 'none', free: 0 };
+  if (filters.onlyOpen && hasActive(allEntries)) return { type: 'none', free: 0 };
+  return { type: 'empty', free: 0 };
+}
+
 export function filterShiftSlots(slots, { stationId = '', personId = '', onlyOpen = false } = {}) {
   return (slots ?? []).filter((slot) => {
     if (stationId !== '' && slot.stationId !== Number(stationId)) return false;
@@ -133,41 +179,41 @@ export function findShiftConflicts({
 /**
  * Sichtbarer Zeitachsen-Ausschnitt (Stunden) fuer die gezeigten
  * Schichten: mindestens 07-19 Uhr, erweitert um fruehere/spaetere
- * Schichten, Uebernacht bis 24 Uhr.
+ * Schichten, Uebernacht bis 24 Uhr und Fortsetzungen ab 00:00 Uhr,
+ * wenn die sichtbaren Tage angegeben sind.
  */
-export function shiftTimeRange(slots) {
+export function shiftTimeRange(slots, dates = null) {
   let fromHour = 7;
   let toHour = 19;
-  for (const slot of slots ?? []) {
-    const start = minutesOf(slot.startsAt);
-    const end = minutesOf(slot.endsAt);
-    if (start === null || end === null) continue;
-    fromHour = Math.min(fromHour, Math.floor(start / 60));
-    toHour = Math.max(toHour, end <= start ? 24 : Math.ceil(end / 60));
+  if (dates) {
+    for (const date of dates) {
+      for (const entry of shiftDayEntries(slots, date)) {
+        fromHour = Math.min(fromHour, Math.floor(entry.topMin / 60));
+        toHour = Math.max(toHour, Math.ceil(entry.endMin / 60));
+      }
+    }
+  } else {
+    for (const slot of slots ?? []) {
+      const start = minutesOf(slot.startsAt);
+      const end = minutesOf(slot.endsAt);
+      if (start === null || end === null) continue;
+      fromHour = Math.min(fromHour, Math.floor(start / 60));
+      toHour = Math.max(toHour, end <= start ? 24 : Math.ceil(end / 60));
+    }
   }
   return { fromHour: Math.max(0, fromHour), toHour: Math.min(24, Math.max(toHour, fromHour + 1)) };
 }
 
 /**
- * Block-Layout eines Tages: ueberschneidende Schichten stehen in
- * Spalten nebeneinander statt uebereinander. topMin/endMin sind
- * Minuten ab Mitternacht des Starttags, endMin bei Uebernacht auf
- * 1440 gedeckelt (Anzeige endet an der Tagesgrenze).
+ * Block-Layout der Eintraege eines Tages: ueberschneidende
+ * Schichten stehen in Spalten nebeneinander statt uebereinander.
+ * topMin/endMin sind Minuten ab Mitternacht des gezeigten Tags,
+ * endMin bei Uebernacht auf 1440 gedeckelt (die Fortsetzung steht
+ * als eigener Eintrag am Folgetag).
  */
-export function layoutShiftDay(slots) {
-  const items = [...(slots ?? [])]
-    .map((slot) => {
-      const start = minutesOf(slot.startsAt) ?? 0;
-      const end = minutesOf(slot.endsAt) ?? start;
-      return {
-        slot,
-        topMin: start,
-        endMin: end <= start ? 1440 : end,
-        overnight: end < start,
-        column: 0,
-        columns: 1,
-      };
-    })
+export function layoutShiftEntries(entries) {
+  const items = [...(entries ?? [])]
+    .map((entry) => ({ ...entry, column: 0, columns: 1 }))
     .sort((a, b) => a.topMin - b.topMin || a.endMin - b.endMin || a.slot.id - b.slot.id);
   let cluster = [];
   let clusterEnd = -1;
@@ -190,4 +236,17 @@ export function layoutShiftDay(slots) {
   }
   finishCluster();
   return items;
+}
+
+export function layoutShiftDay(slots, date = null) {
+  if (date) return layoutShiftEntries(shiftDayEntries(slots, date));
+  const entries = [...(slots ?? [])].map((slot) => {
+    const start = minutesOf(slot.startsAt) ?? 0;
+    const end = minutesOf(slot.endsAt) ?? start;
+    return {
+      slot, continuation: false, topMin: start,
+      endMin: end <= start ? 1440 : end, overnight: end < start,
+    };
+  });
+  return layoutShiftEntries(entries);
 }

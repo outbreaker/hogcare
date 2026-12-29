@@ -133,9 +133,18 @@ assertTrue(!hogcare_shift_participant_is_eligible($db, 1, 21), 'foreign tenant m
 $leadRoles = ['stationsleitung'];
 $staffRoles = ['stationspersonal'];
 $future = date('Y-m-d', time() + 86400);
-$create = fn(array $overrides = []) => hogcare_shift_create(
-    $db, 1, 11, 1, array_merge($valid, ['date' => $future], $overrides)
-);
+// Jede Fixture-Schicht an einem eigenen Tag: doppelte Schicht und
+// Doppelbelegung werden serverseitig abgelehnt (#178), identische
+// Fixtures am selben Tag waeren jetzt echte Konflikte.
+$createSeq = 0;
+$create = function (array $overrides = []) use ($db, $valid, $future, &$createSeq) {
+    $date = $overrides['date']
+        ?? date('Y-m-d', strtotime($future) + $createSeq++ * 86400);
+    return hogcare_shift_create(
+        $db, 1, 11, 1, array_merge($valid, ['date' => $date], $overrides)
+    );
+};
+$capacityDate = date('Y-m-d', strtotime($future) + 86400);
 // Vergangenheits-Fixtures direkt einfuegen: die API darf keine bereits
 // beendeten Schichten anlegen (Regression Copilot-Review #102).
 $insertPastSlot = function (string $date) use ($db): int {
@@ -210,7 +219,7 @@ assertTrue(array_column($maskedSlot['participants'], 'membershipId') === [13, 12
 $db->exec('UPDATE tenant_memberships SET offboard_label = NULL WHERE id = 12');
 assertShiftError(
     fn() => hogcare_shift_update($db, 1, 11, 1, [
-        'slotId' => $capacitySlot, 'stationId' => 1, 'date' => $future,
+        'slotId' => $capacitySlot, 'stationId' => 1, 'date' => $capacityDate,
         'label' => 'Frühschicht', 'startsAt' => '08:00', 'endsAt' => '12:00', 'capacity' => 1,
     ]),
     409,
@@ -218,7 +227,7 @@ assertShiftError(
     'capacity cannot be reduced below occupancy'
 );
 $updatedCapacity = hogcare_shift_update($db, 1, 11, 1, [
-    'slotId' => $capacitySlot, 'stationId' => 1, 'date' => $future,
+    'slotId' => $capacitySlot, 'stationId' => 1, 'date' => $capacityDate,
     'label' => 'Frühschicht geändert', 'startsAt' => '07:00', 'endsAt' => '12:00', 'capacity' => 2,
 ]);
 assertTrue($updatedCapacity['slotId'] === $capacitySlot, 'manager can update future slot');
@@ -233,7 +242,7 @@ assertShiftError(
     'open slot cannot be moved into the past'
 );
 $unchanged = $db->query("SELECT shift_date FROM shift_slots WHERE id = $capacitySlot")->fetchColumn();
-assertTrue($unchanged === $future, 'rejected move into the past leaves slot unchanged');
+assertTrue($unchanged === $capacityDate, 'rejected move into the past leaves slot unchanged');
 
 $removableSlot = $create()['slotId'];
 hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $removableSlot, 'membershipId' => 12]);
@@ -345,6 +354,93 @@ $explicitIds = array_column(
     hogcare_shift_list($db, 1, 12, $staffRoles, null, $oldDate, $oldDate)['slots'], 'id');
 assertTrue(in_array($oldSlot, $explicitIds, true), 'explicit window includes old slot');
 assertTrue(!in_array($adminSlot, $explicitIds, true), 'explicit window excludes future slots');
+
+// Konfliktpruefung serverseitig in der Transaktion (#178): doppelte
+// Schicht und Doppelbelegung, auch Uebernacht; Anschluss ist frei.
+$conflictDate = date('Y-m-d', time() + 30 * 86400);
+$conflictNext = date('Y-m-d', time() + 31 * 86400);
+$conflictSlot = $create(['date' => $conflictDate, 'label' => 'Konflikt A', 'capacity' => 2])['slotId'];
+assertShiftError(
+    fn() => $create(['date' => $conflictDate, 'label' => ' konflikt   a ']),
+    409,
+    'shift_duplicate',
+    'duplicate slot rejected server-side (normalized label)'
+);
+hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $conflictSlot, 'membershipId' => 12]);
+$overlapSlot = $create([
+    'date' => $conflictDate, 'label' => 'Konflikt B',
+    'startsAt' => '10:00', 'endsAt' => '14:00', 'capacity' => 2,
+])['slotId'];
+assertShiftError(
+    fn() => hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $overlapSlot, 'membershipId' => 12]),
+    409,
+    'shift_person_conflict',
+    'double booking rejected on assign'
+);
+assertShiftError(
+    fn() => hogcare_shift_join($db, 1, 12, 2, $overlapSlot),
+    409,
+    'shift_person_conflict',
+    'double booking rejected on self-join'
+);
+assertShiftError(
+    fn() => hogcare_shift_update($db, 1, 11, 1, [
+        'slotId' => $overlapSlot, 'stationId' => 1, 'date' => $conflictDate,
+        'label' => 'Konflikt A', 'startsAt' => '08:00', 'endsAt' => '12:00', 'capacity' => 2,
+    ]),
+    409,
+    'shift_duplicate',
+    'update into duplicate slot rejected'
+);
+$adjacentSlot = $create([
+    'date' => $conflictDate, 'label' => 'Konflikt C',
+    'startsAt' => '12:00', 'endsAt' => '16:00', 'capacity' => 2,
+])['slotId'];
+hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $adjacentSlot, 'membershipId' => 12]);
+assertShiftError(
+    fn() => hogcare_shift_update($db, 1, 11, 1, [
+        'slotId' => $adjacentSlot, 'stationId' => 1, 'date' => $conflictDate,
+        'label' => 'Konflikt C', 'startsAt' => '11:00', 'endsAt' => '15:00', 'capacity' => 2,
+    ]),
+    409,
+    'shift_person_conflict',
+    'update double-booking a participant rejected'
+);
+assertTrue(
+    (string)$db->query("SELECT starts_at FROM shift_slots WHERE id = $adjacentSlot")->fetchColumn() === '12:00',
+    'rejected conflict update leaves slot unchanged'
+);
+$nightSlot = $create([
+    'date' => $conflictDate, 'label' => 'Nachtschicht',
+    'startsAt' => '22:00', 'endsAt' => '06:00', 'capacity' => 2,
+])['slotId'];
+hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $nightSlot, 'membershipId' => 13]);
+$earlySlot = $create([
+    'date' => $conflictNext, 'label' => 'Frühdienst',
+    'startsAt' => '05:00', 'endsAt' => '09:00', 'capacity' => 2,
+])['slotId'];
+assertShiftError(
+    fn() => hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $earlySlot, 'membershipId' => 13]),
+    409,
+    'shift_person_conflict',
+    'overnight double booking into next day rejected'
+);
+$subConflictDate = date('Y-m-d', time() + 32 * 86400);
+$subSlotA = $create(['date' => $subConflictDate, 'label' => 'Vertretung A', 'capacity' => 2])['slotId'];
+$subSlotB = $create([
+    'date' => $subConflictDate, 'label' => 'Vertretung B',
+    'startsAt' => '10:00', 'endsAt' => '14:00', 'capacity' => 2,
+])['slotId'];
+hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $subSlotA, 'membershipId' => 12]);
+hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $subSlotB, 'membershipId' => 13]);
+assertShiftError(
+    fn() => hogcare_shift_substitute($db, 1, 11, 1, [
+        'slotId' => $subSlotA, 'membershipId' => 12, 'replacementMembershipId' => 13,
+    ]),
+    409,
+    'shift_person_conflict',
+    'substitute double booking rejected'
+);
 
 $auditActions = $db->query('SELECT action FROM audit_events ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
 foreach (['shift.created', 'shift.updated', 'shift.assigned', 'shift.removed', 'shift.self_joined', 'shift.self_left', 'shift.substituted', 'shift.deactivated'] as $action) {

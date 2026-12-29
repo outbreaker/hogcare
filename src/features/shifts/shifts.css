@@ -41,6 +41,7 @@
 .shifts-block span{overflow-wrap:anywhere}
 .shifts-block-time{font-weight:800}
 .shifts-block-gap{border-style:dashed;border-color:#d9a441;background:#fff3d6}
+.shifts-block-continuation{border-top-style:dashed;border-radius:0 0 10px 10px;background-image:repeating-linear-gradient(135deg,transparent 0 10px,rgba(70,88,70,.08) 10px 20px)}
 .shifts-block-inactive{background:#eee;border-color:#999;color:#555}
 .shifts-block-past{opacity:.62}
 .shifts-block-selected{outline:3px solid var(--dark);outline-offset:1px;z-index:2}
