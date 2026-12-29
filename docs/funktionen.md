@@ -180,8 +180,9 @@ beschrieben, dann umgesetzt.
   anderen offenen Verlauf-Entwurf fragt eine Bestätigung mit sicherer
   Vorauswahl „Entwurf behalten“, bevor der Entwurf verworfen wird,
   Medikation – auch
-  für Tierarzt als Verordner – und Boxenetikett springen zum
-  Abschnitt, Druck wie bisher).
+  für Tierarzt als Verordner – springen zum Abschnitt,
+  Boxenetikett öffnet die Druckvorschau als Overlay, Druck wie
+  bisher).
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
   Schnellaktion „Probe“ und keinen Labor-Schritt in der
   Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
@@ -192,8 +193,9 @@ beschrieben, dann umgesetzt.
   Fake-Funktionen, Labor erhält über den Kopf keine Finder-Daten.
 - Umgesetzt (#185, Teil A): Unter dem Kartenkopf gliedern vier Tabs
   die Fallakte – Übersicht (kompakte Zusammenfassung mit Status/Phase/
-  Verantwortlich/Platz/Station/Aufnahme/Gewicht, Auffälligkeiten,
-  Boxenetikett), Stammdaten (Zuweisung und Stammdaten), Medikation
+  Verantwortlich/Platz/Station/Aufnahme/Gewicht, Gewichtskurve,
+  Auffälligkeiten, Boxenetikett nur als Button), Stammdaten
+  (Zuweisung und Stammdaten), Medikation
   und Behandlung (Diagnose/Klinik, Verlauf, Fütterungsplan). Echte
   Tablist mit Pfeiltasten/Home/End, mobil horizontal scrollbar,
   ohne Chips/Badges. Alle Panels bleiben gemountet, sodass
@@ -205,8 +207,11 @@ beschrieben, dann umgesetzt.
   Reload über den Fall-Link und Vorherige/Nächste Akte behalten
   den Tab. Schnellaktionen wechseln in den Ziel-Tab (Gewicht/
   Fütterung öffnen das bestehende Verlaufsformular in Behandlung,
-  Medikation und Boxenetikett springen zum Abschnitt, Druck wie
-  bisher). Keine Änderung an Daten oder Rechten; Labor erhält
+  Medikation springt zum Abschnitt, Boxenetikett öffnet die
+  Druckvorschau als Overlay, Druck wie bisher). Die Gewichtskurve
+  steht in der Übersicht (nicht mehr im Verlauf in Behandlung) und
+  aktualisiert sich nach gespeicherten Verlaufseinträgen. Keine
+  Änderung an Daten oder Rechten; Labor erhält
   weiter keine Finder-Daten (serverseitiges DTO).
 - Erfassungsformulare folgen dem Formularmuster (#176, Scheibe 1):
   Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot, Korrektur/Storno)
@@ -270,9 +275,10 @@ beschrieben, dann umgesetzt.
   chronologischen Verlauf dokumentierbar. Korrekturen und Ungültig-Markierungen
   erfordern einen Grund und erhalten die ursprünglichen Einträge sichtbar.
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
-- Die Fallakte zeigt eine Gewichtskurve aus den wirksamen
-  Gewichtseinträgen (mit Werteliste als Textalternative), ohne
-  Warnschwellen oder Empfehlungen.
+- Die Fallakte zeigt im Übersicht-Tab eine Gewichtskurve aus den
+  wirksamen Gewichtseinträgen (mit Werteliste als Textalternative),
+  ohne Warnschwellen oder Empfehlungen; sie aktualisiert sich nach
+  gespeicherten Verlaufseinträgen.
 - Fütterungsplan je Fall (Migration 025, append-only): Standard oder
   individuell durch Stationspersonal/Leitung/Admin mit Futterart,
   Menge, Wasser und Zeiten; Korrektur/Ungültig als neuer Eintrag mit
@@ -467,8 +473,10 @@ beschrieben, dann umgesetzt.
 - Boxen-Etikett: Fallnummer, Name, Box/Platz, Aufnahme, aktuelles
   Gewicht (letzter wirksamer Gewichtseintrag, sonst Aufnahmegewicht),
   Zustand und temporäre Warnung/Hinweise nur aus echten Feldern sowie
-  QR-Code zur Akte. Das Boxenetikett lässt sich aus der Fallakte als
-  Druckvorschau mit bis zu acht Exemplaren ausgeben; wählbar sind Groß
+  QR-Code zur Akte. Das Boxenetikett steht in der Übersicht nur als
+  Button (und als Schnellaktion); Felder und Druckvorschau öffnen
+  als Overlay und lassen sich mit bis zu acht Exemplaren ausgeben;
+  wählbar sind Groß
   (94 × 62 mm) und Kompakt (62 × 42 mm), die Größe wirkt auf Vorschau
   und Druckausgabe; die physischen Maße bleiben fest, zu langer Inhalt
   wird in Vorschau und Druck sichtbar mit Auslassungszeichen gekürzt.

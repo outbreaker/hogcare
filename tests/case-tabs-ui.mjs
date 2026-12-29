@@ -82,6 +82,9 @@ assert.doesNotMatch(css, /cases-(chips|badge)/);
 // Kartenkopf/Phasenleiste/Schnellaktionen bleiben über den Tabs.
 assert.ok(view.indexOf('cases-file-head') < view.indexOf('role="tablist"'));
 assert.ok(view.indexOf('cases-quick-actions') < view.indexOf('role="tablist"'));
+// Keine sichtbare „Fallakte <Nummer>“ unter Vor/Zurück (doppelt
+// zum Kartenkopf); Überschrift bleibt sr-only für Fokus/SR.
+assert.match(view, /<h2 ref=\{detailHeadingRef\} tabIndex=\{-1\} className="sr-only">Fallakte/);
 
 // Verteilung der Abschnitte auf die Panels.
 const panel = (key) => {
@@ -98,7 +101,7 @@ for (const label of ['Status', 'Phase', 'Verantwortlich', 'Platz', 'Aufnahme', '
   assert.match(panel('uebersicht'), new RegExp(`<dt>${label}</dt>`));
 }
 // Nur die kompakte Zusammenfassung prüfen: Die Etiketten-Vorschau im
-// selben Panel darf den Zustand fürs Etikett anzeigen (#199).
+// Overlay darf den Zustand fürs Etikett anzeigen (#199).
 const summaryStart = panel('uebersicht').indexOf('cases-overview-summary');
 const summary = panel('uebersicht').slice(summaryStart,
   panel('uebersicht').indexOf('</dl>', summaryStart));
@@ -109,6 +112,23 @@ assert.match(panel('uebersicht'), /'Kein Platz'/);
 assert.match(css, /\.cases-overview-summary\{[^}]*overflow-wrap:normal\}/);
 assert.match(panel('uebersicht'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'uebersicht'\)/);
 assert.match(panel('uebersicht'), /id="fall-etikett"/);
+// Boxenetikett in der Übersicht nur als Button (#185): Der
+// Launch-Block enthält nur den Button, Felder/Vorschau stehen
+// erst im Druckvorschau-Overlay (FormSheet).
+const launchStart = panel('uebersicht').indexOf('cases-label-launch');
+const launch = panel('uebersicht').slice(launchStart,
+  panel('uebersicht').indexOf('</div>', launchStart));
+assert.match(launch, /<IconButton icon="label" label="Boxenetikett" alwaysText/);
+assert.doesNotMatch(launch, /cases-label-(preview|fields)|<input|<textarea|<select/);
+assert.match(panel('uebersicht'),
+  /\{labelOpen && <FormSheet open title="Boxenetikett – Druckvorschau"/);
+assert.match(panel('uebersicht'), /dirty=\{false\} onClose=\{\(\) => setLabelOpen\(false\)\}/);
+assert.ok(panel('uebersicht').indexOf('cases-label-launch')
+  < panel('uebersicht').indexOf('Boxenetikett – Druckvorschau'),
+  'Button vor Overlay');
+assert.match(view, /const \[labelOpen, setLabelOpen\] = useState\(false\);/);
+assert.match(view, /setLabelOpen\(false\);\s*\n\s*\}, \[tenant\.id, detailCaseId\]\);/,
+  'Overlay schließt bei Fallwechsel');
 assert.doesNotMatch(panel('uebersicht'), /MedicationSection|ClinicalSection|AssignmentSection/);
 assert.match(panel('stammdaten'), /<AssignmentSection/);
 assert.match(panel('stammdaten'), /<CaseMasterDataSection/);
@@ -119,10 +139,20 @@ assert.match(panel('behandlung'), /id="fall-verlauf"/);
 assert.match(panel('behandlung'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'behandlung'\)/);
 assert.ok(panel('behandlung').indexOf('ClinicalSection')
   < panel('behandlung').indexOf('fall-verlauf'), 'Clinical vor Verlauf');
-// renderHistory-Teile in App: Übersicht = CaseAlerts,
-// Behandlung = HistoryView + FeedingPlan.
+// renderHistory-Teile in App: Übersicht = Gewichtskurve +
+// CaseAlerts, Behandlung = HistoryView + FeedingPlan.
 assert.match(app, /renderHistory=\{\(caseId, closed, part\) => part === 'uebersicht'/);
-assert.match(app, /part === 'uebersicht'\s*\n\s*\? <CaseAlerts/);
+assert.match(app, /part === 'uebersicht'\s*\n\s*\? <>\s*\n\s*<WeightCurveOverview/);
+assert.match(app, /<CaseAlerts key=\{`alerts-\$\{tenant\.id\}-\$\{caseId\}`\}/);
+assert.ok(app.indexOf('<WeightCurveOverview') < app.indexOf('<CaseAlerts'),
+  'Gewichtskurve vor Auffälligkeiten in der Übersicht');
+const history = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
+assert.match(history, /export function WeightCurveOverview/);
+assert.match(history, /addEventListener\(HISTORY_CHANGED_EVENT, onChanged\)/);
+assert.match(history, /notifyHistoryChanged\(tenantId, caseId\);/);
+// Kurve nicht doppelt: HistoryView (Behandlung) rendert sie nicht.
+const historyViewPart = history.slice(history.indexOf('export default function HistoryView'));
+assert.doesNotMatch(historyViewPart, /<WeightChart|Gewichtskurve/);
 assert.match(app, /<HistoryView key=\{`\$\{tenant\.id\}-\$\{caseId\}`\}/);
 assert.match(app, /<FeedingPlan key=\{`feeding-\$\{tenant\.id\}-\$\{caseId\}`\}/);
 
@@ -181,7 +211,8 @@ assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{[\s
 assert.match(view, /goToTabSection\('behandlung', \(\) =>\s*\n\s*requestHistoryQuickAction\('weight', 'Gewicht'/);
 assert.match(view, /goToTabSection\('behandlung', \(\) =>\s*\n\s*requestHistoryQuickAction\('feeding', 'Fütterung'/);
 assert.match(view, /goToTabSection\('medikation', \(\) =>\s*\n\s*scrollToCaseSection\('fall-medikation'\)\)/);
-assert.match(view, /goToTabSection\('uebersicht', \(\) =>\s*\n\s*scrollToCaseSection\('fall-etikett'\)\)/);
+assert.match(view, /goToTabSection\('uebersicht', \(\) =>\s*\n\s*setLabelOpen\(true\)\)/,
+  'Schnellaktion öffnet Etikett-Overlay statt zu scrollen');
 assert.match(view, /druck: \{ label: 'Fallakte drucken', icon: 'print',\s*\n\s*run: \(\) => printWithMode\('cases-printing-file'\) \}/);
 
 // Mobil horizontal scrollbar, Touch-Ziele >= 44px, hidden greift.
@@ -192,12 +223,15 @@ assert.match(css, /\.cases-tabs button\{[^}]*white-space:nowrap/);
 assert.match(css, /\.cases-tabpanel\[hidden\]\{display:none\}/);
 
 // Druck: alle Panels sichtbar, Tab-Leiste aus; Etiketten-Modus
-// zeigt weiter nur das Boxenetikett aus dem Übersicht-Panel.
+// zeigt nur die Etiketten aus dem Overlay im Übersicht-Panel.
 assert.match(css, /body:not\(\.cases-printing-labels\) \.cases-tabs\{display:none!important\}/);
 assert.match(css, /body:not\(\.cases-printing-labels\) \.cases-tabpanel\[hidden\]\{display:grid!important\}/);
 assert.match(css, /body\.cases-printing-labels \.cases-label-section>\*:not\(\.cases-tabpanel--uebersicht\)\{display:none!important\}/);
 assert.match(css, /body\.cases-printing-labels \.cases-tabpanel--uebersicht\{display:block!important\}/);
-assert.match(css, /body\.cases-printing-labels \.cases-tabpanel--uebersicht>\*:not\(\.cases-label-block\)\{display:none!important\}/);
+assert.match(css, /body\.cases-printing-labels \.cases-tabpanel--uebersicht>\*:not\(\.form-sheet-overlay\)\{display:none!important\}/);
+assert.match(css, /body\.cases-printing-labels \.form-sheet-overlay\{display:block!important;position:static/);
+assert.match(css, /body\.cases-printing-labels \.form-sheet-head,body\.cases-printing-labels \.form-sheet-discard\{display:none!important\}/);
+assert.match(css, /body\.cases-printing-labels \.cases-label-block>\*:not\(\.cases-label-preview\)\{display:none!important\}/);
 
 // Labor: keine neue Daten-/Rechte-Logik in der Tab-Schicht,
 // Finder-Daten weiter nur serverseitig (kein .finder im View).

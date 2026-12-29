@@ -14,7 +14,7 @@ import {
   loadClinicalLists, newClinicalKey, postJson,
   type ClinicalListItem,
 } from './features/cases/ClinicalCases';
-import HistoryView from './features/history/HistoryView';
+import HistoryView, { WeightCurveOverview } from './features/history/HistoryView';
 import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
 import CaseAlerts, { AlertsOverview } from './features/alerts/CaseAlerts';
@@ -2360,9 +2360,13 @@ export default function App() {
             onNavigateCase={navigateCase}
             onCloseCase={closeCase}
             renderHistory={(caseId, closed, part) => part === 'uebersicht'
-              ? <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
-                  tenantId={tenant.id} caseId={caseId} closed={closed}
-                  roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+              ? <>
+                  <WeightCurveOverview key={`weights-${tenant.id}-${caseId}`}
+                    tenantId={tenant.id} caseId={caseId} />
+                  <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
+                    tenantId={tenant.id} caseId={caseId} closed={closed}
+                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+                </>
               : <>
                   <HistoryView key={`${tenant.id}-${caseId}`}
                     tenantId={tenant.id} caseId={caseId} closed={closed}

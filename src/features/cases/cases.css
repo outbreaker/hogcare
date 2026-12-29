@@ -65,7 +65,12 @@
 .cases-detail dt{font-size:.82rem;color:#5a6b5a}
 .cases-detail dd{margin:2px 0 0;overflow-wrap:anywhere}
 .cases-label-section{border-top:1px solid var(--sage);padding-top:18px;display:grid;gap:14px}
+.cases-label-launch{display:flex}
+.cases-label-launch button{min-height:44px}
 .cases-label-block{display:grid;gap:14px}
+/* Druckvorschau-Overlay (#185) etwas breiter als Formulare,
+   damit zwei Etiketten nebeneinander lesbar bleiben. */
+.form-sheet-overlay:has(.cases-label-block) .form-sheet{width:min(760px,100%)}
 .cases-label-block h3,.cases-label-block>p{margin:0}
 .cases-print-header{display:none}
 .cases-print-button{min-height:44px}
@@ -116,7 +121,14 @@
   body.cases-printing-labels .cases-print-root>.cases-label-section{display:grid!important;position:static;width:100%;border:0;padding:0}
   body.cases-printing-labels .cases-label-section>*:not(.cases-tabpanel--uebersicht){display:none!important}
   body.cases-printing-labels .cases-tabpanel--uebersicht{display:block!important}
-  body.cases-printing-labels .cases-tabpanel--uebersicht>*:not(.cases-label-block){display:none!important}
+  body.cases-printing-labels .cases-tabpanel--uebersicht>*:not(.form-sheet-overlay){display:none!important}
+  /* Vorschau liegt im Overlay (#185): Overlay im Etiketten-Druck
+     statisch stellen und nur die Etiketten selbst zeigen
+     (Kopf/Felder/Aktionen raus, form-sheet.css versteckt sonst). */
+  body.cases-printing-labels .form-sheet-overlay{display:block!important;position:static;padding:0;background:none}
+  body.cases-printing-labels .form-sheet{display:block!important;width:auto;max-height:none;overflow:visible;border-radius:0;box-shadow:none;background:#fff}
+  body.cases-printing-labels .form-sheet-head,body.cases-printing-labels .form-sheet-discard{display:none!important}
+  body.cases-printing-labels .form-sheet-body{overflow:visible;padding:0}
   body.cases-printing-labels .cases-label-block>*:not(.cases-label-preview){display:none!important}
   body.cases-printing-labels .cases-label-preview{display:grid;grid-template-columns:repeat(2,94mm);gap:3mm;max-width:none}
   body.cases-printing-labels .cases-print-label{width:94mm;height:62mm;overflow:hidden;aspect-ratio:auto;padding:4mm;break-inside:avoid;border:1px solid #333}
@@ -153,6 +165,7 @@
   body:not(.cases-printing-labels) .cases-print-root textarea,
   body:not(.cases-printing-labels) .cases-print-root label,
   body:not(.cases-printing-labels) .cases-label-block,
+  body:not(.cases-printing-labels) .cases-label-launch,
   body:not(.cases-printing-labels) .cases-detail-head{display:none!important}
   body:not(.cases-printing-labels) .cases-label-section{border:0;padding:0;display:block}
   body:not(.cases-printing-labels) .cases-print-root h3{font-size:13pt;margin:16px 0 6px;break-after:avoid}

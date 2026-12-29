@@ -18,6 +18,7 @@ import {
 import './cases.css';
 import { formatGermanDate } from '../../date-time';
 import IconButton, { type ButtonDisplayMode, type IconName } from '../../IconButton';
+import FormSheet from '../../FormSheet';
 import { createLabelQr, isLabelSize, LABEL_SIZES, type LabelSize } from '../../label-print.js';
 
 type CaseSummary = {
@@ -298,8 +299,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // und gesicherte Listenposition bleiben erhalten (kein neues
   // Öffnen aus der Liste).
   onNavigateCase: (caseId: number) => void; onCloseCase: () => void;
-  // Verlauf-Teile je Tab (#185): Übersicht = Auffälligkeiten,
-  // Behandlung = Verlauf + Fütterungsplan. Beide Panels bleiben
+  // Verlauf-Teile je Tab (#185): Übersicht = Gewichtskurve +
+  // Auffälligkeiten, Behandlung = Verlauf + Fütterungsplan.
+  // Beide Panels bleiben
   // gemountet (hidden), Entwürfe/Kontext gehen nicht verloren.
   renderHistory: (caseId: number, closed: boolean,
     part: 'uebersicht' | 'behandlung') => ReactNode;
@@ -315,6 +317,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   const [labelHints, setLabelHints] = useState('');
   const [labelSize, setLabelSize] = useState<LabelSize>('gross');
   const [copies, setCopies] = useState('1');
+  const [labelOpen, setLabelOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
@@ -602,6 +605,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     setLabelHints('');
     setLabelSize('gross');
     setCopies('1');
+    setLabelOpen(false);
   }, [tenant.id, detailCaseId]);
 
   // Vorherige/nächste Akte nur in der aktuellen Falllistenreihenfolge.
@@ -763,7 +767,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           onClick={() => void openNextCase()} />
         </div>
       </div>
-      <h2 ref={detailHeadingRef} tabIndex={-1}>Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
+      {/* Sichtbar doppelt (Fallnummer steht im Kartenkopf): nur
+          als Fokus-/Screenreader-Überschrift erhalten. */}
+      <h2 ref={detailHeadingRef} tabIndex={-1} className="sr-only">Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {detail && <header className="cases-print-header" aria-hidden="true">
@@ -814,7 +820,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                     scrollToCaseSection('fall-medikation')) },
                 etikett: { label: 'Boxenetikett', icon: 'label',
                   run: () => goToTabSection('uebersicht', () =>
-                    scrollToCaseSection('fall-etikett')) },
+                    setLabelOpen(true)) },
                 druck: { label: 'Fallakte drucken', icon: 'print',
                   run: () => printWithMode('cases-printing-file') },
               };
@@ -886,11 +892,18 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           {detail.weightGrams !== null && <div><dt>Gewicht</dt><dd>{detail.weightGrams} g</dd></div>}
         </dl>
         {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'uebersicht')}
-        <div className="cases-label-block" id="fall-etikett">
-        <h3>Boxenetikett – Druckvorschau</h3>
-        <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und
-          Warnung/Hinweise werden nicht gespeichert. Die Größe wirkt auf
-          Vorschau und Druck; ein Drucker wird nicht erkannt.</p>
+        {/* Boxenetikett in der Übersicht nur als Button (#185):
+            Felder und Druckvorschau öffnen als Overlay, statt die
+            Übersicht dauerhaft mit der Vorschau zu füllen. */}
+        <div className="cases-label-launch" id="fall-etikett">
+          <IconButton icon="label" label="Boxenetikett" alwaysText
+            mode={buttonDisplayMode} className="ghost"
+            onClick={() => { if (!formSheetOpen()) setLabelOpen(true); }} />
+        </div>
+        {labelOpen && <FormSheet open title="Boxenetikett – Druckvorschau"
+          subtitle="Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Warnung/Hinweise werden nicht gespeichert. Die Größe wirkt auf Vorschau und Druck; ein Drucker wird nicht erkannt."
+          dirty={false} onClose={() => setLabelOpen(false)}>
+        <div className="cases-label-block">
         <div className="cases-label-fields">
           <label htmlFor="cases-label-name">Name des Igels
             <input id="cases-label-name" maxLength={80} value={labelName}
@@ -951,6 +964,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
               : 'Druck wird nach der QR-Erstellung freigegeben.'}</span>}
         </div>
         </div>
+        </FormSheet>}
         </div>
         <div role="tabpanel" id="fall-panel-stammdaten"
           aria-labelledby="fall-tab-stammdaten"
