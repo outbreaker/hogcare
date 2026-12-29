@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { buildSampleQrUrl } from './sample-label-url.js';
 import './lab.css';
 import { formatGermanDateTimeMedium } from '../../date-time';
+import { createLabelQr, isLabelSize, LABEL_SIZES, type LabelSize } from '../../label-print.js';
 
 /**
  * Labor/Proben (Issues #19, #30), Strang C.
@@ -138,6 +139,8 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const [labelQrError, setLabelQrError] = useState('');
   const [labelError, setLabelError] = useState('');
   const [labelCopies, setLabelCopies] = useState('1');
+  const [labelSize, setLabelSize] = useState<LabelSize>('gross');
+  const [labelQrAttempt, setLabelQrAttempt] = useState(0);
   // Idempotency-Key bleibt ueber einen fehlgeschlagenen Versuch hinweg
   // stabil (Retry = Replay statt Doppel-Probe); erst Erfolg oder eine
   // Aenderung der Anlage-Felder erzeugt einen neuen Key.
@@ -262,6 +265,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     setLabelQrError('');
     setLabelError('');
     setLabelCopies('1');
+    setLabelSize('gross');
     try {
       const params = new URLSearchParams({
         tenantId: String(tenantId), sampleId: String(sampleId), label: '1',
@@ -283,18 +287,18 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     setLabelQr('');
     setLabelQrError('');
     if (!label) return () => { cancelled = true; };
-    try {
+    // Mit Zeitlimit und Retry (#164): kein endloses „wird erstellt“.
+    createLabelQr(() => {
       const labelQrUrl = buildSampleQrUrl(label.id, tenantId, window.location.href);
-      QRCode.toDataURL(labelQrUrl, { errorCorrectionLevel: 'M', margin: 1, width: 240 })
-        .then(image => { if (!cancelled) setLabelQr(image); })
-        .catch(() => {
-          if (!cancelled) setLabelQrError('Der QR-Code konnte nicht erstellt werden.');
-        });
-    } catch {
-      setLabelQrError('Der QR-Code konnte nicht erstellt werden.');
-    }
+      return QRCode.toDataURL(labelQrUrl,
+        { errorCorrectionLevel: 'M', margin: 1, width: 240 });
+    })
+      .then(image => { if (!cancelled) setLabelQr(image); })
+      .catch(() => {
+        if (!cancelled) setLabelQrError('Der QR-Code konnte nicht erstellt werden.');
+      });
     return () => { cancelled = true; };
-  }, [label, tenantId]);
+  }, [label, tenantId, labelQrAttempt]);
 
   useEffect(() => {
     const generation = ++generationRef.current;
@@ -619,18 +623,29 @@ if (generation !== generationRef.current) return null;
           </div>
           <p className="muted">
             Das Etikett enthält nur Proben- und Fallangaben. Der QR-Code verweist auf die Probe;
-            Finder-, Kontakt- und Befunddaten werden nicht eingebettet.
+            Finder-, Kontakt- und Befunddaten werden nicht eingebettet. Die Größe wirkt auf Vorschau und Druck; ein Drucker wird nicht erkannt.
           </p>
           {labelError && <p className="error" role="alert">{labelError}</p>}
           {!label && !labelError && <p role="status">Etikett wird berechtigt geladen …</p>}
           {label && <>
-            <label className="lab-label-count">Anzahl Etiketten
-              <select value={labelCopies} onChange={event => setLabelCopies(event.target.value)}>
-                {Array.from({ length: 8 }, (_, index) => String(index + 1))
-                  .map(count => <option key={count} value={count}>{count}</option>)}
-              </select>
-            </label>
-            <div className="lab-label-preview" aria-label="Druckvorschau Probenetikett">
+            <div className="lab-label-fields">
+              <label className="lab-label-count">Etikettengröße
+                <select value={labelSize} onChange={event => {
+                  if (isLabelSize(event.target.value)) setLabelSize(event.target.value);
+                }}>
+                  {LABEL_SIZES.map(size =>
+                    <option key={size.key} value={size.key}>{size.label}</option>)}
+                </select>
+              </label>
+              <label className="lab-label-count">Anzahl Etiketten
+                <select value={labelCopies} onChange={event => setLabelCopies(event.target.value)}>
+                  {Array.from({ length: 8 }, (_, index) => String(index + 1))
+                    .map(count => <option key={count} value={count}>{count}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className={`lab-label-preview lab-label-preview--${labelSize}`}
+              aria-label="Druckvorschau Probenetikett">
               {Array.from({ length: Number(labelCopies) }, (_, index) => (
                 <article className="lab-print-label" key={index}>
                   <div className="lab-print-details">
@@ -650,7 +665,16 @@ if (generation !== generationRef.current) return null;
                 </article>
               ))}
             </div>
-            <button type="button" disabled={!labelQr} onClick={() => window.print()}>Drucken</button>
+            <div className="lab-label-actions">
+              {labelQrError && <button type="button" className="ghost"
+                onClick={() => setLabelQrAttempt(attempt => attempt + 1)}>
+                QR-Code erneut erstellen</button>}
+              <button type="button" disabled={!labelQr}
+                onClick={() => window.print()}>Drucken</button>
+              {!labelQr && <span className="muted" role="status">
+                {labelQrError ? 'Druck erst nach erfolgreicher QR-Erstellung.'
+                  : 'Druck wird nach der QR-Erstellung freigegeben.'}</span>}
+            </div>
           </>}
         </section>
       )}

@@ -345,6 +345,34 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
     $station = $db->prepare('SELECT id, name, code FROM stations WHERE tenant_id = ? AND id = ? LIMIT 1');
     $station->execute([$tenantId, (int)$case['station_id']]);
     $stationRow = $station->fetch(PDO::FETCH_ASSOC) ?: [];
+    // Aktuelles Gewicht fuer Kartenkopf/Boxenetikett (#164): letzter
+    // wirksamer Gewichtseintrag (Korrektur ersetzt, Storno zaehlt
+    // nicht). Vor Migration 015 bleibt das Feld leer und die UI
+    // faellt auf das Stammdaten-Gewicht zurueck.
+    $latestWeight = null;
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $historyExists = $db->query(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'case_history_entries'"
+        )->fetchColumn();
+    } else {
+        $historyStmt = $db->prepare(
+            'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+        );
+        $historyStmt->execute(['case_history_entries']);
+        $historyExists = $historyStmt->fetchColumn();
+    }
+    if ((int)$historyExists > 0) {
+        $weightStmt = $db->prepare(
+            "SELECT e.weight_grams, e.occurred_at FROM case_history_entries e
+             WHERE e.tenant_id = ? AND e.case_id = ? AND e.entry_type = 'weight'
+               AND e.entry_kind <> 'void' AND e.weight_grams IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM case_history_entries x
+                               WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id)
+             ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1"
+        );
+        $weightStmt->execute([$tenantId, $caseId]);
+        $latestWeight = $weightStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
     $detail = [
         'id' => (int)$case['id'],
         'caseNumber' => (string)$case['case_number'],
@@ -363,6 +391,9 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
         'intakeAt' => str_replace(' ', 'T', (string)$case['intake_at']),
         'intakeReason' => $case['intake_reason'] === null ? null : (string)$case['intake_reason'],
         'weightGrams' => $case['weight_grams'] === null ? null : (int)$case['weight_grams'],
+        'latestWeightGrams' => $latestWeight === null ? null : (int)$latestWeight['weight_grams'],
+        'latestWeightAt' => $latestWeight === null ? null
+            : str_replace(' ', 'T', (string)$latestWeight['occurred_at']),
         'sex' => $case['sex'] === null ? null : (string)$case['sex'],
         'ageClass' => $case['age_class'] === null ? null : (string)$case['age_class'],
         'condition' => $case['condition_notes'] === null ? null : (string)$case['condition_notes'],
