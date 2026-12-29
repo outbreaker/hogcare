@@ -6,8 +6,7 @@ final class HogcareKnownContactsException extends RuntimeException {
  public function __construct(string $m, public readonly int $status, public readonly array $extra=[]) { parent::__construct($m); }
 }
 function hogcare_known_contacts_actor(PDO $db,int $userId,int $tenantId): array {
- $stmt=$db->prepare('SELECT id FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND is_active=1 AND offboarded_at IS NULL AND offboard_label IS NULL');
- $stmt->execute([$tenantId,$userId]); $id=$stmt->fetchColumn();
+$stmt=$db->prepare('SELECT m.id FROM tenant_memberships m JOIN users u ON u.id=m.user_id WHERE m.tenant_id=? AND m.user_id=? AND m.is_active=1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active=1');
  if($id===false) throw new HogcareKnownContactsException('Verein nicht gefunden.',404);
  $roles=hogcare_membership_roles($db,(int)$id);
  // Nur finder.view (Admin/Stationsleitung/-personal); Labor/Päppler/Tierarzt nie Liste/Suche.
