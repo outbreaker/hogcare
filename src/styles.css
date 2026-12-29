@@ -65,8 +65,22 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 @media(max-width:900px){.shell{grid-template-columns:180px minmax(0,1fr)}.sidebar{padding:20px 10px}.nav-item{padding:12px 10px}}
 .intake-form{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
 .intake-form .wide{grid-column:1/-1}
-.intake-actions{display:flex;gap:12px;flex-wrap:wrap}
-@media(max-width:640px){.intake-actions{display:grid}.intake-actions button{width:100%}}.intake-form button{justify-self:start;min-height:48px}
+/* Aufnahme-Aktionen nebeneinander rechtsbuendig statt gestapelt;
+   beide folgen der Button-Darstellung, Nur-Symbol quadratisch. */
+.intake-actions{display:flex;gap:8px;flex-wrap:nowrap;align-items:center;justify-content:flex-end}
+.intake-actions .icon-button{min-height:48px}
+.intake-actions .icon-button--icon{width:48px;height:48px;aspect-ratio:1;padding:0;flex:none}
+.intake-actions .intake-cancel{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0}
+.intake-actions .intake-cancel:hover:not(:disabled){background:#fbdcdc}
+.intake-form button{justify-self:start;min-height:48px}
+@media(max-width:640px){
+  /* Mit Text fuellt Aufnahme die Zeile, Abbrechen kompakt daneben;
+     kein Vollbreiten-Stapel mehr. */
+  .intake-actions button[type=submit]:not(.icon-button--icon){flex:1 1 0;min-width:0;padding-inline:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .intake-actions .intake-cancel:not(.icon-button--icon){flex:0 1 auto;padding-inline:12px;white-space:nowrap}
+  .intake-form .intake-actions button{width:auto}
+  .intake-form .intake-actions .icon-button--icon{width:48px}
+}
 @media(max-width:640px){
   .intake-form{grid-template-columns:1fr}
   .intake-form button{width:100%}

@@ -275,6 +275,7 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
         'blockedRetentionGroupCount' => $blockedFrist,
         'ambiguousNameGroupCount' => $ambiguousName,
         'blockedAmbiguousGroupCount' => $blockedAmbiguous,
+        'eligibleKnownContactCount' => hogcare_retention_orphan_known_count($db,$tenantId,$years,$today),
         'eligible' => $eligible,
     ];
 }
@@ -300,6 +301,34 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
  * Fallakte, Verlauf und Audit-Historie bleiben bestehen; das Audit
  * dieser Aktion enthaelt nur Zaehlwerte/Codes, keine Personendaten.
  */
+function hogcare_retention_orphan_known_ids(PDO $db,int $tenantId,int $years,string $today): array {
+ // Vor Migration 037 gibt es weder Tabelle noch Spalte: dann ist
+ // nichts verwaist. Existiert die Spalte, muss die Tabelle da sein
+ // (037 legt sie zuerst an); DB-Fehler danach sind echte Fehler und
+ // brechen fail-closed ab statt still 0 Kontakte zu melden.
+ if(!hogcare_known_contact_column_exists($db,'case_contact_details')) return [];
+ $stmt=$db->prepare('SELECT id, created_at FROM known_contacts WHERE tenant_id=?'
+  .' AND NOT EXISTS (SELECT 1 FROM case_contact_details c WHERE c.tenant_id=known_contacts.tenant_id AND c.known_contact_id=known_contacts.id)'
+  .(hogcare_known_contact_column_exists($db,'case_person_details')?' AND NOT EXISTS (SELECT 1 FROM case_person_details p WHERE p.tenant_id=known_contacts.tenant_id AND p.known_contact_id=known_contacts.id)':''));
+ $stmt->execute([$tenantId]);
+ // Dieselbe Frist wie Fallgruppen: erst nach Ablauf der
+ // konfigurierten Jahre (eligible-from), nicht schon am Folgetag.
+ $ids=[];
+ foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $row){
+  $created=substr((string)($row['created_at']??''),0,10);
+  if($created!=='' && $today>=hogcare_retention_eligible_from($created,$years)) $ids[]=(int)$row['id'];
+ }
+ return $ids;
+}
+function hogcare_retention_known_contacts_table_exists(PDO $db): bool {
+ if($db->getAttribute(PDO::ATTR_DRIVER_NAME)==='sqlite')
+  return (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='known_contacts'")->fetchColumn()>0;
+ $st=$db->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
+ $st->execute(['known_contacts']); return (int)$st->fetchColumn()>0;
+}
+function hogcare_retention_orphan_known_count(PDO $db,int $tenantId,int $years,string $today): int {
+ return count(hogcare_retention_orphan_known_ids($db,$tenantId,$years,$today));
+}
 function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today = null): array {
     $tenantId = (int)$actor['tenantId'];
     $today ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m-d');
@@ -315,6 +344,14 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
             throw new HogcareRetentionException('Löschung ist für diesen Verein nicht aktiviert.', 409);
         }
         $years = hogcare_retention_years($db, $tenantId);
+        // Unvollstaendiges Deployment (Spalte da, Tabelle fehlt) vor
+        // jeder Mutation fail-closed abbrechen, statt Gruppen zu
+        // committen und danach in der Dry-Run-Zusammenfassung an der
+        // fehlenden Tabelle mit 500 zu scheitern.
+        if (hogcare_known_contact_column_exists($db, 'case_contact_details')
+            && !hogcare_retention_known_contacts_table_exists($db)) {
+            throw new HogcareRetentionException('Aufbewahrung konnte nicht verarbeitet werden.', 500);
+        }
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
             // Sperrreihenfolge wie alle Schreibpfade: Verein (oben),
             // dann Akten, Finder- und Kontaktzeilen je aufsteigend.
@@ -442,9 +479,26 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
                 }
             }
         }
+        // Bekannte Kontakte (#177): nur loeschen, wenn kein Fall-Snapshot
+        // mehr referenziert (verwaist oder alle Bezuege oben geloescht).
+        // Kontakte mit aufbewahrungspflichtigen Faellen bleiben.
+        $knownDeleted = 0;
+        $knownExists = hogcare_retention_known_contacts_table_exists($db);
+        if ($knownExists && hogcare_known_contact_column_exists($db,'case_contact_details')) {
+            $personRef = hogcare_known_contact_column_exists($db,'case_person_details')
+                ? ' AND NOT EXISTS (SELECT 1 FROM case_person_details p WHERE p.tenant_id=known_contacts.tenant_id AND p.known_contact_id=known_contacts.id)' : '';
+            $orphanIds=hogcare_retention_orphan_known_ids($db,$tenantId,$years,$today);
+            if($orphanIds!==[]){
+             $marks=implode(',',array_fill(0,count($orphanIds),'?'));
+             $del=$db->prepare("DELETE FROM known_contacts WHERE tenant_id=? AND id IN ($marks)"
+                .' AND NOT EXISTS (SELECT 1 FROM case_contact_details c WHERE c.tenant_id=known_contacts.tenant_id AND c.known_contact_id=known_contacts.id)'
+                .$personRef);
+             $del->execute([$tenantId,...$orphanIds]); $knownDeleted=$del->rowCount();
+            }
+        }
         $groupCount = $finderGroups + $contactGroups + $finderContactGroups + $deliveredByGroups;
         $caseIds = $finderCases + $contactCases + $personCases;
-        if ($groupCount > 0) {
+        if ($groupCount > 0 || $knownDeleted > 0) {
             hogcare_audit_log($db, $tenantId, (int)$actor['userId'], 'privacy.retention.deleted',
                 'tenant', $tenantId, [
                     'group_count' => $groupCount,
@@ -456,6 +510,7 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
                     'finder_contact_group_count' => $finderContactGroups,
                     'delivered_by_group_count' => $deliveredByGroups,
                     'person_case_count' => count($personCases),
+                    'known_contact_count' => $knownDeleted,
                     'retention_years' => $years,
                 ]);
         }
@@ -471,6 +526,7 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
         'finderContactGroupCount' => $finderContactGroups,
         'deliveredByGroupCount' => $deliveredByGroups,
         'personCaseCount' => count($personCases),
+        'knownContactDeletedCount' => $knownDeleted,
         'summary' => hogcare_retention_dry_run($db, $actor, $today),
     ];
 }

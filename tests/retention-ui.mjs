@@ -23,6 +23,15 @@ assert.match(dialog, /Server prüft die\s+Löschfähigkeit beim Lauf erneut/, 'd
 assert.match(dialog, /Anzahl kann sich seit der\s+Vorschau geändert haben/, 'dialog count may differ');
 assert.doesNotMatch(dialog, /eligibleGroupCount|eligibleCaseCount/, 'dialog no dry-run counts');
 assert.doesNotMatch(view, /(?<![\w.])confirm\s*\(/, 'no native confirm');
+// Verwaiste bekannte Kontakte (#177, Copilot #192): Zaehler in der
+// Vorschau, Loeschbutton auch ohne Gruppen, Dialog und Meldung
+// beruecksichtigen sie.
+assert.match(view, /eligibleKnownContactCount/, 'orphan count type');
+assert.match(view, /eligibleGroupCount > 0 \|\| eligibleKnown > 0/, 'canDelete includes orphans');
+assert.match(view, /verwaiste bekannte Kontakte löschfähig/, 'orphan count shown');
+assert.match(dialog, /verwaiste bekannte Kontakte ohne Fall-Referenz/, 'dialog orphan scope');
+assert.match(view, /knownContactDeletedCount/, 'deletion orphan count');
+assert.match(view, /deletedGroupCount === 0 && known === 0/, 'message empty only without orphans');
 const css = readFileSync('src/features/admin/admin.css', 'utf8');
 assert.match(css, /admin-retention-actions button\{min-height:44px\}/, 'touch target');
 console.log('retention ui tests ok');

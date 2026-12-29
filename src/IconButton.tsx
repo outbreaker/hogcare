@@ -17,7 +17,8 @@ export function normalizeButtonDisplayMode(value: unknown): ButtonDisplayMode {
 
 export type IconName =
   | 'plus' | 'reset' | 'open' | 'more' | 'list' | 'previous' | 'next'
-  | 'print' | 'retry' | 'weight' | 'feeding' | 'medication' | 'label';
+  | 'print' | 'retry' | 'weight' | 'feeding' | 'medication' | 'label'
+  | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -39,6 +40,16 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   feeding: <><path d="M3 13h18a9 9 0 0 1-18 0z" /><path d="M7 13a5 4 0 0 1 10 0" /><circle cx="10" cy="10.5" r=".6" fill="currentColor" /><circle cx="13.5" cy="9.5" r=".6" fill="currentColor" /><path d="M16 4l3.5 6" /><ellipse cx="15" cy="4" rx="2.2" ry="1.4" transform="rotate(-35 15 4)" /></>,
   medication: <><path d="M10.5 3.5a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7-7z" /><path d="M7 7l10 10" /></>,
   label: <><path d="M4 4h7l9 9-7 7-9-9z" /><circle cx="8.5" cy="8.5" r="1.6" /></>,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  search: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.8-3.8" /></>,
+  save: <><path d="M5 4h11l3 3v13H5z" /><path d="M8 4v5h8V4M8 20v-6h8v6" /></>,
+  // Person mit Plus: neuen Kontakt anlegen, im Nur-Symbol-Modus
+  // aussagekraeftiger als ein blosses Plus.
+  'person-plus': <><circle cx="10" cy="8" r="3.2" /><path d="M3.5 20c.8-3.6 3.4-5.4 6.5-5.4 1.6 0 3 .5 4.1 1.4" /><path d="M18 14v7M14.5 17.5h7" /></>,
+  // Stift (Bearbeiten) und Papierkorb (Entfernen).
+  edit: <><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" /><path d="M14.5 6.5l3 3" /></>,
+  trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></>,
 };
 
 export function ButtonIcon({ name }: { name: IconName }) {

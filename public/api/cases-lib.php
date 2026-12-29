@@ -339,12 +339,14 @@ function hogcare_cases_create(
             $db->prepare(
                 'INSERT INTO case_contact_details
                     (tenant_id, case_id, name, street, postal_code, city, phone, mobile, email, relationship, note,
-                     intake_payload_hash)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     intake_payload_hash' . (hogcare_known_contact_column_exists($db,'case_contact_details') ? ', known_contact_id' : '') . ')
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?' . (hogcare_known_contact_column_exists($db,'case_contact_details') ? ', ?' : '') . ')'
             )->execute([
                 $tenantId, $caseId, $contact['name'], $contact['street'], $contact['postalCode'],
                 $contact['city'], $contact['phone'], $contact['mobile'], $contact['email'],
                 $contact['relationship'], $contact['note'], hogcare_case_contact_fingerprint($contact),
+                ...(hogcare_known_contact_column_exists($db,'case_contact_details')
+                    ? [hogcare_known_contact_ref($db,$tenantId,$contact)] : []),
             ]);
             $audit($db, $tenantId, (int)$actor['userId'], 'case.contact.created',
                 'case_contact', $caseId, ['case_id' => $caseId]);

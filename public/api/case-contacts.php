@@ -60,7 +60,8 @@ try {
         remove: $method === 'DELETE'
     );
     hogcare_respond(['contactPerson' => $contact]);
-} catch (DomainException) {
+} catch (DomainException $e) {
+    if ($e->getMessage() === 'known_contact_not_found') { hogcare_respond(['error'=>'Bekannter Kontakt nicht gefunden. Bitte erneut auswählen.'],422); }
     hogcare_respond(['error' => 'Fall nicht gefunden.', 'code' => 'case_not_found'], 404);
 } catch (PDOException $e) {
     error_log('hogcare case contact failed: ' . $e->getCode());

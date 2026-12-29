@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatGermanDateTimeMedium } from '../../date-time';
+import { ContactEditor, emptyContactPerson, type ContactPerson } from './ContactEditor';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 
 export type CasePersonDetails = {
   name: string | null; street: string | null; postalCode: string | null;
@@ -53,6 +55,7 @@ export type CaseMasterData = {
   canClose: boolean; canEditMasterData: boolean; canMarkRelease: boolean;
   masterDataVersion: number;
   finder?: CaseFinder;
+  contactPerson?: (CasePersonDetails & { knownContactId?: number | null }) | null;
   masterDataChanges?: MasterDataChange[];
 };
 
@@ -81,9 +84,10 @@ const formatDateTime = (value: string | null) =>
   formatGermanDateTimeMedium(value, value ?? '');
 
 export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
-  csrfToken, onCsrfToken, onChanged }: {
+  csrfToken, onCsrfToken, onChanged, buttonDisplayMode }: {
   tenantId: number; caseId: number; detail: CaseMasterData;
   closureTypes: ClosureType[]; csrfToken: string;
+  buttonDisplayMode?: ButtonDisplayMode;
   onCsrfToken: (token: string) => void; onChanged: () => void;
 }) {
   const [intakeReason, setIntakeReason] = useState(detail.intakeReason ?? '');
@@ -101,6 +105,39 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [rollbackChangeId, setRollbackChangeId] = useState<number | null>(null);
+  const [contactEditorOpen, setContactEditorOpen] = useState(false);
+  const [savedContact, setSavedContact] = useState<ContactPerson | null>(null);
+  const contactPerson: ContactPerson | null = savedContact ?? (detail.contactPerson ? {
+    ...emptyContactPerson(),
+    ...Object.fromEntries(Object.entries(detail.contactPerson)
+      .map(([k, v]) => [k, v ?? ''])),
+    knownContactId: detail.contactPerson.knownContactId ?? null,
+  } as ContactPerson : null);
+  async function persistContactPerson(value: ContactPerson | null) {
+    const method = value === null ? 'DELETE' : 'PUT';
+    const url = method === 'DELETE'
+      ? `api/case-contacts.php?tenantId=${tenantId}&caseId=${caseId}` : 'api/case-contacts.php';
+    const request = (token: string) => fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+      ...(value === null ? {} : { body: JSON.stringify({ tenantId, caseId, contact: value }) }),
+    });
+    let response = await request(csrfToken);
+    let data = await response.json().catch(() => ({}));
+    if (response.status === 403 && data.code === 'csrf_invalid') {
+      const me = await fetch('api/me.php');
+      const fresh = me.ok ? await me.json().catch(() => null) : null;
+      if (fresh?.csrfToken) { onCsrfToken(fresh.csrfToken); response = await request(fresh.csrfToken); data = await response.json().catch(() => ({})); }
+    }
+    if (!response.ok) throw new Error(data.error || 'Kontaktperson konnte nicht gespeichert werden.');
+    setSavedContact(data.contactPerson ? {
+      ...emptyContactPerson(),
+      ...Object.fromEntries(Object.entries(data.contactPerson).map(([k, v]) => [k, v ?? ''])),
+      knownContactId: data.contactPerson.knownContactId ?? null,
+    } as ContactPerson : null);
+    setNotice('Kontaktperson gespeichert.');
+    onChanged();
+  }
   const [rollbackReason, setRollbackReason] = useState('');
   const rollbackButtons = useRef(new Map<number, HTMLButtonElement>());
   const rollbackReasons = useRef(new Map<number, HTMLTextAreaElement>());
@@ -201,6 +238,29 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
         {deliveredBy.length > 0 && <div><dt>Überbringer</dt><dd>{deliveredBy.map(
           (line, index) => <span key={index}>{index > 0 && <br />}{line}</span>)}</dd></div>}
       </dl>
+    </div>}
+
+    {detail.finder && <div className="cases-master-block">
+      <h4>Kontaktperson</h4>
+      {contactPerson
+        ? <p>{[contactPerson.name, contactPerson.city, contactPerson.phone || contactPerson.mobile, contactPerson.email].filter(Boolean).join(' · ') || 'Kontaktperson gespeichert.'}</p>
+        : <p>Keine Kontaktperson gespeichert.</p>}
+      {!closed && <div className="cases-contact-actions">
+        <IconButton icon={contactPerson ? 'edit' : 'person-plus'} className="ghost"
+          label={contactPerson ? 'Kontaktperson bearbeiten' : 'Kontaktperson hinzufügen'}
+          visibleLabel={contactPerson ? 'Bearbeiten' : 'Kontaktperson hinzufügen'}
+          mode={buttonDisplayMode} disabled={busy}
+          onClick={() => setContactEditorOpen(true)} />
+        {contactPerson && <IconButton icon="trash" className="ghost"
+          label="Kontaktperson entfernen" visibleLabel="Entfernen"
+          mode={buttonDisplayMode} disabled={busy}
+          onClick={() => { void persistContactPerson(null).catch(e => setError(e instanceof Error ? e.message : 'Entfernen fehlgeschlagen.')); }} />}
+      </div>}
+      <ContactEditor open={contactEditorOpen} label="Kontaktperson"
+        initialValue={contactPerson} tenantId={tenantId} caseId={caseId}
+        csrfToken={csrfToken} onCsrfToken={onCsrfToken} buttonDisplayMode={buttonDisplayMode}
+        onCancel={() => setContactEditorOpen(false)}
+        onSave={persistContactPerson} />
     </div>}
 
     <dl className="cases-detail">

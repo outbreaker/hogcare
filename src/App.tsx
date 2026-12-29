@@ -19,7 +19,7 @@ import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
 import CaseAlerts, { AlertsOverview } from './features/alerts/CaseAlerts';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, normalizeBranding, type Branding } from './branding';
-import { ContactEditor, emptyContactPerson, type ContactPerson } from './features/cases/ContactEditor';
+import { ContactEditor, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation, MobileNavOrderEditor, orderMobileNavItems } from './MobileNavigation';
 import {
   caseHistoryState, intakeHistoryState, intakeReturnLabel, resolveCasePopState,
@@ -30,7 +30,7 @@ import {
 import { isDeadFormSheetEntry } from './form-sheet-history.js';
 import { SESSION_EXPIRED_EVENT } from './session.js';
 import { berlinDateTimeInput, formatGermanDate } from './date-time';
-import { ButtonIcon, normalizeButtonDisplayMode, type ButtonDisplayMode } from './IconButton';
+import IconButton, { ButtonIcon, normalizeButtonDisplayMode, type ButtonDisplayMode } from './IconButton';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -117,14 +117,6 @@ function sampleLinkFromUrl(): { tenantId: number; sampleId: number } | null {
   const sampleId = Number(fragment.get('sample'));
   return Number.isSafeInteger(tenantId) && tenantId > 0
     && Number.isSafeInteger(sampleId) && sampleId > 0 ? { tenantId, sampleId } : null;
-}
-
-function contactFromApi(value: Partial<ContactPerson> | null | undefined): ContactPerson | null {
-  if (!value) return null;
-  const blank = emptyContactPerson();
-  return Object.fromEntries(Object.keys(blank).map(key => [
-    key, value[key as keyof ContactPerson] ?? '',
-  ])) as ContactPerson;
 }
 
 // Einladungs-Token überlebt einen Reload (z. B. mobil versehentlich),
@@ -554,8 +546,9 @@ const emptyIntake = (): IntakeFields => ({
   condition: '', notes: '',
 });
 
-function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack, onCreated }: {
+function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack, onCreated, buttonDisplayMode }: {
   tenant: Tenant; csrfToken: string; onCsrfToken: (token: string) => void;
+  buttonDisplayMode?: ButtonDisplayMode;
   visible: boolean; returnTo: IntakeReturnView; onBack: () => void; onCreated: () => void;
 }) {
   const [fields, setFields] = useState<IntakeFields>(emptyIntake);
@@ -566,12 +559,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   const [submitting, setSubmitting] = useState(false);
   const [createdNumber, setCreatedNumber] = useState('');
   const [createdCaseId, setCreatedCaseId] = useState<number | null>(null);
-  const [contact, setContact] = useState<ContactPerson | null>(null);
   // Strukturierte Kontakt-/Ueberbringer-Angaben (#159) wie
   // Kontaktperson: Overlay + Zusammenfassung statt Freitext.
   const [finderContact, setFinderContact] = useState<ContactPerson | null>(null);
   const [deliveredBy, setDeliveredBy] = useState<ContactPerson | null>(null);
-  type EditorTarget = 'contactPerson' | 'finderContact' | 'deliveredBy';
+  type EditorTarget = 'finderContact' | 'deliveredBy';
   const [editorTarget, setEditorTarget] = useState<EditorTarget | null>(null);
   const contactEditorOpen = editorTarget !== null;
   // Feldfehler je Overlay-Ziel: Kontakt- und Ueberbringer-Fehler
@@ -579,16 +571,14 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   const [contactErrorsByTarget, setContactErrorsByTarget] =
     useState<Partial<Record<EditorTarget, Record<string, string>>>>({});
   const contactErrors = editorTarget ? contactErrorsByTarget[editorTarget] : undefined;
-  const [contactSaving, setContactSaving] = useState(false);
-  const [contactError, setContactError] = useState('');
   const contactTriggerRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (visible) headingRef.current?.focus(); }, [visible]);
   const resetForm = useCallback(() => {
-    setFields(emptyIntake()); setErrors({}); setGeneralError(''); setContact(null);
+    setFields(emptyIntake()); setErrors({}); setGeneralError('');
     setFinderContact(null); setDeliveredBy(null);
     setCreatedCaseId(null); setCreatedNumber(''); setEditorTarget(null);
-    setContactError(''); setContactErrorsByTarget({}); setDiagnosisId(''); setDiagnosisText('');
+    setContactErrorsByTarget({}); setDiagnosisId(''); setDiagnosisText('');
     setClinicalError(''); setClinicalKey(newClinicalKey());
     setIdempotencyKey(newIdempotencyKey());
   }, []);
@@ -600,7 +590,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   }, [visible, createdNumber, resetForm]);
   // Unberührtes Formular bekommt beim Öffnen eine frische Aufnahmezeit.
   useEffect(() => {
-    if (!visible || createdNumber || contact || finderContact || deliveredBy || diagnosisId || diagnosisText) return;
+    if (!visible || createdNumber || finderContact || deliveredBy || diagnosisId || diagnosisText) return;
     setFields(current => Object.entries(current).every(([key, value]) =>
       key === 'intakeAt' || value === '')
       ? { ...current, intakeAt: nowLocal() } : current);
@@ -636,7 +626,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     .map(([key, message]) => <span key={key} className="field-error" role="alert">{message}</span>);
   const clearPersonErrors = (target: EditorTarget) => {
     const prefix = target === 'finderContact' ? 'finderContactDetails.'
-      : target === 'deliveredBy' ? 'deliveredByDetails.' : 'contact.';
+      : 'deliveredByDetails.';
     setContactErrorsByTarget(current => ({ ...current, [target]: undefined }));
     setErrors(current => Object.fromEntries(
       Object.entries(current).filter(([key]) => !key.startsWith(prefix))));
@@ -670,7 +660,6 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       intakeAt: fields.intakeAt, finderName: fields.finderName, findLocation: fields.findLocation,
       finderContactDetails: finderContact || undefined,
       deliveredByDetails: deliveredBy || undefined,
-      contact: contact || undefined,
       intakeReason: fields.intakeReason || undefined,
       weightGrams: fields.weightGrams === '' ? undefined : Number(fields.weightGrams),
       sex: fields.sex || undefined, ageClass: fields.ageClass || undefined,
@@ -705,7 +694,6 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
           // das erste fehlerhafte Overlay. Entwurf bleibt erhalten.
           const errorsByTarget: Partial<Record<EditorTarget, Record<string, string>>> = {};
           for (const [prefix, target] of [
-            ['contact.', 'contactPerson'],
             ['finderContactDetails.', 'finderContact'],
             ['deliveredByDetails.', 'deliveredBy'],
           ] as const) {
@@ -716,7 +704,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
             if (Object.keys(personErrors).length > 0) errorsByTarget[target] = personErrors;
           }
           setContactErrorsByTarget(errorsByTarget);
-          const firstTarget = (['contactPerson', 'finderContact', 'deliveredBy'] as const)
+          const firstTarget = (['finderContact', 'deliveredBy'] as const)
             .find(target => errorsByTarget[target]);
           if (firstTarget) setEditorTarget(firstTarget);
         }
@@ -724,12 +712,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       }
       const caseId = Number(data.case?.id);
       if (!Number.isSafeInteger(caseId) || caseId < 1) {
-        throw new Error('Der Fall wurde gespeichert, aber die Kontaktperson kann nicht geladen werden. Bitte laden Sie die Seite neu.');
+        throw new Error('Der Fall wurde gespeichert, aber die Fallnummer kann nicht geladen werden. Bitte laden Sie die Seite neu.');
       }
       setCreatedNumber(data.case?.caseNumber ?? '');
       setCreatedCaseId(caseId);
       onCreated();
-      setContact(contactFromApi(data.case?.contactPerson));
       if (diagnosisId || diagnosisText.trim()) {
         await saveInitialDiagnosis(caseId);
       }
@@ -742,62 +729,23 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
 
   async function persistContact(value: ContactPerson | null) {
     if (editorTarget === 'finderContact') {
-      setFinderContact(value); clearPersonErrors('finderContact'); return;
+      setFinderContact(value); clearPersonErrors('finderContact');
+      // Finder aus Kontakt: Der Kontaktname ist der Findername und
+      // wird ins Pflichtfeld uebernommen (nicht doppelt tippen).
+      if (value?.name.trim()) {
+        setFields(f => ({ ...f, finderName: value.name.trim() }));
+        setErrors(current => Object.fromEntries(
+          Object.entries(current).filter(([key]) => key !== 'finderName')));
+      }
+      return;
     }
     if (editorTarget === 'deliveredBy') {
       setDeliveredBy(value); clearPersonErrors('deliveredBy'); return;
     }
-    if (createdCaseId === null) {
-      setContact(value); clearPersonErrors('contactPerson');
-      return;
-    }
-    setContactSaving(true);
-    setContactError('');
-    const method = value === null ? 'DELETE' : 'PUT';
-    const url = method === 'DELETE'
-      ? `api/case-contacts.php?tenantId=${tenant.id}&caseId=${createdCaseId}` : 'api/case-contacts.php';
-    const request = (token: string) => fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
-      ...(value === null ? {} : { body: JSON.stringify({
-        tenantId: tenant.id, caseId: createdCaseId, contact: value,
-      }) }),
-    });
-    try {
-      let response = await request(csrfToken);
-      let data = await response.json().catch(() => ({}));
-      if (response.status === 403 && data.code === 'csrf_invalid') {
-        const me = await fetch('api/me.php');
-        const fresh = me.ok ? await me.json().catch(() => null) as AuthResponse | null : null;
-        if (fresh?.csrfToken) {
-          onCsrfToken(fresh.csrfToken);
-          response = await request(fresh.csrfToken);
-          data = await response.json().catch(() => ({}));
-        }
-      }
-      if (!response.ok) {
-        const error = new Error(data.error || 'Kontaktperson konnte nicht gespeichert werden.') as Error & {
-          fieldErrors?: Record<string, string>;
-        };
-        if (data.fields && typeof data.fields === 'object') {
-          const fieldErrors: Record<string, string> = {};
-          for (const [key, message] of Object.entries(data.fields)) {
-            if (key.startsWith('contact.') && typeof message === 'string') {
-              fieldErrors[key.slice('contact.'.length)] = message;
-            }
-          }
-          error.fieldErrors = fieldErrors;
-        }
-        throw error;
-      }
-      setContact(contactFromApi(data.contactPerson)); clearPersonErrors('contactPerson');
-    } finally {
-      setContactSaving(false);
-    }
   }
 
-  function openContactEditor(event?: React.MouseEvent<HTMLButtonElement>,
-    target: EditorTarget = 'contactPerson') {
+  function openContactEditor(event: React.MouseEvent<HTMLButtonElement>,
+    target: EditorTarget) {
     if (event) contactTriggerRef.current = event.currentTarget;
     // Gespeicherte Server-Feldfehler dieses Ziels anzeigen statt
     // loeschen; Fehler des anderen Overlays bleiben erhalten.
@@ -816,28 +764,16 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   if (createdNumber) {
     return <section className="card" aria-live="polite"><h2 ref={headingRef} tabIndex={-1}>Fall aufgenommen</h2>
       <p>Fallnummer</p><p className="big case-number">{createdNumber}</p>
-      <ContactSummary contact={contact} busy={contactSaving} error={contactError}
-        onEdit={openContactEditor}
-        onRemove={() => { void persistContact(null).catch(error =>
-          setContactError(error instanceof Error ? error.message : 'Kontaktperson konnte nicht entfernt werden.')); }} />
-      <ContactEditor open={contactEditorOpen}
-        label={editorTarget === 'finderContact' ? 'Kontakt'
-          : editorTarget === 'deliveredBy' ? 'Überbringer' : 'Kontaktperson'}
-        initialValue={editorTarget === 'finderContact' ? finderContact
-          : editorTarget === 'deliveredBy' ? deliveredBy : contact}
-        externalErrors={contactErrors}
-        onCancel={closeContactEditor} onSave={persistContact} />
-
       {clinicalError && <>
         <p className="error" role="alert">Der Fall ist aufgenommen, aber die Erstdiagnose fehlt noch: {clinicalError}</p>
         <button type="button" disabled={clinicalSaving || createdCaseId === null}
           onClick={() => { if (createdCaseId !== null) void saveInitialDiagnosis(createdCaseId); }}>
           {clinicalSaving ? 'Speichert …' : 'Erstdiagnose erneut speichern'}</button>
       </>}
-      <button type="button" disabled={contactSaving || clinicalSaving} onClick={() => {
+      <button type="button" disabled={clinicalSaving} onClick={() => {
         resetForm(); window.requestAnimationFrame(() => headingRef.current?.focus());
       }}>Weiteren Fall aufnehmen</button>
-      <button type="button" className="ghost" disabled={contactSaving || clinicalSaving} onClick={onBack}>← {intakeReturnLabel(returnTo)}</button></section>;
+      <button type="button" className="ghost" disabled={clinicalSaving} onClick={onBack}>← {intakeReturnLabel(returnTo)}</button></section>;
   }
   return <section className="card intake-card"><button type="button" className="ghost" disabled={submitting} onClick={onBack}>← {intakeReturnLabel(returnTo)}</button><div className="section-heading">
     <div><p className="eyebrow">Neue Aufnahme</p><h2 ref={headingRef} tabIndex={-1}>Fall aufnehmen</h2>
@@ -865,11 +801,15 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
             : <p>Keine Kontaktangaben angegeben.</p>}
           {fieldError('finderContact')}{personFieldErrors('finderContactDetails.')}</div>
         <div className="cases-contact-actions">
-          <button type="button" className="ghost"
-            onClick={event => openContactEditor(event, 'finderContact')}>
-            {finderContact ? 'Bearbeiten' : 'Kontakt hinzufügen'}</button>
-          {finderContact && <button type="button" className="ghost"
-            onClick={() => { setFinderContact(null); clearPersonErrors('finderContact'); }}>Entfernen</button>}
+          <IconButton icon={finderContact ? 'edit' : 'person-plus'} className="ghost"
+            label={finderContact ? 'Kontakt bearbeiten' : 'Kontakt hinzufügen'}
+            visibleLabel={finderContact ? 'Bearbeiten' : 'Kontakt hinzufügen'}
+            mode={buttonDisplayMode}
+            onClick={event => openContactEditor(event, 'finderContact')} />
+          {finderContact && <IconButton icon="trash" className="ghost"
+            label="Kontakt entfernen" visibleLabel="Entfernen"
+            mode={buttonDisplayMode}
+            onClick={() => { setFinderContact(null); clearPersonErrors('finderContact'); }} />}
         </div>
       </section>
       <section className="cases-contact-summary" aria-label="Überbringer (falls abweichend)">
@@ -878,11 +818,15 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
             : <p>Kein Überbringer angegeben.</p>}
           {fieldError('deliveredBy')}{personFieldErrors('deliveredByDetails.')}</div>
         <div className="cases-contact-actions">
-          <button type="button" className="ghost"
-            onClick={event => openContactEditor(event, 'deliveredBy')}>
-            {deliveredBy ? 'Bearbeiten' : 'Überbringer hinzufügen'}</button>
-          {deliveredBy && <button type="button" className="ghost"
-            onClick={() => { setDeliveredBy(null); clearPersonErrors('deliveredBy'); }}>Entfernen</button>}
+          <IconButton icon={deliveredBy ? 'edit' : 'person-plus'} className="ghost"
+            label={deliveredBy ? 'Überbringer bearbeiten' : 'Überbringer hinzufügen'}
+            visibleLabel={deliveredBy ? 'Bearbeiten' : 'Überbringer hinzufügen'}
+            mode={buttonDisplayMode}
+            onClick={event => openContactEditor(event, 'deliveredBy')} />
+          {deliveredBy && <IconButton icon="trash" className="ghost"
+            label="Überbringer entfernen" visibleLabel="Entfernen"
+            mode={buttonDisplayMode}
+            onClick={() => { setDeliveredBy(null); clearPersonErrors('deliveredBy'); }} />}
         </div>
       </section>
       </fieldset>
@@ -921,26 +865,24 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       <label className="wide">Freitext
         <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
       </fieldset>
-      <section className="cases-contact-summary wide" aria-label="Kontaktperson">
-        <div><strong>{contact ? 'Kontaktperson vorgemerkt' : 'Keine Kontaktperson angegeben'}</strong>
-          {contact && <ContactDetails contact={contact} />}{personFieldErrors('contact.')}</div>
-        <div className="cases-contact-actions">
-          <button ref={contactTriggerRef} type="button" className="ghost" onClick={openContactEditor}>
-            {contact ? 'Bearbeiten' : 'Kontaktperson hinzufügen'}</button>
-          {contact && <button type="button" className="ghost" onClick={() => { setContact(null); clearPersonErrors('contactPerson'); }}>Entfernen</button>}
-        </div>
-      </section>
       {generalError && <p className="error wide" role="alert">{generalError}</p>}
-      <div className="intake-actions"><button type="submit" disabled={submitting}>
-        {submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'}</button>
-      <button type="button" className="ghost" disabled={submitting} onClick={() => { resetForm(); onBack(); }}>Abbrechen</button></div>
+      {/* Aufnahme/Abbrechen nebeneinander rechts, beide folgen der
+          Button-Darstellung (Nur Symbol / Symbol+Text / Nur Text). */}
+      <div className="intake-actions">
+        <IconButton icon="plus" type="submit" disabled={submitting} mode={buttonDisplayMode}
+          label={submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'} />
+        <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+          className="ghost intake-cancel" disabled={submitting}
+          onClick={() => { resetForm(); onBack(); }} />
+      </div>
     </form>
     <ContactEditor open={contactEditorOpen}
-        label={editorTarget === 'finderContact' ? 'Kontakt'
-          : editorTarget === 'deliveredBy' ? 'Überbringer' : 'Kontaktperson'}
-        initialValue={editorTarget === 'finderContact' ? finderContact
-          : editorTarget === 'deliveredBy' ? deliveredBy : contact}
+        label={editorTarget === 'deliveredBy' ? 'Überbringer' : 'Kontakt'}
+        initialValue={editorTarget === 'deliveredBy' ? deliveredBy : finderContact}
         externalErrors={contactErrors}
+        tenantId={tenant.id} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+        buttonDisplayMode={buttonDisplayMode}
+        initialQuery={editorTarget === 'finderContact' ? fields.finderName : ''}
         onCancel={closeContactEditor} onSave={persistContact} />
   </section>;
 }
@@ -951,23 +893,6 @@ function ContactDetails({ contact }: { contact: ContactPerson }) {
         contact.phone, contact.mobile, contact.email, contact.note].filter(Boolean).map((value, index) =>
         <li key={`${index}-${value}`}>{value}</li>)}
   </ul>;
-}
-
-function ContactSummary({ contact, busy, error, onEdit, onRemove }: {
-  contact: ContactPerson | null; busy: boolean; error: string;
-  onEdit: () => void; onRemove: () => void;
-}) {
-  return <section className="cases-contact-summary" aria-label="Kontaktperson">
-    <div><strong>Kontaktperson</strong>
-        {contact ? <ContactDetails contact={contact} /> : <p>Keine Kontaktperson gespeichert.</p>}
-    </div>
-    <div className="cases-contact-actions">
-        <button type="button" className="ghost" disabled={busy} onClick={onEdit}>
-          {contact ? 'Bearbeiten' : 'Hinzufügen'}</button>
-        {contact && <button type="button" className="ghost" disabled={busy} onClick={onRemove}>Entfernen</button>}
-    </div>
-    {error && <p className="error" role="alert">{error}</p>}
-  </section>;
 }
 
 type ClinicalListsResponse = { items: ClinicalListItem[]; canManage: boolean };
@@ -2327,7 +2252,7 @@ export default function App() {
         <p>{tenant.name} · {tenant.roleLabels.join(', ') || 'Mitglied'}</p>
         <section className="button-display-setting" aria-labelledby="button-display-title">
           <p id="button-display-title" className="mobile-nav-order-title">Button-Darstellung</p>
-          <p className="mobile-nav-order-hint">Gilt für Fallakte und Fallliste, wird sofort wirksam und für Ihr Konto gespeichert. Primäre und kritische Aktionen zeigen immer Text.</p>
+          <p className="mobile-nav-order-hint">Gilt für Fallakte, Fallliste, Kontakt-Dialoge und Fallaufnahme, wird sofort wirksam und für Ihr Konto gespeichert. Einzelne primäre und kritische Aktionen zeigen immer Text.</p>
           <div className="button-display-options" role="radiogroup" aria-label="Button-Darstellung">
             {([
               { value: 'icon', label: 'Nur Symbol' },
@@ -2426,6 +2351,7 @@ export default function App() {
       </>}
       {can(tenant, 'cases.create') && <div hidden={activeView !== 'fallaufnahme'}>
         <IntakeForm key={tenant.id} tenant={tenant} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+          buttonDisplayMode={buttonDisplayMode}
           visible={activeView === 'fallaufnahme'}
           returnTo={intakeTarget?.returnTo ?? 'faelle'} onBack={closeIntake}
           onCreated={() => setCaseListReturnReload(value => value + 1)} />

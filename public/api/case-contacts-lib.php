@@ -45,9 +45,33 @@ function hogcare_case_contact_validate(mixed $data, string $prefix = 'contact'):
         }
         $values[$key] = $value;
     }
+    $knownId = $data['knownContactId'] ?? null;
+    if ($knownId !== null && (!is_int($knownId) || $knownId < 1)) {
+        $errors[$prefix . '.knownContactId'] = 'Bekannter Kontakt ist ungültig.';
+    } else { $values['knownContactId'] = $knownId; }
     return [$errors, $values];
 }
 
+function hogcare_known_contact_column_exists(PDO $db, string $table): bool {
+    static $cache=null; $cache ??= new WeakMap();
+    $key=$table; if(isset($cache[$db][$key])) return $cache[$db][$key];
+    if($db->getAttribute(PDO::ATTR_DRIVER_NAME)==='sqlite'){
+      $stmt=$db->prepare("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name='known_contact_id'");$stmt->execute([$table]);
+    } else { $stmt=$db->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?');$stmt->execute([$table,'known_contact_id']); }
+    $exists=(int)$stmt->fetchColumn()>0; $all=$cache[$db]??[];$all[$key]=$exists;$cache[$db]=$all; return $exists;
+}
+function hogcare_known_contact_ref(PDO $db,int $tenantId,array $values): ?int {
+    $id=$values['knownContactId']??null; if($id===null) return null;
+    $stmt=$db->prepare('SELECT * FROM known_contacts WHERE tenant_id=? AND id=?');$stmt->execute([$tenantId,$id]);
+    $row=$stmt->fetch(PDO::FETCH_ASSOC);
+    if(!$row) throw new DomainException('known_contact_not_found');
+    foreach(HOGCARE_CASE_CONTACT_FIELDS as $key=>[$col]){
+      $expected=$row[$col]===null?null:(string)$row[$col];
+      $actual=$values[$key]??null; $actual=$actual===null||$actual==='' ? null : (string)$actual;
+      if($expected!==$actual) throw new DomainException('known_contact_not_found');
+    }
+    return (int)$id;
+}
 function hogcare_case_contact_is_empty(?array $contact): bool {
     if ($contact === null) { return true; }
     foreach (HOGCARE_CASE_CONTACT_FIELDS as $key => $_field) {
@@ -80,8 +104,9 @@ function hogcare_case_contact_intake_fingerprint(PDO $db, int $tenantId, int $ca
 
 function hogcare_case_contact_get(PDO $db, int $tenantId, int $caseId): ?array {
     $stmt = $db->prepare(
-        'SELECT name, street, postal_code, city, phone, mobile, email, relationship, note
-         FROM case_contact_details WHERE tenant_id = ? AND case_id = ? LIMIT 1'
+        'SELECT name, street, postal_code, city, phone, mobile, email, relationship, note'
+         . (hogcare_known_contact_column_exists($db,'case_contact_details') ? ', known_contact_id' : '')
+         . ' FROM case_contact_details WHERE tenant_id = ? AND case_id = ? LIMIT 1'
     );
     $stmt->execute([$tenantId, $caseId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -97,6 +122,7 @@ function hogcare_case_contact_get(PDO $db, int $tenantId, int $caseId): ?array {
         'relationship' => $row['relationship'] === null ? null : (string)$row['relationship'],
         'note' => $row['note'] === null ? null : (string)$row['note'],
     ];
+    if (!empty($row['known_contact_id'])) $contact['knownContactId']=(int)$row['known_contact_id'];
     return hogcare_case_contact_is_empty($contact) ? null : $contact;
 }
 
@@ -128,11 +154,26 @@ function hogcare_case_contact_save(
         $exists->execute([$tenantId, $caseId]);
         $wasPresent = (bool)$exists->fetchColumn();
         $current = $wasPresent ? hogcare_case_contact_get($db, $tenantId, $caseId) : null;
+        $knownRefEarly = hogcare_known_contact_ref($db, $tenantId, $values);
         $changed = $wasPresent
-            && hogcare_case_contact_fingerprint($current) !== hogcare_case_contact_fingerprint($values);
+            && (hogcare_case_contact_fingerprint($current) !== hogcare_case_contact_fingerprint($values)
+                || (($current['knownContactId'] ?? null) !== $knownRefEarly));
+        $knownRef = $knownRefEarly;
+        // Ohne finder.view (zugewiesene Paeppler) darf nur die bereits
+        // an diesem Fall verknuepfte Referenz bestehen bleiben; eine
+        // fremde Referenz aus der Vereinsliste zu setzen oder deren
+        // Existenz zu pruefen ist nicht erlaubt (wie nicht gefunden).
+        if (!array_filter($roles, static fn(string $role): bool => hogcare_role_can($role, 'finder.view'))
+            && $knownRef !== null
+            && $knownRef !== ($current['knownContactId'] ?? null)) {
+            throw new DomainException('known_contact_not_found');
+        }
+        $hasRef = hogcare_known_contact_column_exists($db, 'case_contact_details');
         $columns = array_map(static fn(array $field): string => $field[0], HOGCARE_CASE_CONTACT_FIELDS);
+        if ($hasRef) $columns[] = 'known_contact_id';
         $params = [];
         foreach (array_keys(HOGCARE_CASE_CONTACT_FIELDS) as $key) { $params[] = $values[$key] ?? null; }
+        if ($hasRef) $params[] = $knownRef;
         if ($remove) {
             if ($wasPresent) {
                 $db->prepare('DELETE FROM case_contact_details WHERE tenant_id = ? AND case_id = ?')
@@ -221,8 +262,9 @@ function hogcare_case_person_get_all(PDO $db, int $tenantId, int $caseId): array
     $persons = ['finder_contact' => null, 'delivered_by' => null];
     if (!hogcare_case_person_table_exists($db)) { return $persons; }
     $stmt = $db->prepare(
-        'SELECT person_role, name, street, postal_code, city, phone, mobile, email, relationship, note
-         FROM case_person_details WHERE tenant_id = ? AND case_id = ?'
+        'SELECT person_role, name, street, postal_code, city, phone, mobile, email, relationship, note'
+         . (hogcare_known_contact_column_exists($db,'case_person_details') ? ', known_contact_id' : '')
+         . ' FROM case_person_details WHERE tenant_id = ? AND case_id = ?'
     );
     $stmt->execute([$tenantId, $caseId]);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
@@ -239,6 +281,7 @@ function hogcare_case_person_get_all(PDO $db, int $tenantId, int $caseId): array
             'relationship' => $row['relationship'] === null ? null : (string)$row['relationship'],
             'note' => $row['note'] === null ? null : (string)$row['note'],
         ];
+        if (!empty($row['known_contact_id'])) $person['knownContactId']=(int)$row['known_contact_id'];
         $persons[$role] = hogcare_case_contact_is_empty($person) ? null : $person;
     }
     return $persons;
@@ -256,6 +299,9 @@ function hogcare_case_person_insert(
     $columns = array_map(static fn(array $field): string => $field[0], HOGCARE_CASE_CONTACT_FIELDS);
     $params = [];
     foreach (array_keys(HOGCARE_CASE_CONTACT_FIELDS) as $key) { $params[] = $values[$key] ?? null; }
+    if (hogcare_known_contact_column_exists($db,'case_person_details')) {
+        $columns[]='known_contact_id'; $params[]=hogcare_known_contact_ref($db,$tenantId,$values);
+    }
     $db->prepare(
         'INSERT INTO case_person_details (tenant_id, case_id, person_role, '
         . implode(', ', $columns) . ') VALUES (?, ?, ?, '
