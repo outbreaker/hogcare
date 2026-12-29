@@ -7,7 +7,7 @@ export type ShiftSlotLike = {
 };
 export type ShiftInterval = { start: number; end: number };
 export type ShiftConflict = {
-  type: 'person' | 'duplicate'; date: string; slotId: number;
+  type: 'person'; date: string; slotId: number;
   slotDate: string; label: string;
 };
 export type ShiftDayEntry<T extends ShiftSlotLike> = {
@@ -32,7 +32,7 @@ export function filterShiftSlots<T extends ShiftSlotLike>(slots: readonly T[], f
 }): T[];
 export function findShiftConflicts(input: {
   dates: readonly string[]; startsAt: string; endsAt: string;
-  stationId: number | string; label: string; personId: number | string;
+  personId: number | string;
   slots: readonly ShiftSlotLike[]; editingId?: number | null;
 }): ShiftConflict[];
 export function shiftDayEntries<T extends ShiftSlotLike>(
