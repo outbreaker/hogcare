@@ -370,6 +370,35 @@ foreach ($invalidSnapshots as $label => $snapshot) {
 }
 assertTrue((int)$db->query('SELECT master_data_version FROM cases WHERE id=1')->fetchColumn() === 1,
     'invalid snapshots changed nothing');
+// Alt-Snapshot vor Migration 038 ohne Tiername (#179, Copilot
+// #198): unbekannt statt null, ein spaeter vergebener Tiername
+// darf beim Rollback nicht still geloescht werden.
+$db->exec("UPDATE cases SET animal_name = 'Demo Stachel' WHERE id=1");
+$db->prepare('INSERT INTO case_master_data_changes
+    (tenant_id,case_id,actor_membership_id,reason,changed_fields,change_kind,previous_values,new_values)
+    VALUES (1,1,2,?,?,?,?,?)')
+    ->execute(['Demo Alt-Snapshot','["notes"]','update',
+        json_encode($validSnapshot), json_encode(array_merge($validSnapshot, ['notes'=>'Demo neu']))]);
+$preNameChangeId = (int)$db->lastInsertId();
+$preNameDetail = hogcare_case_detail($db,1,1,$roles(1),1);
+assertTrue($preNameDetail['masterDataChanges'][0]['canRollback']
+    && !array_key_exists('animalName', $preNameDetail['masterDataChanges'][0]['previousValues'])
+    && !array_key_exists('animalName', $preNameDetail['masterDataChanges'][0]['newValues']),
+    'pre-038 snapshot animal name unknown, not null');
+$preNameRollback = hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>1,'changeId'=>$preNameChangeId,'expectedVersion'=>1,'reason'=>'Demo Alt-Rollback']);
+assertTrue($preNameRollback === ['caseId'=>1,'masterDataVersion'=>2,'replayed'=>false],
+    'pre-038 snapshot rollback applied');
+$preNameDetail = hogcare_case_detail($db,1,1,$roles(1),1);
+assertTrue($preNameDetail['animalName'] === 'Demo Stachel'
+    && $preNameDetail['notes'] === 'Demo Notiz'
+    && $preNameDetail['masterDataChanges'][0]['kind'] === 'rollback'
+    && $preNameDetail['masterDataChanges'][0]['newValues']['animalName'] === 'Demo Stachel'
+    && !in_array('animalName', $preNameDetail['masterDataChanges'][0]['changedFields'], true),
+    'pre-038 rollback keeps current animal name');
+assertTrue(hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>1,'changeId'=>$preNameChangeId,'expectedVersion'=>1,'reason'=>'Demo Alt-Rollback'])['replayed'],
+    'pre-038 rollback retry replay');
 // Teil-Schema (nicht alle fuenf 032-Spalten): Detail lesbar ohne
 // Rollback-Angebot, Rollback 409, kein SELECT auf fehlende Spalte.
 foreach ([['previous_values'],

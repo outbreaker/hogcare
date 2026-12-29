@@ -240,11 +240,14 @@ function hogcare_case_master_data_has_snapshots(PDO $db): bool {
 function hogcare_case_master_data_snapshot(mixed $json): ?array {
     // Fachlich wie updateMasterData validieren, sonst fail-closed
     // null (Detail zeigt keinen Rollback, Rollback antwortet 409):
-    // genau die sechs Stammdaten-Felder (keine Zusatz-/Finder-Keys),
+    // genau die sieben Stammdaten-Felder (keine Zusatz-/Finder-Keys),
     // Textlimits/Trimmen wie hogcare_case_assignment_text, Gewicht
     // ganze Zahl 1..100000 oder null. Ein manipulierter oder
     // veralteter Snapshot darf keine Werte in den Fall schreiben,
-    // die der normale Schreibpfad ablehnen wuerde.
+    // die der normale Schreibpfad ablehnen wuerde. Ausnahme
+    // Tiername (#179): Snapshots vor Migration 038 kennen ihn
+    // nicht; der Schluessel fehlt dann im Ergebnis (unbekannt),
+    // statt als null einen spaeter vergebenen Namen zu loeschen.
     if (!is_string($json) || $json === '') { return null; }
     $values = json_decode($json, true);
     if (!is_array($values)) { return null; }
@@ -260,10 +263,15 @@ function hogcare_case_master_data_snapshot(mixed $json): ?array {
         || ($weight !== null && (!is_int($weight) || $weight < 1 || $weight > 100000))) {
         return null;
     }
-    $snapshot = ['animalName' => null, 'intakeReason' => null, 'weightGrams' => $weight,
+    $snapshot = ['intakeReason' => null, 'weightGrams' => $weight,
         'sex' => null, 'ageClass' => null, 'condition' => null, 'notes' => null];
+    if (array_key_exists('animalName', $values)) {
+        // Gleiche Schluesselreihenfolge wie $current (=== Vergleiche).
+        $snapshot = ['animalName' => null] + $snapshot;
+    }
     foreach ($limits as $key => $max) {
-        // Tiername (#179) fehlt in Snapshots vor Migration 038.
+        // Tiername (#179) fehlt in Snapshots vor Migration 038:
+        // unbekannt, nicht null (siehe oben).
         if (!array_key_exists($key, $values)) {
             if ($key === 'animalName') { continue; }
             return null;
@@ -1551,7 +1559,9 @@ function hogcare_case_update_master_data(
  * Optimistic Locking ueber expectedVersion (veraltet 409),
  * fremder Fall/fremde Historienzeile 404. Zeilen vor Migration
  * 032 ohne Werte-Snapshot oder mit fachlich ungueltigem Snapshot:
- * 409 statt erfundener Werte. Replay nur bei nachweisbar bereits
+ * 409 statt erfundener Werte. Snapshots vor Migration 038 ohne
+ * Tiername (#179) lassen den aktuellen Tiernamen unveraendert.
+ * Replay nur bei nachweisbar bereits
  * ausgefuehrtem identischem Rollback (Historienzeile mit
  * rolled_back_change_id, Ergebnisversion = aktuelle Version =
  * expectedVersion + 1, Zielwerten = aktuellem Stand und
@@ -1617,6 +1627,12 @@ function hogcare_case_rollback_master_data(
             );
         }
         $current = hogcare_case_master_data_current($case);
+        if (!array_key_exists('animalName', $target)) {
+            // Alt-Snapshot vor Migration 038 (#179): Tiername war
+            // nicht aufgezeichnet, der aktuelle Name bleibt stehen
+            // statt still auf null zurueckgesetzt zu werden.
+            $target = ['animalName' => $current['animalName']] + $target;
+        }
         $version = max(1, (int)($case['master_data_version'] ?? 1));
         if ($version !== $expectedVersion) {
             // Replay nur, wenn genau dieser Rollback nachweisbar

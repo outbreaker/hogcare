@@ -242,8 +242,9 @@ beschrieben, dann umgesetzt.
 - Umgesetzt (#24, Migration 028): Die Fallakte zeigt Aufnahme/Fundort
   nur nach serverseitigem Zugriffsprädikat (Station/Admin oder aktuell
   zugewiesene Päppler; Labor/Tierarzt nie). Stationsleitung,
-  Stationspersonal und Admin korrigieren Aufnahmegrund, Aufnahmegewicht,
-  Geschlecht, Alter, Zustand und Notizen aktiver Fälle mit Pflichtgrund;
+  Stationspersonal und Admin korrigieren Tiername, Aufnahmegrund,
+  Aufnahmegewicht, Geschlecht, Alter, Zustand und Notizen aktiver
+  Fälle mit Pflichtgrund;
   Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben
   unveränderlich. Versionierung verhindert stilles Überschreiben,
   Grund/geänderte Felder/Akteur stehen in der Stammdaten-Historie,
@@ -258,7 +259,10 @@ beschrieben, dann umgesetzt.
   bei nachweisbar bereits ausgeführtem identischem Rollback
   (inkl. identischem Pflichtgrund, sonst 409);
   Altzeilen ohne Werte-Snapshot und fachlich ungültige Snapshots
-  sind nicht wiederherstellbar (409, fail-closed).
+  sind nicht wiederherstellbar (409, fail-closed). Snapshots vor
+  Migration 038 kennen den Tiernamen nicht; ihr Rollback lässt
+  einen später vergebenen Tiernamen unverändert statt ihn zu
+  löschen.
   Zugewiesene Außenpäppler markieren die
   durchgeführte Auswilderung, der Fall bleibt aktiv; die Station
   schließt ihn mit Abschlussart und optionaler Notiz ab, wodurch
