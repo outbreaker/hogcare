@@ -22,13 +22,14 @@
 /* Wochenraster mit Zeitachse */
 .shifts-week{display:grid;grid-template-columns:52px repeat(7,minmax(132px,1fr));gap:6px;overflow-x:auto;padding-bottom:6px}
 .shifts-week-day{grid-template-columns:52px minmax(0,1fr)}
-.shifts-axis-spacer{height:132px}
+.shifts-axis-spacer{height:152px}
 .shifts-axis-hour{color:#5b665b;font-size:.78rem;text-align:right;padding:2px 6px 0 0;box-sizing:border-box}
 .shifts-cal-day{min-width:0;display:flex;flex-direction:column}
-.shifts-cal-day-head{height:132px;flex:none;display:grid;grid-template-rows:48px 28px 48px;align-items:center;gap:4px}
+.shifts-cal-day-head{height:152px;flex:none;display:grid;grid-template-rows:68px 28px 48px;align-items:center;gap:4px;overflow-wrap:normal}
 .shifts-cal-day-head .shifts-gap-badge{grid-row:2;justify-self:start;max-width:100%}
 .shifts-cal-day-head .shifts-day-add{grid-row:3;justify-self:start}
-.shifts-day-title{min-height:48px;display:flex;align-items:center;gap:6px;padding:6px 10px;flex:1 1 auto;justify-content:flex-start}
+.shifts-day-title{min-height:48px;display:flex;align-items:center;align-content:center;flex-wrap:wrap;column-gap:6px;row-gap:2px;padding:6px 10px;flex:1 1 auto;justify-content:flex-start;overflow-wrap:normal}
+.shifts-day-title>*{flex:none;white-space:nowrap}
 .shifts-day-title strong{font-size:1.05rem}
 .shifts-today .shifts-day-title{outline:2px solid var(--green)}
 .shifts-day-add{min-height:48px;padding:6px 10px}

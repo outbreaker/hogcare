@@ -194,8 +194,12 @@ assert.match(calendar, /const dataStale = data !== null && loadedWeek !== weekSt
 assert.match(calendar, /saving \|\| savingRef\.current/);
 assert.match(calendar, /stationId: e\.target\.value === '' \? '' : Number/);
 assert.match(api, /\(\$fromDate === null\) !== \(\$toDate === null\)/);
-assert.match(css, /\.shifts-axis-spacer\{height:132px\}/);
-assert.match(css, /\.shifts-cal-day-head\{height:132px/);
+assert.match(css, /\.shifts-axis-spacer\{height:152px\}/);
+assert.match(css, /\.shifts-cal-day-head\{height:152px[^}]*overflow-wrap:normal\}/);
+// Tageskopf: "Heute"-Badge bricht als Ganzes um statt zeichenweise
+// (globales overflow-wrap:anywhere in .content).
+assert.match(css, /\.shifts-day-title\{[^}]*flex-wrap:wrap[^}]*overflow-wrap:normal\}/);
+assert.match(css, /\.shifts-day-title>\*\{flex:none;white-space:nowrap\}/);
 assert.match(api, /'from'/);
 assert.match(api, /date_invalid/);
 assert.match(lib, /\?string \$fromDate = null, \?string \$toDate = null/);
