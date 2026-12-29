@@ -35,7 +35,7 @@ foreach (['labor', 'tierarzt'] as $role) {
 $multi = hogcare_permissions_for_roles(['labor', 'innenpaeppler']);
 assertTrue(in_array('places.view_own', $multi, true), 'labor+innen places via Zusatzrolle');
 assertTrue(!in_array('places.view_all', $multi, true), 'labor+innen no places view all');
-assertTrue(hogcare_permissions_for_roles(['labor']) === ['dashboard.view', 'samples.result', 'samples.view_pending'],
+assertTrue(hogcare_permissions_for_roles(['labor']) === ['dashboard.view', 'samples.result', 'samples.view_pending', 'shifts.view'],
     'labor alone has no place permissions');
 
 // Validierung ohne DB.
