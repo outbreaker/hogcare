@@ -236,6 +236,8 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .shell.sidebar-collapsed .brand{justify-content:center;padding-left:0;padding-right:0}
 .shell.sidebar-collapsed .brand-text,.shell.sidebar-collapsed .nav-label,.shell.sidebar-collapsed .sidebar-user{display:none}
 .shell.sidebar-collapsed .nav-item{justify-content:center;padding-left:8px;padding-right:8px}
+/* Aktiver Eintrag eingeklappt nicht nur ueber Farbe: dunkler Inset-Ring plus Balken links. */
+.shell.sidebar-collapsed .nav-item.active{box-shadow:inset 0 0 0 3px var(--dark),inset 6px 0 0 var(--dark)}
 .shell.sidebar-collapsed .sidebar-footer{justify-content:center}
 .shell.sidebar-collapsed .sidebar-toggle{align-self:center}
 @media(max-width:900px){

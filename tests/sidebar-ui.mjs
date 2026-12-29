@@ -53,6 +53,8 @@ assert.match(css, /\.sidebar\{height:100vh;height:100dvh;min-height:0\}/);
 assert.match(css, /\.sidebar \.brand\{flex:none\}/);
 assert.match(css, /\.sidebar nav\{flex:1 1 auto;min-height:0;overflow-y:auto;align-content:start/);
 assert.match(css, /\.shell\.sidebar-collapsed \.sidebar-footer\{justify-content:center\}/);
+// Aktiver Eintrag eingeklappt auch ohne Farbsehen erkennbar (Inset-Ring + Balken, nicht nur Lime-Flaeche).
+assert.match(css, /\.shell\.sidebar-collapsed \.nav-item\.active\{box-shadow:inset 0 0 0 3px var\(--dark\),inset 6px 0 0 var\(--dark\)\}/);
 // Tablet schmaler, Handy: Sidebar weiter aus, Bottom-Nav unveraendert.
 assert.match(css, /@media\(max-width:900px\)\{\s*\.shell\.sidebar-collapsed\{grid-template-columns:72px/);
 assert.match(css, /@media\(max-width:640px\)\{\s*\.shell\.sidebar-collapsed\{display:block\}/);
