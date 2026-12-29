@@ -192,8 +192,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         {searchState === 'idle' && results.length === 0 && <p>Keine bekannten Kontakte gefunden.</p>}
         <ul className="cases-known-contacts">
           {results.map(contact => <li key={contact.knownContactId}>
-            <span><strong>{contact.name || 'Ohne Namen'}</strong>
-              {[contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).join(' · ')}</span>
+            <span><strong>{contact.name || 'Ohne Namen'}</strong>{[contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).length ? ' · ' + [contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).join(' · ') : ''}</span>
             <button type="button" disabled={saving} onClick={async () => {
               setSaving(true);
               try { await onSave(contact); onCancel(); }
@@ -227,7 +226,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         </div>
         {duplicates.length > 0 && <div><p>Mögliche vorhandene Kontakte:</p>
           <ul className="cases-known-contacts">{duplicates.map(contact => <li key={contact.knownContactId}>
-            <span><strong>{contact.name || 'Ohne Namen'}</strong> {[contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).join(' · ')}</span>
+            <span><strong>{contact.name || 'Ohne Namen'}</strong>{[contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).length ? ' · ' + [contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).join(' · ') : ''}</span>
             <button type="button" onClick={async () => { setSaving(true); try { await onSave(contact); onCancel(); } catch (error) { setSaveError(error instanceof Error ? error.message : 'Auswahl fehlgeschlagen.'); } finally { setSaving(false); } }}>Diesen auswählen</button>
           </li>)}</ul></div>}
         {initialValue && <p>Bearbeiten ändert nur die Angaben in diesem Fall, nicht den gemeinsamen bekannten Kontakt.</p>}

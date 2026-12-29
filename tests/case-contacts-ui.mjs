@@ -43,3 +43,6 @@ assert.match(editor,/Neuen Kontakt anlegen/);
 assert.match(editor,/Möglicher vorhandener Kontakt/);
 assert.match(editor,/known-contacts\.php/);
 console.log('case contact UI ok');
+
+assert.match(styles,/\.cases-known-contacts button\{[^}]*white-space:nowrap/);
+assert.match(editor,/Ohne Namen'\}<\/strong>\{\[contact\.city[^}]*' · '/);
