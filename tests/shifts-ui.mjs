@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  addDays, filterShiftSlots, findShiftConflicts, isShiftGap, layoutShiftDay,
+  mondayOf, shiftTimeRange, slotInterval, weekDays,
+} from '../src/features/shifts/shift-calendar.js';
+
+const calendar = readFileSync('src/features/shifts/ShiftCalendar.tsx', 'utf8');
+const css = readFileSync('src/features/shifts/shifts.css', 'utf8');
+const lib = readFileSync('public/api/shifts-lib.php', 'utf8');
+const api = readFileSync('public/api/shifts.php', 'utf8');
+const docs = readFileSync('docs/funktionen.md', 'utf8');
+
+// Woche Mo-So, auch ueber Monats-/Jahresgrenze und am Sonntag.
+assert.equal(mondayOf('2026-12-29'), '2026-12-28'); // Dienstag
+assert.equal(mondayOf('2027-01-03'), '2026-12-28'); // Sonntag gehoert zur Vorwoche
+assert.equal(mondayOf('2026-12-28'), '2026-12-28');
+assert.deepEqual(weekDays('2026-12-28'), [
+  '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31',
+  '2027-01-01', '2027-01-02', '2027-01-03',
+]);
+assert.equal(addDays('2026-12-28', -7), '2026-12-21');
+assert.equal(addDays('2026-02-28', 1), '2026-03-01');
+
+// Intervalle inkl. Uebernacht; Beginn = Ende ist ungueltig.
+assert.equal(slotInterval('2026-12-29', '08:00', '08:00'), null);
+const overnight = slotInterval('2026-12-29', '22:00', '06:00');
+assert.equal(overnight.end - overnight.start, 8 * 60);
+
+const slot = (overrides) => ({
+  id: 1, stationId: 1, date: '2026-12-29', label: 'Frühschicht',
+  startsAt: '08:00', endsAt: '12:00', free: 1, isActive: true,
+  stationActive: true, isPast: false, participants: [], ...overrides,
+});
+
+// Luecke nur bei aktiv, nicht vergangen, freie Plaetze.
+assert.equal(isShiftGap(slot({})), true);
+assert.equal(isShiftGap(slot({ free: 0 })), false);
+assert.equal(isShiftGap(slot({ isPast: true })), false);
+assert.equal(isShiftGap(slot({ isActive: false })), false);
+
+// Filter Station/Person/offen.
+const slots = [
+  slot({ id: 1, participants: [{ membershipId: 7 }] }),
+  slot({ id: 2, stationId: 2, free: 0, participants: [{ membershipId: 8 }] }),
+  slot({ id: 3, isPast: true }),
+];
+assert.deepEqual(filterShiftSlots(slots, { stationId: '2' }).map(s => s.id), [2]);
+assert.deepEqual(filterShiftSlots(slots, { personId: '7' }).map(s => s.id), [1]);
+assert.deepEqual(filterShiftSlots(slots, { onlyOpen: true }).map(s => s.id), [1]);
+assert.deepEqual(filterShiftSlots(slots, {}).map(s => s.id), [1, 2, 3]);
+
+// Doppelbelegung der Person, auch Uebernacht vom Vortag; die
+// bearbeitete Schicht und inaktive Schichten zaehlen nicht.
+const night = slot({
+  id: 10, date: '2026-12-28', startsAt: '22:00', endsAt: '06:00',
+  participants: [{ membershipId: 7 }],
+});
+const conflicts = findShiftConflicts({
+  dates: ['2026-12-29'], startsAt: '05:00', endsAt: '09:00', stationId: 1,
+  label: 'Frühschicht', personId: '7', slots: [night],
+});
+assert.deepEqual(conflicts.map(c => c.type), ['person']);
+assert.deepEqual(findShiftConflicts({
+  dates: ['2026-12-29'], startsAt: '05:00', endsAt: '09:00', stationId: 1,
+  label: 'Frühschicht', personId: '7', slots: [night], editingId: 10,
+}), []);
+assert.deepEqual(findShiftConflicts({
+  dates: ['2026-12-29'], startsAt: '06:00', endsAt: '09:00', stationId: 1,
+  label: 'Frühschicht', personId: '7', slots: [night],
+}), [], 'Anschluss ohne Ueberschneidung ist kein Konflikt');
+// Doppelte Schicht: gleiche Station/Zeit/Bezeichnung am selben Tag.
+assert.deepEqual(findShiftConflicts({
+  dates: ['2026-12-29'], startsAt: '08:00', endsAt: '12:00', stationId: 1,
+  label: ' frühschicht ', personId: '', slots: [slot({ id: 5 })],
+}).map(c => c.type), ['duplicate']);
+assert.deepEqual(findShiftConflicts({
+  dates: ['2026-12-29'], startsAt: '08:00', endsAt: '12:00', stationId: 2,
+  label: 'Frühschicht', personId: '', slots: [slot({ id: 5 })],
+}), [], 'andere Station ist keine doppelte Schicht');
+
+// Zeitachse und Block-Layout mit Spalten bei Ueberschneidung.
+assert.deepEqual(shiftTimeRange([]), { fromHour: 7, toHour: 19 });
+assert.deepEqual(shiftTimeRange([slot({ startsAt: '05:30', endsAt: '23:00' })]),
+  { fromHour: 5, toHour: 23 });
+assert.equal(shiftTimeRange([slot({ startsAt: '22:00', endsAt: '06:00' })]).toHour, 24);
+const layout = layoutShiftDay([
+  slot({ id: 1, startsAt: '08:00', endsAt: '12:00' }),
+  slot({ id: 2, startsAt: '10:00', endsAt: '14:00' }),
+  slot({ id: 3, startsAt: '14:00', endsAt: '18:00' }),
+  slot({ id: 4, startsAt: '22:00', endsAt: '06:00' }),
+]);
+assert.deepEqual(layout.map(item => [item.slot.id, item.column, item.columns]),
+  [[1, 0, 2], [2, 1, 2], [3, 0, 1], [4, 0, 1]]);
+assert.equal(layout[3].overnight, true);
+assert.equal(layout[3].endMin, 1440);
+
+// UI: Wochen-Default Mo-So, Navigation, optional Tag, Filter, Luecken.
+assert.match(calendar, /useState<'week' \| 'day'>\('week'\)/);
+assert.match(calendar, /mondayOf\(today\)/);
+for (const text of ['Vorherige Woche', 'Nächste Woche', 'Heute', 'Woche', 'Tag',
+  'Alle Stationen', 'Alle Personen', 'Nur offene Schichten',
+  'Lücke: keine Schicht', 'Noch niemand – Lücke', 'Europe/Berlin',
+  'Schichten dieser Woche']) {
+  assert.ok(calendar.includes(text), `Kalender fehlt: ${text}`);
+}
+assert.match(calendar, /layoutShiftDay\(daySlots\)/);
+assert.match(calendar, /shifts-time-axis/);
+// Klick auf Tag/Zeit waehlt vor, Block-Klick zeigt Karte darunter.
+assert.match(calendar, /onClick=\{event => createAt\(date, event\)\}/);
+assert.match(calendar, /openCreate\(date\)/);
+assert.match(calendar, /focusCard\(slot\)/);
+assert.match(calendar, /id=\{`shift-card-\$\{slot\.id\}`\}/);
+
+// FormSheet (#176) fuer Anlegen/Bearbeiten, Person/Tage/Zeiten,
+// Validierung Ende/Konflikte/Doppelbelegung sichtbar, gleiche Woche.
+assert.match(calendar, /import FormSheet from '..\/..\/FormSheet'/);
+assert.match(calendar, /<FormSheet open/);
+assert.match(calendar, /dirty=\{JSON\.stringify\(form\) !== initialForm\}/);
+for (const text of ['Tage in dieser Woche', 'Person (optional', 'Beginn', 'Ende',
+  'Plätze (Kapazität)', 'Start- und Endzeit dürfen nicht gleich sein',
+  'Doppelbelegung:', 'Konflikt:', 'bereits beendet',
+  'zurück in dieselbe Woche', 'keine Serie']) {
+  assert.ok(calendar.includes(text), `Formular fehlt: ${text}`);
+}
+assert.match(calendar, /findShiftConflicts\(\{/);
+assert.doesNotMatch(calendar, /recurrence|seriesId/);
+
+// Bestehende Funktionen und Rechte bleiben: Join/Leave/Assign/
+// Substitute/Remove, Deaktivieren mit Bestaetigung, canManage/canAssign.
+for (const action of ["action: 'join'", "action: 'leave'", "action: 'assign'",
+  "action: 'substitute'", "action: 'remove'", "action: 'deactivate'",
+  "action: 'create'", "action: 'update'"]) {
+  assert.ok(calendar.includes(action), `Aktion fehlt: ${action}`);
+}
+assert.match(calendar, /data\.canManage/);
+assert.match(calendar, /data\.canAssign/);
+assert.match(calendar, /title: 'Schicht deaktivieren\?'/);
+assert.match(calendar, /Vertretung für \$\{person\.replacesDisplayName\}/);
+
+// Sichtbares Fenster wird geladen (auch aeltere Wochen), Vortag fuer
+// Uebernacht-Konflikte; Backend validiert und liefert Vertretung.
+assert.match(calendar, /from=\$\{from\}&to=\$\{to\}/);
+// Beide Randtage laden (Uebernacht Sonntag->Folgemontag), frische
+// Konfliktpruefung vor dem Schreiben, keine Stale-Woche als Luecke,
+// kein Doppel-Submit, Station-Platzhalter bleibt leer statt 0.
+assert.match(calendar, /const to = addDays\(week, 7\)/);
+assert.match(calendar, /freshFrom = addDays\(formDates\[0\], -1\)/);
+assert.match(calendar, /const dataStale = data !== null && loadedWeek !== weekStart/);
+assert.match(calendar, /saving \|\| savingRef\.current/);
+assert.match(calendar, /stationId: e\.target\.value === '' \? '' : Number/);
+assert.match(api, /\(\$fromDate === null\) !== \(\$toDate === null\)/);
+assert.match(css, /\.shifts-axis-spacer\{height:132px\}/);
+assert.match(css, /\.shifts-cal-day-head\{height:132px/);
+assert.match(api, /'from'/);
+assert.match(api, /date_invalid/);
+assert.match(lib, /\?string \$fromDate = null, \?string \$toDate = null/);
+assert.match(lib, /replaces_membership_id/);
+assert.match(lib, /'replacesDisplayName'/);
+// Ohne Fenster bleibt das alte Verhalten (14 Tage zurueck + Zukunft).
+assert.match(lib, /modify\('-14 days'\)/);
+
+// Smartphone: kompakte Wochenliste, grosse Touch-Ziele, Tag mit Achse.
+assert.match(css, /@media\(max-width:760px\)/);
+assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-block\{position:static!important/);
+assert.match(css, /min-height:56px/);
+assert.match(css, /\.shifts-cal-nav button[^{]*\{min-height:48px\}/);
+assert.match(css, /\.shifts-block\{[^}]*min-height:48px/);
+assert.match(css, /\.shifts-block-gap\{border-style:dashed/);
+
+// Doku beschreibt den Wochenkalender.
+for (const text of ['Wochenkalender', 'Montag bis Sonntag', 'Lücken',
+  'Formular-Overlay', 'keine Serien']) {
+  assert.ok(docs.includes(text), `Doku fehlt: ${text}`);
+}
+
+console.log('shifts ui tests ok');

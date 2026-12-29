@@ -335,10 +335,16 @@ $adminCard = array_values(array_filter(
 ))[0];
 assertTrue($adminList['canManage'] && $adminList['canAssign'], 'admin alone can manage and assign');
 assertTrue(!$adminCard['canJoin'] && !$adminCard['canLeave'], 'admin alone cannot participate');
-$oldSlot = $insertPastSlot(date('Y-m-d', time() - 30 * 86400));
+$oldDate = date('Y-m-d', time() - 30 * 86400);
+$oldSlot = $insertPastSlot($oldDate);
 $windowIds = array_column(hogcare_shift_list($db, 1, 12, $staffRoles)['slots'], 'id');
 assertTrue(!in_array($oldSlot, $windowIds, true), 'list window excludes slots older than 14 days');
 assertTrue(in_array($adminSlot, $windowIds, true), 'list window includes future slots');
+// Explizites Fenster (#178): aeltere Woche gezielt laden, Zukunft draussen.
+$explicitIds = array_column(
+    hogcare_shift_list($db, 1, 12, $staffRoles, null, $oldDate, $oldDate)['slots'], 'id');
+assertTrue(in_array($oldSlot, $explicitIds, true), 'explicit window includes old slot');
+assertTrue(!in_array($adminSlot, $explicitIds, true), 'explicit window excludes future slots');
 
 $auditActions = $db->query('SELECT action FROM audit_events ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
 foreach (['shift.created', 'shift.updated', 'shift.assigned', 'shift.removed', 'shift.self_joined', 'shift.self_left', 'shift.substituted', 'shift.deactivated'] as $action) {

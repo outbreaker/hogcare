@@ -436,10 +436,32 @@ beschrieben, dann umgesetzt.
   Vertretungen werden mit Autor und Zeitpunkt im Audit-Log protokolliert.
   Beendete Teilnahmen bleiben als Historie erhalten; optionale Gründe sind
   vordefinierte Kategorien.
-- Der Schichtplan ist als Tagesliste mobil nutzbar und zeigt Schichten ab
-  14 Tage zurück plus alle künftigen Slots. Rollen und aktive
-  Mitgliedschaften werden serverseitig geprüft; fremde Vereine und Stationen
-  bleiben verborgen.
+- Der Schichtplan ist ein Wochenkalender (Montag bis Sonntag) mit
+  Zeitachse und Schichtblöcken (Person, Zeit, Station, Kapazität und,
+  soweit vorhanden, Vertretung). Lücken sind erkennbar: Tage ohne
+  Schicht und Schichten mit freien Plätzen sind markiert. Mit
+  Zurück/Weiter/Heute geht es wochenweise (optional tagesweise in der
+  Tagesansicht) auch in ältere Wochen; geladen wird nur das sichtbare
+  Fenster plus beide Randtage für Übernacht-Schichten. Filter nach Station,
+  Person und „nur offene Schichten“ grenzen Kalender und die Karten
+  darunter ein. Auf dem Smartphone wird die Woche als kompakte
+  Tagesliste mit großen Touch-Zielen gezeigt, der Tag behält die
+  Zeitachse. Alle Zeiten sind Europe/Berlin, Formate de-DE.
+- Anlegen und Bearbeiten laufen über das Formular-Overlay bzw. die
+  Formularseite auf dem Smartphone (Muster aus #176); Klick auf einen
+  Tag oder eine freie Zeit wählt Tag und Beginn vor. Beim Anlegen sind
+  mehrere Tage der gezeigten Woche und optional eine Person wählbar –
+  das erzeugt unabhängige Einzelschichten, keine Serien und keine
+  Wiederholung; Schichttausch und iCal gibt es nicht. Validierung ist
+  im Formular sichtbar: Ende gleich Beginn, bereits beendete Schicht,
+  Kapazität unter der Belegung, doppelte Schicht und Doppelbelegung
+  der gewählten Person (auch Übernacht vom Vortag) werden vor dem
+  Speichern gezeigt. Nach dem Speichern oder Abbrechen geht es zurück
+  in dieselbe Woche mit denselben Filtern. Eintragen, Abmelden,
+  Zuteilen, Entfernen, Vertretung und Deaktivieren (mit Bestätigung)
+  bleiben in den Karten unter dem Kalender. Rollen und aktive
+  Mitgliedschaften werden serverseitig geprüft; fremde Vereine und
+  Stationen bleiben verborgen.
 
 ## Geräte, Etiketten, Branding
 
