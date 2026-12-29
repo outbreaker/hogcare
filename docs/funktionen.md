@@ -472,8 +472,10 @@ beschrieben, dann umgesetzt.
   `api/me.php`), sofort wirksam, überlebt die Anmeldung, andere
   Nutzer bleiben unverändert; keine Rechteänderung. Umgestellt sind
   die Kontakt-Dialoge (bekannte Kontakte, Issue #177: Neuanlage,
-  Auswählen, Abbrechen/Zur Suche folgen der Einstellung, Speichern
-  als Primäraktion immer mit Text), die Fallliste (Filter
+  Auswählen und Abbrechen folgen der Einstellung, Speichern
+  als Primäraktion immer mit Text; im Neuanlage-Formular gibt es
+  keinen Zurück-zur-Suche-Button, die Aktionszeile bleibt kompakt
+  in einer Reihe, Nur-Symbol quadratisch), die Fallliste (Filter
   zurücksetzen, Fall öffnen, Weitere Fälle laden) und die Fallakte
   (Zurück zur Liste mit Listen-Symbol,
   vorherige/nächste Akte in der aktuellen Falllistenreihenfolge über

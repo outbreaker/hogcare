@@ -15,18 +15,28 @@ type DryRun = {
   eligibleGroupCount: number; eligibleCaseCount: number;
   blockedOpenGroupCount: number; blockedRetentionGroupCount: number;
   ambiguousNameGroupCount: number; blockedAmbiguousGroupCount: number;
+  // Verwaiste bekannte Kontakte (#177) ohne Fall-Referenz, fristfaehig.
+  eligibleKnownContactCount?: number;
   eligible: { type: 'finder' | 'contact' | 'finder_contact' | 'delivered_by'; caseNumbers: string[]; caseCount: number }[];
 };
 type Deletion = {
   deletedGroupCount: number; deletedCaseCount: number;
   finderGroupCount: number; contactGroupCount: number;
   finderContactGroupCount: number; deliveredByGroupCount: number;
+  knownContactDeletedCount?: number;
   summary: DryRun;
 };
 
 export function retentionDeletionMessage(result: Deletion): string {
-  if (result.deletedGroupCount === 0) {
+  const known = result.knownContactDeletedCount ?? 0;
+  if (result.deletedGroupCount === 0 && known === 0) {
     return 'Es gab keine löschfähigen Gruppen mehr; es wurde nichts verändert.';
+  }
+  const knownText = known === 1
+    ? '1 verwaister bekannter Kontakt gelöscht'
+    : `${known} verwaiste bekannte Kontakte gelöscht`;
+  if (result.deletedGroupCount === 0) {
+    return `${knownText}. Die Akten selbst bleiben bestehen.`;
   }
   const groups = result.deletedGroupCount === 1
     ? '1 Personen-Gruppe' : `${result.deletedGroupCount} Personen-Gruppen`;
@@ -34,8 +44,9 @@ export function retentionDeletionMessage(result: Deletion): string {
     ? '1 Akte' : `${result.deletedCaseCount} Akten`;
   return `${groups} in ${cases} gelöscht bzw. anonymisiert `
     + `(${result.finderGroupCount} Finder, ${result.contactGroupCount} Kontaktperson, `
-    + `${result.finderContactGroupCount} Kontakt, ${result.deliveredByGroupCount} Überbringer). `
-    + 'Die Akten selbst bleiben bestehen.';
+    + `${result.finderContactGroupCount} Kontakt, ${result.deliveredByGroupCount} Überbringer)`
+    + (known > 0 ? `, ${knownText}` : '')
+    + '. Die Akten selbst bleiben bestehen.';
 }
 
 export default function RetentionView({ tenantId, csrfToken }: { tenantId: number; csrfToken: string }) {
@@ -101,7 +112,9 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
     } finally { setBusy(false); }
   }
 
-  const canDelete = !!data?.deletionEnabled && data.eligibleGroupCount > 0;
+  const eligibleKnown = data?.eligibleKnownContactCount ?? 0;
+  const canDelete = !!data?.deletionEnabled
+    && (data.eligibleGroupCount > 0 || eligibleKnown > 0);
 
   return <section className="card admin-retention">
     <h2>Datenschutz / Aufbewahrung</h2>
@@ -127,7 +140,8 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
         {data.eligibleGroupCount} löschfähig ({data.eligibleCaseCount} Akten) ·{' '}
         {data.blockedOpenGroupCount} durch offene Akten blockiert ·{' '}
         {data.blockedRetentionGroupCount} noch in Frist ·{' '}
-        {data.blockedAmbiguousGroupCount} mehrdeutig/manuelle Prüfung ({data.ambiguousNameGroupCount} ohne starke Identität)</p>
+        {data.blockedAmbiguousGroupCount} mehrdeutig/manuelle Prüfung ({data.ambiguousNameGroupCount} ohne starke Identität) ·{' '}
+        {eligibleKnown} verwaiste bekannte Kontakte löschfähig</p>
       {data.eligible.length > 0 && <ul className="rows">
         {data.eligible.map((g, i) => <li key={i}>
           <strong>{g.caseNumbers.join(', ')}</strong>
@@ -151,7 +165,9 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
       <p id="admin-retention-dialog-description">
         Alle aktuell löschfähigen Personen-Gruppen werden endgültig gelöscht
         bzw. anonymisiert: Kontaktpersonen werden entfernt, Finder-Name,
-        Fundort, Kontakt und Überbringer werden anonymisiert.
+        Fundort, Kontakt und Überbringer werden anonymisiert. Auch
+        fristfähige verwaiste bekannte Kontakte ohne Fall-Referenz werden
+        endgültig gelöscht.
         Das lässt sich nicht rückgängig machen. Die Akten, ihr Verlauf und das
         Audit-Log bleiben bestehen; im Audit stehen nur Zählwerte, keine
         Personendaten. Gruppen mit offenen Akten, laufender Frist oder

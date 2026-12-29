@@ -302,8 +302,12 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
  * dieser Aktion enthaelt nur Zaehlwerte/Codes, keine Personendaten.
  */
 function hogcare_retention_orphan_known_ids(PDO $db,int $tenantId,int $years,string $today): array {
+ // Vor Migration 037 gibt es weder Tabelle noch Spalte: dann ist
+ // nichts verwaist. Existiert die Spalte, muss die Tabelle da sein
+ // (037 legt sie zuerst an); DB-Fehler danach sind echte Fehler und
+ // brechen fail-closed ab statt still 0 Kontakte zu melden.
  if(!hogcare_known_contact_column_exists($db,'case_contact_details')) return [];
- try{$stmt=$db->prepare('SELECT id, created_at FROM known_contacts WHERE tenant_id=?'
+ $stmt=$db->prepare('SELECT id, created_at FROM known_contacts WHERE tenant_id=?'
   .' AND NOT EXISTS (SELECT 1 FROM case_contact_details c WHERE c.tenant_id=known_contacts.tenant_id AND c.known_contact_id=known_contacts.id)'
   .(hogcare_known_contact_column_exists($db,'case_person_details')?' AND NOT EXISTS (SELECT 1 FROM case_person_details p WHERE p.tenant_id=known_contacts.tenant_id AND p.known_contact_id=known_contacts.id)':''));
  $stmt->execute([$tenantId]);
@@ -314,7 +318,7 @@ function hogcare_retention_orphan_known_ids(PDO $db,int $tenantId,int $years,str
   $created=substr((string)($row['created_at']??''),0,10);
   if($created!=='' && $today>=hogcare_retention_eligible_from($created,$years)) $ids[]=(int)$row['id'];
  }
- return $ids;}catch(PDOException){return [];}
+ return $ids;
 }
 function hogcare_retention_orphan_known_count(PDO $db,int $tenantId,int $years,string $today): int {
  return count(hogcare_retention_orphan_known_ids($db,$tenantId,$years,$today));

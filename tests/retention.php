@@ -335,4 +335,21 @@ assertTrue((int)$db4->query("SELECT COUNT(*) FROM audit_events WHERE action = 'p
     'blockierte finder-gruppe: bereinigung auditiert');
 $again4 = hogcare_retention_delete_eligible($db4, $actor4, '2026-01-01');
 assertTrue($again4['deletedGroupCount'] === 0, 'blockierte finder-gruppe: idempotent');
+
+// Verwaiste bekannte Kontakte (#177): Spalte ohne Tabelle ist ein
+// kaputtes Deployment und muss fail-closed fehlschlagen statt still
+// 0 zu melden (Copilot #192). Vor 037 (keine Spalte) bleibt es 0.
+$db5 = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$db5->exec("CREATE TABLE case_contact_details (tenant_id INTEGER, case_id INTEGER, known_contact_id INTEGER)");
+$threw = false;
+try { hogcare_retention_orphan_known_ids($db5, 1, 2, '2026-01-01'); }
+catch (PDOException) { $threw = true; }
+assertTrue($threw, 'orphan-query ohne known_contacts-tabelle schlaegt fehl statt 0');
+// Mit Tabelle: nur verwaiste und fristfaehige Kontakte zaehlen.
+$db5->exec("CREATE TABLE known_contacts (tenant_id INTEGER, id INTEGER, created_at TEXT)");
+$db5->exec("CREATE TABLE case_person_details (tenant_id INTEGER, case_id INTEGER, known_contact_id INTEGER)");
+$db5->exec("INSERT INTO known_contacts VALUES (1,1,'2020-01-01'),(1,2,'2025-06-01'),(1,3,'2020-01-01'),(2,4,'2020-01-01')");
+$db5->exec("INSERT INTO case_contact_details VALUES (1,10,3)");
+assertTrue(hogcare_retention_orphan_known_ids($db5, 1, 2, '2026-01-01') === [1],
+    'orphan: nur verwaist+fristfaehig im eigenen verein');
 echo "retention tests ok\n";

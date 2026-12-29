@@ -40,19 +40,27 @@ assert.match(styles, /\.cases-contact-dialog\{[^}]*max-height:min\(88vh,760px\)/
 assert.doesNotMatch(globalStyles, /\.cases-contact-|\.contact-overlay/);
 assert.match(editor,/Bekannten Kontakt suchen und auswählen oder direkt neu anlegen/);
 assert.match(editor,/Neuen Kontakt anlegen/);
-// Neuanlage oben mit Plus-Icon vor Suche/Liste, nicht erst darunter.
+// Neuanlage oben mit Person-Plus-Icon vor Suche/Liste, nicht erst darunter.
 assert.ok(editor.indexOf('label="Neuen Kontakt anlegen"') < editor.indexOf('Suche (Name, Telefon'), 'Neuanlage vor Suche');
 assert.ok(editor.indexOf('label="Neuen Kontakt anlegen"') < editor.indexOf('cases-known-contacts'), 'Neuanlage vor Liste');
 // Button-Darstellung (#180) gilt auch im Kontakt-Dialog: Modus wird
 // durchgereicht, Neuanlage/Auswahl/Abbrechen ohne alwaysText, nur
 // Speichern als Primaeraktion immer mit Text.
-assert.match(editor,/icon="plus" label="Neuen Kontakt anlegen" mode=\{buttonDisplayMode\}/);
+assert.match(editor,/icon="person-plus" label="Neuen Kontakt anlegen" mode=\{buttonDisplayMode\}/);
 assert.doesNotMatch(editor,/label="Neuen Kontakt anlegen" alwaysText/);
 assert.match(editor,/icon="check" visibleLabel="Auswählen" mode=\{buttonDisplayMode\}/);
 assert.match(editor,/icon="save" alwaysText mode=\{buttonDisplayMode\}/);
 assert.match(editor,/icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}/);
 assert.match(app,/buttonDisplayMode=\{buttonDisplayMode\}/);
 assert.match(styles,/\.cases-contact-create\.icon-button--icon\{width:48px/);
+// Kein Zurueck-zur-Suche-Button im Neuanlage-Formular; Aktionszeile
+// kompakt in einer Reihe, Nur-Symbol quadratisch, kein Vollbreiten-
+// Stapel auf dem Handy.
+assert.doesNotMatch(editor,/Zur Suche/);
+assert.doesNotMatch(editor,/icon="search"/);
+assert.match(styles,/\.cases-contact-actions \.icon-button--icon\{width:48px;height:48px/);
+assert.doesNotMatch(styles,/\.cases-contact-form \.cases-contact-actions\{display:grid/);
+assert.match(styles,/\.cases-contact-form \.cases-contact-actions \.icon-button--always-text\{flex:1 1 auto\}/);
 assert.match(styles,/\.cases-contact-create\{[^}]*width:100%[^}]*min-height:48px/);
 assert.match(editor,/Möglicher vorhandener Kontakt/);
 assert.match(editor,/known-contacts\.php/);

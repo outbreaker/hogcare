@@ -231,7 +231,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
       </header>
       {mode === 'search' ? <div className="cases-contact-form">
         <p>Bekannten Kontakt suchen und auswählen oder direkt neu anlegen.</p>
-        <IconButton icon="plus" label="Neuen Kontakt anlegen" mode={buttonDisplayMode}
+        <IconButton icon="person-plus" label="Neuen Kontakt anlegen" mode={buttonDisplayMode}
           className="cases-contact-create" disabled={saving}
           onClick={() => { searchSeq.current++; setResults([]); setMode('form'); }} />
         <label>Suche (Name, Telefon, E-Mail oder Ort)
@@ -288,8 +288,8 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           {/* Primaer/kritisch: immer Text, Symbol nur ausserhalb Nur-Text. */}
           <IconButton icon="save" alwaysText mode={buttonDisplayMode} type="submit" disabled={saving}
             label={saving ? 'Speichern läuft …' : duplicates.length > 0 ? 'Trotzdem neu anlegen' : 'Speichern'} />
-          {!initialValue && tenantId && <IconButton icon="search" label="Zur Suche"
-            mode={buttonDisplayMode} className="ghost" disabled={saving} onClick={() => setMode('search')} />}
+          {/* Kein Zurueck zur Suche im Formular: Wer neu anlegt, legt
+              neu an; Abbrechen schliesst, erneutes Oeffnen sucht. */}
           <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
             className="ghost" disabled={saving} onClick={onCancel} />
         </div>
