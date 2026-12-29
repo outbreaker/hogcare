@@ -9,3 +9,13 @@ SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE cases ADD KEY idx_case_t
 PREPARE hogcare_stmt FROM @hogcare_sql;
 EXECUTE hogcare_stmt;
 DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cases' AND INDEX_NAME = 'idx_case_tenant_seq');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE cases ADD KEY idx_case_tenant_seq (tenant_id, case_number_seq)', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql;
+EXECUTE hogcare_stmt;
+DEALLOCATE PREPARE hogcare_stmt;
+SET @hogcare_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'case_finder_details' AND INDEX_NAME = 'idx_finder_tenant_name');
+SET @hogcare_sql = IF(@hogcare_exists = 0, 'ALTER TABLE case_finder_details ADD KEY idx_finder_tenant_name (tenant_id, finder_name)', 'DO 1');
+PREPARE hogcare_stmt FROM @hogcare_sql;
+EXECUTE hogcare_stmt;
+DEALLOCATE PREPARE hogcare_stmt;

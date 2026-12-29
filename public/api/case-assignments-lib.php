@@ -510,11 +510,11 @@ function hogcare_case_search_suggestions(
         $params[] = (int)$query;
     }
     if ($canFinder) {
-        $match[] = "LOWER(COALESCE(f.finder_name, '')) LIKE LOWER(?) ESCAPE '!'";
+        $match[] = "f.finder_name LIKE ? ESCAPE '!'";
         $params[] = $like;
     } elseif ($canFinderAssigned) {
         $match[] = "(a.membership_id = ?"
-            . " AND LOWER(COALESCE(f.finder_name, '')) LIKE LOWER(?) ESCAPE '!')";
+            . " AND f.finder_name LIKE ? ESCAPE '!')";
         $params[] = $membershipId;
         $params[] = $like;
     }
@@ -544,39 +544,49 @@ function hogcare_case_search_suggestions(
     // Neueste sichtbare Labor-Probe fuer den Labor-Einstieg (Labor
     // allein oeffnet keine Fallakte, sondern die Laboransicht).
     $labSelect = $canLabor ? ", (SELECT ls2.id FROM case_samples ls2
-            WHERE ls2.tenant_id = c.tenant_id AND ls2.case_id = c.id
+            WHERE ls2.tenant_id = cand.tenant_id AND ls2.case_id = cand.id
               AND ls2.target_kind = 'labor'
               AND (ls2.status IN ('erstellt', 'angenommen')
                    OR (ls2.status IN ('befundet', 'abgelehnt')
                        AND ls2.lab_visible_until > ?))
             ORDER BY CASE WHEN ls2.status IN ('erstellt', 'angenommen') THEN 0 ELSE 1 END,
                      ls2.id DESC LIMIT 1) AS lab_sample_id" : ', NULL AS lab_sample_id';
-    $sql = 'SELECT c.id, c.case_number, c.animal_name, c.status, c.intake_at,
-                   s.name AS station_name, a.phase, a.membership_id AS assignment_membership_id,
+    // Kandidaten zuerst (vereinsbegrenzt, max. 10): Detail-Joins und
+    // Labor-Subquery laufen nur fuer die Treffer, nicht fuer jeden
+    // gescannten Fall des Vereins.
+    $sql = 'SELECT cand.id, cand.case_number, cand.animal_name, cand.status, cand.intake_at,
+                   s.name AS station_name, cand.phase,
+                   cand.assignment_membership_id,
                    p.name AS place_name,
                    COALESCE(m.offboard_label, u.display_name) AS member_name'
-        . $finderSelect . $labSelect . '
-            FROM cases c
-            JOIN stations s ON s.id = c.station_id AND s.tenant_id = c.tenant_id'
+        . ($canFinderSearch ? ', cand.finder_name' : '') . $labSelect . '
+            FROM (SELECT c.id, c.tenant_id, c.station_id, c.case_number,
+                         c.animal_name, c.status, c.intake_at,
+                         a.phase, a.membership_id AS assignment_membership_id,
+                         a.place_id,
+                         CASE WHEN c.case_number_seq = ? THEN 0
+                              WHEN c.case_number = ? THEN 0
+                              WHEN c.animal_name LIKE ? ESCAPE \'!\' THEN 1
+                              ELSE 2 END AS search_rank'
+        . $finderSelect . '
+                  FROM cases c'
         . $finderJoin . '
-            LEFT JOIN case_assignments a
-              ON a.case_id = c.id AND a.tenant_id = c.tenant_id AND a.ended_at IS NULL
-            LEFT JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = c.tenant_id
+                  LEFT JOIN case_assignments a
+                    ON a.case_id = c.id AND a.tenant_id = c.tenant_id AND a.ended_at IS NULL
+                  WHERE c.tenant_id = ? AND (' . implode(' OR ', $match) . ')
+                    AND (' . implode(' OR ', $visibility) . ')
+                  ORDER BY search_rank, c.intake_at DESC, c.id DESC LIMIT 10) cand
+            JOIN stations s ON s.id = cand.station_id AND s.tenant_id = cand.tenant_id
+            LEFT JOIN tenant_memberships m ON m.id = cand.assignment_membership_id AND m.tenant_id = cand.tenant_id
             LEFT JOIN users u ON u.id = m.user_id
-            LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id
-            WHERE c.tenant_id = ? AND (' . implode(' OR ', $match) . ')
-              AND (' . implode(' OR ', $visibility) . ')
-            ORDER BY CASE WHEN c.case_number_seq = ? THEN 0
-                          WHEN LOWER(c.case_number) = LOWER(?) THEN 0
-                          WHEN LOWER(c.animal_name) LIKE LOWER(?) ESCAPE \'!\' THEN 1
-                          ELSE 2 END,
-                     c.intake_at DESC, c.id DESC LIMIT 10';
+            LEFT JOIN places p ON p.id = cand.place_id AND p.tenant_id = cand.tenant_id
+            ORDER BY cand.search_rank, cand.intake_at DESC, cand.id DESC';
     $stmt = $db->prepare($sql);
     $prefixLike = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query) . '%';
     $stmt->execute([
         ...($canLabor ? [$now] : []),
-        $tenantId, ...$params, ...$visibilityParams,
         preg_match('/^\d+$/', $query) ? (int)$query : -1, $query, $prefixLike,
+        $tenantId, ...$params, ...$visibilityParams,
     ]);
     return array_map(static function (array $row) use (
         $canFinder, $canViewAll, $canAssigned, $isCarer, $membershipId

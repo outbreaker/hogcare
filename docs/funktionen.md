@@ -185,7 +185,9 @@ beschrieben, dann umgesetzt.
   und fokussiert sie dort, sonst in die Fallakte; über die reine
   Labor-Sicht wird auch keine verantwortliche Person gezeigt),
   fremde Vereine
-  keine Treffer/404. Leere Eingabe zeigt einen Hinweis, kein Treffer,
+  keine Treffer/404. Die Suche ist vereinsbegrenzt und lädt
+  Detaildaten nur für die max. 10 Kandidaten (Indizes auf
+  laufende Nummer/Tier-/Findername in Migration 038). Leere Eingabe zeigt einen Hinweis, kein Treffer,
   Lade- und Fehlerzustand stehen im Formular; Pfeile/Enter/Esc und
   große Touch-Ziele, Rückkehr aus der Akte in die Übersicht.
 - Die Fallakte ist eine eigene Ansicht (Fallliste oder Tagesliste →
