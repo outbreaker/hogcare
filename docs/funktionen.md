@@ -98,7 +98,10 @@ beschrieben, dann umgesetzt.
   erfasst („Kontakt hinzufügen“/„Überbringer hinzufügen“, alle Angaben
   freiwillig: Name, Straße/Hausnummer, PLZ, Ort, Telefon, Mobil,
   E-Mail, Beziehung/Rolle, Notiz), danach als Zusammenfassung mit
-  Bearbeiten/Entfernen angezeigt; Abbrechen verwirft nur den
+  Bearbeiten/Entfernen angezeigt (Buttons folgen der persönlichen
+  Button-Darstellung); der Kontaktname wird als Findername ins
+  Pflichtfeld übernommen und ein getippter Findername belegt
+  Kontaktsuche/Neuanlage vor. Abbrechen verwirft nur den
   Overlay-Entwurf. Strukturierte Speicherung in
   `case_person_details` (Migration 033, Rollen `finder_contact`/
   `delivered_by`), Fallakte „Aufnahme und Fundort“ zeigt nur

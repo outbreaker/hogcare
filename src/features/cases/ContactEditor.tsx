@@ -26,10 +26,13 @@ const fields: { key: Exclude<keyof ContactPerson, 'knownContactId'>; label: stri
 
 export function ContactEditor({ open, initialValue, externalErrors, onCancel, onSave,
   label = 'Kontaktperson', tenantId, caseId, csrfToken, onCsrfToken,
-  buttonDisplayMode }: {
+  buttonDisplayMode, initialQuery }: {
   open: boolean; tenantId?: number; caseId?: number; csrfToken?: string;
   // Persoenliche Button-Darstellung (#180) gilt auch im Kontakt-Dialog.
   buttonDisplayMode?: ButtonDisplayMode;
+  // Such-Vorbelegung, z. B. Findername aus der Aufnahme: bekannte
+  // Kontakte gleich gefiltert, Neuanlage mit dem Namen vorbelegt.
+  initialQuery?: string;
   onCsrfToken?: (token: string) => void;
   label?: string;
   initialValue: ContactPerson | null;
@@ -88,12 +91,12 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
   useEffect(() => {
     if (open) {
       setMode(!initialValue && tenantId ? 'search' : 'form');
-      searchSeq.current++; setQuery(''); setResults([]); setDuplicates([]); setCreatedId(null); setSearchState('idle');
+      searchSeq.current++; setQuery(initialQuery ?? ''); setResults([]); setDuplicates([]); setCreatedId(null); setSearchState('idle');
       setDraft(initialValue ? { ...initialValue } : emptyContactPerson());
       setErrors(externalErrors ?? {});
       setSaveError('');
     }
-  }, [open, initialValue, externalErrors]);
+  }, [open, initialValue, externalErrors, initialQuery]);
 
   useEffect(() => {
     if (!open || mode !== 'search' || !tenantId) return;
@@ -233,7 +236,9 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         <p>Bekannten Kontakt suchen und auswählen oder direkt neu anlegen.</p>
         <IconButton icon="person-plus" label="Neuen Kontakt anlegen" mode={buttonDisplayMode}
           className="cases-contact-create" disabled={saving}
-          onClick={() => { searchSeq.current++; setResults([]); setMode('form'); }} />
+          onClick={() => { searchSeq.current++; setResults([]);
+            setDraft(d => d.name.trim() ? d : { ...d, name: (initialQuery ?? '').trim() });
+            setMode('form'); }} />
         <label>Suche (Name, Telefon, E-Mail oder Ort)
           <input autoFocus value={query} onChange={event => { searchSeq.current++; setResults([]); setQuery(event.target.value); }} /></label>
         {searchState === 'loading' && <p>Suche läuft …</p>}

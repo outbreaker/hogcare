@@ -28,7 +28,7 @@ import {
 } from './features/cases/case-navigation.js';
 import { SESSION_EXPIRED_EVENT } from './session.js';
 import { berlinDateTimeInput, formatGermanDate } from './date-time';
-import { ButtonIcon, normalizeButtonDisplayMode, type ButtonDisplayMode } from './IconButton';
+import IconButton, { ButtonIcon, normalizeButtonDisplayMode, type ButtonDisplayMode } from './IconButton';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -619,7 +619,15 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
 
   async function persistContact(value: ContactPerson | null) {
     if (editorTarget === 'finderContact') {
-      setFinderContact(value); clearPersonErrors('finderContact'); return;
+      setFinderContact(value); clearPersonErrors('finderContact');
+      // Finder aus Kontakt: Der Kontaktname ist der Findername und
+      // wird ins Pflichtfeld uebernommen (nicht doppelt tippen).
+      if (value?.name.trim()) {
+        setFields(f => ({ ...f, finderName: value.name.trim() }));
+        setErrors(current => Object.fromEntries(
+          Object.entries(current).filter(([key]) => key !== 'finderName')));
+      }
+      return;
     }
     if (editorTarget === 'deliveredBy') {
       setDeliveredBy(value); clearPersonErrors('deliveredBy'); return;
@@ -683,11 +691,15 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
             : <p>Keine Kontaktangaben angegeben.</p>}
           {fieldError('finderContact')}{personFieldErrors('finderContactDetails.')}</div>
         <div className="cases-contact-actions">
-          <button type="button" className="ghost"
-            onClick={event => openContactEditor(event, 'finderContact')}>
-            {finderContact ? 'Bearbeiten' : 'Kontakt hinzufügen'}</button>
-          {finderContact && <button type="button" className="ghost"
-            onClick={() => { setFinderContact(null); clearPersonErrors('finderContact'); }}>Entfernen</button>}
+          <IconButton icon={finderContact ? 'edit' : 'person-plus'} className="ghost"
+            label={finderContact ? 'Kontakt bearbeiten' : 'Kontakt hinzufügen'}
+            visibleLabel={finderContact ? 'Bearbeiten' : 'Kontakt hinzufügen'}
+            mode={buttonDisplayMode}
+            onClick={event => openContactEditor(event, 'finderContact')} />
+          {finderContact && <IconButton icon="trash" className="ghost"
+            label="Kontakt entfernen" visibleLabel="Entfernen"
+            mode={buttonDisplayMode}
+            onClick={() => { setFinderContact(null); clearPersonErrors('finderContact'); }} />}
         </div>
       </section>
       <section className="cases-contact-summary" aria-label="Überbringer (falls abweichend)">
@@ -696,11 +708,15 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
             : <p>Kein Überbringer angegeben.</p>}
           {fieldError('deliveredBy')}{personFieldErrors('deliveredByDetails.')}</div>
         <div className="cases-contact-actions">
-          <button type="button" className="ghost"
-            onClick={event => openContactEditor(event, 'deliveredBy')}>
-            {deliveredBy ? 'Bearbeiten' : 'Überbringer hinzufügen'}</button>
-          {deliveredBy && <button type="button" className="ghost"
-            onClick={() => { setDeliveredBy(null); clearPersonErrors('deliveredBy'); }}>Entfernen</button>}
+          <IconButton icon={deliveredBy ? 'edit' : 'person-plus'} className="ghost"
+            label={deliveredBy ? 'Überbringer bearbeiten' : 'Überbringer hinzufügen'}
+            visibleLabel={deliveredBy ? 'Bearbeiten' : 'Überbringer hinzufügen'}
+            mode={buttonDisplayMode}
+            onClick={event => openContactEditor(event, 'deliveredBy')} />
+          {deliveredBy && <IconButton icon="trash" className="ghost"
+            label="Überbringer entfernen" visibleLabel="Entfernen"
+            mode={buttonDisplayMode}
+            onClick={() => { setDeliveredBy(null); clearPersonErrors('deliveredBy'); }} />}
         </div>
       </section>
       </fieldset>
@@ -750,6 +766,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         externalErrors={contactErrors}
         tenantId={tenant.id} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
         buttonDisplayMode={buttonDisplayMode}
+        initialQuery={editorTarget === 'finderContact' ? fields.finderName : ''}
         onCancel={closeContactEditor} onSave={persistContact} />
   </section>;
 }

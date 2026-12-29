@@ -89,6 +89,16 @@ assert.match(master,/ContactEditor/);
 assert.match(master,/caseId=\{caseId\}/);
 assert.match(master,/Kontaktperson hinzufügen/);
 assert.match(master,/case-contacts\.php/);
+// Finder aus Kontakt: Kontaktname fuellt das Finder-Pflichtfeld,
+// Suche/Neuanlage mit getipptem Findername vorbelegt.
+assert.match(app,/finderName: value\.name\.trim\(\)/);
+assert.match(app,/initialQuery=\{editorTarget === 'finderContact' \? fields\.finderName : ''\}/);
+assert.match(editor,/initialQuery/);
+// Buttons Modi (#180): Aufnahme- und Fallakte-Kontaktbuttons als
+// IconButton mit Modus statt reiner Text-Buttons.
+assert.match(app,/icon=\{finderContact \? 'edit' : 'person-plus'\}[\s\S]*?mode=\{buttonDisplayMode\}/);
+assert.match(app,/icon="trash" className="ghost"\s+label="Kontakt entfernen"[\s\S]*?mode=\{buttonDisplayMode\}/);
+assert.match(master,/icon=\{contactPerson \? 'edit' : 'person-plus'\}[\s\S]*?mode=\{buttonDisplayMode\}/);
 
 // CSRF-403 ist kein Paeppler-Fallback: Token-Refresh + Retry, danach
 // sichtbarer Fehler; nur echter Rechte-403 darf Snapshot sein.

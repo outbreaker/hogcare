@@ -18,7 +18,7 @@ export function normalizeButtonDisplayMode(value: unknown): ButtonDisplayMode {
 export type IconName =
   | 'plus' | 'reset' | 'open' | 'more' | 'list' | 'previous' | 'next'
   | 'print' | 'retry' | 'weight' | 'feeding' | 'medication' | 'label'
-  | 'check' | 'close' | 'search' | 'save' | 'person-plus';
+  | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -47,6 +47,9 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   // Person mit Plus: neuen Kontakt anlegen, im Nur-Symbol-Modus
   // aussagekraeftiger als ein blosses Plus.
   'person-plus': <><circle cx="10" cy="8" r="3.2" /><path d="M3.5 20c.8-3.6 3.4-5.4 6.5-5.4 1.6 0 3 .5 4.1 1.4" /><path d="M18 14v7M14.5 17.5h7" /></>,
+  // Stift (Bearbeiten) und Papierkorb (Entfernen).
+  edit: <><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" /><path d="M14.5 6.5l3 3" /></>,
+  trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></>,
 };
 
 export function ButtonIcon({ name }: { name: IconName }) {

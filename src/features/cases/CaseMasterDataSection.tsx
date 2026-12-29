@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatGermanDateTimeMedium } from '../../date-time';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './ContactEditor';
-import type { ButtonDisplayMode } from '../../IconButton';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 
 export type CasePersonDetails = {
   name: string | null; street: string | null; postalCode: string | null;
@@ -246,12 +246,15 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
         ? <p>{[contactPerson.name, contactPerson.city, contactPerson.phone || contactPerson.mobile, contactPerson.email].filter(Boolean).join(' · ') || 'Kontaktperson gespeichert.'}</p>
         : <p>Keine Kontaktperson gespeichert.</p>}
       {!closed && <div className="cases-contact-actions">
-        <button type="button" className="ghost" disabled={busy}
-          onClick={() => setContactEditorOpen(true)}>
-          {contactPerson ? 'Kontaktperson bearbeiten' : 'Kontaktperson hinzufügen'}</button>
-        {contactPerson && <button type="button" className="ghost" disabled={busy}
-          onClick={() => { void persistContactPerson(null).catch(e => setError(e instanceof Error ? e.message : 'Entfernen fehlgeschlagen.')); }}>
-          Entfernen</button>}
+        <IconButton icon={contactPerson ? 'edit' : 'person-plus'} className="ghost"
+          label={contactPerson ? 'Kontaktperson bearbeiten' : 'Kontaktperson hinzufügen'}
+          visibleLabel={contactPerson ? 'Bearbeiten' : 'Kontaktperson hinzufügen'}
+          mode={buttonDisplayMode} disabled={busy}
+          onClick={() => setContactEditorOpen(true)} />
+        {contactPerson && <IconButton icon="trash" className="ghost"
+          label="Kontaktperson entfernen" visibleLabel="Entfernen"
+          mode={buttonDisplayMode} disabled={busy}
+          onClick={() => { void persistContactPerson(null).catch(e => setError(e instanceof Error ? e.message : 'Entfernen fehlgeschlagen.')); }} />}
       </div>}
       <ContactEditor open={contactEditorOpen} label="Kontaktperson"
         initialValue={contactPerson} tenantId={tenantId} caseId={caseId}
