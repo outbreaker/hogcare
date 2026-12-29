@@ -24,11 +24,7 @@ import { createLabelQr, isLabelSize, LABEL_SIZES, type LabelSize } from '../../l
 type CaseSummary = {
   id: number;
   caseNumber: string;
-  
-  
-  
-  
-  ?: string | null;
+  animalName?: string | null;
   status: 'aktiv' | 'abgeschlossen';
   closureType: string | null;
   intakeAt: string;
@@ -654,7 +650,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     <div className="cases-filters">
       <label>Fälle suchen
         <input type="search" value={search} onChange={event => setSearch(event.target.value)}
-          placeholder="Fallnummer, Person, Platz, Status oder Phase" /></label>
+          placeholder="Fallnummer, Tiername, Person, Platz, Status oder Phase" /></label>
       <label>Status
         <select value={filters.status}
           onChange={event => setFilters(previous => ({
