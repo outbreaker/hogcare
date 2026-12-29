@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './history.css';
 import WeightChart, { type WeightPoint } from './WeightChart';
+import FormSheet from '../../FormSheet';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 
 type EntryType = 'weight' | 'feeding' | 'observation' | 'urine' | 'feces';
@@ -71,6 +72,8 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const [notice, setNotice] = useState('');
   const [form, setForm] = useState<{ type: EntryType; kind: Kind; target?: Entry } | null>(null);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
+  const [initialDraft, setInitialDraft] = useState<Draft>(() => emptyDraft());
+  const [formError, setFormError] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -161,7 +164,10 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
 
   function open(type: EntryType, kind: Kind = 'normal', target?: Entry) {
     setForm({ type, kind, target });
-    setDraft(emptyDraft(target));
+    const initial = emptyDraft(target);
+    setDraft(initial);
+    setInitialDraft(initial);
+    setFormError('');
     setFields({});
     setError('');
     setNotice('');
@@ -198,7 +204,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     if (!pending.current || pending.current.payload !== fingerprint) pending.current = { payload: fingerprint, key: newKey() };
     savingRef.current = true;
     setSaving(true);
-    setError('');
+    setFormError('');
     setFields({});
     try {
       const body = JSON.stringify({ ...payload, idempotencyKey: pending.current.key });
@@ -222,10 +228,10 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
         if (response.status >= 500) setUncertain(true);
         if (response.status === 404) { setEntries([]); setCursor(null); }
         if (response.status === 409) {
-          setForm(null);
+          // Entwurf bleibt im Formular erhalten, kein stiller Verlust.
           pending.current = null;
           await load();
-          if (alive.current) setError('Konflikt: Der Eintrag wurde möglicherweise bereits geändert. Der Verlauf wurde neu geladen.');
+          if (alive.current) setFormError('Konflikt: Der Eintrag wurde möglicherweise bereits geändert. Der Verlauf wurde neu geladen, Ihr Entwurf bleibt erhalten.');
           return;
         }
         setFields(data.fields || {});
@@ -244,7 +250,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     } catch (e) {
       if (alive.current) {
         if (e instanceof TypeError) setUncertain(true);
-        setError(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Die Verbindung wurde unterbrochen. Der Eintrag könnte bereits gespeichert sein.');
+        setFormError(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Die Verbindung wurde unterbrochen. Der Eintrag könnte bereits gespeichert sein.');
       }
     } finally {
       savingRef.current = false;
@@ -261,10 +267,13 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
           onClick={() => open(type)}>{labels[type]}</button>)}
       </div>
     </>}
-    {form && !closed && <form className="history-form" onSubmit={submit}
+    {form && !closed && <FormSheet open
+      title={form.kind === 'normal' ? `${labels[form.type]} erfassen` : form.kind === 'void' ? 'Eintrag ungültig markieren' : 'Eintrag korrigieren'}
+      subtitle={form.target ? `Eintrag #${form.target.id} · ${labels[form.type]}. Das Original bleibt erhalten.` : 'Nach dem Speichern geht es zurück in die Fallakte.'}
+      dirty={JSON.stringify(draft) !== JSON.stringify(initialDraft)}
+      busy={saving || uncertain} onClose={() => { setForm(null); setFormError(''); }}>
+    <form className="history-form" onSubmit={submit}
       data-history-entry-type={form.type} data-history-entry-kind={form.kind}>
-      <h4>{form.kind === 'normal' ? labels[form.type] : form.kind === 'void' ? 'Eintrag ungültig markieren' : 'Eintrag korrigieren'}</h4>
-      {form.target && <p>Eintrag #{form.target.id} · {labels[form.type]}. Das Original bleibt erhalten.</p>}
       <fieldset disabled={saving || uncertain} className="history-fields">
       {form.kind !== 'void' && <label>Datum und Uhrzeit (Berlin)
         <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={draft.occurredAt} onChange={e => change('occurredAt', e.target.value)} />
@@ -293,14 +302,17 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       {form.kind !== 'normal' && <label>Grund
         <textarea required maxLength={500} value={draft.correctionReason} onChange={e => change('correctionReason', e.target.value)} /></label>}
       </fieldset>
+      {formError && <p className="error" role="alert">{formError}</p>}
       {Object.values(fields).filter(Boolean).map((message, index) => <p className="error" role="alert" key={index}>{message}</p>)}
       {uncertain && <p role="alert">Der Speicherstand ist unklar. Wiederholen Sie die unveränderte Anfrage oder prüfen Sie den Verlauf, bevor Sie erneut erfassen.</p>}
-      <div className="history-actions"><button disabled={saving} type="submit">{saving ? 'Speichern …' : 'Speichern'}</button>
-        <button disabled={saving || uncertain} type="button" className="ghost" onClick={() => setForm(null)}>Abbrechen</button>
+      <div className="history-actions form-sheet-actions"><button disabled={saving} type="submit">{saving ? 'Speichern …' : 'Speichern'}</button>
+        <button disabled={saving || uncertain} type="button" className="ghost" onClick={event => {
+          event.currentTarget.closest('.form-sheet')?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+        }}>Abbrechen</button>
         {uncertain && <button disabled={saving} type="button" className="ghost" onClick={() => {
           setForm(null); setUncertain(false); pending.current = null; void load();
         }}>Verlauf prüfen</button>}</div>
-    </form>}
+    </form></FormSheet>}
     {weightsError
       ? <section className="history-chart" aria-label="Gewichtskurve"><h4>Gewichtskurve</h4>
           <p className="error" role="alert">Gewichtskurve konnte nicht geladen werden.</p>

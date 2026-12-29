@@ -50,6 +50,21 @@ export function caseHistoryState(tenantId, caseId, returnTo) {
 }
 
 /**
+ * Liegt der eigene Fallakten-Eintrag oben? Nur dann darf die
+ * Parent-Navigation ihn per history.back() konsumieren. Liegt ein
+ * Formular-Overlay (#176) darueber oder hat eine andere Navigation
+ * den Eintrag ersetzt, wuerde back() den falschen Eintrag treffen.
+ */
+export function isCurrentCaseHistoryEntry(state, target) {
+  if (!target || (state && typeof state === 'object' && 'hogcareFormSheet' in state)) {
+    return false;
+  }
+  const current = parseCaseHistoryState(state);
+  return Boolean(current && current.tenantId === target.tenantId
+    && current.caseId === target.caseId && current.returnTo === target.returnTo);
+}
+
+/**
  * popstate auswerten: State mit Fall -> Akte öffnen (Vorwärts),
  * State ohne Fall bei offener Akte -> zum Rückkehrziel schließen
  * (Zurück), sonst nichts tun.
@@ -102,6 +117,16 @@ export function parseIntakeHistoryState(state) {
 }
 export function intakeHistoryState(tenantId, returnTo) {
   return { hogcareIntake: { tenantId, returnTo } };
+}
+
+/** Wie isCurrentCaseHistoryEntry, fuer den Aufnahme-Eintrag. */
+export function isCurrentIntakeHistoryEntry(state, target) {
+  if (!target || (state && typeof state === 'object' && 'hogcareFormSheet' in state)) {
+    return false;
+  }
+  const current = parseIntakeHistoryState(state);
+  return Boolean(current && current.tenantId === target.tenantId
+    && current.returnTo === target.returnTo);
 }
 export function resolveIntakePopState(state, currentTarget, currentTenantId) {
   const target = parseIntakeHistoryState(state);

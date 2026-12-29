@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { formSheetMarker, isOwnFormSheetEntry, isDeadFormSheetEntry } from '../src/form-sheet-history.js';
+import {
+  caseHistoryState, intakeHistoryState,
+  isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
+} from '../src/features/cases/case-navigation.js';
+const sheet = readFileSync('src/FormSheet.tsx', 'utf8');
+const css = readFileSync('src/form-sheet.css', 'utf8');
+const history = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
+const clinical = readFileSync('src/features/cases/ClinicalCases.tsx', 'utf8');
+const inventory = readFileSync('docs/formular-inventar.md', 'utf8');
+// Overlay PC/Tablet, eigene Seite Smartphone
+assert.match(css, /\.form-sheet-overlay\{position:fixed/);
+assert.match(css, /@media \(max-width:640px\)[\s\S]*height:100dvh/);
+assert.match(css, /\.form-sheet-actions\{position:sticky/);
+assert.match(css, /min-height:48px/);
+// Fokus, Escape, Rückfrage bei Entwurf, Browser-Zurück
+assert.match(sheet, /aria-modal="true"/);
+assert.match(sheet, /event\.key === 'Escape'/);
+assert.match(sheet, /Ungespeicherte Eingaben|ungespeicherte Eingaben/);
+assert.match(sheet, /Weiter bearbeiten/);
+assert.match(sheet, /Entwurf verwerfen/);
+assert.match(sheet, /pushState/);
+assert.match(sheet, /popstate/);
+assert.match(sheet, /previouslyFocused\?\.focus\(\)/);
+// History-Eigentum: back() nur bei eigenem Marker (Copilot #190)
+assert.equal(formSheetMarker({ hogcareFormSheet: 'a' }), 'a');
+assert.equal(formSheetMarker({ hogcareFormSheet: '' }), null);
+assert.equal(formSheetMarker(null), null);
+assert.equal(isOwnFormSheetEntry({ hogcareFormSheet: 'a' }, 'a'), true);
+assert.equal(isOwnFormSheetEntry({ hogcareFormSheet: 'b' }, 'a'), false);
+assert.equal(isOwnFormSheetEntry(null, 'a'), false);
+assert.equal(isOwnFormSheetEntry({ hogcareFormSheet: 'a' }, null), false);
+assert.equal(isDeadFormSheetEntry({ hogcareFormSheet: 'a' }, false), true);
+assert.equal(isDeadFormSheetEntry({ hogcareFormSheet: 'a' }, true), false);
+assert.equal(isDeadFormSheetEntry({}, false), false);
+assert.equal(isDeadFormSheetEntry(null, false), false);
+// Parent-Navigation: back() nur bei eigenem Eintrag ohne Overlay oben
+const caseTarget = { tenantId: 3, caseId: 7, returnTo: 'faelle' };
+assert.equal(isCurrentCaseHistoryEntry(caseHistoryState(3, 7, 'faelle'), caseTarget), true);
+assert.equal(isCurrentCaseHistoryEntry(
+  { ...caseHistoryState(3, 7, 'faelle'), hogcareFormSheet: 'a' }, caseTarget), false);
+assert.equal(isCurrentCaseHistoryEntry(caseHistoryState(3, 8, 'faelle'), caseTarget), false);
+assert.equal(isCurrentCaseHistoryEntry(null, caseTarget), false);
+const intakeTarget = { tenantId: 3, returnTo: 'uebersicht' };
+assert.equal(isCurrentIntakeHistoryEntry(intakeHistoryState(3, 'uebersicht'), intakeTarget), true);
+assert.equal(isCurrentIntakeHistoryEntry(
+  { ...intakeHistoryState(3, 'uebersicht'), hogcareFormSheet: 'a' }, intakeTarget), false);
+// StrictMode: Cleanup konsumiert verzögert, Remount bricht ab und
+// verwendet den eigenen Eintrag wieder statt back()+erneutem Push.
+assert.match(sheet, /consumeTimerRef\.current = window\.setTimeout/);
+assert.match(sheet, /window\.clearTimeout\(consumeTimerRef\.current\)/);
+assert.match(sheet, /isOwnFormSheetEntry\(window\.history\.state, markerRef\.current\)/);
+assert.match(sheet, /isOwnFormSheetEntry\(window\.history\.state, marker\)/);
+const app = readFileSync('src/App.tsx', 'utf8');
+assert.match(app, /isCurrentCaseHistoryEntry\(window\.history\.state, caseTargetRef\.current\)/);
+assert.match(app, /isCurrentIntakeHistoryEntry\(window\.history\.state, intakeTargetRef\.current\)/);
+// Verlauf + Klinik umgestellt, Fehler im Formular
+assert.match(history, /<FormSheet open/);
+assert.match(history, /formError/);
+assert.match(history, /dirty=\{JSON\.stringify\(draft\)/);
+assert.match(clinical, /<FormSheet open/);
+assert.match(clinical, />Neuer Eintrag<\/button>/);
+assert.match(clinical, /formError/);
+assert.doesNotMatch(clinical, /\{canWrite \? <form/);
+// Inventar vollständig
+for (const term of ['Verlauf', 'Klinik', 'Medikation', 'Fütterungsplan', 'Zuweisung',
+  'Stammdaten', 'Labor', 'Teams', 'Schichten', 'Branding', 'Retention', 'Folgescheiben']) {
+  assert.ok(inventory.includes(term), `Inventar fehlt: ${term}`);
+}
+console.log('form sheet ui tests ok');
+
+assert.match(app, /isDeadFormSheetEntry\(event\.state, false\)/);
+
+// Dirty-Unmount (Copilot #190): Reload/Tab-Schließen fragt zurück,
+// Overlay deckt Navigation ab (z-index ueber Bottom-Nav/Dropdown).
+assert.match(sheet, /addEventListener\('beforeunload', onBeforeUnload\)/);
+assert.match(sheet, /removeEventListener\('beforeunload', onBeforeUnload\)/);
+assert.match(sheet, /if \(!open \|\| !dirty\) return;/);
+assert.match(sheet, /event\.preventDefault\(\);\s*event\.returnValue = '';/);
+assert.match(css, /\.form-sheet-overlay\{position:fixed;inset:0;z-index:80/);
+
+// Verwerfen darf laufendes Speichern nicht ueberholen (Copilot #190):
+// closeNow prueft busy, Verwerfen-Button ist waehrend busy deaktiviert.
+assert.match(sheet, /if \(closingRef\.current \|\| stateRef\.current\.busy\) return;/);
+assert.match(sheet, /disabled=\{busy\} onClick=\{closeNow\}/);

@@ -1,0 +1,196 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { isOwnFormSheetEntry } from './form-sheet-history.js';
+import './form-sheet.css';
+
+// Gemeinsames Formularmuster (Issue #176): PC/Tablet fokussiertes
+// Overlay, Smartphone eigene Formularseite (Vollbild). Der Ausgangs-
+// kontext bleibt gemountet (Filter/Scroll erhalten), Fehler zeigt das
+// Formular selbst, ungespeicherte Eingaben werden nicht still verworfen.
+export default function FormSheet({ open, title, subtitle, dirty, busy, onClose, children }: {
+  open: boolean; title: string; subtitle?: string; dirty: boolean; busy?: boolean;
+  onClose: () => void; children: ReactNode;
+}) {
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const stateRef = useRef({ dirty, busy, onClose });
+  stateRef.current = { dirty, busy, onClose };
+  const pushedRef = useRef(false);
+  const closingRef = useRef(false);
+  const markerRef = useRef<string | null>(null);
+  const consumeTimerRef = useRef<number | null>(null);
+
+  function requestClose() {
+    if (stateRef.current.busy) return;
+    if (stateRef.current.dirty) { setConfirmDiscard(true); return; }
+    closeNow();
+  }
+  function closeNow() {
+    // Laufendes Speichern nie durch Verwerfen ueberholen: Sonst
+    // schließt das Formular, waehrend der Schreibvorgang noch
+    // laeuft, und Ergebnis/Fehler bleiben unsichtbar (Copilot #190).
+    if (closingRef.current || stateRef.current.busy) return;
+    setConfirmDiscard(false);
+    if (pushedRef.current && isOwnFormSheetEntry(window.history.state, markerRef.current)) {
+      // Eigenen History-Eintrag konsumieren; popstate schließt dann.
+      // Liegt er nicht mehr oben (Parent-Navigation hat ihn ersetzt),
+      // wuerde back() eine fremde Navigation ausloesen.
+      closingRef.current = true;
+      window.history.back();
+    } else {
+      pushedRef.current = false;
+      stateRef.current.onClose();
+    }
+  }
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+
+  useEffect(() => {
+    if (!open) return;
+    setConfirmDiscard(false);
+    closingRef.current = false;
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    // StrictMode fuehrt den Effekt in der Entwicklung doppelt aus
+    // (Mount, Cleanup, Remount). Das verzögerte Konsumieren aus dem
+    // Cleanup hier abbrechen und den eigenen Eintrag wiederverwenden,
+    // statt ihn per back() zu poppen und erneut zu pushen.
+    if (consumeTimerRef.current !== null) {
+      window.clearTimeout(consumeTimerRef.current);
+      consumeTimerRef.current = null;
+      sessionStorage.removeItem('hogcare-form-sheet-consume');
+    }
+    // Eigener History-Eintrag: Browser-Zurück schließt das Formular
+    // statt die Akte zu verlassen. Bestehender State bleibt erhalten.
+    if (!(pushedRef.current && isOwnFormSheetEntry(window.history.state, markerRef.current))) {
+      markerRef.current = `form-sheet-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      window.history.pushState(
+        { ...(window.history.state ?? {}), hogcareFormSheet: markerRef.current }, '');
+      pushedRef.current = true;
+    }
+    const marker = markerRef.current;
+    const onPopState = (event: PopStateEvent) => {
+      // Browser-Vorwaerts auf den eigenen Eintrag: Formular ist schon
+      // offen, nichts schließen oder erneut pushen.
+      if (isOwnFormSheetEntry(event.state, marker)) return;
+      if (closingRef.current) {
+        closingRef.current = false;
+        pushedRef.current = false;
+        stateRef.current.onClose();
+        return;
+      }
+      if (stateRef.current.dirty && !stateRef.current.busy) {
+        // Zurück bei Entwurf: Eintrag wiederherstellen und rückfragen.
+        window.history.pushState({ ...(window.history.state ?? {}), hogcareFormSheet: marker }, '');
+        setConfirmDiscard(true);
+        return;
+      }
+      if (stateRef.current.busy) {
+        window.history.pushState({ ...(window.history.state ?? {}), hogcareFormSheet: marker }, '');
+        return;
+      }
+      pushedRef.current = false;
+      stateRef.current.onClose();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        requestCloseRef.current();
+      } else if (event.key === 'Tab') {
+        const controls = dialogRef.current?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]',
+        );
+        if (!controls?.length) return;
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (!dialogRef.current?.contains(document.activeElement)) {
+          event.preventDefault(); first.focus(); return;
+        }
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault(); last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault(); first.focus();
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    document.addEventListener('keydown', onKeyDown);
+    const focusTimer = window.setTimeout(() => {
+      dialogRef.current?.querySelector<HTMLElement>(
+        'input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+      )?.focus();
+    }, 0);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('popstate', onPopState);
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      // Programmatisches Schließen (Speichern) konsumiert den eigenen
+      // History-Eintrag, sonst schluckt er das nächste Browser-Zurück.
+      // Verzoegert, damit ein StrictMode-Remount es abbrechen kann,
+      // und nur, wenn der eigene Marker dann noch oben liegt: Hat die
+      // Parent-Navigation den Eintrag ersetzt, darf hier kein back()
+      // eine fremde Navigation ausloesen.
+      if (pushedRef.current && !closingRef.current) {
+        consumeTimerRef.current = window.setTimeout(() => {
+          consumeTimerRef.current = null;
+          if (!isOwnFormSheetEntry(window.history.state, marker)) {
+            pushedRef.current = false;
+            return;
+          }
+          pushedRef.current = false;
+          sessionStorage.setItem('hogcare-form-sheet-consume', '1');
+          window.history.back();
+        }, 0);
+      }
+      previouslyFocused?.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (confirmDiscard) keepRef.current?.focus();
+  }, [confirmDiscard]);
+
+  // Reload/Tab-Schließen darf einen Entwurf nicht still verwerfen
+  // (Copilot #190): Browser zeigt dann seine Verlassen-Rückfrage.
+  // Navigation in der App ist durch das Overlay blockiert bzw. läuft
+  // über requestClose/popstate mit derselben Rückfrage.
+  useEffect(() => {
+    if (!open || !dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [open, dirty]);
+
+  if (!open) return null;
+  return <div className="form-sheet-overlay" onMouseDown={event => {
+    if (event.target === event.currentTarget) requestClose();
+  }}>
+    <section ref={dialogRef} className="form-sheet" role="dialog" aria-modal="true"
+      aria-labelledby={titleId}>
+      <header className="form-sheet-head">
+        <div><h2 id={titleId}>{title}</h2>
+          {subtitle && <p>{subtitle}</p>}</div>
+        <button type="button" className="ghost form-sheet-close" aria-label="Schließen"
+          title="Schließen" disabled={busy} onClick={requestClose}>×</button>
+      </header>
+      {confirmDiscard && <div className="form-sheet-discard" role="alertdialog"
+        aria-label="Ungespeicherte Eingaben">
+        <p>Es gibt ungespeicherte Eingaben. Beim Schließen gehen sie verloren.</p>
+        <div className="form-sheet-discard-actions">
+          <button ref={keepRef} type="button" onClick={() => setConfirmDiscard(false)}>
+            Weiter bearbeiten</button>
+          <button type="button" className="ghost" disabled={busy} onClick={closeNow}>
+            Entwurf verwerfen</button>
+        </div>
+      </div>}
+      <div className="form-sheet-body">{children}</div>
+    </section>
+  </div>;
+}

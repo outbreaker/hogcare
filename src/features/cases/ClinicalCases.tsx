@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
+import FormSheet from '../../FormSheet';
 
 export type ClinicalListItem = {
   id: number; key: string; code: string; label: string;
@@ -103,6 +104,9 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
   const [freeText, setFreeText] = useState('');
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [initialSnapshot, setInitialSnapshot] = useState('');
   const idempotencyKey = useRef(newClinicalKey());
   const generationRef = useRef(0);
 
@@ -114,6 +118,16 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
   const listOptions = lists.filter(item => item.key === entryType && item.isActive);
   const correcting = entries.find(e => e.id === correctsId) ?? null;
 
+  function snapshot(type = entryType, kind = entryKind, occurred = occurredAt,
+    item = listItemId, text = freeText, why = reason) {
+    return JSON.stringify([type, kind, occurred, item, text, why]);
+  }
+  function openForm() {
+    const now = nowLocalInput();
+    resetForm(); setOccurredAt(now); setFormError(''); setNotice('');
+    setInitialSnapshot(snapshot(entryType, 'normal', now, '', '', ''));
+    setFormOpen(true);
+  }
   function resetForm() {
     setEntryKind('normal'); setCorrectsId(null); setOccurredAt(nowLocalInput());
     setListItemId(''); setFreeText(''); setReason('');
@@ -154,14 +168,17 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
     setOccurredAt(entry.occurredAt.slice(0, 16));
     setListItemId(entry.listItemId ? String(entry.listItemId) : '');
     setFreeText(kind === 'void' ? '' : (entry.freeText ?? ''));
-    setReason(''); setNotice(''); setError('');
+    setReason(''); setNotice(''); setError(''); setFormError('');
+    setInitialSnapshot(snapshot(entry.entryType, kind, entry.occurredAt.slice(0, 16),
+      entry.listItemId ? String(entry.listItemId) : '', kind === 'void' ? '' : (entry.freeText ?? ''), ''));
+    setFormOpen(true);
     idempotencyKey.current = newClinicalKey();
   }
 
   async function saveEntry(event: React.FormEvent) {
     event.preventDefault();
     if (saving) return;
-    setSaving(true); setError(''); setNotice('');
+    setSaving(true); setFormError(''); setNotice('');
     try {
       await postJson('api/case-clinical.php', {
         tenantId, caseId, entryType, entryKind,
@@ -175,10 +192,11 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
         idempotencyKey: idempotencyKey.current,
       }, csrfToken, onCsrfToken);
       resetForm();
+      setFormOpen(false);
       await loadEntries();
       setNotice(entryKind === 'void' ? 'Eintrag storniert.' : 'Eintrag gespeichert.');
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Eintrag konnte nicht gespeichert werden.');
+      setFormError(saveError instanceof Error ? saveError.message : 'Eintrag konnte nicht gespeichert werden.');
     } finally {
       setSaving(false);
     }
@@ -212,12 +230,18 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
             </li>;
           })}</ul>}
 
-      {canWrite ? <form className="intake-form" onSubmit={saveEntry}>
-        <h3 className="wide">{entryKind === 'correction' ? 'Eintrag korrigieren'
-          : entryKind === 'void' ? 'Eintrag stornieren' : 'Neuer Eintrag'}</h3>
-        {correcting && <p className="wide">Bezieht sich auf: {CLINICAL_TYPE_LABELS[correcting.entryType]}
-          {correcting.listLabel ? ` · ${correcting.listLabel}` : ''}
-          {correcting.freeText ? ` · ${correcting.freeText}` : ''}</p>}
+      {canWrite && <div className="history-actions">
+        <button type="button" disabled={saving} onClick={openForm}>Neuer Eintrag</button>
+      </div>}
+      {canWrite && formOpen && <FormSheet open
+        title={entryKind === 'correction' ? 'Eintrag korrigieren'
+          : entryKind === 'void' ? 'Eintrag stornieren' : 'Neuer Eintrag'}
+        subtitle={correcting ? `Bezieht sich auf: ${CLINICAL_TYPE_LABELS[correcting.entryType]}${correcting.listLabel ? ` · ${correcting.listLabel}` : ''}${correcting.freeText ? ` · ${correcting.freeText}` : ''}` : 'Diagnose, Befund, Behandlung, Wundversorgung oder Kontrolle erfassen.'}
+        dirty={snapshot() !== initialSnapshot} busy={saving}
+        onClose={() => { setFormOpen(false); resetForm(); setFormError(''); }}>
+      <form className="intake-form" onSubmit={saveEntry}>
+        {formError && <p className="error wide" role="alert">{formError}</p>}
+        <fieldset disabled={saving} className="wide" style={{display:'contents'}}>
         <label>Art
           <select value={entryType} disabled={entryKind !== 'normal'}
             onChange={e => { setEntryType(e.target.value); setListItemId(''); edited(); }}>
@@ -249,12 +273,17 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
           <input required maxLength={500} value={reason}
             onChange={e => { setReason(e.target.value); edited(); }} />
         </label>}
+        </fieldset>
+        <div className="form-sheet-actions wide">
         <button type="submit" disabled={saving}>
           {saving ? 'Speichert …' : entryKind === 'void' ? 'Storno speichern' : 'Eintrag speichern'}
         </button>
-        {entryKind !== 'normal' &&
-          <button type="button" onClick={resetForm} disabled={saving}>Abbrechen</button>}
-      </form> : <p>{status !== 'aktiv'
+        <button type="button" className="ghost" disabled={saving} onClick={event => {
+          event.currentTarget.closest('.form-sheet')?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+        }}>Abbrechen</button>
+        </div>
+      </form></FormSheet>}
+      {!canWrite && <p>{status !== 'aktiv'
         ? 'Der Fall ist abgeschlossen; Einträge sind nur noch lesbar.'
         : 'Sie dürfen diese Einträge lesen, aber nicht ändern.'}</p>}
   </>;
