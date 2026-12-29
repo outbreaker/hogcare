@@ -205,7 +205,7 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
     ? [...(isInnen ? ['innen'] : []), ...(isAussen ? ['aussen'] : [])]
     : ['innen', 'aussen'];
   const allowedPurposes = !isCaregiverPlace ? null
-    : locationKind === 'innen' ? ['box', 'gehege'] : ['gehege', 'auswilderung'];
+    : locationKind === 'innen' ? ['box', 'gehege'] : ['gehege', 'auswilderung', 'winterschlaf'];
   const legacyPurposes = editingId !== null && isCaregiverPlace
     && (!allowedKinds.includes(locationKind)
       || purposes.some(purpose => !(allowedPurposes ?? []).includes(purpose)));
@@ -492,9 +492,16 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
                 <p><strong>Gehege</strong></p>
                 <label className="check">
                   <input type="checkbox" checked={purposes.includes('auswilderung')}
-                    onChange={e => setPurposes(e.target.checked
-                      ? ['gehege', 'auswilderung'] : ['gehege'])} />
+                    onChange={e => setPurposes(current => e.target.checked
+                      ? [...new Set([...current, 'gehege', 'auswilderung'])]
+                      : current.filter(purpose => purpose !== 'auswilderung'))} />
                   Auch für Auswilderung geeignet</label>
+                <label className="check">
+                  <input type="checkbox" checked={purposes.includes('winterschlaf')}
+                    onChange={e => setPurposes(current => e.target.checked
+                      ? [...new Set([...current, 'gehege', 'winterschlaf'])]
+                      : current.filter(purpose => purpose !== 'winterschlaf'))} />
+                  Auch für Winterschlaf geeignet</label>
               </fieldset>
             : <fieldset className="purposes">
                 <legend>{isCaregiverPlace ? 'Zweck' : 'Zwecke (mehrere möglich)'}</legend>

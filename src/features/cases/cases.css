@@ -212,6 +212,9 @@
 .cases-decline-note{color:#8a3b12!important;font-weight:600}
 .cases-assignment-targets{display:flex;flex-wrap:wrap;gap:8px 16px;border:1px solid var(--sage);border-radius:10px;padding:10px 12px}
 .cases-assignment-targets label{display:flex;align-items:center;gap:6px;min-height:44px;overflow-wrap:normal}
+.cases-assignment-targets input[type=radio]{width:20px;height:20px;margin:0;padding:0;accent-color:var(--green);flex:none}
+.cases-assignment-targets input[type=radio]:focus{outline:none}
+.cases-assignment-targets input[type=radio]:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 .cases-assignment-list{display:grid;gap:6px;max-height:240px;overflow:auto}
 .cases-assignment-list button{min-height:44px;text-align:left;overflow-wrap:anywhere}
 .cases-assignment-list button.selected{outline:2px solid var(--forest,#2f5233);font-weight:700}

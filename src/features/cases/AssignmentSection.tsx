@@ -27,10 +27,10 @@ export type Candidates = {
     phone: string | null; email: string | null; city: string | null }[];
 } | null;
 
-export type TargetType = 'innen' | 'aussen' | 'station' | 'tierarzt' | 'winterschlaf';
+export type TargetType = 'innen' | 'aussen' | 'station' | 'tierarzt';
 export const TARGET_LABELS: Record<TargetType, string> = {
   innen: 'Innenpäppler', aussen: 'Außenpäppler', station: 'Station',
-  tierarzt: 'Tierarzt', winterschlaf: 'Winterschlaf',
+  tierarzt: 'Tierarzt',
 };
 const END_LABELS: Record<string, string> = {
   uebergabe: 'Übergabe', ablehnung: 'Abgelehnt', entzug: 'Zuweisung entzogen',
@@ -77,17 +77,14 @@ export function targetPersons(candidates: Candidates, target: TargetType,
     : target === 'aussen' ? 'aussenpaeppler' : null;
   const q = query.trim().toLocaleLowerCase('de-DE');
   return candidates.members
-    .filter(member => target === 'winterschlaf'
-      ? member.roles.includes('innenpaeppler') || member.roles.includes('aussenpaeppler')
-      : role !== null && member.roles.includes(role))
+    .filter(member => role !== null && member.roles.includes(role))
     .filter(member => q === ''
       || member.displayName.toLocaleLowerCase('de-DE').includes(q))
     .map(member => {
       const totals = (candidates.placeTotals ?? []).filter(total =>
         total.ownerMembershipId === member.membershipId
         && total.stationId === stationId
-        && (target === 'winterschlaf' ? total.purpose === 'winterschlaf'
-          : total.purpose === null && total.locationKind === target));
+        && total.purpose === null && total.locationKind === target);
       return { ...member,
         free: totals.reduce((sum, total) => sum + total.free, 0),
         total: totals.reduce((sum, total) => sum + total.total, 0) };
@@ -100,9 +97,7 @@ export function targetPlaces(candidates: Candidates, target: TargetType,
   if (!candidates || membershipId === null) return [];
   return candidates.places.filter(place => place.stationId === stationId
     && place.ownerMembershipId === membershipId && place.free > 0
-    && (target === 'winterschlaf'
-      ? (place.purposes ?? []).includes('winterschlaf')
-      : place.locationKind === target));
+    && place.locationKind === target);
 }
 
 const formatDateTime = (value: string | null) =>
@@ -111,7 +106,10 @@ const formatDateTime = (value: string | null) =>
 function assignmentTarget(assignment: Assignment | null): TargetType {
   const target = assignment?.targetType;
   if (target === 'innen' || target === 'aussen' || target === 'station'
-    || target === 'tierarzt' || target === 'winterschlaf') return target;
+    || target === 'tierarzt') return target;
+  // Altbestand aus der Vorschau: Winterschlaf war kurz ein Zieltyp,
+  // ist aber nur ein Zweck des Aussenplatzes (Phase bleibt massgeblich).
+  if (target === 'winterschlaf') return assignment?.phase === 'innen' ? 'innen' : 'aussen';
   if (assignment?.phase === 'innen') return 'innen';
   if (assignment?.phase === 'aussen') return 'aussen';
   if (assignment?.phase === 'tierarzt') return 'tierarzt';
@@ -296,8 +294,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     <h3>Zuweisung</h3>
     {assignment
       ? <p><strong>{assignmentName(assignment)}</strong>
-          {' · '}{assignment.targetType === 'winterschlaf'
-            ? 'Winterschlaf' : assignment.phaseLabel}
+          {' · '}{assignment.phaseLabel}
           {assignment.placeName ? ` · ${assignment.placeName}` : ''}
           {isAssignedToMe ? ' · Ihnen zugewiesen' : ''}
           <br /><span className="muted">Seit {formatDateTime(assignment.assignedAt)}
@@ -320,7 +317,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     <form className="cases-assignment-form"
       onSubmit={event => {
         event.preventDefault();
-        if ((target === 'innen' || target === 'aussen' || target === 'winterschlaf')
+        if ((target === 'innen' || target === 'aussen')
           && (!memberId || !placeId)) {
           setError('Bitte Person und freien passenden Platz auswählen.'); return;
         }
@@ -350,7 +347,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
           </label>)}
       </fieldset>
 
-      {(target === 'innen' || target === 'aussen' || target === 'winterschlaf') && <>
+      {(target === 'innen' || target === 'aussen') && <>
         <label>2. Person suchen
           <input type="search" value={search} disabled={busy}
             placeholder="Name" aria-label="Person suchen"
@@ -528,7 +525,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       <ul className="cases-assignment-history">
         {[...history].reverse().map(entry => <li key={entry.id}>
           <strong>{assignmentName(entry)}</strong>
-          {' · '}{entry.targetType === 'winterschlaf' ? 'Winterschlaf' : entry.phaseLabel}
+          {' · '}{entry.phaseLabel}
           {entry.placeName ? ` · ${entry.placeName}` : ''}
           {' · '}{formatDateTime(entry.assignedAt)}
           {entry.isActive ? ' · aktiv'

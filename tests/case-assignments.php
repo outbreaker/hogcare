@@ -796,14 +796,15 @@ foreach (['case.assigned','case.assignment_declined','case.closed','case.release
 assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text');
 
 // Zieltyp zuerst (#204): Station ohne Person, Tierarzt-Verzeichnis,
-// Innen/Aussen/Winterschlaf nur mit passendem freien eigenen Platz.
+// Innen/Aussen nur mit passendem freien eigenen Platz; Winterschlaf
+// ist ein Zweck des Aussenplatzes, kein eigener Zieltyp.
 // Personal-Rolle wurde oben fuer den Rollenentzug-Test geloescht.
 $db->exec("INSERT INTO membership_roles VALUES (2,'stationspersonal')");
 $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,created_by_membership_id)
   VALUES (4,1,1,'2026-12-29 10:00:00',2026,4,'2026-DEMO-0004',2)");
 $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active)
-  VALUES (20,1,1,3,'Winterschlaf Box','innen',1,0,1),(21,1,3,NULL,'Zweite Box','innen',2,0,1)");
-$db->exec("INSERT INTO place_purposes (tenant_id,place_id,purpose) VALUES (1,20,'winterschlaf')");
+  VALUES (20,1,1,4,'Wintergehege','aussen',1,0,1),(21,1,3,NULL,'Zweite Box','innen',2,0,1)");
+$db->exec("INSERT INTO place_purposes (tenant_id,place_id,purpose) VALUES (1,20,'gehege'),(1,20,'winterschlaf')");
 $stationAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>4,'targetType'=>'station','stationId'=>3,'placeId'=>21,
     'membershipId'=>null,'expectedCurrentAssignmentId'=>null]);
@@ -842,21 +843,25 @@ assertTrue($vetDetail['assignment']['veterinarianName'] === 'Demo Praxis'
     && !isset($vetDetail['finder']), 'vet contact assignment, no finder for case 4');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=21')->fetchColumn() === 0,
     'station place released on vet handover');
-// Gegenart und Winterschlaf serverseitig. Fall steht inzwischen auf
+// Gegenart serverseitig; Winterschlaf nur als Aussenplatz-Zweck.
+// Fall steht inzwischen auf
 // Station 3, die Plaetze unten auf Station 1.
 $db->exec('UPDATE cases SET station_id = 1 WHERE id = 4');
 expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>4,'targetType'=>'innen','membershipId'=>3,'placeId'=>6,
     'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'phase_invalid','innen rejects aussen place');
 expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
-    'caseId'=>4,'targetType'=>'winterschlaf','membershipId'=>3,'placeId'=>2,
-    'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'place_purpose_mismatch','winter needs winter place');
+    'caseId'=>4,'targetType'=>'winterschlaf','membershipId'=>4,'placeId'=>20,
+    'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'assign_invalid','winter is no target type');
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'aussen','membershipId'=>4,'placeId'=>7,
+    'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'phase_invalid','aussen rejects innen place');
 $winterAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
-    'caseId'=>4,'targetType'=>'winterschlaf','membershipId'=>3,'placeId'=>20,
+    'caseId'=>4,'targetType'=>'aussen','membershipId'=>4,'placeId'=>20,
     'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]);
-$winterDetail = hogcare_case_detail($db,1,3,$roles(3),4);
-assertTrue($winterDetail['assignment']['targetType'] === 'winterschlaf'
-    && $winterDetail['assignment']['phase'] === 'innen', 'winter assignment phase snapshot');
+$winterDetail = hogcare_case_detail($db,1,4,$roles(4),4);
+assertTrue($winterDetail['assignment']['targetType'] === 'aussen'
+    && $winterDetail['assignment']['phase'] === 'aussen', 'winter place assignment is aussen');
 assertTrue(array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'winterschlaf'])['cases'],
     static fn(array $row): bool => $row['id'] === 4) !== [], 'winter filter');
 echo "case assignment tests ok\n";

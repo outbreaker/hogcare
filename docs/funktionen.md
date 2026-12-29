@@ -431,8 +431,8 @@ beschrieben, dann umgesetzt.
   Kapazität minus Belegung; Belegung wird transaktionssicher gezählt
   (keine Überbuchung, auch nicht parallel), Deaktivieren statt Löschen.
   Platzanlage vereinfacht (#184): Außenpäppler nur Außenplatz mit
-  Gehege (Standard) plus optional Auswilderung, Innenpäppler nur
-  Innenplatz mit Box/Gehege, Mehrfachrollen wählen die Art;
+  Gehege (Standard) plus optional Auswilderung/Winterschlaf,
+  Innenpäppler nur Innenplatz mit Box/Gehege, Mehrfachrollen wählen die Art;
   Stationsplätze behalten alle Zwecke. Name ist persönlich und
   optional, unzulässige Kombinationen lehnt die API mit 422 ab,
   Legacy-Zwecke bleiben unverändert erhalten. Station/Leitung sehen
@@ -458,15 +458,16 @@ beschrieben, dann umgesetzt.
   Formular vorbelegt und kann bei gleicher Zuweisung geändert oder
   geleert werden; das aktualisiert dieselbe Zuweisung ohne neuen
   Historien-Eintrag und ohne Platzwechsel.
-  Zieltyp zuerst (#204): Innenpäppler, Außenpäppler, Station,
-  Tierarzt oder Winterschlaf wählen, darunter nur passende Ziele.
+  Zieltyp zuerst (#204): Innenpäppler, Außenpäppler, Station oder
+  Tierarzt wählen, darunter nur passende Ziele. Winterschlaf ist
+  kein Zieltyp, sondern ein Zweck eines Außenplatzes.
   Päppler-Listen sind durchsuchbar und zeigen frei/gesamt; ohne
   freien passenden eigenen Platz ist die Person deaktiviert
   („kein freier Platz“), der konkrete Platz ist Pflicht und wird
   bei genau einem freien Platz vorausgewählt. Innen-/Außenplätze
-  sind strikt getrennt, Winterschlaf braucht einen freien
-  Winterschlafplatz; Kapazität prüft der Server in der Transaktion
-  erneut (keine Überbuchung). Station-Zuweisung erfolgt ohne
+  sind strikt getrennt; ein Winterschlafplatz wird wie jeder
+  andere Außenplatz beim Außenpäppler ausgewählt. Kapazität prüft
+  der Server in der Transaktion erneut (keine Überbuchung). Station-Zuweisung erfolgt ohne
   Einzelperson (kein Platzhalter-User), optional mit Stationsplatz,
   und erscheint so in Akte, Liste, Tagesliste, Filter und Verlauf.
   Tierärzte stehen in einem vereinsbezogenen Verzeichnis

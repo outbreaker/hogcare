@@ -6,13 +6,14 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { AssignmentSection, phaseGroups, eligiblePlaces, placeOptionLabel, targetPersons, targetPlaces } =
+  const { AssignmentSection, TARGET_LABELS, phaseGroups, eligiblePlaces, placeOptionLabel, targetPersons, targetPlaces } =
     await server.ssrLoadModule('/src/features/cases/AssignmentSection.tsx');
   assert.deepEqual(phaseGroups(['stationspersonal']), ['station']);
   assert.deepEqual(phaseGroups(['innenpaeppler', 'tierarzt']), ['innen', 'tierarzt']);
   assert.deepEqual(phaseGroups(['labor']), []);
   const candidates = {
-    members: [{ membershipId: 3, displayName: 'Demo Innen', roles: ['innenpaeppler'] }],
+    members: [{ membershipId: 3, displayName: 'Demo Innen', roles: ['innenpaeppler'] },
+      { membershipId: 4, displayName: 'Demo Außen', roles: ['aussenpaeppler'] }],
     places: [
       { id: 1, name: 'Box', stationId: 1, ownerMembershipId: null, locationKind: 'innen', capacity: 2, occupied: 1, free: 1 },
       { id: 2, name: 'Fremd', stationId: 1, ownerMembershipId: 4, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
@@ -20,6 +21,7 @@ try {
       { id: 4, name: 'Eigen Innen', stationId: 1, ownerMembershipId: 3, locationKind: 'innen', locationLabel: 'Innenplatz', purposes: ['box'], purposeLabels: ['Box'], capacity: 1, occupied: 0, free: 1 },
       { id: 6, name: 'Eigen Innen', stationId: 1, ownerMembershipId: 3, locationKind: 'innen', locationLabel: 'Innenplatz', purposes: ['gehege'], purposeLabels: ['Gehege'], capacity: 2, occupied: 1, free: 1 },
       { id: 5, name: 'Eigen Außen', stationId: 1, ownerMembershipId: 3, locationKind: 'aussen', capacity: 1, occupied: 0, free: 1 },
+      { id: 7, name: 'Wintergehege', stationId: 1, ownerMembershipId: 4, locationKind: 'aussen', locationLabel: 'Außenplatz', purposes: ['gehege', 'winterschlaf'], purposeLabels: ['Gehege', 'Winterschlafplatz'], capacity: 2, occupied: 1, free: 1 },
     ],
   };
   // Eigene Plätze nur bei passender Innen-/Außen-Rolle (Copilot-Fund
@@ -44,15 +46,18 @@ try {
 
   candidates.placeTotals = [
     { ownerMembershipId: 3, stationId: 1, locationKind: 'innen', purpose: null, free: 2, total: 4 },
-    { ownerMembershipId: 3, stationId: 1, locationKind: 'innen', purpose: 'winterschlaf', free: 1, total: 1 },
+    { ownerMembershipId: 4, stationId: 1, locationKind: 'aussen', purpose: null, free: 1, total: 2 },
   ];
   candidates.stations = [{ id: 1, name: 'Demo-Station', code: 'DEMO' }];
   candidates.veterinarians = [{ id: 7, name: 'Demo Praxis', contactPerson: null, phone: null, email: null, city: 'Demo-Ort' }];
-  // Zieltyp-Listen (#204): Rolle + frei/gesamt, Suche, Winterschlaf-Zweck.
+  // Zieltyp-Listen (#204): Rolle + frei/gesamt und Suche. Winterschlaf
+  // ist kein Zieltyp, sondern Zweck eines Aussenplatzes.
+  assert.deepEqual(Object.keys(TARGET_LABELS), ['innen', 'aussen', 'station', 'tierarzt']);
   assert.deepEqual(targetPersons(candidates, 'innen', 1, 'demo').map(p => [p.membershipId, p.free, p.total]), [[3, 2, 4]]);
-  assert.deepEqual(targetPersons(candidates, 'aussen', 1, ''), []);
-  assert.deepEqual(targetPersons(candidates, 'winterschlaf', 1, '').map(p => [p.free, p.total]), [[1, 1]]);
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '').map(p => [p.membershipId, p.free, p.total]), [[4, 1, 2]]);
   assert.deepEqual(targetPlaces(candidates, 'innen', 1, 3).map(p => p.id), [4, 6]);
+  assert.deepEqual(targetPlaces(candidates, 'aussen', 1, 4).map(p => p.id), [7]);
+  assert.match(placeOptionLabel(candidates.places.at(-1)), /Winterschlafplatz/);
   const base = { tenantId: 1, caseId: 2, stationId: 1, status: 'aktiv',
     candidates, csrfToken: 'test', onCsrfToken: () => {}, onChanged: () => {} };
   const assignment = { id: 9, membershipId: 3, memberName: 'Demo Innen', placeId: 1,
@@ -128,13 +133,17 @@ try {
   assert.doesNotMatch(component, /finder/i);
   // Zieltyp zuerst (#204) inkl. Station ohne Person, Tierarzt-Anlage,
   // Zusammenfassung, Button-Modus und hellrotem Abbrechen.
-  for (const needle of ['1. Zieltyp', 'Innenpäppler', 'Außenpäppler', 'Winterschlaf',
+  for (const needle of ['1. Zieltyp', 'Innenpäppler', 'Außenpäppler',
     'kein freier Platz', 'frei von', 'Ohne bestimmte Person',
     'Neuen Tierarzt anlegen', 'createVeterinarian', 'confirmDuplicate',
     'Zusammenfassung:', 'targetType: target', 'buttonDisplayMode',
     'cases-assignment-cancel']) {
     assert.ok(component.includes(needle), `assignment target UI: ${needle}`);
   }
+  assert.doesNotMatch(component, /winterschlaf: 'Winterschlaf'/);
+  const casesCss = readFileSync('src/features/cases/cases.css', 'utf8');
+  assert.match(casesCss, /\.cases-assignment-targets input\[type=radio\]:focus\{outline:none\}/);
+  assert.match(casesCss, /input\[type=radio\]:focus-visible\{outline:2px solid var\(--green\)/);
 } finally {
   await server.close();
 }

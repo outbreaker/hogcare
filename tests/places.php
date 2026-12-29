@@ -257,7 +257,7 @@ assertPlaceError(fn() => hogcare_place_create($db, 1, 12, false, array_merge($va
 assertPlaceError(fn() => hogcare_place_create($db, 1, 12, false, array_merge($valid, ['purposes' => ['intensiv']])),
     422, 'place_purpose_forbidden', 'innen only box/gehege');
 assertPlaceError(fn() => hogcare_place_create($db, 1, 14, false, array_merge($valid, ['locationKind' => 'aussen', 'purposes' => ['winterschlaf']])),
-    422, 'place_purpose_forbidden', 'aussen no winterschlaf');
+    422, 'place_purpose_forbidden', 'aussen winterschlaf needs gehege');
 assertPlaceError(fn() => hogcare_place_create($db, 1, 14, false, array_merge($valid, ['locationKind' => 'aussen', 'purposes' => ['auswilderung']])),
     422, 'place_purpose_forbidden', 'aussen gehege required');
 $bothIn = hogcare_place_create($db, 1, 15, false, array_merge($valid, ['name' => '', 'purposes' => ['box', 'gehege'], 'capacity' => 2]));
@@ -280,6 +280,8 @@ assertTrue($legacy['purposes'] === ['intensiv'], 'legacy purpose retained');
 assertPlaceError(fn() => hogcare_place_update($db, 1, 900, 12, false, array_merge($valid, ['purposes' => ['raum']])),
     422, 'place_purpose_forbidden', 'legacy changed invalid rejected');
 
+$winterOut = hogcare_place_create($db, 1, 14, false, array_merge($valid, ['name' => 'Wintergehege', 'locationKind' => 'aussen', 'purposes' => ['gehege', 'winterschlaf']]));
+assertTrue($winterOut['purposes'] === ['gehege', 'winterschlaf'], 'aussen winter purpose allowed');
 $shortName = hogcare_place_create($db, 1, 14, false, array_merge($valid, ['name' => 'G', 'locationKind' => 'aussen', 'purposes' => ['gehege']]));
 assertTrue($shortName['name'] === 'G', 'short personal name allowed');
 

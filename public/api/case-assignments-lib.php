@@ -1070,7 +1070,7 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
         ];
     }, $placeRows);
     // Platzsummen inkl. voller Plaetze (#204): frei/gesamt je Person,
-    // Station, Art und Zweck, damit die Zieltyp-Liste Personen ohne
+    // Station und Art, damit die Zieltyp-Liste Personen ohne
     // freien passenden Platz deaktiviert zeigen kann.
     $totals = [];
     $totalStmt = $db->prepare(
@@ -1085,20 +1085,6 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
         $totals[] = ['ownerMembershipId' => (int)$row['owner_membership_id'],
             'stationId' => (int)$row['station_id'], 'locationKind' => (string)$row['location_kind'],
             'purpose' => null, 'free' => max(0, (int)$row['free']), 'total' => (int)$row['total']];
-    }
-    $winterStmt = $db->prepare(
-        "SELECT p.owner_membership_id, p.station_id, p.location_kind,
-                SUM(p.capacity) AS total, SUM(p.capacity - p.occupied_count) AS free
-         FROM places p JOIN place_purposes pp ON pp.place_id = p.id AND pp.tenant_id = p.tenant_id
-          AND pp.purpose = 'winterschlaf'
-         WHERE p.tenant_id = ? AND p.is_active = 1 AND p.owner_membership_id IS NOT NULL
-         GROUP BY p.owner_membership_id, p.station_id, p.location_kind"
-    );
-    $winterStmt->execute([$tenantId]);
-    foreach ($winterStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $totals[] = ['ownerMembershipId' => (int)$row['owner_membership_id'],
-            'stationId' => (int)$row['station_id'], 'locationKind' => (string)$row['location_kind'],
-            'purpose' => 'winterschlaf', 'free' => max(0, (int)$row['free']), 'total' => (int)$row['total']];
     }
     $stations = [];
     $stationStmt = $db->prepare(
@@ -1262,7 +1248,7 @@ function hogcare_case_assign_tx(
     if (!is_int($caseId) || $caseId < 1
         || ($targetId !== null && (!is_int($targetId) || $targetId < 1))
         || ($targetType === null && $targetId === null)
-        || ($targetType !== null && !in_array($targetType, ['station','innen','aussen','winterschlaf','tierarzt'], true))
+        || ($targetType !== null && !in_array($targetType, ['station','innen','aussen','tierarzt'], true))
         || ($stationId !== null && (!is_int($stationId) || $stationId < 1))
         || ($veterinarianId !== null && (!is_int($veterinarianId) || $veterinarianId < 1))
         || ($placeId !== null && (!is_int($placeId) || $placeId < 1))
@@ -1373,12 +1359,7 @@ function hogcare_case_assign_tx(
                 throw new HogcareCaseAssignmentException(
                     'Die Person hat nicht die zum Zieltyp passende Rolle.', 422, 'target_role_mismatch');
             }
-            if ($targetType === 'winterschlaf'
-                && array_intersect($targetRoles, ['innenpaeppler', 'aussenpaeppler']) === []) {
-                throw new HogcareCaseAssignmentException(
-                    'Winterschlaf braucht eine Päppler-Person mit Winterschlafplatz.', 422, 'target_role_mismatch');
-            }
-            if (in_array($targetType, ['innen', 'aussen', 'winterschlaf'], true) && $placeId === null) {
+            if (in_array($targetType, ['innen', 'aussen'], true) && $placeId === null) {
                 throw new HogcareCaseAssignmentException(
                     'Bitte einen freien passenden Platz auswählen.', 422, 'place_required');
             }
@@ -1419,7 +1400,7 @@ function hogcare_case_assign_tx(
                     'Der Platz gehört einer anderen Person.', 422, 'place_owner_mismatch'
                 );
             }
-            if (in_array($targetType, ['innen', 'aussen', 'winterschlaf'], true)
+            if (in_array($targetType, ['innen', 'aussen'], true)
                 && $place['owner_membership_id'] === null) {
                 throw new HogcareCaseAssignmentException(
                     'Bitte einen eigenen Platz der ausgewählten Person auswählen.', 422, 'place_owner_mismatch');
@@ -1428,19 +1409,6 @@ function hogcare_case_assign_tx(
                 || $targetType === 'aussen' && (string)$place['location_kind'] !== 'aussen') {
                 throw new HogcareCaseAssignmentException(
                     'Der Platz passt nicht zum Zieltyp (Innen-/Außenplatz).', 422, 'phase_invalid');
-            }
-            if ($targetType === 'winterschlaf') {
-                $purposes = hogcare_place_purposes_for($db, $tenantId, [$placeId])[$placeId] ?? [];
-                if (!in_array('winterschlaf', $purposes, true)) {
-                    throw new HogcareCaseAssignmentException(
-                        'Bitte einen freien Winterschlafplatz auswählen.', 422, 'place_purpose_mismatch');
-                }
-                // Winterschlafplaetze sind Innenplaetze (Platz-Regel #184).
-                if (!in_array('innenpaeppler', $targetRoles, true)
-                    && (string)$place['location_kind'] === 'innen') {
-                    throw new HogcareCaseAssignmentException(
-                        'Die Person hat nicht die zum Platz passende Rolle.', 422, 'target_role_mismatch');
-                }
             }
         }
         $phase = $targetType === 'station' ? 'station'
