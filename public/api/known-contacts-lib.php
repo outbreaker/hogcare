@@ -37,11 +37,40 @@ function hogcare_known_contacts_search(PDO $db,array $actor,string $q): array {
  return ['contacts'=>array_map('hogcare_known_contact_dto',$stmt->fetchAll(PDO::FETCH_ASSOC))];
 }
 function hogcare_known_contacts_duplicates(PDO $db,int $tenantId,array $v): array {
- $stmt=$db->prepare('SELECT * FROM known_contacts WHERE tenant_id=? ORDER BY id');
- $stmt->execute([$tenantId]);
  $norm=fn($x)=>mb_strtolower(trim((string)$x));
  $digits=fn($x)=>preg_replace('/\D+/','',(string)$x);
  $phones=array_filter([$digits($v['phone']??''),$digits($v['mobile']??'')],fn($x)=>strlen($x)>=6);
+ // Kandidaten schon in SQL eingrenzen statt alle Kontakte samt PII
+ // zu laden: Jede Duplikatregel unten setzt eine dieser Gleichheiten
+ // voraus (E-Mail, Telefon-Ziffern, Name fuer Adresse/Fingerprint;
+ // ohne Name/E-Mail/Telefon das erste gefuellte Feld fuer den
+ // exakten Fingerprint). Die genaue Pruefung bleibt in PHP.
+ $digitSql=function(string $col) use ($db): string {
+  if($db->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql')
+   return "REGEXP_REPLACE(COALESCE($col,''),'[^0-9]','')";
+  $expr="COALESCE($col,'')";
+  foreach([' ','-','/','(',')','.','+'] as $sep)
+   $expr="REPLACE($expr,'$sep','')";
+  return $expr;
+ };
+ $conds=[]; $params=[$tenantId];
+ if(!empty($v['email'])){ $conds[]='LOWER(TRIM(email))=?'; $params[]=$norm($v['email']); }
+ foreach(array_unique(array_filter([$digits($v['phone']??''),$digits($v['mobile']??'')])) as $d){
+  $conds[]='('.$digitSql('phone').'=? OR '.$digitSql('mobile').'=?)';
+  array_push($params,$d,$d);
+ }
+ if(!empty($v['name'])){ $conds[]='LOWER(TRIM(name))=?'; $params[]=$norm($v['name']); }
+ if($conds===[]){
+  foreach(HOGCARE_CASE_CONTACT_FIELDS as $key=>[$col]){
+   if(in_array($col,['name','phone','mobile','email'],true)) continue;
+   if(!empty($v[$key])){
+    $conds[]="LOWER(TRIM($col))=?"; $params[]=$norm($v[$key]); break;
+   }
+  }
+ }
+ if($conds===[]) return [];
+ $stmt=$db->prepare('SELECT * FROM known_contacts WHERE tenant_id=? AND ('.implode(' OR ',$conds).') ORDER BY id');
+ $stmt->execute($params);
  // Exakter Fingerprint (normalisiert): Retry/Doppelanlage desselben
  // Datensatzes ist auch ohne E-Mail/Telefon ein Duplikat-Kandidat.
  $fingerprint=function(array $x) use ($norm,$digits): string {
@@ -55,7 +84,7 @@ function hogcare_known_contacts_duplicates(PDO $db,int $tenantId,array $v): arra
  };
  $ownFingerprint=$fingerprint($v);
  $out=[];
- foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $row){
+ while(($row=$stmt->fetch(PDO::FETCH_ASSOC))!==false){
   $sameName=!empty($v['name'])&&$norm($row['name'])===$norm($v['name']);
   $sameEmail=!empty($v['email'])&&$norm($row['email'])===$norm($v['email']);
   $rowPhones=array_filter([$digits($row['phone']),$digits($row['mobile'])],fn($x)=>strlen($x)>=6);

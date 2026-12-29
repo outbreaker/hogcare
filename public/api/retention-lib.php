@@ -320,6 +320,12 @@ function hogcare_retention_orphan_known_ids(PDO $db,int $tenantId,int $years,str
  }
  return $ids;
 }
+function hogcare_retention_known_contacts_table_exists(PDO $db): bool {
+ if($db->getAttribute(PDO::ATTR_DRIVER_NAME)==='sqlite')
+  return (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='known_contacts'")->fetchColumn()>0;
+ $st=$db->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
+ $st->execute(['known_contacts']); return (int)$st->fetchColumn()>0;
+}
 function hogcare_retention_orphan_known_count(PDO $db,int $tenantId,int $years,string $today): int {
  return count(hogcare_retention_orphan_known_ids($db,$tenantId,$years,$today));
 }
@@ -338,6 +344,14 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
             throw new HogcareRetentionException('Löschung ist für diesen Verein nicht aktiviert.', 409);
         }
         $years = hogcare_retention_years($db, $tenantId);
+        // Unvollstaendiges Deployment (Spalte da, Tabelle fehlt) vor
+        // jeder Mutation fail-closed abbrechen, statt Gruppen zu
+        // committen und danach in der Dry-Run-Zusammenfassung an der
+        // fehlenden Tabelle mit 500 zu scheitern.
+        if (hogcare_known_contact_column_exists($db, 'case_contact_details')
+            && !hogcare_retention_known_contacts_table_exists($db)) {
+            throw new HogcareRetentionException('Aufbewahrung konnte nicht verarbeitet werden.', 500);
+        }
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
             // Sperrreihenfolge wie alle Schreibpfade: Verein (oben),
             // dann Akten, Finder- und Kontaktzeilen je aufsteigend.
@@ -469,13 +483,7 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
         // mehr referenziert (verwaist oder alle Bezuege oben geloescht).
         // Kontakte mit aufbewahrungspflichtigen Faellen bleiben.
         $knownDeleted = 0;
-        $knownExists = false;
-        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
-            $knownExists = (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='known_contacts'")->fetchColumn() > 0;
-        } else {
-            $st=$db->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
-            $st->execute(['known_contacts']); $knownExists=(int)$st->fetchColumn()>0;
-        }
+        $knownExists = hogcare_retention_known_contacts_table_exists($db);
         if ($knownExists && hogcare_known_contact_column_exists($db,'case_contact_details')) {
             $personRef = hogcare_known_contact_column_exists($db,'case_person_details')
                 ? ' AND NOT EXISTS (SELECT 1 FROM case_person_details p WHERE p.tenant_id=known_contacts.tenant_id AND p.known_contact_id=known_contacts.id)' : '';

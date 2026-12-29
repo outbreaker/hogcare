@@ -45,6 +45,14 @@ assertTrue(count($extra['duplicates'])===1,'fingerprint kandidat');
 for($i=0;$i<501;$i++)$db->exec("INSERT INTO known_contacts(tenant_id,name,email) VALUES(1,'Fueller $i','fueller$i@example.org')");
 $extra=expectStatus(fn()=>hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>'Fueller 500','email'=>'FUELLER500@example.org']]),409,'duplikat hinter 500');
 assertTrue(count($extra['duplicates'])>=1,'duplikat hinter 500 kandidat');
+// Kandidaten-Eingrenzung in SQL darf keine Regel verlieren:
+// formatierte Telefonnummer und Nur-Notiz-Fingerprint bleiben Treffer.
+hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>'Telefon Demo','phone'=>'030 / 123 456']]);
+$extra=expectStatus(fn()=>hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>'Andere Person','mobile'=>'030123456']]),409,'telefon-format duplikat 409');
+assertTrue(count($extra['duplicates'])>=1,'telefon-format kandidat');
+hogcare_known_contacts_create($db,$actor,['contact'=>['note'=>'Nur Notiz Demo']]);
+$extra=expectStatus(fn()=>hogcare_known_contacts_create($db,$actor,['contact'=>['note'=>' nur notiz demo ']]),409,'nur-notiz fingerprint 409');
+assertTrue(count($extra['duplicates'])>=1,'nur-notiz kandidat');
 // Fallgebundener Leseweg: zugewiesener Paeppler nur verknuepfte Kontakte.
 $db->exec("INSERT INTO cases VALUES(1,1,'aktiv',0),(2,1,'aktiv',0)");
 $db->exec("INSERT INTO case_assignments VALUES(1,1,1,3,NULL)");

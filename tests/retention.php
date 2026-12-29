@@ -352,4 +352,32 @@ $db5->exec("INSERT INTO known_contacts VALUES (1,1,'2020-01-01'),(1,2,'2025-06-0
 $db5->exec("INSERT INTO case_contact_details VALUES (1,10,3)");
 assertTrue(hogcare_retention_orphan_known_ids($db5, 1, 2, '2026-01-01') === [1],
     'orphan: nur verwaist+fristfaehig im eigenen verein');
+// Unvollstaendiges Deployment beim Loeschen: known_contact_id-Spalte
+// vorhanden, known_contacts fehlt -> vor jeder Mutation abbrechen,
+// loeschfaehige Gruppe bleibt unveraendert (kein Teilcommit + 500).
+$db6 = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+foreach ([
+    "CREATE TABLE tenants (id INTEGER PRIMARY KEY)",
+    "CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER)",
+    "CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)",
+    "CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)",
+    "CREATE TABLE tenant_retention_settings (tenant_id INTEGER PRIMARY KEY, retention_years INTEGER, updated_by_membership_id INTEGER, deletion_enabled INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_number TEXT, status TEXT, closed_at TEXT, contact_payload_state INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER, finder_name TEXT, finder_contact TEXT, find_location TEXT, delivered_by TEXT, anonymized_at TEXT)",
+    "CREATE TABLE case_contact_details (tenant_id INTEGER, case_id INTEGER, name TEXT, street TEXT, postal_code TEXT, city TEXT, phone TEXT, mobile TEXT, email TEXT, relationship TEXT, note TEXT, known_contact_id INTEGER)",
+    "CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)",
+    "INSERT INTO tenants VALUES (1)",
+    "INSERT INTO users VALUES (1,1)",
+    "INSERT INTO tenant_memberships VALUES (1,1,1,1,NULL,NULL)",
+    "INSERT INTO membership_roles VALUES (1,'stationsleitung')",
+    "INSERT INTO tenant_retention_settings (tenant_id, deletion_enabled) VALUES (1, 1)",
+    "INSERT INTO cases (id,tenant_id,case_number,status,closed_at) VALUES (1,1,'DEMO-1','abgeschlossen','2020-01-01')",
+    "INSERT INTO case_finder_details (tenant_id,case_id,finder_name,finder_contact,find_location,delivered_by) VALUES (1,1,'Demo Finder','finder@example.org','Demo-Ort',NULL)",
+] as $sql) { $db6->exec($sql); }
+$threw6 = false;
+try { hogcare_retention_delete_eligible($db6, hogcare_retention_actor($db6, 1, 1), '2026-01-01'); }
+catch (HogcareRetentionException $e) { $threw6 = $e->status === 500; }
+assertTrue($threw6, 'unvollstaendiges deployment: loeschung bricht fail-closed ab');
+assertTrue($db6->query('SELECT finder_name FROM case_finder_details WHERE case_id = 1')->fetchColumn() === 'Demo Finder',
+    'unvollstaendiges deployment: keine mutation vor abbruch');
 echo "retention tests ok\n";
