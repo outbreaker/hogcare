@@ -27,7 +27,10 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
     closeNow();
   }
   function closeNow() {
-    if (closingRef.current) return;
+    // Laufendes Speichern nie durch Verwerfen ueberholen: Sonst
+    // schließt das Formular, waehrend der Schreibvorgang noch
+    // laeuft, und Ergebnis/Fehler bleiben unsichtbar (Copilot #190).
+    if (closingRef.current || stateRef.current.busy) return;
     setConfirmDiscard(false);
     if (pushedRef.current && isOwnFormSheetEntry(window.history.state, markerRef.current)) {
       // Eigenen History-Eintrag konsumieren; popstate schließt dann.
@@ -183,7 +186,7 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
         <div className="form-sheet-discard-actions">
           <button ref={keepRef} type="button" onClick={() => setConfirmDiscard(false)}>
             Weiter bearbeiten</button>
-          <button type="button" className="ghost" onClick={closeNow}>
+          <button type="button" className="ghost" disabled={busy} onClick={closeNow}>
             Entwurf verwerfen</button>
         </div>
       </div>}
