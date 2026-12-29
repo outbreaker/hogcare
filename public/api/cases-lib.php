@@ -77,6 +77,7 @@ function hogcare_cases_validate(array $data): array {
             $errors[$legacyKey] = $label . ' bitte nur strukturiert oder als Freitext angeben, nicht beides.';
         }
     }
+    $text('animalName', 190, false, 'Tiername');
     $text('intakeReason', 255, false, 'Aufnahmegrund');
     // Geschlecht/Alter bewusst Freitext: Wertelisten sind noch offen.
     $text('sex', 64, false, 'Geschlecht');
@@ -170,6 +171,7 @@ function hogcare_cases_dto(array $case, ?array $finder, ?array $contact = null, 
         'caseNumber' => (string)$case['case_number'],
         'intakeAt' => str_replace(' ', 'T', (string)$case['intake_at']),
         'stationId' => (int)$case['station_id'],
+        'animalName' => ($case['animal_name'] ?? null) === null ? null : (string)$case['animal_name'],
     ];
     if ($finder !== null) {
         $dto['finder'] = [
@@ -197,6 +199,7 @@ function hogcare_cases_replay_matches(PDO $db, int $tenantId, array $existing, i
     $text = static fn($value): ?string => $value === null ? null : (string)$value;
     if ((int)$existing['station_id'] !== $stationId
         || (string)$existing['intake_at'] !== (string)$values['intakeAt']
+        || $text($existing['animal_name'] ?? null) !== $text($values['animalName'] ?? null)
         || $text($existing['intake_reason']) !== $text($values['intakeReason'])
         || ($existing['weight_grams'] === null ? null : (int)$existing['weight_grams']) !== $values['weightGrams']
         || $text($existing['sex']) !== $text($values['sex'])
@@ -301,12 +304,12 @@ function hogcare_cases_create(
         $number = hogcare_cases_format_number($year, $station['code'], $seq);
         $db->prepare(
             'INSERT INTO cases (tenant_id, station_id, intake_at, case_number_year, case_number_seq,
-                case_number, intake_reason, weight_grams, sex, age_class, condition_notes, notes,
+                case_number, animal_name, intake_reason, weight_grams, sex, age_class, condition_notes, notes,
                 created_by_membership_id, idempotency_key)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $tenantId, $stationId, $values['intakeAt'], $year, $seq, $number,
-            $values['intakeReason'], $values['weightGrams'], $values['sex'], $values['ageClass'],
+            $values['animalName'] ?? null, $values['intakeReason'], $values['weightGrams'], $values['sex'], $values['ageClass'],
             $values['condition'], $values['notes'], $membershipId, $idempotencyKey,
         ]);
         $caseId = (int)$db->lastInsertId();

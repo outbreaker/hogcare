@@ -20,6 +20,7 @@ import { createLabelQr, isLabelSize, LABEL_SIZES, type LabelSize } from '../../l
 type CaseSummary = {
   id: number;
   caseNumber: string;
+  animalName?: string | null;
   status: 'aktiv' | 'abgeschlossen';
   closureType: string | null;
   intakeAt: string;
@@ -592,7 +593,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       : <>
           <ul className="rows cases-list">
             {cases.map(item => <li key={item.id}>
-              <div><strong>{item.caseNumber}</strong>
+              <div><strong>{item.caseNumber}{item.animalName ? ` · ${item.animalName}` : ''}</strong>
                 <span>{item.stationName} · {formatDate(item.intakeAt)}
                   {item.placeName ? ` · ${item.placeName}` : ''}
                   {item.placeName && item.placeCapacity !== null
@@ -627,7 +628,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             ? `Vorherige Akte ${neighbors.previous.caseNumber} öffnen`
             : returnTo === 'tagesliste'
               ? 'Vorherige Akte aus der Tagesliste nicht verfügbar'
-              : 'Keine vorherige Akte'}
+              : returnTo === 'uebersicht'
+                ? 'Vorherige Akte aus der Übersicht nicht verfügbar'
+                : 'Keine vorherige Akte'}
           mode={buttonDisplayMode} className="ghost"
           disabled={!neighbors.previous}
           onClick={() => neighbors.previous
@@ -638,7 +641,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             : canLoadNextCase ? 'Nächste Akte öffnen'
               : returnTo === 'tagesliste'
                 ? 'Nächste Akte aus der Tagesliste nicht verfügbar'
-                : 'Keine nächste Akte'}
+                : returnTo === 'uebersicht'
+                  ? 'Nächste Akte aus der Übersicht nicht verfügbar'
+                  : 'Keine nächste Akte'}
           mode={buttonDisplayMode} className="ghost"
           disabled={(!neighbors.next && !canLoadNextCase) || loadingMore}
           onClick={() => void openNextCase()} />
@@ -662,7 +667,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         : !detail ? <p>Fallakte wird geprüft …</p> : <>
         <div className="cases-file-head">
           <div className="cases-file-title">
-            <strong>{detail.caseNumber}</strong>
+            <strong>{detail.caseNumber}{detail.animalName ? ` · ${detail.animalName}` : ''}</strong>
             <span>{detail.stationName ?? 'Station unbekannt'} · Aufnahme {formatDate(detail.intakeAt)}</span>
           </div>
           <ol className="cases-phase-bar" aria-label="Phasen des Falls">
@@ -723,6 +728,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         </div>
         <dl className="cases-detail">
           <div><dt>Fallnummer</dt><dd>{detail.caseNumber}</dd></div>
+          {detail.animalName && <div><dt>Tiername</dt><dd>{detail.animalName}</dd></div>}
           <div><dt>Status</dt><dd>{detail.status === 'abgeschlossen'
             ? `Abgeschlossen${detail.closureLabel ? ` · ${detail.closureLabel}` : ''}`
             : 'Aktiv'}</dd></div>

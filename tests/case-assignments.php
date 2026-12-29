@@ -63,7 +63,7 @@ $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name 
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE(tenant_id, id))');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
-  intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL,
+  intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL, animal_name TEXT,
   intake_reason TEXT, weight_grams INTEGER, sex TEXT, age_class TEXT, condition_notes TEXT, notes TEXT,
   created_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
   status TEXT NOT NULL DEFAULT 'aktiv', closure_type TEXT, closed_at TEXT, closed_by_membership_id INTEGER,
@@ -253,7 +253,7 @@ assertTrue(json_decode((string)$masterAudit, true) === [
 $detail = hogcare_case_detail($db,1,2,$roles(2),2);
 assertTrue($detail['masterDataChanges'][0]['canRollback']
     && $detail['masterDataChanges'][0]['previousValues']['notes'] === null
-    && $detail['masterDataChanges'][0]['newValues'] === $masterFields
+    && $detail['masterDataChanges'][0]['newValues'] === ['animalName'=>null] + $masterFields
     && $detail['masterDataChanges'][0]['resultVersion'] === 2
     && $detail['masterDataChanges'][0]['kind'] === 'update',
     'master history carries old/new snapshot');
@@ -271,8 +271,8 @@ assertTrue(count($detail['masterDataChanges']) === 3
     && $detail['masterDataChanges'][0]['kind'] === 'rollback'
     && $detail['masterDataChanges'][0]['rolledBackChangeId'] === $secondChangeId
     && $detail['masterDataChanges'][0]['reason'] === 'Demo Rollback-Grund'
-    && $detail['masterDataChanges'][0]['previousValues'] === $secondFields
-    && $detail['masterDataChanges'][0]['newValues'] === $masterFields,
+    && $detail['masterDataChanges'][0]['previousValues'] === ['animalName'=>null] + $secondFields
+    && $detail['masterDataChanges'][0]['newValues'] === ['animalName'=>null] + $masterFields,
     'rollback is new append-only history row with old/new/reason');
 assertTrue(hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
     'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>3,'reason'=>'Demo Rollback-Grund'])['replayed'],
@@ -382,6 +382,35 @@ foreach ($invalidSnapshots as $label => $snapshot) {
 }
 assertTrue((int)$db->query('SELECT master_data_version FROM cases WHERE id=1')->fetchColumn() === 1,
     'invalid snapshots changed nothing');
+// Alt-Snapshot vor Migration 038 ohne Tiername (#179, Copilot
+// #198): unbekannt statt null, ein spaeter vergebener Tiername
+// darf beim Rollback nicht still geloescht werden.
+$db->exec("UPDATE cases SET animal_name = 'Demo Stachel' WHERE id=1");
+$db->prepare('INSERT INTO case_master_data_changes
+    (tenant_id,case_id,actor_membership_id,reason,changed_fields,change_kind,previous_values,new_values)
+    VALUES (1,1,2,?,?,?,?,?)')
+    ->execute(['Demo Alt-Snapshot','["notes"]','update',
+        json_encode($validSnapshot), json_encode(array_merge($validSnapshot, ['notes'=>'Demo neu']))]);
+$preNameChangeId = (int)$db->lastInsertId();
+$preNameDetail = hogcare_case_detail($db,1,1,$roles(1),1);
+assertTrue($preNameDetail['masterDataChanges'][0]['canRollback']
+    && !array_key_exists('animalName', $preNameDetail['masterDataChanges'][0]['previousValues'])
+    && !array_key_exists('animalName', $preNameDetail['masterDataChanges'][0]['newValues']),
+    'pre-038 snapshot animal name unknown, not null');
+$preNameRollback = hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>1,'changeId'=>$preNameChangeId,'expectedVersion'=>1,'reason'=>'Demo Alt-Rollback']);
+assertTrue($preNameRollback === ['caseId'=>1,'masterDataVersion'=>2,'replayed'=>false],
+    'pre-038 snapshot rollback applied');
+$preNameDetail = hogcare_case_detail($db,1,1,$roles(1),1);
+assertTrue($preNameDetail['animalName'] === 'Demo Stachel'
+    && $preNameDetail['notes'] === 'Demo Notiz'
+    && $preNameDetail['masterDataChanges'][0]['kind'] === 'rollback'
+    && $preNameDetail['masterDataChanges'][0]['newValues']['animalName'] === 'Demo Stachel'
+    && !in_array('animalName', $preNameDetail['masterDataChanges'][0]['changedFields'], true),
+    'pre-038 rollback keeps current animal name');
+assertTrue(hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
+    'caseId'=>1,'changeId'=>$preNameChangeId,'expectedVersion'=>1,'reason'=>'Demo Alt-Rollback'])['replayed'],
+    'pre-038 rollback retry replay');
 // Teil-Schema (nicht alle fuenf 032-Spalten): Detail lesbar ohne
 // Rollback-Angebot, Rollback 409, kein SELECT auf fehlende Spalte.
 foreach ([['previous_values'],
