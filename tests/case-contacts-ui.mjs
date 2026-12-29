@@ -62,6 +62,10 @@ assert.match(styles,/\.cases-contact-actions \.icon-button--icon\{width:48px;hei
 assert.doesNotMatch(styles,/\.cases-contact-form \.cases-contact-actions\{display:grid/);
 assert.match(styles,/\.cases-contact-form \.cases-contact-actions \.icon-button--always-text\{flex:1 1 auto\}/);
 assert.match(styles,/\.cases-contact-create\{[^}]*width:100%[^}]*min-height:48px/);
+// Suchansicht mit Grid-Abstand, damit der Fokus-Ring des Suchfelds
+// die Kontaktkarte darunter nicht ueberlagert.
+assert.match(editor,/cases-contact-form cases-contact-search/);
+assert.match(styles,/\.cases-contact-search\{display:grid;gap:14px\}/);
 assert.match(editor,/Möglicher vorhandener Kontakt/);
 assert.match(editor,/known-contacts\.php/);
 console.log('case contact UI ok');

@@ -229,7 +229,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         <IconButton icon="close" label="Schließen" mode={buttonDisplayMode}
           className="ghost cases-contact-close" disabled={saving} onClick={onCancel} />
       </header>
-      {mode === 'search' ? <div className="cases-contact-form">
+      {mode === 'search' ? <div className="cases-contact-form cases-contact-search">
         <p>Bekannten Kontakt suchen und auswählen oder direkt neu anlegen.</p>
         <IconButton icon="person-plus" label="Neuen Kontakt anlegen" mode={buttonDisplayMode}
           className="cases-contact-create" disabled={saving}

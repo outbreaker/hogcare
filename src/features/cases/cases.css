@@ -10,6 +10,12 @@
 .cases-contact-dialog-head p{margin:5px 0 0;color:#5a6b5a}
 .cases-contact-close{flex:none;min-width:44px;min-height:44px}
 .cases-contact-form{max-width:none}
+/* Suchansicht ist kein <form> und erbt daher kein Grid/Gap: ohne
+   Abstand lag die Kontaktliste direkt unter dem Suchfeld und der
+   Fokus-Ring (3px + 3px Offset) ueberlagerte die Kartenlinie. */
+.cases-contact-search{display:grid;gap:14px}
+.cases-contact-search>p{margin:0}
+.cases-contact-search .cases-contact-create{margin:0}
 .cases-contact-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
 .cases-contact-fields>*{min-width:0}
 .cases-contact-fields .wide{grid-column:1/-1}
