@@ -543,7 +543,9 @@ assertTrue(
 assertTrue(
     str_contains($shiftCalendar, 'returnFocusRef.current = document.activeElement')
         && str_contains($shiftCalendar, 'opener.focus({ preventScroll: true })')
-        && substr_count($shiftCalendar, 'openConfirmation({') === 2,
+        // Nur noch eine Bestaetigungsaktion (Loeschen): Detail ist reine
+        // Ansicht, Person wird nur im Formular geaendert (#178).
+        && substr_count($shiftCalendar, 'openConfirmation({') === 1,
     'confirmation dialog returns focus to the opening button'
 );
 assertTrue(
