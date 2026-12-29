@@ -190,6 +190,24 @@ beschrieben, dann umgesetzt.
   nicht als Fallphase führt. Eine Attrappe ohne Backend wird nicht
   gebaut. Keine
   Fake-Funktionen, Labor erhält über den Kopf keine Finder-Daten.
+- Umgesetzt (#185, Teil A): Unter dem Kartenkopf gliedern vier Tabs
+  die Fallakte – Übersicht (kompakte Zusammenfassung mit Status/Phase/
+  Verantwortlich/Platz/Station/Aufnahme/Gewicht, Auffälligkeiten,
+  Boxenetikett), Stammdaten (Zuweisung und Stammdaten), Medikation
+  und Behandlung (Diagnose/Klinik, Verlauf, Fütterungsplan). Echte
+  Tablist mit Pfeiltasten/Home/End, mobil horizontal scrollbar,
+  ohne Chips/Badges. Alle Panels bleiben gemountet, sodass
+  Entwürfe und Kontext beim Tabwechsel erhalten bleiben; der
+  Druck zeigt alle Panels ohne Tab-Leiste, Boxenetiketten bleiben
+  ein eigener Druckmodus. Der aktive Tab steht als `#tab=<key>` im
+  URL-Hash (ungültig = Übersicht, andere Hash-Parameter bleiben
+  erhalten, Tabwechsel ohne neuen History-Eintrag); Öffnen,
+  Reload über den Fall-Link und Vorherige/Nächste Akte behalten
+  den Tab. Schnellaktionen wechseln in den Ziel-Tab (Gewicht/
+  Fütterung öffnen das bestehende Verlaufsformular in Behandlung,
+  Medikation und Boxenetikett springen zum Abschnitt, Druck wie
+  bisher). Keine Änderung an Daten oder Rechten; Labor erhält
+  weiter keine Finder-Daten (serverseitiges DTO).
 - Erfassungsformulare folgen dem Formularmuster (#176, Scheibe 1):
   Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot, Korrektur/Storno)
   und Klinik („Neuer Eintrag“, Korrektur/Storno) öffnen auf PC/Tablet

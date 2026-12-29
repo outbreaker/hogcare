@@ -54,15 +54,13 @@ try {
   assert.match(station, /Zuweisung/);
   assert.match(station, /Demo Innen/);
   assert.match(station, /Übergabe-Info: Demo Info/);
-  assert.match(station, /Übergabe speichern/);
-  // Gespeicherte Übergabe-Info ist im Formular vorbelegt, damit
-  // Speichern bei gleicher Zuweisung sie editiert/leert statt sie
-  // still zu verwerfen oder ungewollt zu löschen (Copilot-Fund #135).
-  assert.match(station, /<textarea[^>]*>Demo Info<\/textarea>/);
-  assert.match(station, /Zuweisung entziehen/);
+  // #185: Bearbeiten nur noch per FormSheet-Overlay, kein dauerhaftes
+  // Inline-Formular; in der Akte steht nur der Ausloeser.
+  assert.match(station, />Zuweisung ändern<\/button>/);
+  assert.doesNotMatch(station, /Übergabe speichern/);
+  assert.doesNotMatch(station, /<textarea/);
+  assert.doesNotMatch(station, /Zuweisung entziehen/);
   assert.match(station, /Zuweisungs-Historie/);
-  assert.match(station, /Eigen Innen · Innenplatz · Box \(#4\)/);
-  assert.match(station, /Eigen Innen · Innenplatz · Gehege \(#6\)/);
 
   const mine = renderToStaticMarkup(React.createElement(AssignmentSection, {
     ...base, assignment, history: [assignment], canAssign: false, isAssignedToMe: true,
@@ -97,6 +95,19 @@ try {
   assert.match(cases, /: 'Nicht zugewiesen'\}/);
   assert.doesNotMatch(cases, /item\.status === 'aktiv' \? 'Nicht zugewiesen'/);
   assert.match(cases, /item\.status === 'abgeschlossen' \? ' · Abgeschlossen'/);
+  // FormSheet-Muster (#176/#185): Dirty gegen Ausgangsstand, Busy
+  // sperrt Schliessen, Abbrechen laeuft ueber die Sheet-Rueckfrage,
+  // Erfolg schliesst, Fehler bleibt im Formular.
+  assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
+  assert.match(component, /<FormSheet open title=\{assignment \? 'Zuweisung ändern' : 'Fall zuweisen'\}/);
+  assert.match(component, /dirty=\{JSON\.stringify\(\[memberId, placeId, phase, handoverNote\]\) !== initialAssign\}/);
+  assert.match(component, /dirty=\{declineReason !== ''\} busy=\{busy\}/);
+  assert.match(component, /querySelector<HTMLButtonElement>\('\.form-sheet-close'\)\?\.click\(\)/);
+  assert.match(component, /\.then\(saved => \{ if \(saved\) setSheet\(null\); \}\)/);
+  // Gespeicherte Übergabe-Info wird beim Oeffnen vorbelegt, damit
+  // Speichern bei gleicher Zuweisung sie editiert/leert statt sie
+  // still zu verwerfen oder ungewollt zu löschen (Copilot-Fund #135).
+  assert.match(component, /const note = assignment\?\.handoverNote \?\? '';/);
   assert.match(component, /expectedCurrentAssignmentId/);
   assert.match(component, /expectedHandoverNote: assignment\.handoverNote/);
   assert.match(component, /setHandoverNote\(assignment\?\.handoverNote \?\? ''\)/);
