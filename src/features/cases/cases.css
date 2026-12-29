@@ -293,7 +293,12 @@
 .cases-tabpanel{display:grid;gap:14px;min-width:0}
 /* Übersicht: kompakte Zusammenfassung statt Stammdaten-Duplikat. */
 .cases-overview-summary{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px 14px;border:1px solid var(--sage);border-radius:12px;padding:12px 14px;background:var(--cream);overflow-wrap:normal}
-.cases-overview-summary dd{overflow-wrap:normal}
+.cases-overview-summary>*{min-width:0}
+/* Werte (Namen/Plätze/Stationen) dürfen bei langen, ungetrennten
+   Angaben notfalls umbrechen, statt die Karte zu sprengen;
+   die dt-Labels bleiben über overflow-wrap:normal am Container
+   ohne Wortbruch mitten im Wort. */
+.cases-overview-summary dd{overflow-wrap:anywhere}
 .cases-tabpanel[hidden]{display:none}
 @media print{
   /* Druck zeigt alle Panels, Tab-Leiste bleibt draußen. Im

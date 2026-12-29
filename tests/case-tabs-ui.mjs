@@ -110,6 +110,11 @@ assert.doesNotMatch(summary,
 assert.match(panel('uebersicht'), /'Nicht zugewiesen'/);
 assert.match(panel('uebersicht'), /'Kein Platz'/);
 assert.match(css, /\.cases-overview-summary\{[^}]*overflow-wrap:normal\}/);
+// Lange ungetrennte Werte (Namen/Plätze/Stationen) müssen
+// umbrechen können, statt die Übersichtskarte zu sprengen.
+assert.match(css, /\.cases-overview-summary>\*\{min-width:0\}/);
+assert.match(css, /\.cases-overview-summary dd\{overflow-wrap:anywhere\}/);
+assert.doesNotMatch(css, /\.cases-overview-summary dd\{[^}]*overflow-wrap:normal\}/);
 assert.match(panel('uebersicht'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'uebersicht'\)/);
 assert.match(panel('uebersicht'), /id="fall-etikett"/);
 // Boxenetikett in der Übersicht nur als Button (#185): Der
