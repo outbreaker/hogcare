@@ -147,7 +147,8 @@ function hogcare_tasks_visible_cases(PDO $db, int $tenantId, array $membership, 
             'phaseLabel' => hogcare_tasks_phase_label($row['phase'] !== null ? (string)$row['phase'] : null),
             'assigneeId' => $row['assignee_id'] !== null ? (int)$row['assignee_id'] : null,
             'assignmentId' => $row['assignment_id'] !== null ? (int)$row['assignment_id'] : null,
-            'handoverToStationLead' => $row['assignment_id'] !== null
+            // Station ohne Einzelperson (#204) ist kein Uebergabefall.
+            'handoverToStationLead' => $row['assignment_id'] !== null && $row['assignee_id'] !== null
                 && ((int)$row['assignee_active'] !== 1 || $row['assignee_offboarded_at'] !== null),
         ];
     }

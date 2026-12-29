@@ -210,7 +210,15 @@
 .cases-assignment-history{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .cases-assignment-history li{border:1px solid var(--sage);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}
 .cases-decline-note{color:#8a3b12!important;font-weight:600}
-@media(max-width:640px){.cases-assignment-actions button{width:100%}}
+.cases-assignment-targets{display:flex;flex-wrap:wrap;gap:8px 16px;border:1px solid var(--sage);border-radius:10px;padding:10px 12px}
+.cases-assignment-targets label{display:flex;align-items:center;gap:6px;min-height:44px;overflow-wrap:normal}
+.cases-assignment-list{display:grid;gap:6px;max-height:240px;overflow:auto}
+.cases-assignment-list button{min-height:44px;text-align:left;overflow-wrap:anywhere}
+.cases-assignment-list button.selected{outline:2px solid var(--forest,#2f5233);font-weight:700}
+.cases-assignment-actions{justify-content:flex-end}
+.cases-assignment-actions .cases-assignment-cancel{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0}
+.cases-assignment-form input[type=search],.cases-assignment-fields input{width:100%;min-width:0;min-height:44px}
+@media(max-width:640px){.cases-assignment-actions{flex-wrap:nowrap}.cases-assignment-actions button{flex:1 1 auto;min-width:0}}
 
 /* Stammdaten, Finder und Fallabschluss (Issue #24). */
 .cases-master-data{border-top:1px solid var(--sage);padding-top:16px;display:grid;gap:12px;min-width:0}

@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { AssignmentSection, phaseGroups, eligiblePlaces, placeOptionLabel } =
+  const { AssignmentSection, phaseGroups, eligiblePlaces, placeOptionLabel, targetPersons, targetPlaces } =
     await server.ssrLoadModule('/src/features/cases/AssignmentSection.tsx');
   assert.deepEqual(phaseGroups(['stationspersonal']), ['station']);
   assert.deepEqual(phaseGroups(['innenpaeppler', 'tierarzt']), ['innen', 'tierarzt']);
@@ -42,6 +42,17 @@ try {
   assert.equal(placeOptionLabel(candidates.places[4]),
     'Eigen Innen · Innenplatz · Gehege (#6) (1 frei von 2, 1 belegt)');
 
+  candidates.placeTotals = [
+    { ownerMembershipId: 3, stationId: 1, locationKind: 'innen', purpose: null, free: 2, total: 4 },
+    { ownerMembershipId: 3, stationId: 1, locationKind: 'innen', purpose: 'winterschlaf', free: 1, total: 1 },
+  ];
+  candidates.stations = [{ id: 1, name: 'Demo-Station', code: 'DEMO' }];
+  candidates.veterinarians = [{ id: 7, name: 'Demo Praxis', contactPerson: null, phone: null, email: null, city: 'Demo-Ort' }];
+  // Zieltyp-Listen (#204): Rolle + frei/gesamt, Suche, Winterschlaf-Zweck.
+  assert.deepEqual(targetPersons(candidates, 'innen', 1, 'demo').map(p => [p.membershipId, p.free, p.total]), [[3, 2, 4]]);
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, ''), []);
+  assert.deepEqual(targetPersons(candidates, 'winterschlaf', 1, '').map(p => [p.free, p.total]), [[1, 1]]);
+  assert.deepEqual(targetPlaces(candidates, 'innen', 1, 3).map(p => p.id), [4, 6]);
   const base = { tenantId: 1, caseId: 2, stationId: 1, status: 'aktiv',
     candidates, csrfToken: 'test', onCsrfToken: () => {}, onChanged: () => {} };
   const assignment = { id: 9, membershipId: 3, memberName: 'Demo Innen', placeId: 1,
@@ -56,7 +67,7 @@ try {
   assert.match(station, /Übergabe-Info: Demo Info/);
   // #185: Bearbeiten nur noch per FormSheet-Overlay, kein dauerhaftes
   // Inline-Formular; in der Akte steht nur der Ausloeser.
-  assert.match(station, />Zuweisung ändern<\/button>/);
+  assert.match(station, /aria-label="Zuweisung ändern"/);
   assert.doesNotMatch(station, /Übergabe speichern/);
   assert.doesNotMatch(station, /<textarea/);
   assert.doesNotMatch(station, /Zuweisung entziehen/);
@@ -77,13 +88,13 @@ try {
   }));
   assert.match(unassigned, /Nicht zugewiesen/);
   assert.match(unassigned, /Ablehnungsgrund: Demo Grund/);
-  assert.match(unassigned, />Zuweisen</);
+  assert.match(unassigned, /aria-label="Zuweisen"/);
 
   const closed = renderToStaticMarkup(React.createElement(AssignmentSection, {
     ...base, status: 'abgeschlossen', assignment: null, history: [],
     canAssign: true, isAssignedToMe: false,
   }));
-  assert.doesNotMatch(closed, />Zuweisen</);
+  assert.doesNotMatch(closed, /aria-label="Zuweisen"/);
 
   const component = readFileSync('src/features/cases/AssignmentSection.tsx', 'utf8');
   const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
@@ -100,10 +111,10 @@ try {
   // Erfolg schliesst, Fehler bleibt im Formular.
   assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
   assert.match(component, /<FormSheet open title=\{assignment \? 'Zuweisung ändern' : 'Fall zuweisen'\}/);
-  assert.match(component, /dirty=\{JSON\.stringify\(\[memberId, placeId, phase, handoverNote\]\) !== initialAssign\}/);
+  assert.match(component, /dirty=\{stateKey !== initialAssign\}/);
   assert.match(component, /dirty=\{declineReason !== ''\} busy=\{busy\}/);
   assert.match(component, /querySelector<HTMLButtonElement>\('\.form-sheet-close'\)\?\.click\(\)/);
-  assert.match(component, /\.then\(saved => \{ if \(saved\) setSheet\(null\); \}\)/);
+  assert.match(component, /\.then\(saved => \{ if \(saved\) \{ setSheet\(null\); onChanged\(\); \} \}\)/);
   // Gespeicherte Übergabe-Info wird beim Oeffnen vorbelegt, damit
   // Speichern bei gleicher Zuweisung sie editiert/leert statt sie
   // still zu verwerfen oder ungewollt zu löschen (Copilot-Fund #135).
@@ -115,6 +126,15 @@ try {
   assert.match(component, /csrf_invalid/);
   assert.doesNotMatch(component, /confirm\(/);
   assert.doesNotMatch(component, /finder/i);
+  // Zieltyp zuerst (#204) inkl. Station ohne Person, Tierarzt-Anlage,
+  // Zusammenfassung, Button-Modus und hellrotem Abbrechen.
+  for (const needle of ['1. Zieltyp', 'Innenpäppler', 'Außenpäppler', 'Winterschlaf',
+    'kein freier Platz', 'frei von', 'Ohne bestimmte Person',
+    'Neuen Tierarzt anlegen', 'createVeterinarian', 'confirmDuplicate',
+    'Zusammenfassung:', 'targetType: target', 'buttonDisplayMode',
+    'cases-assignment-cancel']) {
+    assert.ok(component.includes(needle), `assignment target UI: ${needle}`);
+  }
 } finally {
   await server.close();
 }

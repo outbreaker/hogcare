@@ -889,7 +889,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             ? germanPhaseLabel(detail.assignment.phase, detail.assignment.phaseLabel)
             : 'Nicht zugewiesen'}</dd></div>
           <div><dt>Verantwortlich</dt>
-            <dd>{detail.assignment?.memberName ?? '—'}</dd></div>
+            <dd>{detail.assignment?.memberName ?? detail.assignment?.veterinarianName ?? detail.assignment?.stationName ?? '—'}</dd></div>
           <div><dt>Platz</dt>
             <dd>{detail.assignment?.placeName ?? 'Kein Platz'}</dd></div>
           {detail.stationName && <div><dt>Station</dt><dd>{detail.stationName}</dd></div>}
@@ -973,7 +973,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         <div id="fall-zuweisung"><AssignmentSection key={`assign-${tenant.id}-${detail.id}`} tenantId={tenant.id}
           caseId={detail.id} stationId={detail.stationId} status={detail.status}
           assignment={detail.assignment} history={detail.history ?? []}
-          candidates={candidates} canAssign={detail.canAssign}
+          candidates={candidates} canAssign={detail.canAssign} buttonDisplayMode={buttonDisplayMode}
           isAssignedToMe={detail.isAssignedToMe} csrfToken={csrfToken}
           onCsrfToken={onCsrfToken}
           onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
