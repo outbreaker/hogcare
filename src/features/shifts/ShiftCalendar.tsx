@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './shifts.css';
 import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import {
   berlinDateTimeInput, berlinTodayInput, formatGermanDate, formatGermanDayMonth,
   formatGermanTime, formatGermanWeekdayDate, formatGermanWeekdayShort,
@@ -61,7 +62,7 @@ function timeFromMinutes(minutes: number) {
   return `${pad(Math.floor(normalized / 60))}:${pad(normalized % 60)}`;
 }
 
-export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: number; csrfToken: string }) {
+export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }: { tenantId: number; csrfToken: string; buttonDisplayMode?: ButtonDisplayMode }) {
   const today = localDateString();
   const [data, setData] = useState<ShiftResponse | null>(null);
   const [loadedWeek, setLoadedWeek] = useState<string | null>(null);
@@ -105,6 +106,22 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   }, [tenantId, weekStart]);
   const dialogRef = useRef<HTMLElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const detailDialogRef = useRef<HTMLElement | null>(null);
+  const detailReturnFocusRef = useRef<HTMLElement | null>(null);
+  // Bestaetigungsdialog liegt ueber dem Detail-Overlay: solange er
+  // offen ist, gehoeren Escape/Tab ihm, nicht dem Detail-Dialog.
+  const confirmationOpenRef = useRef(false);
+
+  function openDetail(slotId: number) {
+    detailReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    setSelectedSlotId(slotId);
+    setDetailOpen(true);
+  }
+
+  function closeDetail() {
+    setDetailOpen(false);
+  }
 
   function openConfirmation(next: Confirmation) {
     // Ausloeser merken, bevor autoFocus den Fokus in den Dialog zieht;
@@ -125,6 +142,58 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   }
 
   const confirmationOpen = confirmation !== null;
+  confirmationOpenRef.current = confirmationOpen;
+
+  // Detail-Overlay wie Bestaetigungsdialog: Initialfokus, Escape,
+  // Fokus-Falle und Fokus-Rueckgabe an den Schichtblock.
+  useEffect(() => {
+    if (!detailOpen) return undefined;
+    const dialog = detailDialogRef.current;
+    if (!dialog) return undefined;
+    const dialogElement: HTMLElement = dialog;
+    const focusable = () => [...dialogElement.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), '
+      + 'select:not([disabled]), textarea:not([disabled]), '
+      + '[tabindex]:not([tabindex="-1"])',
+    )].filter(element => element.getClientRects().length > 0);
+    if (!dialogElement.contains(document.activeElement)) {
+      (focusable()[0] ?? dialogElement).focus();
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (confirmationOpenRef.current) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!savingRef.current) closeDetail();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const elements = focusable();
+      if (elements.length === 0) {
+        event.preventDefault();
+        dialogElement.focus();
+        return;
+      }
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+      if (!dialogElement.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      const opener = detailReturnFocusRef.current;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [detailOpen]);
   useEffect(() => {
     if (!confirmationOpen) return undefined;
     const dialog = dialogRef.current;
@@ -700,27 +769,31 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
           <p className="shifts-cal-range">{rangeLabel} · Alle Zeiten Europe/Berlin</p>
         </div>
         <div className="shifts-cal-nav">
-          <button type="button" className="ghost"
-            aria-label={viewMode === 'week' ? 'Vorherige Woche' : 'Vorheriger Tag'}
-            onClick={() => move(-1)}>‹ Zurück</button>
-          <button type="button" className="ghost" onClick={goToday}>Heute</button>
-          <button type="button" className="ghost"
-            aria-label={viewMode === 'week' ? 'Nächste Woche' : 'Nächster Tag'}
-            onClick={() => move(1)}>Weiter ›</button>
+          <IconButton icon="previous" className="ghost" mode={buttonDisplayMode}
+            label={viewMode === 'week' ? 'Vorherige Woche' : 'Vorheriger Tag'}
+            visibleLabel="Zurück" onClick={() => move(-1)} />
+          <IconButton icon="today" className="ghost" mode={buttonDisplayMode}
+            label="Heute" onClick={goToday} />
+          <IconButton icon="next" className="ghost" mode={buttonDisplayMode}
+            label={viewMode === 'week' ? 'Nächste Woche' : 'Nächster Tag'}
+            visibleLabel="Weiter" onClick={() => move(1)} />
           <div className="shifts-view-toggle" role="group" aria-label="Ansicht">
-            <button type="button" className={viewMode === 'week' ? '' : 'ghost'}
-              aria-pressed={viewMode === 'week'} onClick={() => setViewMode('week')}>Woche</button>
-            <button type="button" className={viewMode === 'day' ? '' : 'ghost'}
+            <IconButton icon="week" className={viewMode === 'week' ? '' : 'ghost'}
+              mode={buttonDisplayMode} label="Woche"
+              aria-pressed={viewMode === 'week'} onClick={() => setViewMode('week')} />
+            <IconButton icon="day" className={viewMode === 'day' ? '' : 'ghost'}
+              mode={buttonDisplayMode} label="Tag"
               aria-pressed={viewMode === 'day'} onClick={() => {
                 if (!days.includes(selectedDate)) {
                   setSelectedDate(days.includes(today) ? today : weekStart);
                 }
                 setViewMode('day');
-              }}>Tag</button>
+              }} />
           </div>
-          {data?.canManage && !dataStale && <button type="button"
+          {data?.canManage && !dataStale && <IconButton icon="plus" alwaysText
+            mode={buttonDisplayMode} label="Neue Schicht"
             disabled={data.stations.length === 0 || dataStale || loading}
-            onClick={() => openCreate()}>Neue Schicht</button>}
+            onClick={() => openCreate()} />}
         </div>
       </div>
       {data?.canManage && !dataStale && data.stations.length === 0 &&
@@ -751,9 +824,10 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
             onChange={e => setOnlyOpen(e.target.checked)} />
           Nur offene Schichten (freie Plätze)
         </label>
-        {filtersActive && <button type="button" className="ghost" onClick={() => {
-          setStationFilter(''); setPersonFilter(''); setOnlyOpen(false);
-        }}>Filter zurücksetzen</button>}
+        {filtersActive && <IconButton icon="reset" className="ghost"
+          mode={buttonDisplayMode} label="Filter zurücksetzen" onClick={() => {
+            setStationFilter(''); setPersonFilter(''); setOnlyOpen(false);
+          }} />}
       </div>
 
       {viewMode === 'day' && <div className="shifts-day-chips" role="group" aria-label="Tag auswählen">
@@ -804,9 +878,11 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                     : gapBadge.type === 'free' &&
                       <span className="badge shifts-gap-badge">Lücke · {gapBadge.free} frei</span>}
                   {data.canManage && date >= today && data.stations.length > 0 &&
-                    <button type="button" className="ghost shifts-day-add"
-                      aria-label={`Schicht am ${formatDate(date)} anlegen`}
-                      onClick={() => openCreate(date)}>+ Schicht</button>}
+                    <IconButton icon="plus" className="ghost shifts-day-add"
+                      mode={buttonDisplayMode}
+                      label={`Schicht am ${formatDate(date)} anlegen`}
+                      visibleLabel="Schicht"
+                      onClick={() => openCreate(date)} />}
                 </header>}
                 <div className="shifts-cal-track"
                   style={{ height: (toHour - fromHour) * HOUR_HEIGHT }}
@@ -846,9 +922,17 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                         left: `calc(${(item.column / item.columns) * 100}% + 2px)`,
                         width: `calc(${100 / item.columns}% - 4px)`,
                       }}
-                      aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}, ${slot.occupied} von ${slot.capacity} Plätzen belegt${gap ? `, Lücke: ${slot.free} frei` : ''}. ${slot.participants.length > 0 ? `Eingetragen: ${slot.participants.map(p => p.replacesDisplayName ? `${p.displayName} (Vertretung für ${p.replacesDisplayName})` : p.displayName).join(', ')}.` : 'Noch niemand eingetragen.'} Details unten anzeigen.`}
-                      onClick={event => { event.stopPropagation(); setSelectedSlotId(slot.id); }}
-                      onDoubleClick={event => { event.stopPropagation(); setSelectedSlotId(slot.id); setDetailOpen(true); }}>
+                      aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}, ${slot.occupied} von ${slot.capacity} Plätzen belegt${gap ? `, Lücke: ${slot.free} frei` : ''}. ${slot.participants.length > 0 ? `Eingetragen: ${slot.participants.map(p => p.replacesDisplayName ? `${p.displayName} (Vertretung für ${p.replacesDisplayName})` : p.displayName).join(', ')}.` : 'Noch niemand eingetragen.'} Doppelklick oder Eingabe oeffnet die Details.`}
+                      onClick={event => {
+                        event.stopPropagation();
+                        // Tastatur-Aktivierung (Enter/Leertaste) ist ein
+                        // Klick ohne Mausdetail: Details oeffnen, damit
+                        // sie ohne Doppelklick erreichbar sind. Maus-
+                        // Einfachklick markiert nur, Doppelklick oeffnet.
+                        if (event.detail === 0) openDetail(slot.id);
+                        else setSelectedSlotId(slot.id);
+                      }}
+                      onDoubleClick={event => { event.stopPropagation(); openDetail(slot.id); }}>
                       <span className="shifts-block-time">
                         {item.continuation
                           ? `00:00–${formatTime(slot.endsAt)} · Fortsetzung`
@@ -875,7 +959,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
           <p className="shifts-legend">
             <span className="shifts-legend-gap">Lücke</span> = keine Schicht oder freie Plätze.
             Übernacht-Schichten stehen am Folgetag als Fortsetzung.
-            Schichtblock antippen zeigt die Details mit Eintragen, Zuteilen und Vertretung unten.
+            Schichtblock doppelt antippen (Tastatur: Eingabe) oeffnet die Details mit Eintragen, Zuteilen und Vertretung als Overlay.
             {data.canManage && data.stations.length > 0 ? ' Leere Zeit im Kalender antippen legt dort eine Schicht an. Mit der Tastatur: Zeitachse eines Tages fokussieren, Startzeit mit Pfeil auf/ab wählen, Eingabe legt die Schicht an.' : ''}
           </p>
         </>}
@@ -886,13 +970,13 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
     </button>}
 
     {data && !dataStale && detailOpen && cardSlots.length > 0 &&
-    <div className="shifts-dialog-backdrop" onClick={() => setDetailOpen(false)}>
-    <section aria-label="Ausgewählte Schicht" role="dialog" aria-modal="true"
+    <div className="shifts-dialog-backdrop" onClick={closeDetail}>
+    <section ref={detailDialogRef} tabIndex={-1} aria-label="Ausgewählte Schicht" role="dialog" aria-modal="true"
       className="shifts-detail-overlay" onClick={event => event.stopPropagation()}>
       <div className="shifts-detail-head">
         <h2 className="shifts-cards-title">Ausgewählte Schicht</h2>
-        <button type="button" className="ghost" aria-label="Details schließen"
-          onClick={() => setDetailOpen(false)}>✕</button>
+        <IconButton icon="close" className="ghost" mode={buttonDisplayMode}
+          label="Details schließen" onClick={closeDetail} />
       </div>
       <div className="shifts-list">{cardSlots.map(slot => <article
         className={`card shifts-card ${selectedSlotId === slot.id ? 'shifts-card-selected' : ''}`}
@@ -977,7 +1061,8 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
           </div>}
         {data.canManage && <div className="shifts-actions shifts-manage-actions">
           {slot.isActive && !slot.isPast && slot.stationActive &&
-            <button type="button" className="ghost" onClick={() => { setDetailOpen(false); edit(slot); }}>Bearbeiten</button>}
+            <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
+              label="Bearbeiten" onClick={() => { closeDetail(); edit(slot); }} />}
           {slot.isActive && <button type="button" className="ghost"
             onClick={() => openConfirmation({
               title: 'Schicht deaktivieren?',

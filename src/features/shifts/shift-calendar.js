@@ -100,7 +100,7 @@ export function shiftDayEntries(slots, date) {
         slot, continuation: false, topMin: start,
         endMin: end < start ? 1440 : end, overnight: end < start,
       });
-    } else if (end < start && addDays(slot.date, 1) === date) {
+    } else if (end > 0 && end < start && addDays(slot.date, 1) === date) {
       entries.push({
         slot, continuation: true, topMin: 0, endMin: end, overnight: false,
       });
@@ -124,9 +124,10 @@ export function shiftGapBadge(allEntries, filteredEntries, filters = {}) {
   const hasActive = (entries) => (entries ?? []).some(
     (entry) => entry.slot.isActive && entry.slot.stationActive);
   if (hasActive(filteredEntries)) return { type: 'none', free: 0 };
-  // Sichtbare Schicht an deaktivierter Station (oder deaktivierte
-  // Schicht selbst) ist vorhanden, aber keine offene Luecke.
-  if (filters.stationId && (filteredEntries ?? []).length > 0) {
+  // Jede sichtbare Schicht (auch deaktiviert oder an deaktivierter
+  // Station) ist vorhanden, aber keine offene Luecke - unabhaengig
+  // davon, ob ein Filter aktiv ist.
+  if ((filteredEntries ?? []).length > 0) {
     return { type: 'none', free: 0 };
   }
   if (filters.personId) return { type: 'none', free: 0 };

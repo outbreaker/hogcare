@@ -54,6 +54,15 @@ foreach ([
 $normalized = hogcare_shift_validate_slot(array_merge($valid, ['notes' => '  Übergabe  ']));
 assertTrue($normalized['label'] === 'Schicht' && $normalized['notes'] === 'Übergabe', 'label intern Schicht, notes getrimmt');
 assertTrue(hogcare_shift_validate_slot($valid)['notes'] === null, 'notes optional');
+// Bearbeiten behaelt die bestehende Bezeichnung, Anlegen fest 'Schicht'.
+assertTrue(
+    hogcare_shift_validate_slot($valid, 'Demo-Schicht')['label'] === 'Demo-Schicht',
+    'bestehende Bezeichnung bleibt beim Bearbeiten erhalten'
+);
+assertTrue(
+    hogcare_shift_validate_slot($valid, '  ')['label'] === 'Schicht',
+    'leere bestehende Bezeichnung faellt auf Schicht zurueck'
+);
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     echo "shift tests ok (sqlite skipped)\n";

@@ -75,7 +75,7 @@ function hogcare_shift_validate_reason(mixed $reason): ?string {
     return $reason;
 }
 
-function hogcare_shift_validate_slot(array $data): array {
+function hogcare_shift_validate_slot(array $data, ?string $existingLabel = null): array {
     $stationId = $data['stationId'] ?? null;
     if (!is_int($stationId) || $stationId < 1) {
         throw new HogcareShiftException('Bitte eine Station auswählen.', 422, 'station_invalid');
@@ -88,9 +88,13 @@ function hogcare_shift_validate_slot(array $data): array {
     if (!checkdate($month, $day, $year)) {
         throw new HogcareShiftException('Bitte ein gültiges Datum angeben.', 422, 'date_invalid');
     }
-    // Bezeichnung ist kein Eingabefeld mehr (29.12.): intern fest
-    // 'Schicht', stattdessen optionale Bemerkungen (notes).
-    $label = 'Schicht';
+    // Bezeichnung ist kein Eingabefeld mehr (29.12.): neue Schichten
+    // intern fest 'Schicht', stattdessen optionale Bemerkungen
+    // (notes). Bestehende Schichten behalten ihre Bezeichnung beim
+    // Bearbeiten, sonst wuerde z. B. 'Demo-Schicht' still zu
+    // 'Schicht' umbenannt (und koennte ein Duplikat erzeugen).
+    $label = $existingLabel === null || trim($existingLabel) === ''
+        ? 'Schicht' : trim($existingLabel);
     $notes = $data['notes'] ?? null;
     if ($notes !== null && !is_string($notes)) {
         throw new HogcareShiftException('Die Bemerkungen sind ungültig.', 422, 'notes_invalid');
@@ -378,7 +382,7 @@ function hogcare_shift_update(
             throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
         }
         hogcare_shift_assert_open($existing);
-        $slot = hogcare_shift_validate_slot($data);
+        $slot = hogcare_shift_validate_slot($data, (string)($existing['label'] ?? ''));
         hogcare_shift_assert_not_past($slot);
         if (!hogcare_shift_station_exists($db, $tenantId, $slot['stationId'], true, true)) {
             throw new HogcareShiftException('Station nicht gefunden.', 404, 'station_not_found');

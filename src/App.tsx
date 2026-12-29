@@ -2433,7 +2433,7 @@ export default function App() {
           onTargetOpened={clearSampleLabelTarget} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
-      {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} />}
+      {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'statistik' && (can(tenant, 'statistics.view')
         ? <StatisticsView key={tenant.id} tenantId={tenant.id} stations={tenant.stations} />
         : <section className="card empty" role="alert">

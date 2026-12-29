@@ -95,6 +95,12 @@
 .shifts-dialog .shifts-actions{justify-content:flex-end}
 
 @media(max-width:760px){
+  /* Steuerleiste eine Zeile ohne Seiten-Scroll: Icon-Buttons
+     (persoenliche Button-Darstellung) quadratisch kompakt. */
+  .shifts-cal-nav{gap:4px;overflow-x:visible}
+  .shifts-cal-nav .icon-button--icon{width:44px;height:48px;padding:0}
+  .shifts-cal-nav .icon-button{gap:4px;padding-left:8px;padding-right:8px}
+  .shifts-view-toggle{gap:4px}
   /* Smartphone: Woche kompakt als Tagesliste mit grossen Touch-Zielen,
      Tag behaelt die Zeitachse in einer breiten Spalte. */
   .shifts-cal-head{display:grid}

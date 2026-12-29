@@ -108,6 +108,12 @@ assert.deepEqual(shiftDayEntries([sundayNight], '2026-12-27')
 assert.deepEqual(shiftDayEntries([sundayNight], '2026-12-28')
   .map(e => [e.continuation, e.topMin, e.endMin]), [[true, 0, 360]]);
 assert.deepEqual(shiftDayEntries([sundayNight], '2026-12-29'), []);
+// Ende exakt Mitternacht: keine Fortsetzung mit Dauer null am Folgetag.
+const midnightEnd = slot({ id: 22, date: '2026-12-28', startsAt: '22:00', endsAt: '00:00' });
+assert.deepEqual(shiftDayEntries([midnightEnd], '2026-12-28')
+  .map(e => [e.continuation, e.topMin, e.endMin]), [[false, 1320, 1440]]);
+assert.deepEqual(shiftDayEntries([midnightEnd], '2026-12-29'), [],
+  'Mitternachts-Ende erzeugt keinen Fortsetzungsblock');
 assert.equal(shiftTimeRange([sundayNight], ['2026-12-28']).fromHour, 0);
 assert.deepEqual(layoutShiftDay([sundayNight], '2026-12-28')
   .map(e => [e.continuation, e.column, e.columns]), [[true, 0, 1]]);
@@ -139,6 +145,12 @@ assert.deepEqual(shiftGapBadge([], [], {}), { type: 'empty', free: 0 });
 // Schicht an deaktivierter Station: vorhanden, aber keine Luecke.
 assert.deepEqual(badgeFor({ stationId: '3' }), { type: 'none', free: 0 },
   'deaktivierte Station ist keine leere Luecke');
+// Nur deaktivierte Schicht, kein Filter: vorhanden, keine Luecke.
+assert.deepEqual(shiftGapBadge(
+  shiftDayEntries([slot({ id: 34, isActive: false, free: 1 })], '2026-12-29'),
+  shiftDayEntries([slot({ id: 34, isActive: false, free: 1 })], '2026-12-29'),
+  {}), { type: 'none', free: 0 },
+  'nur deaktivierte Schicht ohne Filter ist keine leere Luecke');
 // Mehrtages-Auswahl teilt eine Start-/Endzeit (<24h): Uebernacht
 // Mo 22-06 und Di 22-06 ueberschneiden sich nicht selbst.
 assert.deepEqual(findShiftConflicts({
@@ -308,8 +320,21 @@ assert.doesNotMatch(calendar, /Schichten dieser Woche/);
 assert.match(calendar, /slot\.id === selectedSlotId/);
 assert.match(calendar, /Ausgewählte Schicht/);
 
-// Doppelklick oeffnet Detail als Overlay.
+// Doppelklick oeffnet Detail als Overlay, Tastatur (Enter/Leertaste
+// als Klick ohne Mausdetail) ebenfalls; Dialog mit Escape, Fokus-
+// Falle und Fokus-Rueckgabe wie der Bestaetigungsdialog.
 assert.match(calendar, /onDoubleClick/);
 assert.match(calendar, /shifts-detail-overlay/);
+assert.match(calendar, /event\.detail === 0/);
+assert.match(calendar, /detailDialogRef/);
+assert.match(calendar, /detailReturnFocusRef/);
+
+// Buttons als IconButtons mit persoenlicher Button-Darstellung,
+// damit die Steuerleiste mobil in eine Zeile passt.
+assert.match(calendar, /buttonDisplayMode/);
+for (const icon of ['previous', 'today', 'next', 'week', 'day', 'plus', 'reset', 'close', 'edit']) {
+  assert.ok(calendar.includes(`icon="${icon}"`), `IconButton fehlt: ${icon}`);
+}
+assert.match(css, /\.shifts-cal-nav \.icon-button--icon\{width:44px/);
 
 console.log('shifts ui tests ok');
