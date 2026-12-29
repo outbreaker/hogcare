@@ -375,6 +375,9 @@ beschrieben, dann umgesetzt.
   je Päppler die Anzahl der Innen-/Außenplätze sowie deren Kapazität
   gesamt, frei und belegt; Labor keine
   Platzsicht. Anlage/Bearbeitung als Overlay, mobil Vollbild.
+  In der Zuweisungs-Auswahl stehen Name, Art, Zweck, interne
+  Kennung sowie freie Kapazität/Belegung, damit gleiche persönliche
+  Namen sicher unterscheidbar bleiben.
   Die Zuweisung von Fällen zu Personen und Plätzen erfolgt in der
   Fallakte (#33): Stationsleitung/-personal wählen verantwortliche
   Person, optional einen freien Platz der Station und eine

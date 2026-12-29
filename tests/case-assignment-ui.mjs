@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { AssignmentSection, phaseGroups, eligiblePlaces } =
+  const { AssignmentSection, phaseGroups, eligiblePlaces, placeOptionLabel } =
     await server.ssrLoadModule('/src/features/cases/AssignmentSection.tsx');
   assert.deepEqual(phaseGroups(['stationspersonal']), ['station']);
   assert.deepEqual(phaseGroups(['innenpaeppler', 'tierarzt']), ['innen', 'tierarzt']);
@@ -17,22 +17,30 @@ try {
       { id: 1, name: 'Box', stationId: 1, ownerMembershipId: null, locationKind: 'innen', capacity: 2, occupied: 1, free: 1 },
       { id: 2, name: 'Fremd', stationId: 1, ownerMembershipId: 4, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
       { id: 3, name: 'Andere Station', stationId: 2, ownerMembershipId: null, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
-      { id: 4, name: 'Eigen Innen', stationId: 1, ownerMembershipId: 3, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
+      { id: 4, name: 'Eigen Innen', stationId: 1, ownerMembershipId: 3, locationKind: 'innen', locationLabel: 'Innenplatz', purposes: ['box'], purposeLabels: ['Box'], capacity: 1, occupied: 0, free: 1 },
+      { id: 6, name: 'Eigen Innen', stationId: 1, ownerMembershipId: 3, locationKind: 'innen', locationLabel: 'Innenplatz', purposes: ['gehege'], purposeLabels: ['Gehege'], capacity: 2, occupied: 1, free: 1 },
       { id: 5, name: 'Eigen Außen', stationId: 1, ownerMembershipId: 3, locationKind: 'aussen', capacity: 1, occupied: 0, free: 1 },
     ],
   };
   // Eigene Plätze nur bei passender Innen-/Außen-Rolle (Copilot-Fund
   // #135): Innen sieht Stations- + eigenen Innenplatz, nicht den
   // eigenen Außenplatz; Außen umgekehrt, Mehrfachrolle beide.
-  assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['innenpaeppler']).map(p => p.id), [1, 4]);
+  assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['innenpaeppler']).map(p => p.id), [1, 4, 6]);
   assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['aussenpaeppler']).map(p => p.id), [1, 5]);
   assert.deepEqual(
     eligiblePlaces(candidates, 1, 3, ['innenpaeppler', 'aussenpaeppler']).map(p => p.id),
-    [1, 4, 5]);
+    [1, 4, 6, 5]);
   assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['stationspersonal']).map(p => p.id), [1],
     'Station ohne Innen-/Außen-Rolle keine eigenen Plätze');
   assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['tierarzt']), [], 'Tierarzt ohne Platz');
   assert.deepEqual(eligiblePlaces(candidates, 1, 3, ['labor']), [], 'Labor ohne Platz');
+
+  // Gleiche persoenliche Namen bleiben ueber Art/Zweck und Kennung
+  // unterscheidbar (#184, Copilot-High PR #187).
+  assert.equal(placeOptionLabel(candidates.places[3]),
+    'Eigen Innen · Innenplatz · Box (#4) (1 frei von 1, 0 belegt)');
+  assert.equal(placeOptionLabel(candidates.places[4]),
+    'Eigen Innen · Innenplatz · Gehege (#6) (1 frei von 2, 1 belegt)');
 
   const base = { tenantId: 1, caseId: 2, stationId: 1, status: 'aktiv',
     candidates, csrfToken: 'test', onCsrfToken: () => {}, onChanged: () => {} };
@@ -53,6 +61,8 @@ try {
   assert.match(station, /<textarea[^>]*>Demo Info<\/textarea>/);
   assert.match(station, /Zuweisung entziehen/);
   assert.match(station, /Zuweisungs-Historie/);
+  assert.match(station, /Eigen Innen · Innenplatz · Box \(#4\)/);
+  assert.match(station, /Eigen Innen · Innenplatz · Gehege \(#6\)/);
 
   const mine = renderToStaticMarkup(React.createElement(AssignmentSection, {
     ...base, assignment, history: [assignment], canAssign: false, isAssignedToMe: true,

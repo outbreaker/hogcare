@@ -702,20 +702,38 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
         'SELECT p.id, p.name, p.station_id, p.owner_membership_id, p.location_kind,
                 p.capacity, p.occupied_count
          FROM places p WHERE p.tenant_id = ? AND p.is_active = 1
-           AND p.occupied_count < p.capacity ORDER BY p.name'
+           AND p.occupied_count < p.capacity ORDER BY p.name, p.id'
     );
     $placeStmt->execute([$tenantId]);
-    $places = array_map(static fn(array $row): array => [
-        'id' => (int)$row['id'],
-        'name' => (string)$row['name'],
-        'stationId' => (int)$row['station_id'],
-        'ownerMembershipId' => $row['owner_membership_id'] === null
-            ? null : (int)$row['owner_membership_id'],
-        'locationKind' => (string)$row['location_kind'],
-        'capacity' => (int)$row['capacity'],
-        'occupied' => (int)$row['occupied_count'],
-        'free' => max(0, (int)$row['capacity'] - (int)$row['occupied_count']),
-    ], $placeStmt->fetchAll(PDO::FETCH_ASSOC));
+    $placeRows = $placeStmt->fetchAll(PDO::FETCH_ASSOC);
+    // Art/Zweck gehoeren in die Auswahl (#184): Der persoenliche Name
+    // ist optional und nicht eindeutig, gleiche Namen derselben Person
+    // muessen sich ueber Art/Zweck (und die interne Kennung in der UI)
+    // sicher unterscheiden lassen.
+    $purposesByPlace = hogcare_place_purposes_for($db, $tenantId,
+        array_map(static fn(array $row): int => (int)$row['id'], $placeRows));
+    $places = array_map(static function (array $row) use ($purposesByPlace): array {
+        $purposes = $purposesByPlace[(int)$row['id']] ?? [];
+        return [
+            'id' => (int)$row['id'],
+            'name' => (string)$row['name'],
+            'stationId' => (int)$row['station_id'],
+            'ownerMembershipId' => $row['owner_membership_id'] === null
+                ? null : (int)$row['owner_membership_id'],
+            'locationKind' => (string)$row['location_kind'],
+            'locationLabel' => HOGCARE_PLACE_LOCATIONS[(string)$row['location_kind']]
+                ?? (string)$row['location_kind'],
+            'purposes' => $purposes,
+            'purposeLabels' => array_map(
+                static fn(string $purpose): string =>
+                    HOGCARE_PLACE_PURPOSES[$purpose] ?? $purpose,
+                $purposes
+            ),
+            'capacity' => (int)$row['capacity'],
+            'occupied' => (int)$row['occupied_count'],
+            'free' => max(0, (int)$row['capacity'] - (int)$row['occupied_count']),
+        ];
+    }, $placeRows);
     return ['members' => $members, 'places' => $places];
 }
 

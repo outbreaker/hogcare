@@ -519,9 +519,22 @@ expectError(fn() => hogcare_case_assign($db,1,2,$roles(2),2,[
 assertTrue(hogcare_case_detail($db,1,3,$roles(3),1) !== null, 'failed handover keeps assignment');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=2')->fetchColumn() === 1, 'failed handover keeps place');
 // Candidates-Vertrag: volle Plaetze (Box 1: 1/1) fehlen, freie bleiben.
-$candidatePlaceIds = array_column(hogcare_case_assignment_candidates($db,1,$roles(2))['places'], 'id');
+$db->exec("INSERT INTO place_purposes (tenant_id,place_id,purpose) VALUES
+  (1,3,'auswilderung'),(1,3,'gehege'),(1,2,'box')");
+$candidatePlaces = hogcare_case_assignment_candidates($db,1,$roles(2))['places'];
+$candidatePlaceIds = array_column($candidatePlaces, 'id');
 assertTrue(!in_array(1, $candidatePlaceIds, true) && in_array(3, $candidatePlaceIds, true),
     'candidates exclude full places');
+// Art/Zweck im Kandidaten-Datensatz (#184): gleiche persoenliche Namen
+// muessen in der Zuweisungs-Auswahl unterscheidbar sein.
+$candidateById = array_column($candidatePlaces, null, 'id');
+assertTrue($candidateById[3]['locationLabel'] === 'Außenplatz'
+    && $candidateById[3]['purposes'] === ['gehege','auswilderung']
+    && $candidateById[3]['purposeLabels'] === ['Gehege','Auswilderungsplatz'],
+    'candidate place carries kind and purposes');
+assertTrue($candidateById[2]['locationLabel'] === 'Innenplatz'
+    && $candidateById[2]['purposeLabels'] === ['Box'],
+    'candidate indoor place carries kind and purpose');
 // Belegter Platz: Ownerwechsel durch Leitung blockiert.
 expectError(fn() => hogcare_place_update($db,1,2,1,true,[
     'name'=>'Innen zuhause','locationKind'=>'innen','purposes'=>['box'],'capacity'=>2,
