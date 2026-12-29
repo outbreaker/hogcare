@@ -116,4 +116,8 @@ assertTrue(str_contains($m034, 'CONSTRAINT fk_tenant_statistics_settings_tenant 
 assertTrue(str_contains($m034, 'roles_json TEXT NOT NULL'), '034 roles list required');
 assertTrue(!str_contains($m034, 'INSERT INTO'), '034 no seed, missing row is default');
 assertTrue(!str_contains($m034, 'DROP TABLE') && !str_contains($m034, 'DROP COLUMN'), '034 additive only');
+$m037=file_get_contents(__DIR__.'/../database/migrations/037_known_contacts.sql');
+assertTrue(str_contains($m037,'CREATE TABLE IF NOT EXISTS known_contacts'),'037 idempotent');
+assertTrue(str_contains($m037,'known_contact_id')&&str_contains($m037,'ON DELETE RESTRICT'),'037 snapshot ref');
+assertTrue(!str_contains($m037,'DROP TABLE'),'037 additive');
 echo "migration tests ok\n";

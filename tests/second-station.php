@@ -194,9 +194,9 @@ assertTrue((int)$db->query('SELECT COUNT(*) FROM stations WHERE tenant_id = 1 AN
 // Fokussierte Source-Assertion im Bestand-Muster (tests/cases.php), damit
 // eine Regression im Mapping diesen Test rot macht.
 $casesEndpoint = (string)file_get_contents(__DIR__ . '/../public/api/cases.php');
-$domainCatch = strpos($casesEndpoint, 'catch (DomainException)');
+$domainCatch = strpos($casesEndpoint, 'catch (DomainException $e)');
 assertTrue($domainCatch !== false, 'cases endpoint catches DomainException');
-$domainBlock = substr($casesEndpoint, (int)$domainCatch, 200);
+$domainBlock = substr($casesEndpoint, (int)$domainCatch, 400);
 assertTrue(str_contains($domainBlock,
     "hogcare_respond(['error' => 'Verein oder Station nicht gefunden.'], 404);"),
     'cases endpoint maps DomainException to 404');

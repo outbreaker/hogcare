@@ -48,7 +48,8 @@ if ($errors !== []) {
 }
 try {
     $result = hogcare_cases_create($db, $tenantId, $membership['id'], $stationId, $values, (int)$session['user']['id']);
-} catch (DomainException) {
+} catch (DomainException $e) {
+    if ($e->getMessage() === 'known_contact_not_found') { hogcare_respond(['error'=>'Bekannter Kontakt nicht gefunden. Bitte erneut auswählen.'],422); }
     hogcare_respond(['error' => 'Verein oder Station nicht gefunden.'], 404);
 } catch (PDOException $e) {
     // PDOException erbt von RuntimeException: vor dem 409-Zweig fangen,

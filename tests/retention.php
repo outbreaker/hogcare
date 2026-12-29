@@ -110,7 +110,7 @@ assertTrue(count($audit) === 1, 'ein audit-eintrag');
 $auditMeta = json_decode((string)$audit[0], true);
 assertTrue($auditMeta === ['group_count' => 7, 'case_count' => 9, 'finder_group_count' => 1,
   'contact_group_count' => 2, 'finder_case_count' => 2, 'contact_case_count' => 4,
-  'finder_contact_group_count' => 2, 'delivered_by_group_count' => 2, 'person_case_count' => 5,
+  'finder_contact_group_count' => 2, 'delivered_by_group_count' => 2, 'person_case_count' => 5, 'known_contact_count' => 0,
   'retention_years' => 2], 'audit nur zaehlwerte');
 assertTrue($deleted['summary']['eligibleGroupCount'] === 0, 'danach nichts loeschfaehig');
 // Idempotent: zweiter Lauf aendert nichts und auditiert nichts Neues.

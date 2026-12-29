@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import './cases.css';
 
 export type ContactPerson = {
+  knownContactId?: number | null;
   name: string; street: string; postalCode: string; city: string;
   phone: string; mobile: string; email: string; relationship: string; note: string;
 };
@@ -11,7 +12,7 @@ export const emptyContactPerson = (): ContactPerson => ({
   email: '', relationship: '', note: '',
 });
 
-const fields: { key: keyof ContactPerson; label: string; type?: string; autoComplete?: string; wide?: boolean }[] = [
+const fields: { key: Exclude<keyof ContactPerson, 'knownContactId'>; label: string; type?: string; autoComplete?: string; wide?: boolean }[] = [
   { key: 'name', label: 'Name', autoComplete: 'name' },
   { key: 'street', label: 'Straße und Hausnummer', autoComplete: 'street-address' },
   { key: 'postalCode', label: 'PLZ', autoComplete: 'postal-code' },
@@ -23,8 +24,8 @@ const fields: { key: keyof ContactPerson; label: string; type?: string; autoComp
 ];
 
 export function ContactEditor({ open, initialValue, externalErrors, onCancel, onSave,
-  label = 'Kontaktperson' }: {
-  open: boolean;
+  label = 'Kontaktperson', tenantId, csrfToken }: {
+  open: boolean; tenantId?: number; csrfToken?: string;
   label?: string;
   initialValue: ContactPerson | null;
   externalErrors?: Record<string, string>;
@@ -35,6 +36,13 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [mode, setMode] = useState<'search' | 'form'>('form');
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<ContactPerson[]>([]);
+  const [searchState, setSearchState] = useState<'idle'|'loading'|'error'>('idle');
+  const [duplicates, setDuplicates] = useState<ContactPerson[]>([]);
+  const [createdId, setCreatedId] = useState<number | null>(null);
+  const searchSeq = useRef(0);
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
   const savingRef = useRef(saving);
@@ -74,20 +82,40 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
 
   useEffect(() => {
     if (open) {
+      setMode(!initialValue && tenantId ? 'search' : 'form');
+      setQuery(''); setResults([]); setDuplicates([]); setCreatedId(null); setSearchState('idle');
       setDraft(initialValue ? { ...initialValue } : emptyContactPerson());
       setErrors(externalErrors ?? {});
       setSaveError('');
     }
   }, [open, initialValue, externalErrors]);
 
+  useEffect(() => {
+    if (!open || mode !== 'search' || !tenantId) return;
+    const timer = window.setTimeout(() => {
+      const seq = ++searchSeq.current; setSearchState('loading');
+      fetch(`api/known-contacts.php?tenantId=${tenantId}&q=${encodeURIComponent(query.trim())}`)
+        .then(async response => {
+          const data = await response.json().catch(() => ({}));
+          if (seq !== searchSeq.current) return;
+          if (!response.ok) throw new Error(data.error || 'Suche fehlgeschlagen.');
+          setResults((data.contacts ?? []).map((c: Partial<ContactPerson>) => ({
+            ...emptyContactPerson(), ...Object.fromEntries(Object.entries(c).map(([k,v]) => [k, v ?? ''])),
+          })));
+          setSearchState('idle');
+        }).catch(() => { if (seq === searchSeq.current) setSearchState('error'); });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [open, mode, tenantId, query]);
+
   if (!open) return null;
 
-  const set = (key: keyof ContactPerson) => (
+  const set = (key: Exclude<keyof ContactPerson, 'knownContactId'>) => (
     event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
     const value = event.target.value;
     setDraft(current => ({ ...current, [key]: value }));
-    setErrors(current => ({ ...current, [key]: '' }));
+    setErrors(current => ({ ...current, [key]: '' })); setDuplicates([]); setCreatedId(null);
     setSaveError('');
   };
 
@@ -102,9 +130,37 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
     setSaveError('');
     try {
       const normalized = Object.fromEntries(
-        Object.entries(draft).map(([key, value]) => [key, value.trim()]),
+        Object.entries(draft).filter(([key]) => key !== 'knownContactId')
+          .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value]),
       ) as ContactPerson;
-      await onSave(Object.values(normalized).some(Boolean) ? normalized : null);
+      if (!Object.values(normalized).some(Boolean)) { await onSave(null); onCancel(); return; }
+      if (!initialValue && tenantId && createdId === null) {
+        const response = await fetch('api/known-contacts.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken ?? '' },
+          body: JSON.stringify({ tenantId, contact: normalized, confirmDuplicate: duplicates.length > 0 }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 409 && Array.isArray(data.duplicates)) {
+          setDuplicates(data.duplicates.map((c: Partial<ContactPerson>) => ({
+            ...emptyContactPerson(), ...Object.fromEntries(Object.entries(c).map(([k,v]) => [k, v ?? ''])),
+          })));
+          setSaveError('Möglicher vorhandener Kontakt: Bitte auswählen oder ausdrücklich neu anlegen.');
+          return;
+        }
+        if (!response.ok) throw new Error(data.error || 'Kontakt konnte nicht angelegt werden.');
+        normalized.knownContactId = data.contact?.knownContactId ?? null;
+        setCreatedId(normalized.knownContactId ?? null);
+      }
+      // Bearbeiten im Fall aendert nur den Fall-Snapshot, nicht den
+      // gemeinsamen Kontakt; Referenz daher loesen.
+      if (createdId !== null) normalized.knownContactId = createdId;
+      if (initialValue) {
+        const unchanged = fields.every(f => (initialValue[f.key] ?? '') === normalized[f.key])
+          && (initialValue.note ?? '') === normalized.note;
+        normalized.knownContactId = unchanged ? (initialValue.knownContactId ?? null) : null;
+      }
+      await onSave(normalized);
       onCancel();
     } catch (error) {
       if (error instanceof Error && 'fieldErrors' in error
@@ -127,7 +183,30 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         <button type="button" className="ghost cases-contact-close" aria-label="Schließen"
           disabled={saving} onClick={onCancel}>×</button>
       </header>
-      <form className="cases-contact-form" noValidate onSubmit={submit}>
+      {mode === 'search' ? <div className="cases-contact-form">
+        <p>Zuerst bekannte Kontakte suchen und auswählen. Nur wenn es den Kontakt noch nicht gibt, neu anlegen.</p>
+        <label>Suche (Name, Telefon, E-Mail oder Ort)
+          <input autoFocus value={query} onChange={event => setQuery(event.target.value)} /></label>
+        {searchState === 'loading' && <p>Suche läuft …</p>}
+        {searchState === 'error' && <p className="error" role="alert">Suche fehlgeschlagen. Neuanlage ist möglich.</p>}
+        {searchState === 'idle' && results.length === 0 && <p>Keine bekannten Kontakte gefunden.</p>}
+        <ul className="cases-known-contacts">
+          {results.map(contact => <li key={contact.knownContactId}>
+            <span><strong>{contact.name || 'Ohne Namen'}</strong>
+              {[contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).join(' · ')}</span>
+            <button type="button" disabled={saving} onClick={async () => {
+              setSaving(true);
+              try { await onSave(contact); onCancel(); }
+              catch (error) { setSaveError(error instanceof Error ? error.message : 'Auswahl fehlgeschlagen.'); }
+              finally { setSaving(false); }
+            }}>Auswählen</button></li>)}
+        </ul>
+        {saveError && <p className="error" role="alert">{saveError}</p>}
+        <div className="cases-contact-actions">
+          <button type="button" onClick={() => setMode('form')}>Neuen Kontakt anlegen</button>
+          <button type="button" className="ghost" onClick={onCancel}>Abbrechen</button>
+        </div>
+      </div> : <form className="cases-contact-form" noValidate onSubmit={submit}>
         <div className="cases-contact-fields">
           {fields.map(field => <label key={field.key} className={field.wide ? 'wide' : ''}>
             {field.label}
@@ -146,12 +225,19 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
             {errors.note && <span id="contact-error-note" className="field-error" role="alert">{errors.note}</span>}
           </label>
         </div>
+        {duplicates.length > 0 && <div><p>Mögliche vorhandene Kontakte:</p>
+          <ul className="cases-known-contacts">{duplicates.map(contact => <li key={contact.knownContactId}>
+            <span><strong>{contact.name || 'Ohne Namen'}</strong> {[contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).join(' · ')}</span>
+            <button type="button" onClick={async () => { setSaving(true); try { await onSave(contact); onCancel(); } catch (error) { setSaveError(error instanceof Error ? error.message : 'Auswahl fehlgeschlagen.'); } finally { setSaving(false); } }}>Diesen auswählen</button>
+          </li>)}</ul></div>}
+        {initialValue && <p>Bearbeiten ändert nur die Angaben in diesem Fall, nicht den gemeinsamen bekannten Kontakt.</p>}
         {saveError && <p className="error" role="alert">{saveError}</p>}
         <div className="cases-contact-actions">
-          <button type="submit" disabled={saving}>{saving ? 'Speichern läuft …' : 'Speichern'}</button>
+          <button type="submit" disabled={saving}>{saving ? 'Speichern läuft …' : duplicates.length > 0 ? 'Trotzdem neu anlegen' : 'Speichern'}</button>
+          {!initialValue && tenantId && <button type="button" className="ghost" disabled={saving} onClick={() => setMode('search')}>Zur Suche</button>}
           <button type="button" className="ghost" disabled={saving} onClick={onCancel}>Abbrechen</button>
         </div>
-      </form>
+      </form>}
     </section>
   </div>;
 }
