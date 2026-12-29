@@ -347,15 +347,22 @@ try {
         // zusätzlich Winterschlaf (Platz-Zweck, Phase aussen),
         // Tierarzt (Phase ohne Platz) und ein abgeschlossener Fall
         // (Auswilderung, Zuweisung beendet, Platz freigegeben).
+        // Reihenfolge = Fallnummern-Sequenz, deshalb Aufnahmedaten
+        // aufsteigend (ältester Fall zuerst), wie bei echter Aufnahme.
         $caseRows = [
-            ['station', 'station', $stationMember, 'station', 1],
+            ['station', 'station', $stationMember, 'station', 3],
             ['innen', 'innen', $innenMember, 'innen', 2],
-            ['aussen', 'aussen', $aussenMember, 'aussen', 3],
+            ['aussen', 'aussen', $aussenMember, 'aussen', 1],
         ];
         if ($stationSlug === 'demo-station') {
-            $caseRows[] = ['winterschlaf', 'aussen', $aussenMember, 'winterschlaf', 21];
-            $caseRows[] = ['tierarzt', 'tierarzt', $tierarztMember, null, 4];
-            $caseRows[] = ['abgeschlossen', 'aussen', $aussenMember, 'aussen', 30];
+            $caseRows = [
+                ['abgeschlossen', 'aussen', $aussenMember, 'aussen', 30],
+                ['winterschlaf', 'aussen', $aussenMember, 'winterschlaf', 21],
+                ['station', 'station', $stationMember, 'station', 6],
+                ['innen', 'innen', $innenMember, 'innen', 5],
+                ['aussen', 'aussen', $aussenMember, 'aussen', 4],
+                ['tierarzt', 'tierarzt', $tierarztMember, null, 1],
+            ];
         }
         foreach ($caseRows as $sequence => [$caseKey, $phase, $assignedMember, $placeKey, $intakeDaysAgo]) {
             $numberSeq = $sequence + 1;
