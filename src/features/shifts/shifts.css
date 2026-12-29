@@ -104,9 +104,14 @@
   /* Smartphone: Woche kompakt als Tagesliste mit grossen Touch-Zielen,
      Tag behaelt die Zeitachse in einer breiten Spalte. */
   .shifts-cal-head{display:grid}
-  .shifts-filters{display:grid}
-  .shifts-filters select{width:100%}
-  .shifts-filters label{width:100%}
+  /* Filter kompakt: Station/Person nebeneinander, Rest volle Breite. */
+  .shifts-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .shifts-filters select{width:100%;min-width:0}
+  .shifts-filters label{width:100%;min-width:0}
+  .shifts-open-filter,.shifts-filters>.icon-button{grid-column:1/-1}
+  /* Alle sieben Tages-Chips sichtbar, kein horizontales Scrollen. */
+  .shifts-day-chips{overflow-x:visible;gap:4px}
+  .shifts-day-chips button{flex:1 1 0;min-width:0;padding:8px 2px;font-size:.85rem}
   .shifts-week:not(.shifts-week-day){grid-template-columns:1fr;overflow:visible}
   .shifts-week:not(.shifts-week-day) .shifts-time-axis{display:none}
   .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:flex;flex-wrap:wrap;align-items:center}
@@ -120,7 +125,10 @@
   .shifts-card-heading{display:grid}
   .shifts-inline-label{align-items:stretch;flex-direction:column;width:100%}
   .shifts-inline-label select{width:100%;min-width:0}
-  .shifts-substitute>.ghost,.shifts-actions>button{flex:1 1 100%;width:100%}
+  /* Aktionen nebeneinander statt Vollbreiten-Stapel; nur die
+     Auswahlfelder bekommen die volle Breite. */
+  .shifts-actions>button,.shifts-substitute>button{flex:1 1 auto;width:auto}
+  .shifts-detail-overlay{padding:12px}
   .shifts-people li{align-items:flex-start}
   .bottom-nav .shift-nav-item{font-size:clamp(.42rem,1.9vw,.6rem);white-space:normal;line-height:1.1}
 }

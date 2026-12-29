@@ -336,5 +336,10 @@ for (const icon of ['previous', 'today', 'next', 'week', 'day', 'plus', 'reset',
   assert.ok(calendar.includes(`icon="${icon}"`), `IconButton fehlt: ${icon}`);
 }
 assert.match(css, /\.shifts-cal-nav \.icon-button--icon\{width:44px/);
+// Mobil: Tages-Chips ohne Scroll, Filter zweispaltig, Aktionen
+// nebeneinander statt Vollbreiten-Stapel.
+assert.match(css, /\.shifts-day-chips\{overflow-x:visible/);
+assert.match(css, /\.shifts-filters\{display:grid;grid-template-columns:1fr 1fr/);
+assert.doesNotMatch(css, /\.shifts-actions>button\{flex:1 1 100%/);
 
 console.log('shifts ui tests ok');
