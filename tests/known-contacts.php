@@ -24,6 +24,9 @@ $actor=hogcare_known_contacts_actor($db,1,1);
 hogcare_known_contacts_actor($db,5,1);
 foreach([2,3,4] as $id)expectStatus(fn()=>hogcare_known_contacts_actor($db,$id,1),403,'labor 403');
 expectStatus(fn()=>hogcare_known_contacts_actor($db,1,2),404,'cross-tenant 404');
+// Deaktivierter Nutzer mit aktiver Mitgliedschaft: keine Kontakt-PII.
+$db->exec("INSERT INTO users VALUES(6,0)");$db->exec("INSERT INTO tenant_memberships VALUES(6,1,6,1,NULL,NULL)");$db->exec("INSERT INTO membership_roles VALUES(6,'stationspersonal')");
+expectStatus(fn()=>hogcare_known_contacts_actor($db,6,1),404,'deaktivierter nutzer 404');
 $a=hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>'Demo Kontakt','city'=>'Demo-Ort','email'=>'demo@example.org']])['contact'];
 $b=hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>'Demo Kontakt','city'=>'Anderer Ort','email'=>'demo2@example.org']])['contact'];
 assertTrue($a['knownContactId']!==$b['knownContactId'],'gleichnamige getrennt');
