@@ -453,7 +453,10 @@ beschrieben, dann umgesetzt.
   Zeitachse. Alle Zeiten sind Europe/Berlin, Formate de-DE.
 - Anlegen und Bearbeiten laufen über das Formular-Overlay bzw. die
   Formularseite auf dem Smartphone (Muster aus #176); Klick auf einen
-  Tag oder eine freie Zeit wählt Tag und Beginn vor. Beim Anlegen sind
+  Tag oder eine freie Zeit wählt Tag und Beginn vor. Die Zeitachse ist
+  auch per Tastatur bedienbar: Tagesspur fokussieren, Startzeit mit
+  Pfeil auf/ab wählen (sichtbarer Cursor), Eingabe legt dort eine
+  Schicht an; der Wochenbereich ist als Scrollregion fokussierbar. Beim Anlegen sind
   mehrere Tage der gezeigten Woche und optional eine Person wählbar –
   das erzeugt unabhängige Einzelschichten, keine Serien und keine
   Wiederholung; Schichttausch und iCal gibt es nicht. Validierung ist

@@ -152,6 +152,20 @@ assert.match(css, /\.shifts-block-continuation\{/);
 assert.match(calendar, /shifts-time-axis/);
 // Klick auf Tag/Zeit waehlt vor, Block-Klick zeigt Karte darunter.
 assert.match(calendar, /onClick=\{event => createAt\(date, event\)\}/);
+// Zeitachse tastaturbedienbar: Spur fokussierbar, Pfeile waehlen die
+// Startzeit, Eingabe legt an; Tasten auf Bloecken bleiben deren Sache,
+// Scrollbereich der Woche ist per Tastatur erreichbar.
+assert.match(calendar, /tabIndex=\{data\.canManage && date >= today \? 0 : undefined\}/);
+assert.match(calendar, /onKeyDown=\{event => onAxisKeyDown\(date, event\)\}/);
+assert.match(calendar, /ArrowDown: 30, ArrowUp: -30, PageDown: 60, PageUp: -60/);
+assert.match(calendar, /event\.key === 'Home' \|\| event\.key === 'End'/);
+assert.match(calendar, /event\.key === 'Enter' \|\| event\.key === ' '/);
+assert.match(calendar, /if \(event\.target !== event\.currentTarget\) return;/);
+assert.match(calendar, /Zeitachse \$\{formatDate\(date\)\}: Startzeit/);
+assert.match(calendar, /shifts-axis-cursor/);
+assert.match(calendar, /tabIndex=\{0\} role="region"/);
+assert.match(css, /\.shifts-axis-cursor\{[^}]*pointer-events:none\}/);
+assert.match(css, /\.shifts-cal-track:focus-visible\{outline:3px solid/);
 assert.match(calendar, /openCreate\(date\)/);
 assert.match(calendar, /focusCard\(slot\)/);
 assert.match(calendar, /id=\{`shift-card-\$\{slot\.id\}`\}/);

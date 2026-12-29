@@ -76,6 +76,8 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   const [personFilter, setPersonFilter] = useState('');
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
+  // Tastatur-Cursor auf der Zeitachse (Tag + Startzeit in Minuten).
+  const [axisCursor, setAxisCursor] = useState<{ date: string; minutes: number } | null>(null);
   const [form, setForm] = useState<SlotForm>(emptyForm);
   const [initialForm, setInitialForm] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -566,6 +568,58 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
     openCreate(date, timeFromMinutes(snapped));
   }
 
+  // Zeitachse ohne Maus: Spur fokussieren, mit Pfeil auf/ab die
+  // Startzeit in 30-Minuten-Schritten waehlen (Bild auf/ab: Stunde,
+  // Pos1/Ende: Anfang/Ende der Achse), Eingabe/Leertaste legt dort
+  // eine Schicht an – gleiches Ziel wie der Klick in createAt.
+  function clampAxisMinutes(minutes: number) {
+    return Math.max(fromHour * 60,
+      Math.min(toHour * 60 - 30, 23 * 60 + 30, minutes));
+  }
+
+  function axisMinutesFor(date: string) {
+    return axisCursor?.date === date
+      ? clampAxisMinutes(axisCursor.minutes)
+      : clampAxisMinutes(8 * 60);
+  }
+
+  function onAxisFocus(date: string, event: React.FocusEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget) return;
+    setAxisCursor({ date, minutes: axisMinutesFor(date) });
+  }
+
+  function onAxisBlur(event: React.FocusEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget) return;
+    setAxisCursor(null);
+  }
+
+  function onAxisKeyDown(date: string, event: React.KeyboardEvent<HTMLDivElement>) {
+    // Tasten auf Schichtbloecken (Kinder der Spur) nicht abfangen.
+    if (event.target !== event.currentTarget) return;
+    if (!data?.canManage || date < today) return;
+    const current = axisMinutesFor(date);
+    const step: Record<string, number> = {
+      ArrowDown: 30, ArrowUp: -30, PageDown: 60, PageUp: -60,
+    };
+    if (event.key in step) {
+      event.preventDefault();
+      setAxisCursor({ date, minutes: clampAxisMinutes(current + step[event.key]) });
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      setAxisCursor({
+        date,
+        minutes: clampAxisMinutes(event.key === 'Home' ? fromHour * 60 : toHour * 60),
+      });
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (viewMode === 'week' && window.matchMedia('(max-width: 760px)').matches) {
+        openCreate(date);
+        return;
+      }
+      openCreate(date, timeFromMinutes(current));
+    }
+  }
+
   const rangeLabel = viewMode === 'week'
     ? `${formatGermanDate(weekStart)} – ${formatGermanDate(addDays(weekStart, 6))}`
     : formatDate(selectedDate);
@@ -653,7 +707,11 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
           </p>
           : data && <>
           {loading && <p className="shifts-state" role="status">Wird aktualisiert …</p>}
-          <div className={`shifts-week ${viewMode === 'day' ? 'shifts-week-day' : ''}`}>
+          <div className={`shifts-week ${viewMode === 'day' ? 'shifts-week-day' : ''}`}
+            tabIndex={0} role="region"
+            aria-label={viewMode === 'week'
+              ? 'Kalenderwoche mit Zeitachse, bei Bedarf horizontal scrollbar'
+              : 'Kalendertag mit Zeitachse, bei Bedarf horizontal scrollbar'}>
             <div className="shifts-time-axis" aria-hidden="true">
               <div className="shifts-axis-spacer" />
               {hours.map(hour => <div key={hour} className="shifts-axis-hour"
@@ -687,7 +745,22 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                   style={{ height: (toHour - fromHour) * HOUR_HEIGHT }}
                   title={data.canManage && date >= today
                     ? 'Klicken, um hier eine Schicht anzulegen' : undefined}
+                  tabIndex={data.canManage && date >= today ? 0 : undefined}
+                  role={data.canManage && date >= today ? 'group' : undefined}
+                  aria-label={data.canManage && date >= today
+                    ? `Zeitachse ${formatDate(date)}: Startzeit ${formatTime(timeFromMinutes(axisMinutesFor(date)))} Uhr. Pfeil auf und ab wählt die Startzeit, Eingabe legt dort eine Schicht an.`
+                    : undefined}
+                  onFocus={event => onAxisFocus(date, event)}
+                  onBlur={onAxisBlur}
+                  onKeyDown={event => onAxisKeyDown(date, event)}
                   onClick={event => createAt(date, event)}>
+                  {axisCursor?.date === date && data.canManage && date >= today &&
+                    <div className="shifts-axis-cursor"
+                      style={{ top: ((axisMinutesFor(date) - fromHour * 60) / 60) * HOUR_HEIGHT }}>
+                      <span aria-live="polite">
+                        {formatTime(timeFromMinutes(axisMinutesFor(date)))} Uhr
+                      </span>
+                    </div>}
                   {dayEntries.length === 0 && <p className="shifts-cal-empty">
                     {filtersActive && dayEntriesAll.length > 0
                       ? 'Keine Schicht (Filter aktiv)'
@@ -735,7 +808,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
             <span className="shifts-legend-gap">Lücke</span> = keine Schicht oder freie Plätze.
             Übernacht-Schichten stehen am Folgetag als Fortsetzung.
             Schichtblock antippen zeigt die Details mit Eintragen, Zuteilen und Vertretung unten.
-            {data.canManage ? ' Leere Zeit im Kalender antippen legt dort eine Schicht an.' : ''}
+            {data.canManage ? ' Leere Zeit im Kalender antippen legt dort eine Schicht an. Mit der Tastatur: Zeitachse eines Tages fokussieren, Startzeit mit Pfeil auf/ab wählen, Eingabe legt die Schicht an.' : ''}
           </p>
         </>}
     </section>

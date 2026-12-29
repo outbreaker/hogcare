@@ -21,6 +21,7 @@
 
 /* Wochenraster mit Zeitachse */
 .shifts-week{display:grid;grid-template-columns:52px repeat(7,minmax(132px,1fr));gap:6px;overflow-x:auto;padding-bottom:6px}
+.shifts-week:focus-visible,.shifts-cal-track:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .shifts-week-day{grid-template-columns:52px minmax(0,1fr)}
 .shifts-axis-spacer{height:152px}
 .shifts-axis-hour{color:#5b665b;font-size:.78rem;text-align:right;padding:2px 6px 0 0;box-sizing:border-box}
@@ -37,6 +38,9 @@
 .shifts-cal-track{position:relative;border:1px solid var(--sage);border-radius:10px;background:#fff;background-image:linear-gradient(to bottom,transparent 47px,var(--sage) 47px,var(--sage) 48px);background-size:100% 48px}
 .shifts-day-gap .shifts-cal-track{border-style:dashed;border-color:#d9a441;background-color:#fffaf0}
 .shifts-cal-empty{position:absolute;inset:10px auto auto 10px;margin:0;color:#6b4a00;font-weight:700;pointer-events:none}
+/* Tastatur-Cursor auf der Zeitachse: Linie + gewaehlte Startzeit. */
+.shifts-axis-cursor{position:absolute;left:0;right:0;z-index:3;border-top:3px solid var(--green);pointer-events:none}
+.shifts-axis-cursor span{position:absolute;top:-11px;left:4px;background:var(--green);color:#fff;border-radius:6px;padding:1px 6px;font-size:.78rem;font-weight:800}
 .shifts-block{position:absolute;box-sizing:border-box;display:grid;align-content:start;gap:2px;text-align:left;overflow:hidden;border:2px solid var(--green);border-radius:10px;background:#e4efcf;color:var(--dark);padding:6px 8px;font-size:.82rem;line-height:1.25;min-height:48px}
 .shifts-block strong{font-size:.92rem;overflow-wrap:anywhere}
 .shifts-block span{overflow-wrap:anywhere}
@@ -99,6 +103,7 @@
   .shifts-week:not(.shifts-week-day) .shifts-cal-track{height:auto!important;display:grid;gap:6px;padding:6px;background-image:none;min-height:56px}
   .shifts-week:not(.shifts-week-day) .shifts-block{position:static!important;width:auto!important;height:auto!important;min-height:56px}
   .shifts-week:not(.shifts-week-day) .shifts-cal-empty{position:static;padding:8px}
+  .shifts-week:not(.shifts-week-day) .shifts-axis-cursor{display:none}
   .shifts-week-day{grid-template-columns:44px minmax(0,1fr)}
   .shifts-form{grid-template-columns:1fr}
   .shifts-wide{grid-column:auto}
