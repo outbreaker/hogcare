@@ -963,7 +963,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       title={editingId === null ? 'Schicht anlegen' : 'Schicht bearbeiten'}
       subtitle={`Woche ${formatGermanDate(weekStart)} – ${formatGermanDate(addDays(weekStart, 6))} · Zeiten Europe/Berlin · Nach dem Speichern geht es zurück in dieselbe Woche.`}
       dirty={JSON.stringify(form) !== initialForm}
-      busy={saving} onClose={closeForm}>
+      busy={saving} buttonDisplayMode={buttonDisplayMode} onClose={closeForm}>
       <form className="shifts-form" onSubmit={saveSlot} noValidate>
         <label>Station
           <select required value={form.stationId}

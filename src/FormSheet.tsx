@@ -1,19 +1,24 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isOwnFormSheetEntry } from './form-sheet-history.js';
+import IconButton, { type ButtonDisplayMode } from './IconButton';
 import './form-sheet.css';
 
 // Gemeinsames Formularmuster (Issue #176): PC/Tablet fokussiertes
 // Overlay, Smartphone eigene Formularseite (Vollbild). Der Ausgangs-
 // kontext bleibt gemountet (Filter/Scroll erhalten), Fehler zeigt das
 // Formular selbst, ungespeicherte Eingaben werden nicht still verworfen.
-export default function FormSheet({ open, title, subtitle, dirty, busy, onClose, children }: {
+export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDisplayMode, onClose, children }: {
   open: boolean; title: string; subtitle?: string; dirty: boolean; busy?: boolean;
+  buttonDisplayMode?: ButtonDisplayMode;
   onClose: () => void; children: ReactNode;
 }) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
-  const keepRef = useRef<HTMLButtonElement>(null);
+  const discardRef = useRef<HTMLElement>(null);
+  const discardReturnRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  const discardTitleId = useId();
+  const discardDescId = useId();
   const stateRef = useRef({ dirty, busy, onClose });
   stateRef.current = { dirty, busy, onClose };
   const pushedRef = useRef(false);
@@ -21,9 +26,23 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
   const markerRef = useRef<string | null>(null);
   const consumeTimerRef = useRef<number | null>(null);
 
+  function openDiscard() {
+    // Fokus-Rueckgabeziel merken, bevor das Popup den Fokus uebernimmt.
+    // Bei schon offenem Popup nicht ueberschreiben, sonst zeigt es
+    // auf einen Popup-Button, der beim Schliessen verschwindet.
+    if (!confirmDiscard) {
+      discardReturnRef.current = document.activeElement instanceof HTMLElement
+        ? document.activeElement : null;
+    }
+    setConfirmDiscard(true);
+  }
+  function closeDiscard() {
+    setConfirmDiscard(false);
+    discardReturnRef.current?.focus();
+  }
   function requestClose() {
     if (stateRef.current.busy) return;
-    if (stateRef.current.dirty) { setConfirmDiscard(true); return; }
+    if (stateRef.current.dirty) { openDiscard(); return; }
     closeNow();
   }
   function closeNow() {
@@ -45,6 +64,10 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
   }
   const requestCloseRef = useRef(requestClose);
   requestCloseRef.current = requestClose;
+  const confirmDiscardRef = useRef(confirmDiscard);
+  confirmDiscardRef.current = confirmDiscard;
+  const closeDiscardRef = useRef(closeDiscard);
+  closeDiscardRef.current = closeDiscard;
 
   useEffect(() => {
     if (!open) return;
@@ -85,6 +108,10 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
       if (stateRef.current.dirty && !stateRef.current.busy) {
         // Zurück bei Entwurf: Eintrag wiederherstellen und rückfragen.
         window.history.pushState({ ...(window.history.state ?? {}), hogcareFormSheet: marker }, '');
+        if (!confirmDiscardRef.current) {
+          discardReturnRef.current = document.activeElement instanceof HTMLElement
+            ? document.activeElement : null;
+        }
         setConfirmDiscard(true);
         return;
       }
@@ -98,15 +125,20 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        requestCloseRef.current();
+        // Escape schliesst zuerst nur das Abbrechen-Popup (weiter
+        // bearbeiten), nicht gleich das ganze Formular.
+        if (confirmDiscardRef.current) closeDiscardRef.current();
+        else requestCloseRef.current();
       } else if (event.key === 'Tab') {
-        const controls = dialogRef.current?.querySelectorAll<HTMLElement>(
+        // Fokus-Falle im obersten Dialog: Popup vor Formular.
+        const container = confirmDiscardRef.current ? discardRef.current : dialogRef.current;
+        const controls = container?.querySelectorAll<HTMLElement>(
           'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]',
         );
         if (!controls?.length) return;
         const first = controls[0];
         const last = controls[controls.length - 1];
-        if (!dialogRef.current?.contains(document.activeElement)) {
+        if (!container?.contains(document.activeElement)) {
           event.preventDefault(); first.focus(); return;
         }
         if (event.shiftKey && document.activeElement === first) {
@@ -150,8 +182,12 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
     };
   }, [open]);
 
+  // Sicherer Default im Popup: "Weiter bearbeiten" bekommt den Fokus,
+  // nicht die destruktive Aktion.
   useEffect(() => {
-    if (confirmDiscard) keepRef.current?.focus();
+    if (confirmDiscard) {
+      discardRef.current?.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+    }
   }, [confirmDiscard]);
 
   // Reload/Tab-Schließen darf einen Entwurf nicht still verwerfen
@@ -169,7 +205,8 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
   }, [open, dirty]);
 
   if (!open) return null;
-  return <div className="form-sheet-overlay" onMouseDown={event => {
+  return <>
+  <div className="form-sheet-overlay" onMouseDown={event => {
     if (event.target === event.currentTarget) requestClose();
   }}>
     <section ref={dialogRef} className="form-sheet" role="dialog" aria-modal="true"
@@ -180,17 +217,27 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
         <button type="button" className="ghost form-sheet-close" aria-label="Schließen"
           title="Schließen" disabled={busy} onClick={requestClose}>×</button>
       </header>
-      {confirmDiscard && <div className="form-sheet-discard" role="alertdialog"
-        aria-label="Ungespeicherte Eingaben">
-        <p>Es gibt ungespeicherte Eingaben. Beim Schließen gehen sie verloren.</p>
-        <div className="form-sheet-discard-actions">
-          <button ref={keepRef} type="button" onClick={() => setConfirmDiscard(false)}>
-            Weiter bearbeiten</button>
-          <button type="button" className="ghost" disabled={busy} onClick={closeNow}>
-            Entwurf verwerfen</button>
-        </div>
-      </div>}
       <div className="form-sheet-body">{children}</div>
     </section>
-  </div>;
+  </div>
+  {/* Abbrechen-Rueckfrage als eigenes Popup ueber dem abgedunkelten
+      Formular (Issue #206), kein Banner im Formular. Klick daneben
+      bedeutet weiter bearbeiten, nie verwerfen. */}
+  {confirmDiscard && <div className="form-sheet-discard-overlay" onMouseDown={event => {
+    if (event.target === event.currentTarget) closeDiscard();
+  }}>
+    <section ref={discardRef} className="form-sheet-discard" role="alertdialog"
+      aria-modal="true" aria-labelledby={discardTitleId} aria-describedby={discardDescId}>
+      <h2 id={discardTitleId}>Ungespeicherte Eingaben</h2>
+      <p id={discardDescId}>Es gibt ungespeicherte Eingaben. Beim Schließen gehen sie verloren.</p>
+      <div className="form-sheet-discard-actions">
+        <IconButton icon="edit" mode={buttonDisplayMode} alwaysText
+          label="Weiter bearbeiten" onClick={closeDiscard} />
+        <IconButton icon="trash" mode={buttonDisplayMode} alwaysText
+          className="form-sheet-discard-danger" label="Entwurf verwerfen"
+          disabled={busy} onClick={closeNow} />
+      </div>
+    </section>
+  </div>}
+  </>;
 }
