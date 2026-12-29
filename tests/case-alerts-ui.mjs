@@ -40,12 +40,28 @@ try {
   const app = readFileSync('src/App.tsx', 'utf8');
   assert.match(app, /<CaseAlerts/);
   assert.match(app, /<AlertsOverview/);
+  // #185: Melden/Entscheiden im FormSheet-Overlay, Fehler im
+  // Formular (inForm), Zurueckziehen bleibt Button-Aktion.
+  assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
+  assert.match(component, /<FormSheet open title=\{`Entscheidung zu \$\{alert\.caseNumber\}`\}/);
+  assert.match(component, /<FormSheet open title="Auffälligkeit melden"/);
+  assert.match(component, /dirty=\{category !== 'verschlechterung' \|\| note !== ''\}/);
+  assert.match(component, /post\(payload, true\)/);
   assert.match(component, /X-CSRF-Token/);
   assert.doesNotMatch(component, /confirm\(/);
   assert.doesNotMatch(component, /finder/i);
   assert.match(component, /canWithdraw/);
   assert.match(component, /reporterMembershipId === viewerMembershipId/);
   assert.match(component, /phaseOptions\.length > 1[\s\S]*?required/);
+  // 409 in der Übersicht: Reload lässt die Liste gemountet (kein
+  // Ladezustand-Unmount) und das Entscheidungs-Sheet hängt am
+  // Snapshot statt am Listeneintrag, damit Entwurf/Fehler auch
+  // sichtbar bleiben, wenn die Meldung aus der Liste verschwindet.
+  assert.match(component, /if \(loadedKeyRef\.current !== loadKey\) setLoading\(true\);/);
+  assert.match(component, /const \[decidingAlert, setDecidingAlert\] = useState<CaseAlert \| null>\(null\);/);
+  assert.match(component, /\{decidingAlert &&\s*\n\s*<DecisionForm key=\{decidingAlert\.id\} alert=\{decidingAlert\}/);
+  assert.doesNotMatch(component, /if \(alerts\.length === 0\) \{\s*\n\s*return/);
+  assert.match(component, /onCancel=\{\(\) => \{ setDecidingAlert\(null\); setFormError\(''\); \}\}/);
 } finally {
   await server.close();
 }
