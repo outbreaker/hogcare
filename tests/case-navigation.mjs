@@ -125,8 +125,9 @@ assert.match(app, /leaveCaseViaNavigation\(\);\s*window\.scrollTo\(0, 0\);/);
 assert.match(app, /scrollToSaveOnPopOpen\(\s*caseTargetRef\.current, result\.target, window\.scrollY\)/);
 assert.match(app, /if \(savedScroll && viewRef\.current !== 'fallaufnahme'\) caseScrollRef\.current = savedScroll;/);
 // 2: Etikett-Link konsumiert den Hash-Eintrag vor dem Push, damit
-// Browser-Zurück das Fragment nicht wiederherstellt.
-assert.match(app, /window\.history\.replaceState\(null, '',\s*window\.location\.pathname \+ window\.location\.search\);\s*openCase\(labelTarget\.tenantId, labelTarget\.caseId, 'faelle'\);/);
+// Browser-Zurück das Fragment nicht wiederherstellt; den Tab des
+// Deep-Links übergibt er explizit an openCase (#185).
+assert.match(app, /const tabHash = caseTabHashSuffix\(window\.location\.hash\);\s*window\.history\.replaceState\(null, '',\s*window\.location\.pathname \+ window\.location\.search \+ tabHash\);\s*openCase\(labelTarget\.tenantId, labelTarget\.caseId, 'faelle', tabHash\);/);
 // 3: Hauptnavigation/Vereinswechsel konsumiert den gepushten
 // History-Eintrag, damit Vorwärts die Akte nicht erneut öffnet.
 assert.match(app, /const leaveCaseViaNavigation = useCallback\(\(\) => \{[\s\S]*?if \(casePushedRef\.current\) \{\s*window\.history\.replaceState\(null, '',/);

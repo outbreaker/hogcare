@@ -57,46 +57,31 @@ function valueText(entry: Entry) {
   return [value, entry.note].filter(Boolean).join(' · ');
 }
 
-export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken }: {
-  tenantId: number; caseId: number; closed: boolean; roles: string[]; csrfToken: string;
-  onCsrfToken: (token: string) => void;
+// Gewichtskurve gehört in den Übersicht-Tab (#185), der Verlauf
+// selbst in Behandlung. Nach dem Speichern/Konflikt-Reload im
+// Verlauf meldet HistoryView die Änderung, damit die Kurve in der
+// Übersicht ohne Seitenwechsel aktuell wird (beide Panels bleiben
+// gemountet). Nur Fall-/Vereinsreferenz, keine Personendaten.
+const HISTORY_CHANGED_EVENT = 'hogcare:case-history-changed';
+function notifyHistoryChanged(tenantId: number, caseId: number) {
+  window.dispatchEvent(new CustomEvent(HISTORY_CHANGED_EVENT,
+    { detail: { tenantId, caseId } }));
+}
+
+export function WeightCurveOverview({ tenantId, caseId }: {
+  tenantId: number; caseId: number;
 }) {
-  const [entries, setEntries] = useState<Entry[]>([]);
   const [weights, setWeights] = useState<WeightPoint[]>([]);
-  const [weightsLoading, setWeightsLoading] = useState(true);
-  const [weightsError, setWeightsError] = useState(false);
-  const [cursor, setCursor] = useState<Cursor | null>(null);
-  const [filter, setFilter] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [form, setForm] = useState<{ type: EntryType; kind: Kind; target?: Entry } | null>(null);
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft());
-  const [initialDraft, setInitialDraft] = useState<Draft>(() => emptyDraft());
-  const [formError, setFormError] = useState('');
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const [uncertain, setUncertain] = useState(false);
+  const [error, setError] = useState(false);
   const alive = useRef(true);
   const request = useRef(0);
-  const weightsRequest = useRef(0);
-  const savingRef = useRef(false);
-  const pending = useRef<{ payload: string; key: string } | null>(null);
-  const stationOrCarer = roles.some(role =>
-    ['admin', 'stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler'].includes(role));
-  const types = (Object.keys(labels) as EntryType[]).filter(type =>
-    stationOrCarer || (roles.includes('tierarzt') && type === 'observation'));
-
-  useEffect(() => {
-    alive.current = true;
-    return () => { alive.current = false; request.current += 1; };
-  }, []);
 
   async function loadWeights() {
     // Alle Seiten wirksamer Gewichte (Cursor), gedeckelt bei 1000 Werten.
-    const generation = ++weightsRequest.current;
-    setWeightsLoading(true);
-    setWeightsError(false);
+    const generation = ++request.current;
+    setLoading(true);
+    setError(false);
     const collected: WeightPoint[] = [];
     let next: Cursor | null = null;
     try {
@@ -120,14 +105,75 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
         next = data.nextCursor;
         if (!next) break;
       }
-      if (alive.current && generation === weightsRequest.current) setWeights(collected);
+      if (alive.current && generation === request.current) setWeights(collected);
     } catch {
       // Kein falscher Leerzustand: Fehler zeigen statt Teilkurve/„keine Einträge“.
-      if (alive.current && generation === weightsRequest.current) { setWeights([]); setWeightsError(true); }
+      if (alive.current && generation === request.current) { setWeights([]); setError(true); }
     } finally {
-      if (alive.current && generation === weightsRequest.current) setWeightsLoading(false);
+      if (alive.current && generation === request.current) setLoading(false);
     }
   }
+  const loadRef = useRef(loadWeights);
+  loadRef.current = loadWeights;
+
+  useEffect(() => {
+    alive.current = true;
+    void loadRef.current();
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ tenantId: number; caseId: number }>).detail;
+      if (detail?.tenantId === tenantId && detail?.caseId === caseId) {
+        void loadRef.current();
+      }
+    };
+    window.addEventListener(HISTORY_CHANGED_EVENT, onChanged);
+    return () => {
+      alive.current = false;
+      request.current += 1;
+      window.removeEventListener(HISTORY_CHANGED_EVENT, onChanged);
+    };
+  }, [tenantId, caseId]);
+
+  if (error) {
+    return <section className="history-chart" aria-label="Gewichtskurve">
+      <h4>Gewichtskurve</h4>
+      <p className="error" role="alert">Gewichtskurve konnte nicht geladen werden.</p>
+      <button type="button" className="ghost"
+        onClick={() => void loadWeights()}>Erneut laden</button>
+    </section>;
+  }
+  return <WeightChart points={weights} loading={loading} />;
+}
+
+export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken }: {
+  tenantId: number; caseId: number; closed: boolean; roles: string[]; csrfToken: string;
+  onCsrfToken: (token: string) => void;
+}) {
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [cursor, setCursor] = useState<Cursor | null>(null);
+  const [filter, setFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [form, setForm] = useState<{ type: EntryType; kind: Kind; target?: Entry } | null>(null);
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft());
+  const [initialDraft, setInitialDraft] = useState<Draft>(() => emptyDraft());
+  const [formError, setFormError] = useState('');
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const alive = useRef(true);
+  const request = useRef(0);
+  const savingRef = useRef(false);
+  const pending = useRef<{ payload: string; key: string } | null>(null);
+  const stationOrCarer = roles.some(role =>
+    ['admin', 'stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler'].includes(role));
+  const types = (Object.keys(labels) as EntryType[]).filter(type =>
+    stationOrCarer || (roles.includes('tierarzt') && type === 'observation'));
+
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; request.current += 1; };
+  }, []);
 
   async function load(next: Cursor | null = null) {
     const generation = ++request.current;
@@ -160,7 +206,6 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     }
   }
   useEffect(() => { setEntries([]); setCursor(null); void load(); }, [tenantId, caseId, filter]);
-  useEffect(() => { void loadWeights(); }, [tenantId, caseId]);
 
   function open(type: EntryType, kind: Kind = 'normal', target?: Entry) {
     setForm({ type, kind, target });
@@ -231,6 +276,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
           // Entwurf bleibt im Formular erhalten, kein stiller Verlust.
           pending.current = null;
           await load();
+          notifyHistoryChanged(tenantId, caseId);
           if (alive.current) setFormError('Konflikt: Der Eintrag wurde möglicherweise bereits geändert. Der Verlauf wurde neu geladen, Ihr Entwurf bleibt erhalten.');
           return;
         }
@@ -246,7 +292,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       setForm(null);
       setNotice('Eintrag gespeichert.');
       await load();
-      await loadWeights();
+      notifyHistoryChanged(tenantId, caseId);
     } catch (e) {
       if (alive.current) {
         if (e instanceof TypeError) setUncertain(true);
@@ -313,12 +359,6 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
           setForm(null); setUncertain(false); pending.current = null; void load();
         }}>Verlauf prüfen</button>}</div>
     </form></FormSheet>}
-    {weightsError
-      ? <section className="history-chart" aria-label="Gewichtskurve"><h4>Gewichtskurve</h4>
-          <p className="error" role="alert">Gewichtskurve konnte nicht geladen werden.</p>
-          <button type="button" className="ghost" onClick={() => void loadWeights()}>Erneut laden</button>
-        </section>
-      : <WeightChart points={weights} loading={weightsLoading} />}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     <label>Eintragsart filtern

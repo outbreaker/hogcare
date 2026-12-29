@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatGermanDateTimeMedium } from '../../date-time';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './ContactEditor';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
+import FormSheet from '../../FormSheet';
 
 export type CasePersonDetails = {
   name: string | null; street: string | null; postalCode: string | null;
@@ -143,7 +144,11 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   }
   const [rollbackReason, setRollbackReason] = useState('');
   const rollbackButtons = useRef(new Map<number, HTMLButtonElement>());
-  const rollbackReasons = useRef(new Map<number, HTMLTextAreaElement>());
+  // Bearbeiten/Erfassen im FormSheet-Overlay (#185, Muster #176)
+  // statt dauerhafter Inline-Formulare. Der Kontaktperson-Editor
+  // bleibt unveraendert.
+  const [sheet, setSheet] = useState<'edit' | 'rollback' | 'close' | 'release' | null>(null);
+  const [initialEdit, setInitialEdit] = useState('');
   const pendingRollbackFocus = useRef<number | null>(null);
 
   // Nach Reload (Erfolg/409) steht die Historie neu im DOM; Fokus
@@ -158,6 +163,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
 
   function closeRollback(changeId: number) {
     setRollbackChangeId(null); setRollbackReason('');
+    setSheet(previous => previous === 'rollback' ? null : previous);
     pendingRollbackFocus.current = changeId;
     rollbackButtons.current.get(changeId)?.focus();
     // Ohne folgenden Reload (Abbrechen) darf der gemerkte Fokus
@@ -168,15 +174,19 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   }
 
   useEffect(() => {
-    setAnimalName(detail.animalName ?? '');
+    // Offenes Formular nicht durch einen Reload mit dem neuen Stand
+    // ueberschreiben (Entwurf erhalten); erneutes Oeffnen laedt frisch.
+    if (sheet) return;
+     setAnimalName(detail.animalName ?? '');
     setIntakeReason(detail.intakeReason ?? '');
     setWeightGrams(detail.weightGrams === null ? '' : String(detail.weightGrams));
     setSex(detail.sex ?? '');
     setAgeClass(detail.ageClass ?? '');
     setCondition(detail.condition ?? '');
     setNotes(detail.notes ?? '');
-  }, [detail.masterDataVersion, detail.animalName, detail.intakeReason, detail.weightGrams,
-    detail.sex, detail.ageClass, detail.condition, detail.notes]);
+  }, [detail.masterDataVersion, detail.animalName, detail.intakeReason,
+      detail.weightGrams,
+    detail.sex, detail.ageClass, detail.condition, detail.notes, sheet]);
 
   async function post(payload: Record<string, unknown>, success: string,
     onConflict?: () => void) {
@@ -222,6 +232,29 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     } finally { setBusy(false); }
   }
 
+  function openEdit() {
+    const values = [detail.intakeReason ?? '',
+      detail.weightGrams === null ? '' : String(detail.weightGrams),
+      detail.sex ?? '', detail.ageClass ?? '', detail.condition ?? '',
+      detail.notes ?? '', ''];
+    setIntakeReason(values[0]); setWeightGrams(values[1]); setSex(values[2]);
+    setAgeClass(values[3]); setCondition(values[4]); setNotes(values[5]);
+    setReason('');
+    setInitialEdit(JSON.stringify(values));
+    setError(''); setNotice(''); setSheet('edit');
+  }
+  function openSheet(next: 'close' | 'release') {
+    if (next === 'close') {
+      setClosureType(''); setClosureNote(''); setClosureConfirmed(false);
+    }
+    setError(''); setNotice(''); setSheet(next);
+  }
+  const cancelButton = <button type="button" className="ghost" disabled={busy}
+    onClick={event => {
+      event.currentTarget.closest('.form-sheet')
+        ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+    }}>Abbrechen</button>;
+
   const closed = detail.status === 'abgeschlossen';
   const contact = detail.finder
     ? contactLines(detail.finder.contact, detail.finder.contactDetails) : [];
@@ -229,7 +262,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     ? contactLines(detail.finder.deliveredBy, detail.finder.deliveredByDetails) : [];
   return <section className="cases-master-data" aria-label="Stammdaten und Abschluss">
     <h3>Stammdaten und Abschluss</h3>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && !sheet && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
 
     {detail.finder && <div className="cases-master-block">
@@ -282,17 +315,43 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       {closed && detail.closureNote && <div><dt>Abschlussnotiz</dt><dd>{detail.closureNote}</dd></div>}
     </dl>
 
-    {!closed && detail.canMarkRelease && <form className="cases-master-form"
+    {!closed && detail.canMarkRelease && <div className="cases-assignment-actions">
+      <button type="button" disabled={busy} onClick={() => openSheet('release')}>
+        Auswilderung markieren</button>
+    </div>}
+    {!closed && detail.canMarkRelease && sheet === 'release' &&
+    <FormSheet open title="Auswilderung markieren" dirty={false} busy={busy}
+      onClose={() => { setSheet(null); setError(''); }}>
+    <form className="cases-master-form"
       onSubmit={event => {
         event.preventDefault();
+        // 409 (z. B. case_closed): Sheet-State zurücksetzen, damit
+        // der Fehler außerhalb sichtbar wird statt hinter dem
+        // durch den Reload geschlossenen Sheet zu verschwinden.
         void post({ action: 'markRelease' },
-          'Auswilderung markiert. Der Fall bleibt aktiv, bis die Station ihn abschließt.');
+          'Auswilderung markiert. Der Fall bleibt aktiv, bis die Station ihn abschließt.',
+          () => setSheet(null))
+          .then(saved => { if (saved) setSheet(null); });
       }}>
       <p>Die Auswilderung wurde durchgeführt. Die Station schließt den Fall danach ab.</p>
-      <button type="submit" disabled={busy}>Auswilderung durchgeführt markieren</button>
-    </form>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="form-sheet-actions">
+        <button type="submit" disabled={busy}>Auswilderung durchgeführt markieren</button>
+        {cancelButton}
+      </div>
+    </form></FormSheet>}
 
-    {!closed && detail.canEditMasterData && <form className="cases-master-form"
+    {!closed && detail.canEditMasterData && <div className="cases-assignment-actions">
+      <button type="button" disabled={busy} onClick={openEdit}>
+        Stammdaten bearbeiten</button>
+    </div>}
+    {!closed && detail.canEditMasterData && sheet === 'edit' &&
+    <FormSheet open title="Stammdaten bearbeiten"
+      subtitle="Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben unverändert."
+      dirty={JSON.stringify([intakeReason, weightGrams, sex, ageClass,
+        condition, notes, reason]) !== initialEdit}
+      busy={busy} onClose={() => { setSheet(null); setError(''); }}>
+    <form className="cases-master-form"
       onSubmit={event => {
         event.preventDefault();
         const weight = weightGrams.trim();
@@ -321,10 +380,9 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
             condition: condition.trim() || null,
             notes: notes.trim() || null,
           },
-        }, 'Stammdaten gespeichert.').then(saved => { if (saved) setReason(''); });
+        }, 'Stammdaten gespeichert.', () => setSheet(null))
+          .then(saved => { if (saved) { setReason(''); setSheet(null); } });
       }}>
-      <h4>Stammdaten bearbeiten</h4>
-      <p className="muted">Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben unverändert.</p>
       <div className="cases-master-fields">
         <label>Tiername
           <input maxLength={190} value={animalName} disabled={busy}
@@ -352,8 +410,12 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
             onChange={event => setReason(event.target.value)}
             placeholder="Warum werden die Stammdaten korrigiert?" /></label>
       </div>
-      <button type="submit" disabled={busy || !reason.trim()}>Stammdaten speichern</button>
-    </form>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="form-sheet-actions">
+        <button type="submit" disabled={busy || !reason.trim()}>Stammdaten speichern</button>
+        {cancelButton}
+      </div>
+    </form></FormSheet>}
 
     {detail.masterDataChanges && <div>
       <h4>Stammdaten-Historie</h4>
@@ -384,21 +446,21 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
                   if (node) rollbackButtons.current.set(changeId, node);
                   else rollbackButtons.current.delete(changeId);
                 }}
-                aria-expanded={rollbackChangeId === changeId}
-                aria-controls={`cases-rollback-form-${changeId}`}
+                aria-haspopup="dialog"
                 aria-label={`Stand vor ${context} wiederherstellen`}
                 onClick={() => {
-                  if (rollbackChangeId === changeId) closeRollback(changeId);
-                  else {
-                    setRollbackChangeId(changeId); setRollbackReason('');
-                    requestAnimationFrame(() =>
-                      rollbackReasons.current.get(changeId)?.focus());
-                  }
+                  setRollbackChangeId(changeId); setRollbackReason('');
+                  setError(''); setNotice(''); setSheet('rollback');
                 }}>
                 Stand vor dieser Änderung wiederherstellen</button></>}
           {!closed && detail.canEditMasterData && change.canRollback
-            && changeId !== null && <form id={`cases-rollback-form-${changeId}`}
-              hidden={rollbackChangeId !== changeId}
+            && changeId !== null && sheet === 'rollback'
+            && rollbackChangeId === changeId &&
+            <FormSheet open title="Stammdaten wiederherstellen"
+              subtitle={`Stand vor ${context}`}
+              dirty={rollbackReason !== ''} busy={busy}
+              onClose={() => { setError(''); closeRollback(changeId); }}>
+            <form id={`cases-rollback-form-${changeId}`}
               className="cases-master-form cases-rollback-form"
               aria-label={`Wiederherstellung: Stand vor ${context}`}
               onSubmit={event => {
@@ -419,29 +481,37 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
               <label>Wiederherstellungsgrund (Pflichtfeld)
                 <textarea required rows={2} maxLength={1000} value={rollbackReason}
                   disabled={busy}
-                  ref={node => {
-                    if (node) rollbackReasons.current.set(changeId, node);
-                    else rollbackReasons.current.delete(changeId);
-                  }}
                   aria-label={`Wiederherstellungsgrund für Stand vor ${context} (Pflichtfeld)`}
                   onChange={event => setRollbackReason(event.target.value)}
                   placeholder="Warum wird der frühere Stand wiederhergestellt?" /></label>
-              <div className="cases-rollback-actions">
+              {error && <p className="error" role="alert">{error}</p>}
+              <div className="cases-rollback-actions form-sheet-actions">
                 <button type="submit" disabled={busy || !rollbackReason.trim()}
                   aria-label={`Wiederherstellung ausführen: Stand vor ${context}`}>
                   Wiederherstellung ausführen</button>
-                <button type="button" disabled={busy}
+                <button type="button" className="ghost" disabled={busy}
                   aria-label={`Wiederherstellung abbrechen: Stand vor ${context}`}
-                  onClick={() => closeRollback(changeId)}>
+                  onClick={event => {
+                    event.currentTarget.closest('.form-sheet')
+                      ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+                  }}>
                   Abbrechen</button>
               </div>
-            </form>}
+            </form></FormSheet>}
         </li>;
         })}
       </ul>
     </div>}
 
-    {!closed && detail.canClose && <form className="cases-master-form cases-close-form"
+    {!closed && detail.canClose && <div className="cases-assignment-actions">
+      <button type="button" disabled={busy} onClick={() => openSheet('close')}>
+        Fall abschließen</button>
+    </div>}
+    {!closed && detail.canClose && sheet === 'close' &&
+    <FormSheet open title="Fall abschließen"
+      dirty={closureType !== '' || closureNote !== '' || closureConfirmed}
+      busy={busy} onClose={() => { setSheet(null); setError(''); }}>
+    <form className="cases-master-form cases-close-form"
       onSubmit={event => {
         event.preventDefault();
         if (!closureType) { setError('Bitte eine Abschlussart auswählen.'); return; }
@@ -449,9 +519,10 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
           setError('Bitte bestätigen Sie die Folgen des Fallabschlusses.'); return;
         }
         void post({ action: 'close', closureType,
-          note: closureNote.trim() || null }, 'Fall abgeschlossen.');
+          note: closureNote.trim() || null }, 'Fall abgeschlossen.',
+          () => setSheet(null))
+          .then(saved => { if (saved) setSheet(null); });
       }}>
-      <h4>Fall abschließen</h4>
       <p>Mit dem Abschluss enden die aktuelle Zuweisung und die Platzbelegung.
         Offene Meldungen werden zurückgezogen. Der Fall kann danach nicht mehr bearbeitet werden.</p>
       <div className="cases-master-fields">
@@ -472,8 +543,12 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
         Ich verstehe, dass Zuweisung und Platzbelegung enden und der Fall danach
         nicht mehr bearbeitet werden kann.
       </label>
-      <button type="submit" disabled={busy || !closureType || !closureConfirmed}>
-        Fall endgültig abschließen</button>
-    </form>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="form-sheet-actions">
+        <button type="submit" disabled={busy || !closureType || !closureConfirmed}>
+          Fall endgültig abschließen</button>
+        {cancelButton}
+      </div>
+    </form></FormSheet>}
   </section>;
 }
