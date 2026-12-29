@@ -78,9 +78,10 @@ export function intervalsOverlap(a, b) {
   return a !== null && b !== null && a.start < b.end && b.start < a.end;
 }
 
-/** Luecke: aktive, nicht beendete Schicht mit freien Plaetzen. */
+/** Luecke: aktive, nicht beendete Schicht ohne Person. */
 export function isShiftGap(slot) {
-  return Boolean(slot?.isActive && slot?.stationActive && !slot?.isPast && slot.free > 0);
+  return Boolean(slot?.isActive && slot?.stationActive && !slot?.isPast
+    && (slot.participants ?? []).length === 0);
 }
 
 /**
@@ -110,8 +111,8 @@ export function shiftDayEntries(slots, date) {
 }
 
 /**
- * Luecken-Badge eines Tages aus den gefilterten Eintraegen: freie
- * Plaetze zaehlen nur fuer sichtbare (gefilterte) Schichten. Ein
+ * Luecken-Badge eines Tages aus den gefilterten Eintraegen: leere
+ * Eintraege zaehlen nur fuer sichtbare (gefilterte) Schichten. Ein
  * Tag ohne aktive Schicht ist eine Luecke, ausser ein Personen-
  * Filter blendet sie nur aus oder "nur offene" blendet volle
  * Schichten aus - dann ist Abwesenheit keine Luecke.
@@ -119,7 +120,7 @@ export function shiftDayEntries(slots, date) {
 export function shiftGapBadge(allEntries, filteredEntries, filters = {}) {
   const gapEntries = (filteredEntries ?? []).filter((entry) => isShiftGap(entry.slot));
   if (gapEntries.length > 0) {
-    return { type: 'free', free: gapEntries.reduce((sum, entry) => sum + entry.slot.free, 0) };
+    return { type: 'free', free: gapEntries.length };
   }
   const hasActive = (entries) => (entries ?? []).some(
     (entry) => entry.slot.isActive && entry.slot.stationActive);
@@ -148,22 +149,21 @@ export function filterShiftSlots(slots, { stationId = '', personId = '', onlyOpe
 }
 
 /**
- * Sichtbare Konflikte fuer das Anlegen/Bearbeiten: Doppelbelegung der
- * gewaehlten Person (ueberschneidende aktive Schicht, auch
- * Uebernacht vom Vortag) und doppelte Schicht (gleiche Station,
- * gleicher Tag/Zeitraum, gleiche Bezeichnung). Die bearbeitete
- * Schicht selbst zaehlt nicht als Konflikt. Rueckgabe strukturiert,
- * Texte baut die UI mit de-DE-Formaten.
+ * Sichtbare Konflikte fuer das Anlegen/Bearbeiten: nur die
+ * Doppelbelegung der gewaehlten Person (ueberschneidende aktive
+ * Schicht, auch Uebernacht vom Vortag). Gleiche Zeit an derselben
+ * Station ist kein Konflikt: jede Person bekommt einen eigenen
+ * Eintrag. Die bearbeitete Schicht selbst zaehlt nicht.
  */
 // Hinweis Mehrtages-Auswahl: Alle gewaehlten Tage teilen dieselbe
 // Start-/Endzeit und ein Intervall ist kuerzer als 24 Stunden,
 // daher koennen sich die gewaehlten Intervalle untereinander nie
 // ueberschneiden (Uebernacht Mo 22-06 endet vor Di 22 Uhr).
 export function findShiftConflicts({
-  dates, startsAt, endsAt, stationId, label, personId, slots, editingId = null,
+  dates, startsAt, endsAt, personId, slots, editingId = null,
 }) {
   const conflicts = [];
-  const wantedLabel = String(label ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (personId === '' || personId === null || personId === undefined) return conflicts;
   for (const date of dates ?? []) {
     const interval = slotInterval(date, startsAt, endsAt);
     if (!interval) continue;
@@ -171,15 +171,8 @@ export function findShiftConflicts({
       if (!slot.isActive || slot.id === editingId) continue;
       const other = slotInterval(slot.date, slot.startsAt, slot.endsAt);
       if (!intervalsOverlap(interval, other)) continue;
-      if (personId !== '' && personId !== null && personId !== undefined
-        && (slot.participants ?? []).some((person) => person.membershipId === Number(personId))) {
+      if ((slot.participants ?? []).some((person) => person.membershipId === Number(personId))) {
         conflicts.push({ type: 'person', date, slotId: slot.id, slotDate: slot.date, label: slot.label });
-      }
-      if (slot.date === date && slot.stationId === Number(stationId)
-        && slot.startsAt === startsAt && slot.endsAt === endsAt
-        && wantedLabel !== ''
-        && String(slot.label ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === wantedLabel) {
-        conflicts.push({ type: 'duplicate', date, slotId: slot.id, slotDate: slot.date, label: slot.label });
       }
     }
   }

@@ -42,7 +42,7 @@ $clinical = [
 $place = ['stationId' => 1, 'name' => 'Demo Platz', 'locationKind' => 'innen',
     'capacity' => 1, 'purposes' => ['box'], 'isActive' => true];
 $shift = ['stationId' => 1, 'date' => '2099-01-01', 'label' => 'Demo',
-    'startsAt' => '10:00', 'endsAt' => '12:00', 'capacity' => 2];
+    'startsAt' => '10:00', 'endsAt' => '12:00', 'capacity' => 1];
 $assignment = ['caseId' => 1, 'membershipId' => 2, 'expectedCurrentAssignmentId' => null];
 $mutations = [
     'history' => fn() => hogcare_history_create($db, 1, $actor, 1, $history),
@@ -70,12 +70,11 @@ $mutations = [
     'shift create' => fn() => hogcare_shift_create($db, 1, 1, 1, $shift),
     'shift update' => fn() => hogcare_shift_update($db, 1, 1, 1, $shift + ['slotId' => 1]),
     'shift deactivate' => fn() => hogcare_shift_deactivate($db, 1, 1, 1, ['slotId' => 1]),
+    'shift reactivate' => fn() => hogcare_shift_reactivate($db, 1, 1, 1, ['slotId' => 1]),
     'shift join' => fn() => hogcare_shift_join($db, 1, 1, 1, 1),
     'shift leave' => fn() => hogcare_shift_leave($db, 1, 1, 1, ['slotId' => 1]),
     'shift assign' => fn() => hogcare_shift_assign($db, 1, 1, 1, ['slotId' => 1, 'membershipId' => 2]),
     'shift remove' => fn() => hogcare_shift_remove($db, 1, 1, 1, ['slotId' => 1, 'membershipId' => 2]),
-    'shift substitute' => fn() => hogcare_shift_substitute($db, 1, 1, 1,
-        ['slotId' => 1, 'membershipId' => 2, 'replacementMembershipId' => 3]),
     'sample create' => fn() => hogcare_lab_create($db, 1, $actor,
         ['caseId' => 1, 'targetKind' => 'labor', 'sampleType' => 'kot', 'idempotencyKey' => 'revocation-sample-1']),
     'sample receive' => fn() => hogcare_lab_receive($db, 1, $actor, 1),

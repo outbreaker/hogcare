@@ -15,17 +15,15 @@ import {
 // Wochenkalender (Issue #178): Default Woche Mo-So mit Zeitachse,
 // optional Tag, Filter Station/Person/offen, Luecken erkennbar.
 // Anlegen/Bearbeiten im FormSheet (#176), Ausgangswoche und Filter
-// bleiben erhalten. Join/Leave/Assign/Substitute/Remove/Deaktivieren
-// bleiben in den Karten unter dem Kalender der gezeigten Woche.
+// bleiben erhalten. Genau eine Person je Eintrag (weitere Personen
+// bekommen einen eigenen Eintrag, auch zur gleichen Zeit); keine
+// Das Detail ist nur Ansicht, geaendert wird im Formular.
 // Keine Wiederholung/Serien/Tausch/iCal; mehrere Tage beim Anlegen
 // erzeugen unabhaengige Einzelschichten. Rechte unveraendert
 // (canManage/canAssign kommen vom Server, Pruefung serverseitig).
 
 type Station = { id: number; name: string; isActive?: boolean };
-type Person = {
-  membershipId: number; displayName: string;
-  replacesMembershipId?: number | null; replacesDisplayName?: string | null;
-};
+type Person = { membershipId: number; displayName: string };
 type Shift = {
   id: number; stationId: number; stationName: string; date: string; label: string;
   startsAt: string; endsAt: string; notes: string | null; capacity: number; occupied: number; free: number;
@@ -38,7 +36,7 @@ type ShiftResponse = {
 };
 type SlotForm = {
   stationId: number | ''; date: string; dates: string[]; notes: string;
-  startsAt: string; endsAt: string; capacity: string; personId: string;
+  startsAt: string; endsAt: string; personId: string;
 };
 type Confirmation = { title: string; description: string; danger?: boolean; action: () => Promise<void> };
 
@@ -46,7 +44,7 @@ const HOUR_HEIGHT = 48;
 
 const emptyForm = (): SlotForm => ({
   stationId: '', date: '', dates: [], notes: '', startsAt: '08:00',
-  endsAt: '12:00', capacity: '1', personId: '',
+  endsAt: '12:00', personId: '',
 });
 
 const formatDate = (value: string) => formatGermanWeekdayDate(value);
@@ -87,9 +85,6 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   const [formError, setFormError] = useState('');
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [assignments, setAssignments] = useState<Record<number, string>>({});
-  const [replacements, setReplacements] = useState<Record<number, string>>({});
-  const [replaceTargets, setReplaceTargets] = useState<Record<number, string>>({});
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   // Mobil (<=760px) Kalender-Leiste immer reine Icons, unabhaengig von
   // der persoenlichen Button-Darstellung: mit Text (auch "Neue
@@ -306,9 +301,6 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     setSelectedSlotId(null);
     setDetailOpen(false);
     setAxisCursor(null);
-    setAssignments({});
-    setReplacements({});
-    setReplaceTargets({});
     setConfirmation(null);
     setFormOpen(false);
     setEditingId(null);
@@ -340,9 +332,6 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       await request(payload);
       setNotice(successText);
       setConfirmation(null);
-      setAssignments({});
-      setReplacements({});
-      setReplaceTargets({});
       await load();
       return true;
     } catch (saveError) {
@@ -426,7 +415,9 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     openForm({
       stationId: slot.stationId, date: slot.date, dates: [slot.date], notes: slot.notes ?? '',
       startsAt: formatTime(slot.startsAt), endsAt: formatTime(slot.endsAt),
-      capacity: String(slot.capacity), personId: '',
+      // Die eine Person des Eintrags; Aendern/Leeren im Formular
+      // ersetzt bzw. entfernt sie beim Speichern.
+      personId: slot.participants[0] ? String(slot.participants[0].membershipId) : '',
     }, slot.id);
   }
 
@@ -488,18 +479,8 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   const formDates = editingId === null ? [...form.dates].sort() : [form.date];
   const conflicts = data ? findShiftConflicts({
     dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
-    stationId: form.stationId, label: 'Schicht', personId: form.personId,
-    slots: data.slots, editingId,
+    personId: form.personId, slots: data.slots, editingId,
   }) : [];
-  // Beim Bearbeiten duerfen auch die bereits eingetragenen Personen
-  // durch die neue Zeit nicht doppelt belegt werden.
-  const participantConflicts = data && editingSlot ? editingSlot.participants.flatMap(person =>
-    findShiftConflicts({
-      dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
-      stationId: form.stationId, label: 'Schicht', personId: person.membershipId,
-      slots: data.slots, editingId,
-    }).filter(conflict => conflict.type === 'person')
-      .map(conflict => ({ ...conflict, personName: person.displayName }))) : [];
   const validation: string[] = [];
   if (formOpen && data) {
     if (form.stationId === '') validation.push('Bitte eine Station auswählen.');
@@ -517,12 +498,6 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     } else if (start === end) {
       validation.push('Start- und Endzeit dürfen nicht gleich sein. Das Ende muss nach dem Beginn liegen oder am Folgetag enden.');
     }
-    const capacity = Number(form.capacity);
-    if (!Number.isInteger(capacity) || capacity < 1 || capacity > 500) {
-      validation.push('Die Plätze müssen eine ganze Zahl zwischen 1 und 500 sein.');
-    } else if (editingSlot && capacity < editingSlot.occupied) {
-      validation.push(`Die Plätze dürfen nicht unter der aktuellen Belegung (${editingSlot.occupied}) liegen.`);
-    }
     const nowAbs = absMinutes(today, berlinDateTimeInput().split('T')[1] ?? '');
     for (const date of formDates) {
       const interval = slotInterval(date, form.startsAt, form.endsAt);
@@ -530,23 +505,10 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         validation.push(`${formatGermanDate(date)}: Diese Schicht wäre bereits beendet (Europe/Berlin).`);
       }
     }
-    if (editingSlot && form.personId !== ''
-      && editingSlot.participants.some(person => String(person.membershipId) === form.personId)) {
-      validation.push('Die gewählte Person ist in dieser Schicht bereits eingetragen.');
-    }
-    if (editingSlot && form.personId !== '' && Number.isInteger(capacity)
-      && editingSlot.occupied >= capacity) {
-      validation.push('Die Schicht ist voll: Für eine weitere Person zuerst die Plätze erhöhen.');
-    }
     const personName = data.members.find(
       person => String(person.membershipId) === form.personId)?.displayName;
-    for (const conflict of participantConflicts) {
-      validation.push(`Doppelbelegung: ${conflict.personName} ist am ${formatGermanDate(conflict.slotDate)} bereits in „${conflict.label}“ eingetragen (überschneidende Zeit).`);
-    }
     for (const conflict of conflicts) {
-      validation.push(conflict.type === 'person'
-        ? `Doppelbelegung: ${personName ?? 'Die gewählte Person'} ist am ${formatGermanDate(conflict.slotDate)} bereits in „${conflict.label}“ eingetragen (überschneidende Zeit).`
-        : `Konflikt: Am ${formatGermanDate(conflict.date)} gibt es an dieser Station bereits „${conflict.label}“ zu genau dieser Zeit.`);
+      validation.push(`Doppelbelegung: ${personName ?? 'Die gewählte Person'} ist am ${formatGermanDate(conflict.slotDate)} bereits in einer anderen Schicht eingetragen (überschneidende Zeit).`);
     }
   }
   const uniqueValidation = [...new Set(validation)];
@@ -564,6 +526,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     savingRef.current = true;
     setSaving(true);
     setFormError('');
+    let freshCurrent: Person[] | null = null;
     // Konfliktpruefung gegen frischen Stand im Fenster um die
     // Zieltage: deckt auch ein Bearbeitungs-Datum ausserhalb der
     // gezeigten Woche und seit dem Laden angelegte Schichten ab.
@@ -578,20 +541,11 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       const freshSlots = (freshBody.slots ?? []) as Shift[];
       const freshEditing = editingId === null ? null
         : freshSlots.find(slot => slot.id === editingId) ?? null;
-      const freshParticipants = freshEditing?.participants
-        ?? editingSlot?.participants ?? [];
+      freshCurrent = freshEditing?.participants ?? null;
       const freshConflicts = findShiftConflicts({
         dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
-        stationId: form.stationId, label: 'Schicht', personId: form.personId,
-        slots: freshSlots, editingId,
+        personId: form.personId, slots: freshSlots, editingId,
       });
-      const freshParticipantConflicts = freshParticipants.flatMap(person =>
-        findShiftConflicts({
-          dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
-          stationId: form.stationId, label: 'Schicht',
-          personId: person.membershipId, slots: freshSlots, editingId,
-        }).filter(conflict => conflict.type === 'person')
-          .map(conflict => ({ ...conflict, personName: person.displayName })));
       const freshProblems: string[] = [];
       // Station kann seit dem Laden deaktiviert worden sein: dann
       // gar nicht erst schreiben, statt den Server-Fehler abzuwarten.
@@ -599,22 +553,10 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       if (!freshStations.some(station => station.id === form.stationId)) {
         freshProblems.push('Die gewählte Station ist deaktiviert. Bitte eine aktive Station auswählen.');
       }
-      if (freshEditing && Number(form.capacity) < freshEditing.occupied) {
-        freshProblems.push(`Die Plätze dürfen nicht unter der aktuellen Belegung (${freshEditing.occupied}) liegen.`);
-      }
-      if (freshEditing && form.personId !== ''
-        && freshParticipants.some(person => String(person.membershipId) === form.personId)) {
-        freshProblems.push('Die gewählte Person ist in dieser Schicht bereits eingetragen.');
-      }
       const freshPersonName = data.members.find(
         person => String(person.membershipId) === form.personId)?.displayName;
-      for (const conflict of freshParticipantConflicts) {
-        freshProblems.push(`Doppelbelegung: ${conflict.personName} ist am ${formatGermanDate(conflict.slotDate)} bereits in „${conflict.label}“ eingetragen (überschneidende Zeit).`);
-      }
       for (const conflict of freshConflicts) {
-        freshProblems.push(conflict.type === 'person'
-          ? `Doppelbelegung: ${freshPersonName ?? 'Die gewählte Person'} ist am ${formatGermanDate(conflict.slotDate)} bereits in „${conflict.label}“ eingetragen (überschneidende Zeit).`
-          : `Konflikt: Am ${formatGermanDate(conflict.date)} gibt es an dieser Station bereits „${conflict.label}“ zu genau dieser Zeit.`);
+        freshProblems.push(`Doppelbelegung: ${freshPersonName ?? 'Die gewählte Person'} ist am ${formatGermanDate(conflict.slotDate)} bereits in einer anderen Schicht eingetragen (überschneidende Zeit).`);
       }
       if (freshProblems.length > 0) {
         setFormError(`Aktueller Stand: ${[...new Set(freshProblems)].join(' ')} Es wurde nichts gespeichert.`);
@@ -636,39 +578,23 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         await request({
           action: 'update', slotId: editingId, stationId: form.stationId,
           date: form.date, notes: form.notes, startsAt: form.startsAt,
-          endsAt: form.endsAt, capacity: Number(form.capacity),
+          endsAt: form.endsAt, capacity: 1,
+          // Person-Sync atomar im Backend (auch Altbestand > 1).
+          membershipId: data.canAssign
+            ? (form.personId === '' ? null : Number(form.personId)) : undefined,
         });
         saved = 1;
-        if (form.personId !== '') {
-          try {
-            await request({
-              action: 'assign', slotId: editingId, membershipId: Number(form.personId),
-            });
-          } catch (assignError) {
-            problems.push(`Schicht gespeichert, Person konnte nicht zugeteilt werden: ${
-              assignError instanceof Error ? assignError.message : 'Unbekannter Fehler.'}`);
-          }
-        }
       } else {
         const remaining: string[] = [];
         for (const date of formDates) {
           try {
-            const body = await request({
+            await request({
               action: 'create', stationId: form.stationId, date, notes: form.notes,
-              startsAt: form.startsAt, endsAt: form.endsAt, capacity: Number(form.capacity),
+              startsAt: form.startsAt, endsAt: form.endsAt, capacity: 1,
+              membershipId: data.canAssign
+                ? (form.personId === '' ? null : Number(form.personId)) : undefined,
             });
             saved += 1;
-            if (form.personId !== '' && body.result?.slotId) {
-              try {
-                await request({
-                  action: 'assign', slotId: body.result.slotId,
-                  membershipId: Number(form.personId),
-                });
-              } catch (assignError) {
-                problems.push(`${formatGermanDate(date)}: Schicht angelegt, Person konnte nicht zugeteilt werden: ${
-                  assignError instanceof Error ? assignError.message : 'Unbekannter Fehler.'}`);
-              }
-            }
           } catch (createError) {
             remaining.push(date);
             problems.push(`${formatGermanDate(date)}: ${
@@ -836,7 +762,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         <label className="shifts-open-filter">
           <input type="checkbox" checked={onlyOpen}
             onChange={e => setOnlyOpen(e.target.checked)} />
-          Nur offene Schichten (freie Plätze)
+          Nur offene Schichten (ohne Person)
         </label>
         {filtersActive && <IconButton icon="reset" className="ghost"
           mode={buttonDisplayMode} label="Filter zurücksetzen" onClick={() => {
@@ -882,62 +808,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                 aria-label={formatDate(date)}>
                 {viewMode === 'week' && <header className="shifts-cal-day-head">
                   <button type="button" className="ghost shifts-day-title"
-                    aria-label={`${formatDate(date)} als Tag anzeigen`}
-                    onClick={() => showDay(date)}>
-                    <span>{formatGermanWeekdayShort(date)}</span>
-                    <strong>{formatGermanDayMonth(date)}</strong>
-                    {date === today && <span className="badge">Heute</span>}
-                  </button>
-                  {gapBadge.type === 'empty'
-                    ? <span className="badge shifts-gap-badge">Lücke: keine Schicht</span>
-                    : gapBadge.type === 'free' &&
-                      <span className="badge shifts-gap-badge">Lücke · {gapBadge.free} frei</span>}
-                  {data.canManage && date >= today && data.stations.length > 0 &&
-                    <IconButton icon="plus" className="ghost shifts-day-add"
-                      mode={compactNav ? 'icon' : buttonDisplayMode}
-                      label={`Schicht am ${formatDate(date)} anlegen`}
-                      visibleLabel="Schicht"
-                      onClick={() => openCreate(date)} />}
-                </header>}
-                <div className="shifts-cal-track"
-                  style={{ height: (toHour - fromHour) * HOUR_HEIGHT }}
-                  title={data.canManage && date >= today && data.stations.length > 0
-                    ? 'Klicken, um hier eine Schicht anzulegen' : undefined}
-                  tabIndex={data.canManage && date >= today && data.stations.length > 0 ? 0 : undefined}
-                  role={data.canManage && date >= today && data.stations.length > 0 ? 'group' : undefined}
-                  aria-label={data.canManage && date >= today && data.stations.length > 0
-                    ? `Zeitachse ${formatDate(date)}: Startzeit ${formatTime(timeFromMinutes(axisMinutesFor(date)))} Uhr. Pfeil auf und ab wählt die Startzeit, Eingabe legt dort eine Schicht an.`
-                    : undefined}
-                  onFocus={event => onAxisFocus(date, event)}
-                  onBlur={onAxisBlur}
-                  onKeyDown={event => onAxisKeyDown(date, event)}
-                  onClick={event => createAt(date, event)}>
-                  {axisCursor?.date === date && data.canManage && date >= today && data.stations.length > 0 &&
-                    <div className="shifts-axis-cursor"
-                      style={{ top: ((axisMinutesFor(date) - fromHour * 60) / 60) * HOUR_HEIGHT }}>
-                      <span aria-live="polite">
-                        {formatTime(timeFromMinutes(axisMinutesFor(date)))} Uhr
-                      </span>
-                    </div>}
-                  {dayEntries.length === 0 && <p className="shifts-cal-empty">
-                    {filtersActive && dayEntriesAll.length > 0
-                      ? 'Keine Schicht (Filter aktiv)'
-                      : 'Keine Schicht – Lücke'}
-                  </p>}
-                  {layoutShiftEntries(dayEntries).map(item => {
-                    const slot = item.slot;
-                    const gap = isShiftGap(slot);
-                    const substitutes = slot.participants.filter(p => p.replacesDisplayName);
-                    return <button key={`${slot.id}-${item.continuation ? 'fortsetzung' : 'start'}`} type="button"
-                      className={`shifts-block ${item.continuation ? 'shifts-block-continuation' : ''} ${gap ? 'shifts-block-gap' : ''} ${!slot.isActive || !slot.stationActive ? 'shifts-block-inactive' : ''} ${slot.isPast ? 'shifts-block-past' : ''} ${selectedSlotId === slot.id ? 'shifts-block-selected' : ''}`}
-                      style={{
-                        top: ((item.topMin - fromHour * 60) / 60) * HOUR_HEIGHT,
-                        height: Math.max(HOUR_HEIGHT,
-                          ((item.endMin - item.topMin) / 60) * HOUR_HEIGHT - 2),
-                        left: `calc(${(item.column / item.columns) * 100}% + 2px)`,
-                        width: `calc(${100 / item.columns}% - 4px)`,
-                      }}
-                      aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}, ${slot.occupied} von ${slot.capacity} Plätzen belegt${gap ? `, Lücke: ${slot.free} frei` : ''}. ${slot.participants.length > 0 ? `Eingetragen: ${slot.participants.map(p => p.replacesDisplayName ? `${p.displayName} (Vertretung für ${p.replacesDisplayName})` : p.displayName).join(', ')}.` : 'Noch niemand eingetragen.'} Anklicken oder Eingabe oeffnet die Details.`}
+                    aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}. ${slot.participants.length > 0 ? `Person: ${slot.participants.map(p => p.displayName).join(', ')}.` : 'Noch keine Person eingetragen.'} Anklicken oder Eingabe oeffnet die Details.`}
                       onClick={event => {
                         event.stopPropagation();
                         openDetail(slot.id);
@@ -952,13 +823,10 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                       <span>{slot.participants.length > 0
                         ? slot.participants.map(p => p.displayName).join(', ')
                         : 'Noch niemand – Lücke'}</span>
-                      {substitutes.map(person => <span key={person.membershipId}>
-                        Vertretung: {person.displayName} für {person.replacesDisplayName}
-                      </span>)}
                       <span>{!slot.isActive ? 'Deaktiviert'
                         : !slot.stationActive ? 'Station deaktiviert'
                         : slot.isPast ? 'Vergangen'
-                        : `${slot.occupied}/${slot.capacity} · ${slot.free} frei${gap ? ' · Lücke' : ''}`}</span>
+                        : gap ? 'Frei · Lücke' : 'Besetzt'}</span>
                     </button>;
                   })}
                 </div>
@@ -966,9 +834,9 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
             })}
           </div>
           <p className="shifts-legend">
-            <span className="shifts-legend-gap">Lücke</span> = keine Schicht oder freie Plätze.
+            <span className="shifts-legend-gap">Lücke</span> = keine Schicht oder Schicht ohne Person.
             Übernacht-Schichten stehen am Folgetag als Fortsetzung.
-            Schichtblock antippen (Tastatur: Eingabe) oeffnet die Details mit Eintragen, Zuteilen und Vertretung als Overlay.
+            Schichtblock antippen (Tastatur: Eingabe) oeffnet die Details als Ansicht; geändert wird über Bearbeiten im Formular.
             {data.canManage && data.stations.length > 0 ? ' Leere Zeit im Kalender antippen legt dort eine Schicht an. Mit der Tastatur: Zeitachse eines Tages fokussieren, Startzeit mit Pfeil auf/ab wählen, Eingabe legt die Schicht an.' : ''}
           </p>
         </>}
@@ -998,93 +866,42 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           </div>
           <span className={`badge ${slot.free === 0 ? 'shifts-full' : ''} ${isShiftGap(slot) ? 'shifts-gap-badge' : ''}`}>
             {!slot.isActive ? 'Deaktiviert' : !slot.stationActive
-              ? 'Station deaktiviert' : `${slot.occupied} von ${slot.capacity} Plätzen · ${slot.free} frei${isShiftGap(slot) ? ' · Lücke' : ''}`}
+              ? 'Station deaktiviert' : isShiftGap(slot) ? 'Frei · Lücke' : 'Besetzt'}
           </span>
         </div>
         {slot.notes && <p className="shifts-state">Bemerkungen: {slot.notes}</p>}
         {slot.isPast && <p className="shifts-state">Vergangene Schicht</p>}
-        <h4>Eingetragen ({slot.occupied})</h4>
+        <h4>Person</h4>
         {slot.participants.length === 0
-          ? <p className="shifts-empty">Noch niemand eingetragen – Lücke.</p>
+          ? <p className="shifts-empty">Noch keine Person eingetragen – Lücke.</p>
           : <ul className="shifts-people">{slot.participants.map(person => <li key={person.membershipId}>
-            <span>{person.displayName}{person.membershipId === data.viewerMembershipId ? ' (Sie)' : ''}
-              {person.replacesDisplayName
-                ? ` · Vertretung für ${person.replacesDisplayName}` : ''}</span>
-            {data.canAssign && !slot.isPast && slot.isActive &&
-              <IconButton icon="trash" className="ghost shifts-small-action shifts-danger-action"
-                mode={buttonDisplayMode} label="Entfernen"
-                onClick={() => openConfirmation({
-                  title: 'Eintrag entfernen?', danger: true,
-                  description: `${person.displayName} wird aus dieser Schicht ausgetragen.`,
-                  action: async () => { await mutate({ action: 'remove', slotId: slot.id, membershipId: person.membershipId }, 'Eintrag wurde entfernt.'); },
-                })} />}
+            <span>{person.displayName}{person.membershipId === data.viewerMembershipId ? ' (Sie)' : ''}</span>
           </li>)}</ul>}
-        <div className="shifts-actions">
-          {slot.canJoin && <IconButton icon="person-plus" mode={buttonDisplayMode}
-            label="Selbst eintragen" disabled={saving}
-            onClick={() => void mutate({ action: 'join', slotId: slot.id }, 'Sie sind für die Schicht eingetragen.')} />}
-          {slot.canLeave && <IconButton icon="close" className="ghost shifts-cancel-action"
-            mode={buttonDisplayMode} label="Selbst abmelden" disabled={saving}
-            onClick={() => void mutate({ action: 'leave', slotId: slot.id }, 'Sie wurden aus der Schicht ausgetragen.')} />}
-          {data.canAssign && !slot.isPast && slot.isActive && slot.stationActive && data.members.length > 0 && <>
-            <label className="shifts-inline-label">Person zuteilen
-              <select aria-label={`Person für ${slot.label} zuteilen`}
-                value={assignments[slot.id] ?? ''}
-                onChange={e => setAssignments({ ...assignments, [slot.id]: e.target.value })}>
-                <option value="">Person auswählen</option>
-                {data.members.filter(person => !slot.participants.some(p => p.membershipId === person.membershipId))
-                  .map(person => <option key={person.membershipId} value={person.membershipId}>{person.displayName}</option>)}
-              </select>
-            </label>
-            <IconButton icon="person-plus" className="ghost" mode={buttonDisplayMode}
-              label="Zuteilen" disabled={saving || !assignments[slot.id]}
-              onClick={() => void mutate({
-                action: 'assign', slotId: slot.id, membershipId: Number(assignments[slot.id]),
-              }, 'Person wurde zugeteilt.')} />
-          </>}
-        </div>
-        {data.canAssign && !slot.isPast && slot.isActive && slot.stationActive && slot.participants.length > 0 && data.members.length > 0 &&
-          <div className="shifts-substitute">
-            <label className="shifts-inline-label">Zu ersetzende Person
-              <select aria-label={`Zu ersetzende Person in ${slot.label}`}
-                value={replaceTargets[slot.id] ?? ''}
-                onChange={e => setReplaceTargets({ ...replaceTargets, [slot.id]: e.target.value })}>
-                <option value="">Person auswählen</option>
-                {slot.participants.map(person => <option key={person.membershipId} value={person.membershipId}>{person.displayName}</option>)}
-              </select>
-            </label>
-            <label className="shifts-inline-label">Vertretung eintragen
-              <select aria-label={`Vertretung für ${slot.label} auswählen`}
-                value={replacements[slot.id] ?? ''}
-                onChange={e => setReplacements({ ...replacements, [slot.id]: e.target.value })}>
-                <option value="">Person auswählen</option>
-                {data.members.filter(person => !slot.participants.some(p => p.membershipId === person.membershipId))
-                  .map(person => <option key={person.membershipId} value={person.membershipId}>{person.displayName}</option>)}
-              </select>
-            </label>
-            <IconButton icon="person-plus" className="ghost" mode={buttonDisplayMode}
-              label="Vertretung eintragen"
-              disabled={saving || !replaceTargets[slot.id] || !replacements[slot.id]}
-              onClick={() => {
-                const replacementName = data.members.find(person =>
-                  person.membershipId === Number(replacements[slot.id]))?.displayName ?? 'Die Vertretung';
-                void mutate({
-                  action: 'substitute', slotId: slot.id, membershipId: Number(replaceTargets[slot.id]),
-                  replacementMembershipId: Number(replacements[slot.id]), reason: 'vertretung',
-                }, `${replacementName} übernimmt die Vertretung.`);
-              }} />
-          </div>}
-        {data.canManage && <div className="shifts-actions shifts-manage-actions">
-          {slot.isActive && !slot.isPast && slot.stationActive &&
-            <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
-              label="Bearbeiten" onClick={() => { closeDetail(); edit(slot); }} />}
-          {slot.isActive && <IconButton icon="trash" className="ghost shifts-danger-action"
-            mode={buttonDisplayMode} label="Deaktivieren"
+        {data.canManage && !slot.isActive && !slot.isPast && slot.stationActive &&
+        <div className="shifts-actions shifts-manage-actions">
+          <IconButton icon="retry" className="ghost" mode={buttonDisplayMode}
+            label="Aktivieren" disabled={saving}
+            onClick={() => void mutate(
+              { action: 'reactivate', slotId: slot.id },
+              'Schicht wurde aktiviert.')} />
+        </div>}
+        {data.canManage && slot.isActive &&
+        <div className="shifts-actions shifts-manage-actions">
+          {!slot.isPast && slot.stationActive &&
+          <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
+            label="Bearbeiten" onClick={() => { closeDetail(); edit(slot); }} />}
+          <IconButton icon="trash" className="ghost shifts-danger-action"
+            mode={buttonDisplayMode} label="Löschen"
             onClick={() => openConfirmation({
-              title: 'Schicht deaktivieren?', danger: true,
-              description: 'Die Schicht bleibt in der Historie sichtbar; Ein- und Austragen ist danach nicht mehr möglich.',
-              action: async () => { await mutate({ action: 'deactivate', slotId: slot.id }, 'Schicht wurde deaktiviert.'); },
-            })} />}
+              title: 'Schicht löschen?', danger: true,
+              description: 'Die Schicht wird deaktiviert und bleibt in der Historie sichtbar; Eintragen ist danach nicht mehr möglich.',
+              action: async () => {
+                const ok = await mutate(
+                  { action: 'deactivate', slotId: slot.id },
+                  'Schicht wurde gelöscht.');
+                if (ok) closeDetail();
+              },
+            })} />
         </div>}
       </article>)}</div>
     </section></div>}
@@ -1147,20 +964,27 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           <input required type="time" lang="de-DE" title="Format HH:MM" value={form.endsAt}
             onChange={e => setForm({ ...form, endsAt: e.target.value })} />
         </label>
-        {/* Kapazitaet ist kein Eingabefeld mehr (29.12.): neue Schicht
-            = 1 Person, bestehende Kapazitaet bleibt beim Bearbeiten. */}
-        {data.canAssign && <label>Person (optional{editingId === null ? ', wird zugeteilt' : ', zusätzlich zuteilen'})
+        {/* Genau eine Person je Eintrag; weitere Personen bekommen
+            einen eigenen Eintrag zur gleichen Zeit. */}
+        {data.canAssign && <label>Person (optional)
           <select value={form.personId}
             onChange={e => setForm({ ...form, personId: e.target.value })}>
-            <option value="">Keine Person auswählen</option>
+            <option value="">Keine Person</option>
             {data.members.map(person =>
               <option key={person.membershipId} value={person.membershipId}>{person.displayName}</option>)}
+            {form.personId !== '' && !data.members.some(
+              person => String(person.membershipId) === form.personId) &&
+              <option value={form.personId}>
+                {editingSlot?.participants.find(
+                  person => String(person.membershipId) === form.personId)?.displayName
+                  ?? 'Person'} (nicht mehr auswählbar)
+              </option>}
           </select>
         </label>}
         {overnight && <p className="shifts-wide shifts-state">
           Ende liegt vor dem Beginn: Die Schicht endet am Folgetag um {formatTime(form.endsAt)} Uhr.
         </p>}
-        {(submitAttempted || conflicts.length > 0 || participantConflicts.length > 0) && uniqueValidation.length > 0 &&
+        {(submitAttempted || conflicts.length > 0) && uniqueValidation.length > 0 &&
           <div className="shifts-wide shifts-validation" role="alert">
             <strong>Bitte prüfen:</strong>
             <ul>{uniqueValidation.map(message => <li key={message}>{message}</li>)}</ul>

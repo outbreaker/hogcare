@@ -298,7 +298,7 @@ function hogcare_teams_blockers_message(array $blockers, string $subject): ?stri
     if ($blockers['shifts'] > 0) {
         $parts[] = $blockers['shifts'] . ($blockers['shifts'] === 1
             ? ' offene oder zukünftige Schicht' : ' offene oder zukünftige Schichten');
-        $hints[] = 'offene Schichtteilnahmen beenden oder auf eine Vertretung übertragen';
+        $hints[] = 'offene Schichtteilnahmen beenden oder die Person im Schicht-Eintrag ändern';
     }
     if ($blockers['tasks'] > 0) {
         $parts[] = $blockers['tasks'] . ($blockers['tasks'] === 1

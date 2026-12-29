@@ -34,9 +34,9 @@ const slot = (overrides) => ({
   stationActive: true, isPast: false, participants: [], ...overrides,
 });
 
-// Luecke nur bei aktiv, nicht vergangen, freie Plaetze.
+// Luecke nur bei aktiv, nicht vergangen, ohne Person.
 assert.equal(isShiftGap(slot({})), true);
-assert.equal(isShiftGap(slot({ free: 0 })), false);
+assert.equal(isShiftGap(slot({ participants: [{ membershipId: 7 }] })), false);
 assert.equal(isShiftGap(slot({ isPast: true })), false);
 assert.equal(isShiftGap(slot({ isActive: false })), false);
 assert.equal(isShiftGap(slot({ stationActive: false })), false,
@@ -44,12 +44,12 @@ assert.equal(isShiftGap(slot({ stationActive: false })), false,
 
 // Filter Station/Person/offen.
 const slots = [
-  slot({ id: 1, participants: [{ membershipId: 7 }] }),
+  slot({ id: 1 }),
   slot({ id: 2, stationId: 2, free: 0, participants: [{ membershipId: 8 }] }),
   slot({ id: 3, isPast: true }),
 ];
 assert.deepEqual(filterShiftSlots(slots, { stationId: '2' }).map(s => s.id), [2]);
-assert.deepEqual(filterShiftSlots(slots, { personId: '7' }).map(s => s.id), [1]);
+assert.deepEqual(filterShiftSlots(slots, { personId: '8' }).map(s => s.id), [2]);
 assert.deepEqual(filterShiftSlots(slots, { onlyOpen: true }).map(s => s.id), [1]);
 assert.deepEqual(filterShiftSlots(slots, {}).map(s => s.id), [1, 2, 3]);
 
@@ -72,15 +72,12 @@ assert.deepEqual(findShiftConflicts({
   dates: ['2026-12-29'], startsAt: '06:00', endsAt: '09:00', stationId: 1,
   label: 'Frühschicht', personId: '7', slots: [night],
 }), [], 'Anschluss ohne Ueberschneidung ist kein Konflikt');
-// Doppelte Schicht: gleiche Station/Zeit/Bezeichnung am selben Tag.
+// Gleiche Station/Zeit ist kein Konflikt: jede Person bekommt
+// einen eigenen Eintrag.
 assert.deepEqual(findShiftConflicts({
   dates: ['2026-12-29'], startsAt: '08:00', endsAt: '12:00', stationId: 1,
-  label: ' frühschicht ', personId: '', slots: [slot({ id: 5 })],
-}).map(c => c.type), ['duplicate']);
-assert.deepEqual(findShiftConflicts({
-  dates: ['2026-12-29'], startsAt: '08:00', endsAt: '12:00', stationId: 2,
-  label: 'Frühschicht', personId: '', slots: [slot({ id: 5 })],
-}), [], 'andere Station ist keine doppelte Schicht');
+  label: 'Frühschicht', personId: '9', slots: [slot({ id: 5, participants: [{ membershipId: 7 }] })],
+}), [], 'gleiche Zeit fuer andere Person ist eigener Eintrag');
 
 // Zeitachse und Block-Layout mit Spalten bei Ueberschneidung.
 assert.deepEqual(shiftTimeRange([]), { fromHour: 7, toHour: 19 });
@@ -125,30 +122,31 @@ assert.deepEqual(layoutShiftEntries(shiftDayEntries(
 // Luecken-Badge aus gefilterten Eintraegen: freie Plaetze nur
 // sichtbar, Personen-/Offen-Filter erzeugen keine falsche Luecke.
 const gapDay = [
-  slot({ id: 30, stationId: 1, free: 2, participants: [{ membershipId: 7 }] }),
-  slot({ id: 31, stationId: 2, free: 3 }),
-  slot({ id: 33, stationId: 3, stationActive: false, free: 2 }),
+  slot({ id: 30, stationId: 1 }),
+  slot({ id: 31, stationId: 2 }),
+  slot({ id: 33, stationId: 3, stationActive: false }),
+  slot({ id: 35, stationId: 1, participants: [{ membershipId: 7 }] }),
 ];
 const badgeFor = (filters) => shiftGapBadge(
   shiftDayEntries(gapDay, '2026-12-29'),
   shiftDayEntries(filterShiftSlots(gapDay, filters), '2026-12-29'),
   filters);
-assert.deepEqual(badgeFor({}), { type: 'free', free: 5 });
-assert.deepEqual(badgeFor({ stationId: '1' }), { type: 'free', free: 2 });
+assert.deepEqual(badgeFor({}), { type: 'free', free: 2 });
+assert.deepEqual(badgeFor({ stationId: '1' }), { type: 'free', free: 1 });
 assert.deepEqual(badgeFor({ stationId: '9' }), { type: 'empty', free: 0 });
 assert.deepEqual(badgeFor({ personId: '99' }), { type: 'none', free: 0 });
 assert.deepEqual(shiftGapBadge(
-  shiftDayEntries([slot({ id: 32, free: 0 })], '2026-12-29'), [],
+  shiftDayEntries([slot({ id: 32, participants: [{ membershipId: 7 }] })], '2026-12-29'), [],
   { onlyOpen: true }), { type: 'none', free: 0 },
-  'volle Schicht ist bei nur-offen keine Luecke');
+  'besetzte Schicht ist bei nur-offen keine Luecke');
 assert.deepEqual(shiftGapBadge([], [], {}), { type: 'empty', free: 0 });
 // Schicht an deaktivierter Station: vorhanden, aber keine Luecke.
 assert.deepEqual(badgeFor({ stationId: '3' }), { type: 'none', free: 0 },
   'deaktivierte Station ist keine leere Luecke');
 // Nur deaktivierte Schicht, kein Filter: vorhanden, keine Luecke.
 assert.deepEqual(shiftGapBadge(
-  shiftDayEntries([slot({ id: 34, isActive: false, free: 1 })], '2026-12-29'),
-  shiftDayEntries([slot({ id: 34, isActive: false, free: 1 })], '2026-12-29'),
+  shiftDayEntries([slot({ id: 34, isActive: false })], '2026-12-29'),
+  shiftDayEntries([slot({ id: 34, isActive: false })], '2026-12-29'),
   {}), { type: 'none', free: 0 },
   'nur deaktivierte Schicht ohne Filter ist keine leere Luecke');
 // Mehrtages-Auswahl teilt eine Start-/Endzeit (<24h): Uebernacht
@@ -199,27 +197,33 @@ assert.match(calendar, /<FormSheet open/);
 assert.match(calendar, /dirty=\{JSON\.stringify\(form\) !== initialForm\}/);
 for (const text of ['Tage in dieser Woche', 'Person (optional', 'Beginn', 'Ende',
 'Start- und Endzeit dürfen nicht gleich sein',
-  'Doppelbelegung:', 'Konflikt:', 'bereits beendet',
+  'Doppelbelegung:', 'bereits beendet',
   'zurück in dieselbe Woche', 'keine Serie']) {
   assert.ok(calendar.includes(text), `Formular fehlt: ${text}`);
 }
 assert.match(calendar, /findShiftConflicts\(\{/);
 assert.doesNotMatch(calendar, /recurrence|seriesId/);
 
-// Bestehende Funktionen und Rechte bleiben: Join/Leave/Assign/
-// Substitute/Remove, Deaktivieren mit Bestaetigung, canManage/canAssign.
-for (const action of ["action: 'join'", "action: 'leave'", "action: 'assign'",
-  "action: 'substitute'", "action: 'remove'", "action: 'deactivate'",
-  "action: 'create'", "action: 'update'"]) {
+// Eine Person je Eintrag, keine Vertretung: Detail ist nur Ansicht
+// (Bearbeiten + Loeschen-Symbol rechtsbuendig), Person wird im
+// Formular geaendert.
+for (const action of ["action: 'deactivate'", "action: 'reactivate'",
+  "action: 'create'", "action: 'update'", 'membershipId: data.canAssign']) {
   assert.ok(calendar.includes(action), `Aktion fehlt: ${action}`);
 }
+assert.doesNotMatch(calendar, /action: 'substitute'|Vertretung|replacesDisplayName|Person zuteilen/);
 assert.match(calendar, /data\.canManage/);
 assert.match(calendar, /data\.canAssign/);
-assert.match(calendar, /title: 'Schicht deaktivieren\?'/);
-assert.match(calendar, /Vertretung für \$\{person\.replacesDisplayName\}/);
+assert.match(calendar, /title: 'Schicht löschen\?'/);
+assert.match(calendar, /icon="trash" className="ghost shifts-danger-action"/);
+assert.match(calendar, /label="Aktivieren"/);
+assert.match(calendar, /label="Löschen"/);
+assert.match(calendar, /<h4>Person<\/h4>/);
+assert.match(css, /\.shifts-actions\{[^}]*justify-content:flex-end/);
+assert.match(css, /\.shifts-form \.form-sheet-actions\{justify-content:flex-end\}/);
 
 // Sichtbares Fenster wird geladen (auch aeltere Wochen), Vortag fuer
-// Uebernacht-Konflikte; Backend validiert und liefert Vertretung.
+// Uebernacht-Konflikte; Backend erzwingt eine Person je Eintrag.
 assert.match(calendar, /from=\$\{from\}&to=\$\{to\}/);
 // Beide Randtage laden (Uebernacht Sonntag->Folgemontag), frische
 // Konfliktpruefung vor dem Schreiben, keine Stale-Woche als Luecke,
@@ -280,13 +284,12 @@ assert.match(css, /\.shifts-day-add\.icon-button--icon\{width:48px;height:48px;p
 assert.match(api, /'from'/);
 assert.match(api, /date_invalid/);
 assert.match(lib, /\?string \$fromDate = null, \?string \$toDate = null/);
-assert.match(lib, /replaces_membership_id/);
+assert.doesNotMatch(lib, /replacesDisplayName|hogcare_shift_substitute/);
 // Konfliktpruefung serverseitig in der Transaktion (Vereins-Sperre).
-assert.match(lib, /function hogcare_shift_assert_no_duplicate/);
+assert.doesNotMatch(lib, /hogcare_shift_assert_no_duplicate|shift_duplicate/);
 assert.match(lib, /function hogcare_shift_assert_person_free/);
-assert.match(lib, /'shift_duplicate'/);
 assert.match(lib, /'shift_person_conflict'/);
-assert.match(lib, /'replacesDisplayName'/);
+assert.match(lib, /HOGCARE_SHIFT_CAPACITY = 1/);
 // Ohne Fenster bleibt das alte Verhalten (14 Tage zurueck + Zukunft).
 assert.match(lib, /modify\('-14 days'\)/);
 
@@ -309,14 +312,14 @@ for (const text of ['Wochenkalender', 'Montag bis Sonntag', 'Lücken',
 assert.match(css, /\.shifts-form \.shifts-day-check input\[type="checkbox"\][^{]*\{[^}]*width:20px;height:20px;min-height:0;padding:0/);
 
 // Person-Default beim Anlegen: Filterperson, sonst man selbst, nur mit
-// canAssign (shifts.assign); Bearbeiten bleibt leer.
+// canAssign (shifts.assign); Bearbeiten zeigt die eine Person.
 assert.match(calendar, /personId: !data\.canAssign \? ''/);
 assert.match(calendar, /person\.membershipId === data\.viewerMembershipId/);
-assert.match(calendar, /capacity: String\(slot\.capacity\), personId: ''/);
+assert.match(calendar, /personId: slot\.participants\[0\]/);
 
-// Kapazitaet ist kein Eingabefeld mehr.
+// Kapazitaet ist kein Eingabefeld mehr, immer eine Person.
 assert.doesNotMatch(calendar, /Plätze \(Kapazität\)/);
-assert.match(calendar, /capacity: '1'/);
+assert.match(calendar, /capacity: 1/);
 
 // Bezeichnung raus, Bemerkungen rein.
 assert.doesNotMatch(calendar, /shift-slot-label|>Bezeichnung</);
@@ -386,14 +389,14 @@ assert.match(calendar, /shifts-day-add"\s*\n\s*mode=\{compactNav \? 'icon' : but
 assert.match(css, /\.shifts-detail-overlay\{[^}]*max-height:calc\(100dvh - 32px\)/);
 assert.match(css, /\.shifts-dialog-backdrop \.shifts-detail-overlay\{padding:14px;max-height:calc\(100dvh - 24px\)/);
 assert.match(css, /\.shifts-card-heading \.badge\{white-space:normal;overflow-wrap:anywhere;max-width:100%\}/);
-assert.match(css, /\.shifts-actions>button,\.shifts-substitute>button\{min-width:0\}/);
+assert.match(css, /\.shifts-actions>button\{min-width:0\}/);
 // Basis-Grid-Zeilen (Badge Zeile 2, Plus Zeile 3) mobil zurueckgesetzt.
 assert.match(css, /grid-template-rows:auto/);
 assert.match(css, /\.shifts-cal-day-head>\*\{grid-row:auto\}/);
 
 // Copilot-Fund: 403-Meldungen nennen alle drei editierenden Rollen.
 assert.match(api, /Nur Admin, Stationsleitung und Stationspersonal dürfen Schichten verwalten/);
-assert.match(api, /Nur Admin, Stationsleitung und Stationspersonal dürfen zuteilen oder entfernen/);
+assert.match(api, /Nur Admin, Stationsleitung und Stationspersonal dürfen eine Person eintragen oder entfernen/);
 assert.doesNotMatch(api, /Nur Admin und Stationsleitung dürfen/);
 
 console.log('shifts ui tests ok');

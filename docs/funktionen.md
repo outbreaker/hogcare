@@ -48,7 +48,7 @@ beschrieben, dann umgesetzt.
   Nachtschicht inklusive; heute beendete Schichten blockieren nicht)
   oder Entscheidung macht den Weg frei. Die Meldung nennt je
   Kategorie den Lösungsweg, bei Schichten Teilnahme beenden oder
-  auf eine Vertretung übertragen.
+  die Person im Schicht-Eintrag ändern.
   Beispielverein: Demo e.V.
 
 ## Rollen und Berechtigungen
@@ -470,71 +470,70 @@ beschrieben, dann umgesetzt.
   Verlauf ohne Finder-/Kontaktdaten. Fremde Vereine/Fälle bleiben
   überall 404 bzw. leer.
 
-## Schichtkalender und Vertretung
+## Schichtkalender
 
 - Schichten sind für alle Rollen sichtbar; editieren (anlegen, ändern,
-  zuteilen) dürfen Admin, Stationsleitung und Stationspersonal.
+  Person eintragen) dürfen Admin, Stationsleitung und Stationspersonal.
   Je Station und Tag werden Schichten mit Start-/Endzeit (Berliner
   Ortszeit), Person (Default: man selbst) und optionalen Bemerkungen
-  eingerichtet; Bezeichnung und Kapazität sind keine Eingabefelder
-  (neue Schicht = eine Person).
+  eingerichtet; Bezeichnung und Kapazität sind keine Eingabefelder.
+  Jeder Eintrag hat genau eine Person; weitere Personen bekommen
+  einen eigenen Eintrag, auch zur gleichen Zeit an derselben Station.
+  Eine Vertretung gibt es nicht: die Person wird im Formular geändert.
   Neu angelegte oder geänderte Schichten dürfen nicht bereits beendet
   sein; der Server prüft das gegen die Berliner Ortszeit.
-- Aktive Stationsleitung und aktives Stationspersonal können sich in eine
-  aktive, noch nicht beendete Schicht mit freien Plätzen selbst ein- und austragen.
-  Admin, Stationsleitung und Stationspersonal dürfen berechtigte Personen zuteilen, entfernen
-  und Vertretungen eintragen. Andere Rollen benötigen zusätzlich eine
-  Stationsrolle.
-- Doppelte Einträge und Überbelegung werden auch bei parallelen Anfragen
-  verhindert. Beendete oder deaktivierte Schichten lassen keine Änderungen
-  an Teilnahmen zu; laufende Schichten bleiben für Vertretungen offen.
-- Schichtänderungen, Einträge, Abmeldungen, Zuteilungen, Entfernungen und
-  Vertretungen werden mit Autor und Zeitpunkt im Audit-Log protokolliert.
-  Beendete Teilnahmen bleiben als Historie erhalten; optionale Gründe sind
-  vordefinierte Kategorien.
+- Das Detail einer Schicht ist eine reine Ansicht (Zeit, Station,
+  Person, Bemerkungen) mit Bearbeiten-, Löschen- und
+  Aktivieren-Buttons rechtsbündig (Löschen mit Bestätigung,
+  deaktiviert die Schicht; eine deaktivierte Schicht lässt sich
+  dort wieder aktivieren). Geändert wird nur
+  im Formular, dort auch die eine Person (eintragen, wechseln oder
+  entfernen). Buttons im Detail und Formular stehen rechtsbündig
+  und folgen der persönlichen Button-Darstellung.
+- Mehr als eine Person je Eintrag und Doppelbelegung derselben
+  Person werden auch bei parallelen Anfragen verhindert. Beendete
+  oder deaktivierte Schichten lassen keine Änderungen zu.
+  Schichtänderungen und Personen-Einträge/-Entfernungen werden mit
+  Autor und Zeitpunkt im Audit-Log protokolliert. Beendete
+  Teilnahmen bleiben als Historie erhalten.
 - Der Schichtplan ist ein Wochenkalender (Montag bis Sonntag) mit
-  Zeitachse und Schichtblöcken (Person, Zeit, Station, Kapazität und,
-  soweit vorhanden, Vertretung). Übernacht-Schichten stehen am
-  Folgetag zusätzlich als Fortsetzung (00:00 Uhr bis Ende), auch vom
-  Sonntag vor der gezeigten Woche auf den Montag. Lücken sind
-  erkennbar: Tage ohne Schicht und Schichten mit freien Plätzen sind
-  markiert; das Lücken-Badge zählt nur die gefiltert sichtbaren
-  Schichten. Mit
-  Zurück/Weiter/Heute geht es wochenweise (optional tagesweise in der
-  Tagesansicht) auch in ältere Wochen; geladen wird nur das sichtbare
-  Fenster plus beide Randtage für Übernacht-Schichten. Filter nach Station,
-  Person und „nur offene Schichten“ grenzen Kalender und die Karten
-  darunter ein. Schichten an einer deaktivierten Station bleiben
-  sichtbar (Station im Filter als „deaktiviert“ gekennzeichnet), sind
-  aber keine offene Lücke und kein Anlageziel: Ein Filter auf sie wird
-  beim Anlegen nicht vorbelegt, und ohne aktive Station bietet auch
-  die Zeitachse kein Anlegen an. Beim Vereinswechsel werden die
-  Daten des alten Vereins ausgeblendet, bis der neue Stand geladen
-  ist; Filter und offene Formulare werden zurückgesetzt. Auf dem Smartphone wird die Woche als kompakte
-  Tagesliste mit großen Touch-Zielen gezeigt, der Tag behält die
-  Zeitachse. In der Tagesansicht ist der gewählte Tag oben markiert
-  und wird über der Zeitachse nicht noch einmal als Tageskopf
-  wiederholt. Alle Zeiten sind Europe/Berlin, Formate de-DE.
+  Zeitachse und Schichtblöcken (Person, Zeit, Station).
+  Übernacht-Schichten stehen am Folgetag zusätzlich als Fortsetzung
+  (00:00 Uhr bis Ende), auch vom Sonntag vor der gezeigten Woche auf
+  den Montag. Lücken sind erkennbar: Tage ohne Schicht und Schichten
+  ohne Person sind markiert; das Lücken-Badge zählt nur die gefiltert
+  sichtbaren Schichten. Mit Zurück/Weiter/Heute geht es wochenweise
+  (optional tagesweise in der Tagesansicht) auch in ältere Wochen;
+  geladen wird nur das sichtbare Fenster plus beide Randtage für
+  Übernacht-Schichten. Filter nach Station, Person und „nur offene
+  Schichten“ grenzen den Kalender ein. Schichten an einer
+  deaktivierten Station bleiben sichtbar (Station im Filter als
+  „deaktiviert“ gekennzeichnet), sind aber keine offene Lücke und
+  kein Anlageziel. Beim Vereinswechsel werden die Daten des alten
+  Vereins ausgeblendet, bis der neue Stand geladen ist; Filter und
+  offene Formulare werden zurückgesetzt. Auf dem Smartphone wird die
+  Woche als kompakte Tagesliste mit großen Touch-Zielen gezeigt, der
+  Tag behält die Zeitachse. In der Tagesansicht ist der gewählte Tag
+  oben markiert und wird über der Zeitachse nicht noch einmal als
+  Tageskopf wiederholt. Alle Zeiten sind Europe/Berlin, Formate de-DE.
 - Anlegen und Bearbeiten laufen über das Formular-Overlay bzw. die
   Formularseite auf dem Smartphone (Muster aus #176); Klick auf einen
   Tag oder eine freie Zeit wählt Tag und Beginn vor. Die Zeitachse ist
   auch per Tastatur bedienbar: Tagesspur fokussieren, Startzeit mit
   Pfeil auf/ab wählen (sichtbarer Cursor), Eingabe legt dort eine
-  Schicht an; der Wochenbereich ist als Scrollregion fokussierbar. Beim Anlegen sind
-  mehrere Tage der gezeigten Woche und optional eine Person wählbar –
-  das erzeugt unabhängige Einzelschichten, keine Serien und keine
-  Wiederholung; Schichttausch und iCal gibt es nicht. Validierung ist
-  im Formular sichtbar: Ende gleich Beginn, bereits beendete Schicht,
-  Kapazität unter der Belegung, doppelte Schicht und Doppelbelegung
-  der gewählten Person (auch Übernacht vom Vortag) werden vor dem
-  Speichern gezeigt und serverseitig in der Schreibtransaktion
-  erzwungen (Anlegen, Bearbeiten, Eintragen, Zuteilen, Vertretung),
-  damit parallele Anfragen keinen Konflikt durchlassen. Nach dem Speichern oder Abbrechen geht es zurück
-  in dieselbe Woche mit denselben Filtern. Eintragen, Abmelden,
-  Zuteilen, Entfernen, Vertretung und Deaktivieren (mit Bestätigung)
-  bleiben in den Karten unter dem Kalender. Rollen und aktive
-  Mitgliedschaften werden serverseitig geprüft; fremde Vereine und
-  Stationen bleiben verborgen.
+  Schicht an; der Wochenbereich ist als Scrollregion fokussierbar.
+  Beim Anlegen sind mehrere Tage der gezeigten Woche und optional
+  eine Person wählbar – das erzeugt unabhängige Einzelschichten,
+  keine Serien und keine Wiederholung; Schichttausch und iCal gibt
+  es nicht. Validierung ist im Formular sichtbar: Ende gleich
+  Beginn, bereits beendete Schicht und Doppelbelegung der gewählten
+  Person (auch Übernacht vom Vortag) werden vor dem Speichern
+  gezeigt und serverseitig in der Schreibtransaktion erzwungen,
+  damit parallele Anfragen keinen Konflikt durchlassen. Nach dem
+  Speichern oder Abbrechen geht es zurück in dieselbe Woche mit
+  denselben Filtern. Rollen und aktive Mitgliedschaften werden
+  serverseitig geprüft; fremde Vereine und Stationen bleiben
+  verborgen.
 
 ## Geräte, Etiketten, Branding
 
@@ -850,7 +849,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/password-reset.php` |
 | `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/places.php` |
 | `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
-| `shifts.php` | GET, POST | assign, create, deactivate, join, leave, remove, substitute, update | shifts.assign, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
+| `shifts.php` | GET, POST | assign, create, deactivate, join, leave, reactivate, remove, update | shifts.assign, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
 | `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |
 | `statistics-settings.php` | GET, POST | – | statistics.configure | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics-settings.php` |
 | `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
