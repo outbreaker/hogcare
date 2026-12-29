@@ -613,6 +613,19 @@ beschrieben, dann umgesetzt.
 - Nach dem Login zeigt HogCare eine App-Shell wie in den Konzeptbildern:
   Sidebar auf PC/Tablet, Bottom-Navigation auf dem Handy, Ansichten
   Übersicht, Tagesliste, Fälle, Teams und Verwaltung (rollenabhängig sichtbar).
+- Seitenmenü einklappen (Issue #183): Auf PC/Tablet lässt sich die
+  Sidebar per Panel-Symbol in der Fußzeile rechts neben Name/Rolle
+  (eingeklappt zentriert unten; Rechteck mit Seitenleiste und Pfeil,
+  ohne sichtbaren Text, deutsches `aria-label`/Tooltip) auf nur Symbole
+  einklappen; Inhalt wird
+  breiter, Branding reduziert sich aufs Logo, jeder Eintrag behält
+  Tooltip und `aria-label`, der aktive Bereich bleibt hervorgehoben.
+  Der Zustand ist eine persönliche Einstellung je Nutzer
+  (serverseitig, geräteübergreifend, Default ausgeklappt, Migration
+  036) und ändert keine Sichtbarkeiten/Rechte. Bei niedrigen
+  Viewports bleiben Branding und Fußzeile mit dem Panel-Symbol immer
+  sichtbar; nur die Navigation scrollt vertikal. Auf dem Handy bleibt
+  die Bottom-Navigation unverändert.
 - Stationen haben ein Kürzel für Fallnummern (Demo-Station: `DEMO`).
 - Stationen verwalten (Issue #15): Nur ein Admin des Vereins kann
   Stationen anlegen, bearbeiten und deaktivieren/aktivieren

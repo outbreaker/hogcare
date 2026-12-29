@@ -214,6 +214,42 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
   .login-screen header{padding:28px}
   .login-screen .login-form-card{margin:16px 0 0}
 }
+
+/* Seitenmenue einklappen (#183): nur Desktop/Tablet, Bottom-Nav
+   auf dem Handy unveraendert. Eingeklappt nur Symbole, Inhalt
+   bekommt die gewonnene Breite. */
+.shell{transition:grid-template-columns .2s ease}
+/* Niedrige Viewports: Branding und Fusszeile mit Toggle bleiben
+   immer sichtbar, nur die Navigation scrollt vertikal. */
+.sidebar{height:100vh;height:100dvh;min-height:0}
+.sidebar .brand{flex:none}
+.sidebar nav{flex:1 1 auto;min-height:0;overflow-y:auto;align-content:start;overscroll-behavior:contain;padding:3px;margin:-3px}
+.sidebar-footer{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid rgba(255,255,255,.25);padding-top:16px}
+.sidebar-footer .sidebar-user{margin-top:0;border-top:0;padding-top:0;min-width:0}
+.sidebar-toggle{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:12px;display:flex;align-items:center;justify-content:center;padding:0;width:48px;min-width:48px;min-height:48px;flex:none;align-self:center;font:inherit;cursor:pointer}
+.sidebar-toggle:hover:not(:disabled){background:rgba(255,255,255,.12)}
+.sidebar-toggle:disabled{opacity:.6;cursor:wait}
+.nav-item{min-height:48px}
+.nav-icon{flex:none;font-size:1.15rem;line-height:1}
+.shell.sidebar-collapsed{grid-template-columns:76px minmax(0,1fr)}
+.shell.sidebar-collapsed .sidebar{padding:22px 10px;align-items:stretch}
+.shell.sidebar-collapsed .brand{justify-content:center;padding-left:0;padding-right:0}
+.shell.sidebar-collapsed .brand-text,.shell.sidebar-collapsed .nav-label,.shell.sidebar-collapsed .sidebar-user{display:none}
+.shell.sidebar-collapsed .nav-item{justify-content:center;padding-left:8px;padding-right:8px}
+/* Aktiver Eintrag eingeklappt nicht nur ueber Farbe: dunkler Inset-Ring plus Balken links. */
+.shell.sidebar-collapsed .nav-item.active{box-shadow:inset 0 0 0 3px var(--dark),inset 6px 0 0 var(--dark)}
+.shell.sidebar-collapsed .sidebar-footer{justify-content:center}
+.shell.sidebar-collapsed .sidebar-toggle{align-self:center}
+@media(max-width:900px){
+  .shell.sidebar-collapsed{grid-template-columns:72px minmax(0,1fr)}
+  .shell.sidebar-collapsed .sidebar{padding:20px 8px}
+}
+@media(max-width:640px){
+  .shell.sidebar-collapsed{display:block}
+}
+@media(prefers-reduced-motion:reduce){
+  .shell{transition:none}
+}
 .button-display-setting{border-top:1px solid var(--sage);padding-top:14px;display:grid;gap:8px}
 .button-display-options{display:grid;gap:8px}
 .button-display-option{display:flex;align-items:center;gap:10px;min-height:44px;flex-wrap:wrap}
