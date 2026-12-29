@@ -138,7 +138,7 @@ assert.match(view, /if \(!activateTab\(tab, false\)\) return;\s*\n\s*window\.req
 assert.match(view, /if \(activateTab\(next\)\) \{\s*\n\s*document\.getElementById\(`fall-tab-\$\{next\}`\)\?\.focus\(\);/);
 // Navigation bei offenem FormSheet blockiert (Copilot #200):
 // Zurück (oben+unten), Vorherige/Nächste inkl. Nachladen, sowie
-// in App Aktenwechsel/Schließen, Haupt-/Mobilnavigation,
+// in App Akte öffnen/wechseln/schließen, Haupt-/Mobilnavigation,
 // Vereinswechsel und Einstellungen. Overlay blockiert nur Maus.
 assert.match(view, /const formSheetOpen = \(\) => document\.querySelector\('\.form-sheet'\) !== null;/);
 assert.match(view, /const closeCase = \(\) => \{ if \(!formSheetOpen\(\)\) onCloseCase\(\); \};/);
@@ -148,11 +148,12 @@ assert.match(view, /async function openNextCase\(\) \{\s*\n\s*if \(formSheetOpen
 assert.match(view, /const merged = await loadMoreCases\(\);[\s\S]*?if \(formSheetOpen\(\)\) return;[\s\S]*?onNavigateCase\(target\.id\)/);
 assert.match(view, /if \(!formSheetOpen\(\) && neighbors\.previous\)/);
 assert.match(app, /const formSheetOpen = \(\) => document\.querySelector\('\.form-sheet'\) !== null;/);
+assert.match(app, /const openCase = useCallback\(\(caseTenantId: number, caseId: number,[\s\S]*?if \(formSheetOpen\(\)\) return;\s*\n\s*if \(viewRef\.current !== 'fallaufnahme'\)/);
 assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{\s*\n\s*if \(formSheetOpen\(\)\) return;/);
 assert.match(app, /const closeCase = useCallback\(\(\) => \{\s*\n\s*if \(formSheetOpen\(\)\) return;/);
 // Hauptmenü, Vereinswechsel (Wert zurücksetzen), Einstellungen,
 // Mobilnavigation: Guard vor jeder Zustandsänderung.
-assert.equal((app.match(/if \(formSheetOpen\(\)\) return;/g) ?? []).length, 5);
+assert.equal((app.match(/if \(formSheetOpen\(\)\) return;/g) ?? []).length, 6);
 assert.match(app, /if \(formSheetOpen\(\)\) \{ e\.target\.value = String\(tenant\.id\); return; \}/);
 // Aktiven Tab mobil sichtbar machen (Aktivierung/Deep-Link),
 // Schnellaktionen scrollen stattdessen zum Abschnitt.

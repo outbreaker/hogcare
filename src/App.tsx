@@ -1429,6 +1429,10 @@ export default function App() {
 
   const openCase = useCallback((caseTenantId: number, caseId: number,
     returnTo: CaseReturnView, deepLinkTabHash?: string) => {
+    // Wie navigateCase/closeCase: bei offenem FormSheet keine Akte
+    // öffnen (Tastatur/Screenreader unter dem Overlay, Etikett-Link),
+    // sonst Entwurf still verworfen (Copilot #200).
+    if (formSheetOpen()) return;
     if (viewRef.current !== 'fallaufnahme') {
       caseScrollRef.current = { view: returnTo, y: window.scrollY };
     }
