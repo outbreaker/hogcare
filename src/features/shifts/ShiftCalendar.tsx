@@ -77,6 +77,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   const [personFilter, setPersonFilter] = useState('');
   const [onlyOpen, setOnlyOpen] = useState(false);
   const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   // Tastatur-Cursor auf der Zeitachse (Tag + Startzeit in Minuten).
   const [axisCursor, setAxisCursor] = useState<{ date: string; minutes: number } | null>(null);
   const [form, setForm] = useState<SlotForm>(emptyForm);
@@ -220,6 +221,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
     setPersonFilter('');
     setOnlyOpen(false);
     setSelectedSlotId(null);
+    setDetailOpen(false);
     setAxisCursor(null);
     setAssignments({});
     setReplacements({});
@@ -364,7 +366,10 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   // Fortsetzungs-Block seine Karte findet.
   const visibleSlotIds = new Set(visibleDays.flatMap(date =>
     shiftDayEntries(data?.slots ?? [], date).map(entry => entry.slot.id)));
-  const cardSlots = filteredAll.filter(slot => visibleSlotIds.has(slot.id));
+  // Keine Liste unter dem Kalender (29.12.): nur die im Kalender
+  // angeklickte Schicht als Detailkarte mit ihren Aktionen.
+  const cardSlots = filteredAll.filter(slot =>
+    slot.id === selectedSlotId && visibleSlotIds.has(slot.id));
   const { fromHour, toHour } = shiftTimeRange(filteredAll, visibleDays);
   const hours = Array.from({ length: toHour - fromHour }, (_, i) => fromHour + i);
   const editingSlot = editingId === null
@@ -613,12 +618,6 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
     }
   }
 
-  function focusCard(slot: Shift) {
-    setSelectedSlotId(slot.id);
-    const card = document.getElementById(`shift-card-${slot.id}`);
-    card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    card?.focus({ preventScroll: true });
-  }
 
   function createAt(date: string, event: React.MouseEvent<HTMLDivElement>) {
     if (!data?.canManage || date < today) return;
@@ -848,7 +847,8 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                         width: `calc(${100 / item.columns}% - 4px)`,
                       }}
                       aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}, ${slot.occupied} von ${slot.capacity} Plätzen belegt${gap ? `, Lücke: ${slot.free} frei` : ''}. ${slot.participants.length > 0 ? `Eingetragen: ${slot.participants.map(p => p.replacesDisplayName ? `${p.displayName} (Vertretung für ${p.replacesDisplayName})` : p.displayName).join(', ')}.` : 'Noch niemand eingetragen.'} Details unten anzeigen.`}
-                      onClick={event => { event.stopPropagation(); focusCard(slot); }}>
+                      onClick={event => { event.stopPropagation(); setSelectedSlotId(slot.id); }}
+                      onDoubleClick={event => { event.stopPropagation(); setSelectedSlotId(slot.id); setDetailOpen(true); }}>
                       <span className="shifts-block-time">
                         {item.continuation
                           ? `00:00–${formatTime(slot.endsAt)} · Fortsetzung`
@@ -885,19 +885,15 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
       Schichtplan erneut laden
     </button>}
 
-    {data && !dataStale && <section aria-label="Schichten der angezeigten Zeit">
-      <h2 className="shifts-cards-title">
-        {viewMode === 'week' ? 'Schichten dieser Woche' : `Schichten am ${formatDate(selectedDate)}`}
-        {' '}({cardSlots.length})
-      </h2>
-      {cardSlots.length === 0 && <section className="card empty">
-        <h3>Keine Schichten {filtersActive ? 'für diese Filter' : 'in dieser Zeit'}</h3>
-        <p>{filtersActive
-          ? 'Filter zurücksetzen oder andere Woche wählen.'
-          : data.canManage
-            ? 'Über „Neue Schicht“ oder einen Klick in den Kalender die erste Schicht anlegen.'
-            : 'Für diese Zeit sind keine Schichten eingetragen – das ist eine Lücke im Plan.'}</p>
-      </section>}
+    {data && !dataStale && detailOpen && cardSlots.length > 0 &&
+    <div className="shifts-dialog-backdrop" onClick={() => setDetailOpen(false)}>
+    <section aria-label="Ausgewählte Schicht" role="dialog" aria-modal="true"
+      className="shifts-detail-overlay" onClick={event => event.stopPropagation()}>
+      <div className="shifts-detail-head">
+        <h2 className="shifts-cards-title">Ausgewählte Schicht</h2>
+        <button type="button" className="ghost" aria-label="Details schließen"
+          onClick={() => setDetailOpen(false)}>✕</button>
+      </div>
       <div className="shifts-list">{cardSlots.map(slot => <article
         className={`card shifts-card ${selectedSlotId === slot.id ? 'shifts-card-selected' : ''}`}
         key={slot.id} id={`shift-card-${slot.id}`} tabIndex={-1}>
@@ -981,7 +977,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
           </div>}
         {data.canManage && <div className="shifts-actions shifts-manage-actions">
           {slot.isActive && !slot.isPast && slot.stationActive &&
-            <button type="button" className="ghost" onClick={() => edit(slot)}>Bearbeiten</button>}
+            <button type="button" className="ghost" onClick={() => { setDetailOpen(false); edit(slot); }}>Bearbeiten</button>}
           {slot.isActive && <button type="button" className="ghost"
             onClick={() => openConfirmation({
               title: 'Schicht deaktivieren?',
@@ -990,7 +986,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
             })}>Deaktivieren</button>}
         </div>}
       </article>)}</div>
-    </section>}
+    </section></div>}
 
     {formOpen && data && <FormSheet open
       title={editingId === null ? 'Schicht anlegen' : 'Schicht bearbeiten'}

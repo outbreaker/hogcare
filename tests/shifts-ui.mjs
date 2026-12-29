@@ -151,8 +151,7 @@ assert.match(calendar, /useState<'week' \| 'day'>\('week'\)/);
 assert.match(calendar, /mondayOf\(today\)/);
 for (const text of ['Vorherige Woche', 'Nächste Woche', 'Heute', 'Woche', 'Tag',
   'Alle Stationen', 'Alle Personen', 'Nur offene Schichten',
-  'Lücke: keine Schicht', 'Noch niemand – Lücke', 'Europe/Berlin',
-  'Schichten dieser Woche']) {
+  'Lücke: keine Schicht', 'Noch niemand – Lücke', 'Europe/Berlin']) {
   assert.ok(calendar.includes(text), `Kalender fehlt: ${text}`);
 }
 assert.match(calendar, /layoutShiftEntries\(dayEntries\)/);
@@ -179,7 +178,6 @@ assert.match(calendar, /tabIndex=\{0\} role="region"/);
 assert.match(css, /\.shifts-axis-cursor\{[^}]*pointer-events:none\}/);
 assert.match(css, /\.shifts-cal-track:focus-visible\{outline:3px solid/);
 assert.match(calendar, /openCreate\(date\)/);
-assert.match(calendar, /focusCard\(slot\)/);
 assert.match(calendar, /id=\{`shift-card-\$\{slot\.id\}`\}/);
 
 // FormSheet (#176) fuer Anlegen/Bearbeiten, Person/Tage/Zeiten,
@@ -304,5 +302,14 @@ assert.match(calendar, /capacity: '1'/);
 assert.doesNotMatch(calendar, /shift-slot-label|>Bezeichnung</);
 assert.match(calendar, /Bemerkungen \(optional\)/);
 assert.match(calendar, /slot\.notes/);
+
+// Keine Liste unter dem Kalender, nur ausgewaehlte Schicht als Detail.
+assert.doesNotMatch(calendar, /Schichten dieser Woche/);
+assert.match(calendar, /slot\.id === selectedSlotId/);
+assert.match(calendar, /Ausgewählte Schicht/);
+
+// Doppelklick oeffnet Detail als Overlay.
+assert.match(calendar, /onDoubleClick/);
+assert.match(calendar, /shifts-detail-overlay/);
 
 console.log('shifts ui tests ok');
