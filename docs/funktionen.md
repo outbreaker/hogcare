@@ -471,8 +471,11 @@ beschrieben, dann umgesetzt.
   gespeichert (`users.button_display_mode`, Migration 035,
   `api/me.php`), sofort wirksam, überlebt die Anmeldung, andere
   Nutzer bleiben unverändert; keine Rechteänderung. Umgestellt sind
-  nur Fallliste (Filter zurücksetzen, Fall öffnen, Weitere Fälle
-  laden) und Fallakte (Zurück zur Liste mit Listen-Symbol,
+  die Kontakt-Dialoge (bekannte Kontakte, Issue #177: Neuanlage,
+  Auswählen, Abbrechen/Zur Suche folgen der Einstellung, Speichern
+  als Primäraktion immer mit Text), die Fallliste (Filter
+  zurücksetzen, Fall öffnen, Weitere Fälle laden) und die Fallakte
+  (Zurück zur Liste mit Listen-Symbol,
   vorherige/nächste Akte in der aktuellen Falllistenreihenfolge über
   Pfeile – an den Listenenden deaktiviert, nur sichtbare Fälle,
   Listenkontext bleibt erhalten; aus der Tagesliste geöffnet sind

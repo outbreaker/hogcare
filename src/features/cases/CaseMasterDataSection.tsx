@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatGermanDateTimeMedium } from '../../date-time';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './ContactEditor';
+import type { ButtonDisplayMode } from '../../IconButton';
 
 export type CasePersonDetails = {
   name: string | null; street: string | null; postalCode: string | null;
@@ -83,9 +84,10 @@ const formatDateTime = (value: string | null) =>
   formatGermanDateTimeMedium(value, value ?? '');
 
 export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
-  csrfToken, onCsrfToken, onChanged }: {
+  csrfToken, onCsrfToken, onChanged, buttonDisplayMode }: {
   tenantId: number; caseId: number; detail: CaseMasterData;
   closureTypes: ClosureType[]; csrfToken: string;
+  buttonDisplayMode?: ButtonDisplayMode;
   onCsrfToken: (token: string) => void; onChanged: () => void;
 }) {
   const [intakeReason, setIntakeReason] = useState(detail.intakeReason ?? '');
@@ -253,7 +255,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       </div>}
       <ContactEditor open={contactEditorOpen} label="Kontaktperson"
         initialValue={contactPerson} tenantId={tenantId} caseId={caseId}
-        csrfToken={csrfToken} onCsrfToken={onCsrfToken} onCancel={() => setContactEditorOpen(false)}
+        csrfToken={csrfToken} onCsrfToken={onCsrfToken} buttonDisplayMode={buttonDisplayMode}
+        onCancel={() => setContactEditorOpen(false)}
         onSave={persistContactPerson} />
     </div>}
 

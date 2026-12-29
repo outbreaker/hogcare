@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import IconButton from '../../IconButton';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import './cases.css';
 
 export type ContactPerson = {
@@ -25,8 +25,11 @@ const fields: { key: Exclude<keyof ContactPerson, 'knownContactId'>; label: stri
 ];
 
 export function ContactEditor({ open, initialValue, externalErrors, onCancel, onSave,
-  label = 'Kontaktperson', tenantId, caseId, csrfToken, onCsrfToken }: {
+  label = 'Kontaktperson', tenantId, caseId, csrfToken, onCsrfToken,
+  buttonDisplayMode }: {
   open: boolean; tenantId?: number; caseId?: number; csrfToken?: string;
+  // Persoenliche Button-Darstellung (#180) gilt auch im Kontakt-Dialog.
+  buttonDisplayMode?: ButtonDisplayMode;
   onCsrfToken?: (token: string) => void;
   label?: string;
   initialValue: ContactPerson | null;
@@ -223,12 +226,12 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
       <header className="cases-contact-dialog-head">
         <div><h2 id="contact-title">{initialValue ? `${label} bearbeiten` : `${label} hinzufügen`}</h2>
           <p>Alle Angaben sind freiwillig.</p></div>
-        <button type="button" className="ghost cases-contact-close" aria-label="Schließen"
-          disabled={saving} onClick={onCancel}>×</button>
+        <IconButton icon="close" label="Schließen" mode={buttonDisplayMode}
+          className="ghost cases-contact-close" disabled={saving} onClick={onCancel} />
       </header>
       {mode === 'search' ? <div className="cases-contact-form">
         <p>Bekannten Kontakt suchen und auswählen oder direkt neu anlegen.</p>
-        <IconButton icon="plus" label="Neuen Kontakt anlegen" alwaysText
+        <IconButton icon="plus" label="Neuen Kontakt anlegen" mode={buttonDisplayMode}
           className="cases-contact-create" disabled={saving}
           onClick={() => { searchSeq.current++; setResults([]); setMode('form'); }} />
         <label>Suche (Name, Telefon, E-Mail oder Ort)
@@ -239,16 +242,19 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         <ul className="cases-known-contacts">
           {results.map(contact => <li key={contact.knownContactId}>
             <span><strong>{contact.name || 'Ohne Namen'}</strong>{[contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).length ? ' · ' + [contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).join(' · ') : ''}</span>
-            <button type="button" disabled={saving} onClick={async () => {
+            <IconButton icon="check" visibleLabel="Auswählen" mode={buttonDisplayMode}
+              label={`Kontakt ${contact.name || 'ohne Namen'} auswählen`}
+              disabled={saving} onClick={async () => {
               setSaving(true);
               try { await onSave(contact); onCancel(); }
               catch (error) { setSaveError(error instanceof Error ? error.message : 'Auswahl fehlgeschlagen.'); }
               finally { setSaving(false); }
-            }}>Auswählen</button></li>)}
+            }} /></li>)}
         </ul>
         {saveError && <p className="error" role="alert">{saveError}</p>}
         <div className="cases-contact-actions">
-          <button type="button" className="ghost" onClick={onCancel}>Abbrechen</button>
+          <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+            className="ghost" onClick={onCancel} />
         </div>
       </div> : <form className="cases-contact-form" noValidate onSubmit={submit}>
         <div className="cases-contact-fields">
@@ -272,14 +278,20 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         {duplicates.length > 0 && <div><p>Mögliche vorhandene Kontakte:</p>
           <ul className="cases-known-contacts">{duplicates.map(contact => <li key={contact.knownContactId}>
             <span><strong>{contact.name || 'Ohne Namen'}</strong>{[contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).length ? ' · ' + [contact.city, contact.phone || contact.mobile, contact.email].filter(Boolean).join(' · ') : ''}</span>
-            <button type="button" onClick={async () => { setSaving(true); try { await onSave(contact); onCancel(); } catch (error) { setSaveError(error instanceof Error ? error.message : 'Auswahl fehlgeschlagen.'); } finally { setSaving(false); } }}>Diesen auswählen</button>
+            <IconButton icon="check" visibleLabel="Diesen auswählen" mode={buttonDisplayMode}
+              label={`Kontakt ${contact.name || 'ohne Namen'} auswählen`}
+              onClick={async () => { setSaving(true); try { await onSave(contact); onCancel(); } catch (error) { setSaveError(error instanceof Error ? error.message : 'Auswahl fehlgeschlagen.'); } finally { setSaving(false); } }} />
           </li>)}</ul></div>}
         {initialValue && <p>Bearbeiten ändert nur die Angaben in diesem Fall, nicht den gemeinsamen bekannten Kontakt.</p>}
         {saveError && <p className="error" role="alert">{saveError}</p>}
         <div className="cases-contact-actions">
-          <button type="submit" disabled={saving}>{saving ? 'Speichern läuft …' : duplicates.length > 0 ? 'Trotzdem neu anlegen' : 'Speichern'}</button>
-          {!initialValue && tenantId && <button type="button" className="ghost" disabled={saving} onClick={() => setMode('search')}>Zur Suche</button>}
-          <button type="button" className="ghost" disabled={saving} onClick={onCancel}>Abbrechen</button>
+          {/* Primaer/kritisch: immer Text, Symbol nur ausserhalb Nur-Text. */}
+          <IconButton icon="save" alwaysText mode={buttonDisplayMode} type="submit" disabled={saving}
+            label={saving ? 'Speichern läuft …' : duplicates.length > 0 ? 'Trotzdem neu anlegen' : 'Speichern'} />
+          {!initialValue && tenantId && <IconButton icon="search" label="Zur Suche"
+            mode={buttonDisplayMode} className="ghost" disabled={saving} onClick={() => setMode('search')} />}
+          <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+            className="ghost" disabled={saving} onClick={onCancel} />
         </div>
       </form>}
     </section>

@@ -734,6 +734,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         <div id="fall-stammdaten"><CaseMasterDataSection key={`master-${tenant.id}-${detail.id}`} tenantId={tenant.id}
           caseId={detail.id} detail={detail} closureTypes={closureTypes}
           csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+          buttonDisplayMode={buttonDisplayMode}
           onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
         <div id="fall-diagnose"><ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}

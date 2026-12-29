@@ -8,7 +8,7 @@
 .cases-contact-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
 .cases-contact-dialog-head h2{margin:0;font-size:1.25rem}
 .cases-contact-dialog-head p{margin:5px 0 0;color:#5a6b5a}
-.cases-contact-close{flex:none;font-size:1.4rem;line-height:1;padding:5px 12px!important}
+.cases-contact-close{flex:none;min-width:44px;min-height:44px}
 .cases-contact-form{max-width:none}
 .cases-contact-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
 .cases-contact-fields>*{min-width:0}
@@ -17,6 +17,8 @@
 .cases-contact-form textarea{max-width:100%}
 .cases-contact-form .cases-contact-actions{margin-top:4px}
 .cases-contact-create{width:100%;min-height:48px;margin:4px 0 14px}
+/* Nur Symbol: kompakt quadratisch statt leerer Vollbreite. */
+.cases-contact-create.icon-button--icon{width:48px;height:48px;padding:0}
 @media(max-width:640px){
   .cases-contact-summary{align-items:stretch;flex-direction:column}
   .cases-contact-summary .cases-contact-actions button{flex:1 1 auto}
