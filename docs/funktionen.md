@@ -452,7 +452,9 @@ beschrieben, dann umgesetzt.
   QR-Code zur Akte. Das Boxenetikett lässt sich aus der Fallakte als
   Druckvorschau mit bis zu acht Exemplaren ausgeben; wählbar sind Groß
   (94 × 62 mm) und Kompakt (62 × 42 mm), die Größe wirkt auf Vorschau
-  und Druckausgabe. Name und Warnung/Hinweise werden temporär
+  und Druckausgabe; die physischen Maße bleiben fest, zu langer Inhalt
+  wird in Vorschau und Druck sichtbar mit Auslassungszeichen gekürzt.
+  Name und Warnung/Hinweise werden temporär
   eingegeben und nicht gespeichert; der QR-Code enthält nur Fall- und
   Vereinsreferenz. Beim Öffnen prüft die Fallakte Login und Fallrechte
   erneut serverseitig. Das Probenetikett wird aus der Laboransicht als

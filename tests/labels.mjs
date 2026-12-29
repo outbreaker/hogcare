@@ -66,11 +66,10 @@ const styles = readFileSync(new URL('../src/features/cases/cases.css', import.me
 assert.match(styles, /@media print/);
 assert.match(styles, /\.shell:has\(\.cases-label-preview\)>\*{display:none!important}/);
 assert.match(styles, /body\.cases-printing-labels \.shell:has\(\.cases-label-preview\) \.content \.cases-print-root/);
-assert.doesNotMatch(styles, /-webkit-line-clamp/);
-assert.doesNotMatch(styles, /\.cases-print-details\{[^}]*overflow:hidden/);
-assert.match(styles, /width:94mm;min-height:62mm;height:auto/);
+assert.match(styles, /\.cases-label-hints\{[^}]*-webkit-line-clamp:4;overflow:hidden/);
+assert.match(styles, /width:94mm;height:62mm;overflow:hidden/);
 assert.match(styles, /cases-label-preview--kompakt/);
-assert.match(styles, /width:62mm;min-height:42mm;height:auto/);
+assert.match(styles, /width:62mm;height:42mm;overflow:hidden/);
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 assert.match(app, /function sampleLinkFromUrl\(\)/);
 assert.match(app, /setView\('labor'\)/);
@@ -105,9 +104,9 @@ const labStyles = readFileSync(new URL('../src/features/lab/lab.css', import.met
 assert.match(labStyles, /@media print/);
 assert.match(labStyles, /overflow-wrap:anywhere/);
 assert.match(labStyles, /align-content:start/);
-assert.match(labStyles, /min-height:62mm;height:auto/);
+assert.match(labStyles, /width:94mm;height:62mm;overflow:hidden/);
+assert.match(labStyles, /\.lab-print-details span\{[^}]*-webkit-line-clamp:2;overflow:hidden/);
 assert.match(labStyles, /lab-label-preview--kompakt/);
-assert.match(labStyles, /width:62mm;min-height:42mm/);
-assert.doesNotMatch(labStyles, /\.lab-print-details\{[^}]*overflow:hidden/);
+assert.match(labStyles, /width:62mm;height:42mm;overflow:hidden/);
 
 console.log('label tests ok');
