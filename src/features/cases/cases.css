@@ -25,6 +25,9 @@
 /* Aktionszeilen im Dialog rechtsbuendig (Speichern/Abbrechen,
    Abbrechen in der Suchansicht): intuitiver am rechten Rand. */
 .cases-contact-dialog .cases-contact-actions{justify-content:flex-end}
+/* Kontakt/Ueberbringer in der Aufnahme: Bearbeiten/Entfernen
+   nebeneinander rechtsbuendig wie im Dialog. */
+.cases-contact-summary .cases-contact-actions{justify-content:flex-end}
 /* Aktionszeile kompakt in einer Reihe: Speichern und Abbrechen
    nebeneinander, beide folgen der Button-Darstellung; Nur-Symbol
    quadratisch statt leerer Vollbreiten-Pille. */

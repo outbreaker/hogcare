@@ -756,9 +756,15 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
       </fieldset>
       {generalError && <p className="error wide" role="alert">{generalError}</p>}
-      <div className="intake-actions"><button type="submit" disabled={submitting}>
-        {submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'}</button>
-      <button type="button" className="ghost" disabled={submitting} onClick={() => { resetForm(); onBack(); }}>Abbrechen</button></div>
+      {/* Aufnahme/Abbrechen nebeneinander rechts, beide folgen der
+          Button-Darstellung (Nur Symbol / Symbol+Text / Nur Text). */}
+      <div className="intake-actions">
+        <IconButton icon="plus" type="submit" disabled={submitting} mode={buttonDisplayMode}
+          label={submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'} />
+        <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+          className="ghost intake-cancel" disabled={submitting}
+          onClick={() => { resetForm(); onBack(); }} />
+      </div>
     </form>
     <ContactEditor open={contactEditorOpen}
         label={editorTarget === 'deliveredBy' ? 'Überbringer' : 'Kontakt'}
