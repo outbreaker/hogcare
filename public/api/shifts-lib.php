@@ -202,6 +202,105 @@ function hogcare_shift_assert_not_past(array $slot): void {
     }
 }
 
+/**
+ * Konfliktpruefung serverseitig (#178): doppelte Schicht und
+ * Doppelbelegung einer Person werden nicht nur im Formular,
+ * sondern in der Schreibtransaktion geprueft. Alle Schicht-
+ * Schreibpfade sperren zuerst die Vereinszeile (hogcare_write_actor),
+ * damit sind Pruefung und Schreiben je Verein serialisiert - ein
+ * paralleler Request kann keinen Konflikt zwischen Pruefung und
+ * Insert schieben (kein TOCTOU wie bei der Client-Pruefung).
+ * Zeiten sind Berliner Wandzeiten; Uebernacht endet am Folgetag.
+ */
+function hogcare_shift_interval_minutes(string $date, string $startsAt, string $endsAt): array {
+    $day = intdiv((new DateTimeImmutable($date . ' UTC'))->getTimestamp(), 86400);
+    $minutes = static fn(string $time): int =>
+        (int)substr($time, 0, 2) * 60 + (int)substr($time, 3, 2);
+    $start = $day * 1440 + $minutes($startsAt);
+    $end = $day * 1440 + $minutes($endsAt);
+    if ($end < $start) {
+        $end += 1440;
+    }
+    return [$start, $end];
+}
+
+function hogcare_shift_assert_no_duplicate(
+    PDO $db, int $tenantId, array $slot, ?int $excludeSlotId = null
+): void {
+    $stmt = $db->prepare(
+        'SELECT id, label, starts_at, ends_at FROM shift_slots
+         WHERE tenant_id = ? AND station_id = ? AND shift_date = ? AND is_active = 1'
+        . hogcare_shift_lock($db)
+    );
+    $stmt->execute([$tenantId, $slot['stationId'], $slot['date']]);
+    $wanted = mb_strtolower($slot['label']);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        if ($excludeSlotId !== null && (int)$row['id'] === $excludeSlotId) {
+            continue;
+        }
+        $label = mb_strtolower(trim((string)preg_replace('/\s+/u', ' ', (string)$row['label'])));
+        if ($label === $wanted
+            && substr((string)$row['starts_at'], 0, 5) === $slot['startsAt']
+            && substr((string)$row['ends_at'], 0, 5) === $slot['endsAt']) {
+            throw new HogcareShiftException(
+                'Konflikt: An dieser Station gibt es zu dieser Zeit bereits eine Schicht mit dieser Bezeichnung.',
+                409,
+                'shift_duplicate'
+            );
+        }
+    }
+}
+
+function hogcare_shift_assert_person_free(
+    PDO $db, int $tenantId, int $membershipId, string $date,
+    string $startsAt, string $endsAt, ?int $excludeSlotId = null
+): void {
+    [$start, $end] = hogcare_shift_interval_minutes($date, $startsAt, $endsAt);
+    $from = (new DateTimeImmutable($date))->modify('-1 day')->format('Y-m-d');
+    $to = (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d');
+    $stmt = $db->prepare(
+        'SELECT s.id, s.shift_date, s.starts_at, s.ends_at
+         FROM shift_participations p
+         JOIN shift_slots s ON s.tenant_id = p.tenant_id AND s.id = p.slot_id
+         WHERE p.tenant_id = ? AND p.membership_id = ? AND p.ended_at IS NULL
+           AND s.is_active = 1 AND s.shift_date BETWEEN ? AND ?'
+        . hogcare_shift_lock($db)
+    );
+    $stmt->execute([$tenantId, $membershipId, $from, $to]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        if ($excludeSlotId !== null && (int)$row['id'] === $excludeSlotId) {
+            continue;
+        }
+        [$otherStart, $otherEnd] = hogcare_shift_interval_minutes(
+            (string)$row['shift_date'], (string)$row['starts_at'], (string)$row['ends_at']
+        );
+        if ($start < $otherEnd && $otherStart < $end) {
+            throw new HogcareShiftException(
+                'Doppelbelegung: Die Person ist zu dieser Zeit bereits in einer anderen Schicht eingetragen.',
+                409,
+                'shift_person_conflict'
+            );
+        }
+    }
+}
+
+function hogcare_shift_assert_participants_free(
+    PDO $db, int $tenantId, int $slotId, array $slot
+): void {
+    $stmt = $db->prepare(
+        'SELECT membership_id FROM shift_participations
+         WHERE tenant_id = ? AND slot_id = ? AND ended_at IS NULL ORDER BY membership_id'
+        . hogcare_shift_lock($db)
+    );
+    $stmt->execute([$tenantId, $slotId]);
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $membershipId) {
+        hogcare_shift_assert_person_free(
+            $db, $tenantId, (int)$membershipId,
+            $slot['date'], $slot['startsAt'], $slot['endsAt'], $slotId
+        );
+    }
+}
+
 function hogcare_shift_assert_open(array $slot, bool $requireActiveStation = true): void {
     if (!(bool)$slot['is_active']) {
         throw new HogcareShiftException('Diese Schicht ist deaktiviert.', 409, 'shift_inactive');
@@ -232,6 +331,7 @@ function hogcare_shift_create(
         if (!hogcare_shift_station_exists($db, $tenantId, $slot['stationId'], true, true)) {
             throw new HogcareShiftException('Station nicht gefunden.', 404, 'station_not_found');
         }
+        hogcare_shift_assert_no_duplicate($db, $tenantId, $slot);
         $db->prepare(
             'INSERT INTO shift_slots
                 (tenant_id, station_id, shift_date, label, starts_at, ends_at, capacity,
@@ -284,6 +384,8 @@ function hogcare_shift_update(
                 'Die Kapazität darf nicht unter der aktuellen Belegung liegen.', 409, 'capacity_below_occupancy'
             );
         }
+        hogcare_shift_assert_no_duplicate($db, $tenantId, $slot, $id);
+        hogcare_shift_assert_participants_free($db, $tenantId, $id, $slot);
         $db->prepare(
             'UPDATE shift_slots SET station_id = ?, shift_date = ?, label = ?, starts_at = ?,
                 ends_at = ?, capacity = ?, updated_by_membership_id = ? WHERE tenant_id = ? AND id = ?'
@@ -363,6 +465,10 @@ function hogcare_shift_join(
         if (hogcare_shift_active_count($db, $tenantId, $slotId) >= (int)$slot['capacity']) {
             throw new HogcareShiftException('Diese Schicht ist bereits voll.', 409, 'shift_full');
         }
+        hogcare_shift_assert_person_free(
+            $db, $tenantId, $actorMembershipId,
+            (string)$slot['shift_date'], (string)$slot['starts_at'], (string)$slot['ends_at'], $slotId
+        );
         $db->prepare(
             'INSERT INTO shift_participations
                 (tenant_id, slot_id, membership_id, assigned_by_membership_id)
@@ -453,6 +559,10 @@ function hogcare_shift_assign(
         if (hogcare_shift_active_count($db, $tenantId, $slotId) >= (int)$slot['capacity']) {
             throw new HogcareShiftException('Diese Schicht ist bereits voll.', 409, 'shift_full');
         }
+        hogcare_shift_assert_person_free(
+            $db, $tenantId, $memberId,
+            (string)$slot['shift_date'], (string)$slot['starts_at'], (string)$slot['ends_at'], $slotId
+        );
         $db->prepare(
             'INSERT INTO shift_participations
                 (tenant_id, slot_id, membership_id, assigned_by_membership_id)
@@ -550,6 +660,10 @@ function hogcare_shift_substitute(
         if ($duplicate->fetchColumn()) {
             throw new HogcareShiftException('Die Vertretung ist bereits eingetragen.', 409, 'already_joined');
         }
+        hogcare_shift_assert_person_free(
+            $db, $tenantId, $replacementId,
+            (string)$slot['shift_date'], (string)$slot['starts_at'], (string)$slot['ends_at'], $slotId
+        );
         $db->prepare(
             "UPDATE shift_participations SET ended_at = CURRENT_TIMESTAMP,
                 ended_by_membership_id = ?, end_reason = 'substituted'
@@ -575,15 +689,21 @@ function hogcare_shift_substitute(
     }
 }
 
-function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $roles, ?int $stationId = null): array {
-    // Begrenztes Fenster statt wachsender Gesamthistorie: 14 Tage zurueck
-    // (Berliner Datum) plus alle kuenftigen Slots.
-    $fromDate = (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
+function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $roles, ?int $stationId = null, ?string $fromDate = null, ?string $toDate = null): array {
+    // Begrenztes Fenster statt wachsender Gesamthistorie: ohne Angabe
+    // 14 Tage zurueck (Berliner Datum) plus alle kuenftigen Slots.
+    // Der Wochenkalender (#178) gibt sein sichtbares Fenster explizit
+    // an (validiert in shifts.php), damit auch aeltere Wochen stimmen.
+    $fromDate ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
         ->modify('-14 days')->format('Y-m-d');
     $sql = 'SELECT s.*, st.name AS station_name, st.is_active AS station_is_active
         FROM shift_slots s JOIN stations st ON st.id = s.station_id AND st.tenant_id = s.tenant_id
         WHERE s.tenant_id = ? AND s.shift_date >= ?';
     $params = [$tenantId, $fromDate];
+    if ($toDate !== null) {
+        $sql .= ' AND s.shift_date <= ?';
+        $params[] = $toDate;
+    }
     if ($stationId !== null) {
         $sql .= ' AND s.station_id = ?';
         $params[] = $stationId;
@@ -594,19 +714,30 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $peopleBySlot = [];
     $participants = $db->prepare(
-        'SELECT p.slot_id, p.membership_id, COALESCE(m.offboard_label, u.display_name) AS display_name
+        'SELECT p.slot_id, p.membership_id, COALESCE(m.offboard_label, u.display_name) AS display_name,
+                p.replaces_membership_id,
+                COALESCE(rm.offboard_label, ru.display_name) AS replaces_display_name
          FROM shift_participations p
          JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.id = p.membership_id
          JOIN users u ON u.id = m.user_id
+         LEFT JOIN tenant_memberships rm ON rm.tenant_id = p.tenant_id AND rm.id = p.replaces_membership_id
+         LEFT JOIN users ru ON ru.id = rm.user_id
          JOIN shift_slots s ON s.tenant_id = p.tenant_id AND s.id = p.slot_id
-         WHERE p.tenant_id = ? AND p.ended_at IS NULL AND s.shift_date >= ?
-         ORDER BY p.slot_id, display_name, p.id'
+         WHERE p.tenant_id = ? AND p.ended_at IS NULL AND s.shift_date >= ?'
+        . ($toDate !== null ? ' AND s.shift_date <= ?' : '')
+        . ' ORDER BY p.slot_id, display_name, p.id'
     );
-    $participants->execute([$tenantId, $fromDate]);
+    $participants->execute($toDate !== null ? [$tenantId, $fromDate, $toDate] : [$tenantId, $fromDate]);
     foreach ($participants->fetchAll(PDO::FETCH_ASSOC) as $person) {
         $peopleBySlot[(int)$person['slot_id']][] = [
             'membershipId' => (int)$person['membership_id'],
             'displayName' => (string)$person['display_name'],
+            // Vertretung sichtbar machen (#178): nur Anzeigename wie bei
+            // Teilnehmenden, keine weiteren Personendaten.
+            'replacesMembershipId' => $person['replaces_membership_id'] === null
+                ? null : (int)$person['replaces_membership_id'],
+            'replacesDisplayName' => $person['replaces_display_name'] === null
+                ? null : (string)$person['replaces_display_name'],
         ];
     }
     $slots = [];

@@ -1,37 +1,112 @@
 .shifts-page{display:grid;gap:18px}
 .shifts-page>.card{margin:0}
 .shifts-page .card h2{margin-top:0}
-.shifts-form{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:16px}
-.shifts-wide{grid-column:1/-1}
-.shifts-form-actions,.shifts-actions{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
-.shifts-form-actions button,.shifts-actions button{min-height:44px}
-.shifts-day>h2{font-size:1.15rem;margin:16px 0 10px;text-transform:capitalize}
+.shifts-notice{margin:0}
+.shifts-state,.shifts-empty{color:#5b665b}
+
+/* Kalender-Kopf, Navigation, Filter */
+.shifts-cal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.shifts-cal-head h2{margin-bottom:2px}
+.shifts-cal-range{margin:0;color:#465846}
+.shifts-cal-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.shifts-cal-nav button,.shifts-filters button,.shifts-filters select{min-height:48px}
+.shifts-view-toggle{display:flex;gap:4px}
+.shifts-filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:14px 0}
+.shifts-filters label{display:grid;gap:4px}
+.shifts-filters select{min-width:180px}
+.shifts-open-filter{display:flex!important;align-items:center;grid-auto-flow:column;gap:8px;min-height:48px;font-weight:700}
+.shifts-open-filter input{width:26px;height:26px;accent-color:var(--green)}
+.shifts-day-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.shifts-day-chips button{min-height:48px;flex:1 1 auto;padding:8px 6px}
+
+/* Wochenraster mit Zeitachse */
+.shifts-week{display:grid;grid-template-columns:52px repeat(7,minmax(132px,1fr));gap:6px;overflow-x:auto;padding-bottom:6px}
+.shifts-week:focus-visible,.shifts-cal-track:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.shifts-week-day{grid-template-columns:52px minmax(0,1fr)}
+.shifts-axis-spacer{height:152px}
+.shifts-axis-hour{color:#5b665b;font-size:.78rem;text-align:right;padding:2px 6px 0 0;box-sizing:border-box}
+.shifts-cal-day{min-width:0;display:flex;flex-direction:column}
+.shifts-cal-day-head{height:152px;flex:none;display:grid;grid-template-rows:68px 28px 48px;align-items:center;gap:4px;overflow-wrap:normal}
+.shifts-cal-day-head .shifts-gap-badge{grid-row:2;justify-self:start;max-width:100%}
+.shifts-cal-day-head .shifts-day-add{grid-row:3;justify-self:start}
+.shifts-day-title{min-height:48px;display:flex;align-items:center;align-content:center;flex-wrap:wrap;column-gap:6px;row-gap:2px;padding:6px 10px;flex:1 1 auto;justify-content:flex-start;overflow-wrap:normal}
+.shifts-day-title>*{flex:none;white-space:nowrap}
+.shifts-day-title strong{font-size:1.05rem}
+.shifts-today .shifts-day-title{outline:2px solid var(--green)}
+.shifts-day-add{min-height:48px;padding:6px 10px}
+.shifts-gap-badge{background:#fff3d6;border-color:#d9a441;color:#6b4a00;white-space:normal}
+.shifts-cal-track{position:relative;border:1px solid var(--sage);border-radius:10px;background:#fff;background-image:linear-gradient(to bottom,transparent 47px,var(--sage) 47px,var(--sage) 48px);background-size:100% 48px}
+.shifts-day-gap .shifts-cal-track{border-style:dashed;border-color:#d9a441;background-color:#fffaf0}
+.shifts-cal-empty{position:absolute;inset:10px auto auto 10px;margin:0;color:#6b4a00;font-weight:700;pointer-events:none}
+/* Tastatur-Cursor auf der Zeitachse: Linie + gewaehlte Startzeit. */
+.shifts-axis-cursor{position:absolute;left:0;right:0;z-index:3;border-top:3px solid var(--green);pointer-events:none}
+.shifts-axis-cursor span{position:absolute;top:-11px;left:4px;background:var(--green);color:#fff;border-radius:6px;padding:1px 6px;font-size:.78rem;font-weight:800}
+.shifts-block{position:absolute;box-sizing:border-box;display:grid;align-content:start;gap:2px;text-align:left;overflow:hidden;border:2px solid var(--green);border-radius:10px;background:#e4efcf;color:var(--dark);padding:6px 8px;font-size:.82rem;line-height:1.25;min-height:48px}
+.shifts-block strong{font-size:.92rem;overflow-wrap:anywhere}
+.shifts-block span{overflow-wrap:anywhere}
+.shifts-block-time{font-weight:800}
+.shifts-block-gap{border-style:dashed;border-color:#d9a441;background:#fff3d6}
+.shifts-block-continuation{border-top-style:dashed;border-radius:0 0 10px 10px;background-image:repeating-linear-gradient(135deg,transparent 0 10px,rgba(70,88,70,.08) 10px 20px)}
+.shifts-block-inactive{background:#eee;border-color:#999;color:#555}
+.shifts-block-past{opacity:.62}
+.shifts-block-selected{outline:3px solid var(--dark);outline-offset:1px;z-index:2}
+.shifts-legend{color:#465846;margin:10px 0 0}
+.shifts-legend-gap{background:#fff3d6;border:1px dashed #d9a441;border-radius:6px;padding:1px 6px;font-weight:700}
+
+/* Karten unter dem Kalender */
+.shifts-cards-title{font-size:1.2rem;margin:4px 0 10px}
 .shifts-list{display:grid;gap:12px}
-.shifts-card{margin:0;min-width:0}
+.shifts-card{margin:0;min-width:0;scroll-margin-top:16px}
+.shifts-card-selected{outline:3px solid var(--green)}
 .shifts-card-heading{display:flex;align-items:start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .shifts-card-heading h3{margin:0;font-size:1.2rem}
 .shifts-card-heading p{margin:5px 0;color:#465846}
 .shifts-card h4{font-size:.95rem;margin:18px 0 8px}
 .shifts-people{list-style:none;margin:0;padding:0;display:grid;gap:7px}
 .shifts-people li{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--sage);padding:6px 0;overflow-wrap:anywhere}
-.shifts-small-action{padding:5px 10px;font-size:.85rem}
-.shifts-actions{margin-top:14px}
+.shifts-small-action{padding:5px 10px;font-size:.85rem;min-height:48px}
+.shifts-actions{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:14px}
+.shifts-actions button{min-height:48px}
 .shifts-inline-label{display:flex;align-items:center;flex-direction:row;gap:8px;flex-wrap:wrap}
-.shifts-inline-label select{min-width:180px}
+.shifts-inline-label select{min-width:180px;min-height:48px}
 .shifts-substitute{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:10px}
 .shifts-manage-actions{border-top:1px solid var(--sage);padding-top:12px}
 .shifts-full{background:#f3e2e2}
-.shifts-state,.shifts-empty{color:#5b665b}
-.shifts-notice{margin:0}
-.shifts-dialog-backdrop{position:fixed;inset:0;z-index:40;background:rgba(25,35,25,.55);display:grid;place-items:center;padding:16px}
+
+/* FormSheet-Formular */
+.shifts-form{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
+.shifts-wide{grid-column:1/-1}
+.shifts-days-field{border:1px solid var(--sage);border-radius:12px;padding:10px 12px;margin:0}
+.shifts-days-field legend{font-weight:700;padding:0 4px}
+.shifts-day-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:6px}
+.shifts-day-check{display:flex!important;align-items:center;gap:8px;min-height:48px;border:1px solid var(--sage);border-radius:10px;padding:6px 10px;font-weight:700}
+.shifts-day-check input{width:26px;height:26px;accent-color:var(--green);flex:none}
+.shifts-validation{border:2px solid #b3261e;background:#fdecea;border-radius:12px;padding:10px 14px}
+.shifts-validation ul{margin:6px 0 0;padding-left:20px}
+
+/* Bestaetigungsdialog (bestehend) */
+.shifts-dialog-backdrop{position:fixed;inset:0;z-index:90;background:rgba(25,35,25,.55);display:grid;place-items:center;padding:16px}
 .shifts-dialog{width:min(440px,100%);background:#fff;border:1px solid var(--sage);border-radius:16px;padding:22px;box-shadow:0 18px 54px rgba(0,0,0,.25)}
 .shifts-dialog h2{margin-top:0}
 .shifts-dialog .shifts-actions{justify-content:flex-end}
-@media(max-width:640px){
+
+@media(max-width:760px){
+  /* Smartphone: Woche kompakt als Tagesliste mit grossen Touch-Zielen,
+     Tag behaelt die Zeitachse in einer breiten Spalte. */
+  .shifts-cal-nav,.shifts-filters{display:grid}
+  .shifts-cal-nav button,.shifts-filters select{width:100%}
+  .shifts-view-toggle button{flex:1}
+  .shifts-filters label{width:100%}
+  .shifts-week:not(.shifts-week-day){grid-template-columns:1fr;overflow:visible}
+  .shifts-week:not(.shifts-week-day) .shifts-time-axis{display:none}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:flex;flex-wrap:wrap;align-items:center}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-track{height:auto!important;display:grid;gap:6px;padding:6px;background-image:none;min-height:56px}
+  .shifts-week:not(.shifts-week-day) .shifts-block{position:static!important;width:auto!important;height:auto!important;min-height:56px}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-empty{position:static;padding:8px}
+  .shifts-week:not(.shifts-week-day) .shifts-axis-cursor{display:none}
+  .shifts-week-day{grid-template-columns:44px minmax(0,1fr)}
   .shifts-form{grid-template-columns:1fr}
   .shifts-wide{grid-column:auto}
-  .shifts-form-actions{display:grid}
-  .shifts-form-actions button{width:100%}
   .shifts-card-heading{display:grid}
   .shifts-inline-label{align-items:stretch;flex-direction:column;width:100%}
   .shifts-inline-label select{width:100%;min-width:0}
