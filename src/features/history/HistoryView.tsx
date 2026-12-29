@@ -29,6 +29,17 @@ const phases: Record<string, string> = {
 const statuses: Record<string, string> = { normal: 'Normal', auffaellig: 'Auffällig', keine: 'Keine' };
 const units: Record<string, string> = { g: 'g', ml: 'ml', stueck: 'Stück' };
 
+// Erlaubte Erfassungsarten je Rolle (Mehrfachrollen = Union):
+// Station/Päppler alle, Tierarzt nur Beobachtung, Labor/ohne
+// passende Rolle keine. Serverseitige Prüfung bleibt maßgeblich.
+export function historyEntryTypes(roles: string[]): EntryType[] {
+  const stationOrCarer = roles.some(role =>
+    ['admin', 'stationsleitung', 'stationspersonal',
+      'innenpaeppler', 'aussenpaeppler'].includes(role));
+  return (Object.keys(labels) as EntryType[]).filter(type =>
+    stationOrCarer || (roles.includes('tierarzt') && type === 'observation'));
+}
+
 function berlinNow() {
   return berlinDateTimeInput();
 }
@@ -175,10 +186,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const request = useRef(0);
   const savingRef = useRef(false);
   const pending = useRef<{ payload: string; key: string } | null>(null);
-  const stationOrCarer = roles.some(role =>
-    ['admin', 'stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler'].includes(role));
-  const types = (Object.keys(labels) as EntryType[]).filter(type =>
-    stationOrCarer || (roles.includes('tierarzt') && type === 'observation'));
+  const types = historyEntryTypes(roles);
 
   useEffect(() => {
     alive.current = true;

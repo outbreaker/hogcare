@@ -156,11 +156,9 @@ assert.match(panel('pflege'), /renderHistory\(detail\.id, detail\.status === 'ab
 assert.match(view, /careEntryActions\(roles, detail\.status\)/);
 assert.match(view, /visibleLabel=\{CARE_ACTION_CONFIG\[type\]\.label\}/);
 assert.match(view, /mode=\{buttonDisplayMode\} className="ghost"\s*\n\s*onClick=\{\(\) => requestHistoryQuickAction\(/);
-// Rechte der Aktionsleiste: Station/Päppler alle fünf, Tierarzt
-// nur Beobachtung, Labor keine, abgeschlossen keine.
-assert.match(view, /return \['weight', 'feeding', 'observation', 'urine', 'feces'\];/);
-assert.match(view, /return roles\.includes\('tierarzt'\) \? \['observation'\] : \[\];/);
-assert.match(view, /if \(status !== 'aktiv'\) return \[\];/);
+// Rechte der Aktionsleiste werden ausführbar in
+// tests/history-ui.mjs geprüft (Rollenmatrix inkl. Mehrfachrollen,
+// Labor und abgeschlossen), nicht nur per Regex.
 for (const icon of ['observation', 'urine', 'feces']) {
   assert.match(readFileSync('src/IconButton.tsx', 'utf8'),
     new RegExp(`${icon}: <`));

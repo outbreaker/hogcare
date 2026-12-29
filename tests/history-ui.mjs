@@ -6,7 +6,38 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { default: HistoryView, WeightCurveOverview } = await server.ssrLoadModule('/src/features/history/HistoryView.tsx');
+  const { default: HistoryView, WeightCurveOverview, historyEntryTypes } =
+    await server.ssrLoadModule('/src/features/history/HistoryView.tsx');
+  const { careEntryActions } =
+    await server.ssrLoadModule('/src/features/cases/CasesView.tsx');
+  // Rechte-Matrix ausführbar statt nur Regex (#209): Station und
+  // Päppler alle fünf Arten, Tierarzt nur Beobachtung, Labor und
+  // unbekannte/leere Rollen keine; Mehrfachrollen wirken als Union
+  // (Labor+Tierarzt nur Beobachtung, Labor+Päppler alle fünf).
+  const allCare = ['weight', 'feeding', 'observation', 'urine', 'feces'];
+  for (const role of ['admin', 'stationsleitung', 'stationspersonal',
+    'innenpaeppler', 'aussenpaeppler']) {
+    assert.deepEqual(historyEntryTypes([role]), allCare, role);
+    assert.deepEqual(careEntryActions([role], 'aktiv'), allCare, role);
+  }
+  assert.deepEqual(historyEntryTypes(['tierarzt']), ['observation']);
+  assert.deepEqual(careEntryActions(['tierarzt'], 'aktiv'), ['observation']);
+  for (const roles of [['labor'], [], ['unbekannt']]) {
+    assert.deepEqual(historyEntryTypes(roles), [], roles.join(','));
+    assert.deepEqual(careEntryActions(roles, 'aktiv'), [], roles.join(','));
+  }
+  assert.deepEqual(historyEntryTypes(['labor', 'tierarzt']), ['observation']);
+  assert.deepEqual(careEntryActions(['labor', 'tierarzt'], 'aktiv'),
+    ['observation']);
+  assert.deepEqual(historyEntryTypes(['tierarzt', 'innenpaeppler']), allCare);
+  assert.deepEqual(careEntryActions(['labor', 'aussenpaeppler'], 'aktiv'),
+    allCare);
+  // Abgeschlossen/anderer Status: keine Aktionsleiste, auch nicht
+  // für Admin/Päppler/Tierarzt.
+  for (const roles of [['admin'], ['innenpaeppler'], ['tierarzt']]) {
+    assert.deepEqual(careEntryActions(roles, 'abgeschlossen'), []);
+    assert.deepEqual(careEntryActions(roles, ''), []);
+  }
   const render = (roles, closed = false) => renderToStaticMarkup(React.createElement(HistoryView, {
     tenantId: 1, caseId: 2, csrfToken: 'test', onCsrfToken: () => {}, roles, closed,
   }));
