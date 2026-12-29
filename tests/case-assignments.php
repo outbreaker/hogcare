@@ -797,6 +797,8 @@ assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text
 
 // Zieltyp zuerst (#204): Station ohne Person, Tierarzt-Verzeichnis,
 // Innen/Aussen/Winterschlaf nur mit passendem freien eigenen Platz.
+// Personal-Rolle wurde oben fuer den Rollenentzug-Test geloescht.
+$db->exec("INSERT INTO membership_roles VALUES (2,'stationspersonal')");
 $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,created_by_membership_id)
   VALUES (4,1,1,'2026-12-29 10:00:00',2026,4,'2026-DEMO-0004',2)");
 $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active)
@@ -840,15 +842,15 @@ assertTrue($vetDetail['assignment']['veterinarianName'] === 'Demo Praxis'
     && !isset($vetDetail['finder']), 'vet contact assignment, no finder for case 4');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=21')->fetchColumn() === 0,
     'station place released on vet handover');
-// Gegenart und Winterschlaf serverseitig.
+// Gegenart und Winterschlaf serverseitig. Fall steht inzwischen auf
+// Station 3, die Plaetze unten auf Station 1.
+$db->exec('UPDATE cases SET station_id = 1 WHERE id = 4');
 expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>4,'targetType'=>'innen','membershipId'=>3,'placeId'=>6,
     'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'phase_invalid','innen rejects aussen place');
 expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>4,'targetType'=>'winterschlaf','membershipId'=>3,'placeId'=>2,
     'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'place_purpose_mismatch','winter needs winter place');
-// Fall steht inzwischen auf Station 3; Winterschlafplatz ist Station 1.
-$db->exec('UPDATE cases SET station_id = 1 WHERE id = 4');
 $winterAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>4,'targetType'=>'winterschlaf','membershipId'=>3,'placeId'=>20,
     'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]);
