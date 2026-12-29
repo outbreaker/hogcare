@@ -135,3 +135,75 @@ export function resolveIntakePopState(state, currentTarget, currentTenantId) {
   if (currentTarget) return { action: 'close', returnTo: currentTarget.returnTo };
   return { action: 'none' };
 }
+
+/**
+ * Tabs der Fallakte (Issue #185, Teil A). Reine Logik ohne DOM:
+ * aktiver Tab steht als #tab=<key> im URL-Hash, andere
+ * Hash-Parameter bleiben erhalten. Ungültig oder fehlend gilt als
+ * Übersicht. Keine Chips/Badges an den Tabs.
+ */
+export const CASE_TABS = [
+  { key: 'uebersicht', label: 'Übersicht' },
+  { key: 'stammdaten', label: 'Stammdaten' },
+  { key: 'medikation', label: 'Medikation' },
+  { key: 'behandlung', label: 'Behandlung' },
+];
+export const CASE_TAB_KEYS = CASE_TABS.map(tab => tab.key);
+export const DEFAULT_CASE_TAB = 'uebersicht';
+
+export function parseCaseTab(hash) {
+  const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
+  const tab = params.get('tab');
+  return CASE_TAB_KEYS.includes(tab) ? tab : DEFAULT_CASE_TAB;
+}
+
+/** Hash mit gesetztem Tab; vorhandene Parameter bleiben erhalten. */
+export function caseTabHash(hash, tab) {
+  const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
+  params.set('tab', CASE_TAB_KEYS.includes(tab) ? tab : DEFAULT_CASE_TAB);
+  return `#${params.toString()}`;
+}
+
+/**
+ * Nur der Tab-Parameter als Hash-Suffix ('' ohne gültigen Tab).
+ * Beim Öffnen der Akte werden andere Parameter (tenant/case,
+ * invite/reset) bewusst konsumiert/entfernt, der Tab bleibt.
+ */
+export function caseTabHashSuffix(hash) {
+  const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
+  const tab = params.get('tab');
+  return CASE_TAB_KEYS.includes(tab) ? `#tab=${tab}` : '';
+}
+
+/**
+ * Tab-Suffix nur aus einem echten Deep-Link auf genau diese Akte
+ * (#tenant=…&case=…&tab=…). Ein veralteter #tab=…-Hash aus der
+ * Liste (nach Rückkehr aus einer Akte) wird beim Öffnen der
+ * nächsten Akte nicht geerbt; Nachbar-Akten behalten den Tab
+ * dagegen über caseTabHashSuffix.
+ */
+export function deepLinkCaseTabHashSuffix(hash, tenantId, caseId) {
+  const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
+  if (Number(params.get('tenant')) !== tenantId
+    || Number(params.get('case')) !== caseId) return '';
+  return caseTabHashSuffix(hash);
+}
+
+/**
+ * Tastatur im Tablist (ARIA Authoring Practices, automatische
+ * Aktivierung): Pfeile wechseln mit Umlauf, Home/End ans
+ * erste/letzte Tab. Andere Tasten: null (kein Eingriff).
+ */
+export function nextCaseTabKey(current, key) {
+  const index = CASE_TAB_KEYS.indexOf(current);
+  const from = index < 0 ? 0 : index;
+  if (key === 'Home') return CASE_TAB_KEYS[0];
+  if (key === 'End') return CASE_TAB_KEYS[CASE_TAB_KEYS.length - 1];
+  if (key === 'ArrowRight' || key === 'ArrowDown') {
+    return CASE_TAB_KEYS[(from + 1) % CASE_TAB_KEYS.length];
+  }
+  if (key === 'ArrowLeft' || key === 'ArrowUp') {
+    return CASE_TAB_KEYS[(from - 1 + CASE_TAB_KEYS.length) % CASE_TAB_KEYS.length];
+  }
+  return null;
+}

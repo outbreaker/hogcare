@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { default: HistoryView } = await server.ssrLoadModule('/src/features/history/HistoryView.tsx');
+  const { default: HistoryView, WeightCurveOverview } = await server.ssrLoadModule('/src/features/history/HistoryView.tsx');
   const render = (roles, closed = false) => renderToStaticMarkup(React.createElement(HistoryView, {
     tenantId: 1, caseId: 2, csrfToken: 'test', onCsrfToken: () => {}, roles, closed,
   }));
@@ -25,6 +25,12 @@ try {
   assert.match(closed, /nur lesbar/);
   assert.doesNotMatch(closed, />Gewicht<\/button>/);
   assert.match(care, /Verlauf wird geladen/);
+  // Gewichtskurve in der Übersicht (#185), nicht im Verlauf.
+  assert.doesNotMatch(care, /Gewichtskurve/);
+  const curve = renderToStaticMarkup(React.createElement(WeightCurveOverview, {
+    tenantId: 1, caseId: 2,
+  }));
+  assert.match(curve, /Gewichtskurve wird geladen/);
 
   const component = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
   const app = readFileSync('src/App.tsx', 'utf8');

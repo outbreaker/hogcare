@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatGermanDateTimeMedium } from '../../date-time';
+import FormSheet from '../../FormSheet';
 
 export type Assignment = {
   id: number; membershipId: number; memberName: string | null;
@@ -85,6 +86,10 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // Bearbeiten/Erfassen im FormSheet-Overlay (#185, Muster #176)
+  // statt dauerhafter Inline-Formulare.
+  const [sheet, setSheet] = useState<'assign' | 'decline' | null>(null);
+  const [initialAssign, setInitialAssign] = useState('');
 
   // Formular auf aktuelle Zuweisung vorbelegen, wenn sie sich ändert.
   // Die Übergabe-Info wird mit dem gespeicherten Stand vorbelegt:
@@ -92,12 +97,16 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   // bei gleicher Person/Platz aktualisiert sie (Backend), statt sie
   // als Replay still zu verwerfen.
   useEffect(() => {
+    // Offenes Formular nicht durch einen Reload mit dem neuen Stand
+    // ueberschreiben (Entwurf erhalten); nach Schliessen/erneutem
+    // Oeffnen steht der frische Stand im Formular.
+    if (sheet) return;
     setMemberId(assignment ? String(assignment.membershipId) : '');
     setPlaceId(assignment?.placeId ? String(assignment.placeId) : '');
     setPhase(assignment && !assignment.placeId ? assignment.phase : '');
     setHandoverNote(assignment?.handoverNote ?? '');
     setDeclineReason('');
-  }, [assignment?.id, assignment?.handoverNote]);
+  }, [assignment?.id, assignment?.handoverNote, sheet]);
 
   const member = candidates?.members.find(item => String(item.membershipId) === memberId);
   const groups = member ? phaseGroups(member.roles) : [];
@@ -133,15 +142,39 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       }
       setNotice(success);
       onChanged();
+      return true;
     } catch (postError) {
       setError(postError instanceof Error ? postError.message
         : 'Die Aktion konnte nicht ausgeführt werden.');
-      // Bei Konflikt (409) frischen Stand laden, nichts still überschreiben.
+      // Bei Konflikt (409) frischen Stand laden, nichts still
+      // überschreiben und Formular schließen (wie Rollback/Fütterung):
+      // Kein Weitersenden des Entwurfs gegen die neue Zuweisung.
       if (postError instanceof Error && postError.message.includes('inzwischen geändert')) {
+        setSheet(null);
         onChanged();
       }
+      return false;
     } finally { setBusy(false); }
   }
+
+  function openAssign() {
+    const member = assignment ? String(assignment.membershipId) : '';
+    const place = assignment?.placeId ? String(assignment.placeId) : '';
+    const initialPhase = assignment && !assignment.placeId ? assignment.phase : '';
+    const note = assignment?.handoverNote ?? '';
+    setMemberId(member); setPlaceId(place); setPhase(initialPhase);
+    setHandoverNote(note);
+    setInitialAssign(JSON.stringify([member, place, initialPhase, note]));
+    setError(''); setNotice(''); setSheet('assign');
+  }
+  function openDecline() {
+    setDeclineReason(''); setError(''); setNotice(''); setSheet('decline');
+  }
+  const cancelButton = <button type="button" className="ghost" disabled={busy}
+    onClick={event => {
+      event.currentTarget.closest('.form-sheet')
+        ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+    }}>Abbrechen</button>;
 
   const closed = status === 'abgeschlossen';
   return <section className="cases-assignment" aria-label="Zuweisung">
@@ -156,10 +189,19 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
           {assignment.handoverNote && <><br />Übergabe-Info: {assignment.handoverNote}</>}
         </p>
       : <p>Nicht zugewiesen{closed ? ' (Fall abgeschlossen)' : ' – wartet auf Zuweisung durch die Station'}.</p>}
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && !sheet && <p className="error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
 
-    {!closed && canAssign && candidates && <form className="cases-assignment-form"
+    {!closed && canAssign && candidates && <div className="cases-assignment-actions">
+      <button type="button" disabled={busy} onClick={openAssign}>
+        {assignment ? 'Zuweisung ändern' : 'Zuweisen'}</button>
+    </div>}
+    {!closed && canAssign && candidates && sheet === 'assign' &&
+    <FormSheet open title={assignment ? 'Zuweisung ändern' : 'Fall zuweisen'}
+      subtitle="Die Zuweisung gilt sofort; eine Ablehnung geht an die zuweisende Gruppe zurück."
+      dirty={JSON.stringify([memberId, placeId, phase, handoverNote]) !== initialAssign}
+      busy={busy} onClose={() => { setSheet(null); setError(''); }}>
+    <form className="cases-assignment-form"
       onSubmit={event => {
         event.preventDefault();
         if (!memberId) { setError('Bitte eine Person auswählen.'); return; }
@@ -175,7 +217,8 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
           // Stand beim Laden: Backend meldet 409 statt eine inzwischen
           // geänderte Notiz still zu überschreiben.
           ...(assignment ? { expectedHandoverNote: assignment.handoverNote } : {}),
-        }, 'Zuweisung gespeichert und sofort wirksam.');
+        }, 'Zuweisung gespeichert und sofort wirksam.')
+          .then(saved => { if (saved) setSheet(null); });
       }}>
       <div className="cases-assignment-fields">
         <label>Verantwortliche Person
@@ -216,20 +259,32 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       </div>
       {candidates.members.length === 0 &&
         <p className="muted">Keine zuweisbaren Personen vorhanden.</p>}
-      <div className="cases-assignment-actions">
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="cases-assignment-actions form-sheet-actions">
         <button type="submit" disabled={busy || !memberId}>
           {assignment ? 'Übergabe speichern' : 'Zuweisen'}</button>
+        {cancelButton}
         {assignment && <button type="button" className="ghost" disabled={busy}
           onClick={() => void post({ action: 'unassign',
             expectedCurrentAssignmentId: assignment.id },
-            'Zuweisung entzogen. Der Fall ist wieder unzugeordnet.')}>
+            'Zuweisung entzogen. Der Fall ist wieder unzugeordnet.')
+            .then(saved => { if (saved) setSheet(null); })}>
           Zuweisung entziehen</button>}
       </div>
-    </form>}
+    </form></FormSheet>}
     {!closed && canAssign && !candidates &&
       <p className="muted">Zuweisungs-Kandidaten konnten nicht geladen werden.</p>}
 
-    {!closed && isAssignedToMe && assignment && <form className="cases-assignment-form"
+    {!closed && isAssignedToMe && assignment && <div className="cases-assignment-actions">
+      <button type="button" className="ghost" disabled={busy} onClick={openDecline}>
+        Zuweisung ablehnen</button>
+    </div>}
+    {!closed && isAssignedToMe && assignment && sheet === 'decline' &&
+    <FormSheet open title="Zuweisung ablehnen"
+      subtitle="Die Ablehnung geht an die zuweisende Gruppe zurück."
+      dirty={declineReason !== ''} busy={busy}
+      onClose={() => { setSheet(null); setError(''); }}>
+    <form className="cases-assignment-form"
       onSubmit={event => {
         event.preventDefault();
         if (!declineReason.trim()) {
@@ -237,15 +292,18 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
         }
         void post({ action: 'decline', expectedCurrentAssignmentId: assignment.id,
           reason: declineReason.trim() },
-          'Ablehnung an die Station gemeldet. Der Fall bleibt erhalten und ist wieder unzugeordnet.');
+          'Ablehnung an die Station gemeldet. Der Fall bleibt erhalten und ist wieder unzugeordnet.')
+          .then(saved => { if (saved) setSheet(null); });
       }}>
       <label>Zuweisung ablehnen – Grund (Pflichtfeld, geht an die Station)
         <textarea required rows={2} maxLength={1000} value={declineReason} disabled={busy}
           onChange={event => setDeclineReason(event.target.value)} /></label>
-      <div className="cases-assignment-actions">
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="cases-assignment-actions form-sheet-actions">
         <button type="submit" className="ghost" disabled={busy}>Ablehnen</button>
+        {cancelButton}
       </div>
-    </form>}
+    </form></FormSheet>}
 
     {history.length > 0 && <>
       <h4>Zuweisungs-Historie</h4>

@@ -34,25 +34,24 @@ try {
   assert.match(station, /Aufnahme und Fundort/);
   assert.match(station, /Demo Finder/);
   assert.match(station, /Demo-Ort/);
-  assert.match(station, /Stammdaten bearbeiten/);
-  assert.match(station, /Änderungsgrund \(Pflichtfeld\)/);
+  // #185: Bearbeiten/Abschluss/Rollback nur per FormSheet-Overlay;
+  // in der Akte stehen nur die Ausloeser, keine Inline-Formulare.
+  assert.match(station, />Stammdaten bearbeiten<\/button>/);
+  assert.doesNotMatch(station, /Änderungsgrund \(Pflichtfeld\)/);
+  assert.doesNotMatch(station, /<textarea/);
   assert.match(station, /Stammdaten-Historie/);
   assert.match(station, /Grund: Demo Korrektur/);
   assert.match(station, /Notizen: Demo alte Notiz → Demo Notiz/);
   assert.match(station, /Gewicht: 600 g → 650 g/);
   assert.match(station, /Stand vor dieser Änderung wiederherstellen/);
-  // Disclosure: Button steuert das (versteckt gerenderte) Formular,
-  // Labels nennen die konkrete Aenderung statt nur "dieser".
-  assert.match(station, /aria-expanded="false"/);
-  assert.match(station, /aria-controls="cases-rollback-form-7"/);
-  assert.match(station, /id="cases-rollback-form-7" hidden=""/);
+  // Rollback-Button oeffnet das FormSheet; Label nennt die konkrete
+  // Aenderung statt nur "dieser". Kein verstecktes Inline-Formular.
+  assert.match(station, /aria-haspopup="dialog"/);
+  assert.doesNotMatch(station, /cases-rollback-form-7/);
   assert.match(station, /aria-label="Stand vor Änderung vom [^"]*\(Notizen, Gewicht\) wiederherstellen"/);
-  assert.match(station, /aria-label="Wiederherstellungsgrund für Stand vor Änderung vom/);
-  assert.match(station, /Fall abschließen/);
-  assert.match(station, /Abschlussart/);
-  assert.match(station, /Auswilderung/);
-  assert.match(station, /Zuweisung und Platzbelegung enden/);
-  assert.match(station, /Fall endgültig abschließen/);
+  assert.match(station, />Fall abschließen<\/button>/);
+  assert.doesNotMatch(station, /Abschlussart/);
+  assert.doesNotMatch(station, /Fall endgültig abschließen/);
   assert.doesNotMatch(station, /Tierarzt/);
 
   // Berechtigte Sicht ohne Eintraege: Historie mit Leerzustand.
@@ -69,7 +68,7 @@ try {
     detail: { ...detail, canClose: false, canEditMasterData: false,
       canMarkRelease: true, masterDataChanges: undefined },
   }));
-  assert.match(carer, /Auswilderung durchgeführt markieren/);
+  assert.match(carer, />Auswilderung markieren<\/button>/);
   assert.match(carer, /Demo Finder/, 'assigned carer finder from authorized DTO');
   assert.doesNotMatch(carer, /Stammdaten bearbeiten/);
   assert.doesNotMatch(carer, /Fall abschließen/);
@@ -132,17 +131,28 @@ try {
   assert.match(component, /action: 'rollbackMasterData'/);
   assert.match(component, /Wiederherstellungsgrund \(Pflichtfeld\)/);
   assert.match(component, /Historie bleibt vollständig erhalten/);
-  assert.match(component, /aria-expanded=\{rollbackChangeId === changeId\}/);
-  assert.match(component, /aria-controls=\{`cases-rollback-form-\$\{changeId\}`\}/);
+  // FormSheet-Muster (#176/#185) fuer Bearbeiten, Rollback, Abschluss
+  // und Auswilderung; Kontaktperson-Editor bleibt unveraendert.
+  assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
+  assert.match(component, /<FormSheet open title="Stammdaten bearbeiten"/);
+  assert.match(component, /<FormSheet open title="Stammdaten wiederherstellen"/);
+  assert.match(component, /<FormSheet open title="Fall abschließen"/);
+  assert.match(component, /<FormSheet open title="Auswilderung markieren" dirty=\{false\} busy=\{busy\}/);
+  assert.match(component, /dirty=\{rollbackReason !== ''\} busy=\{busy\}/);
+  assert.match(component, /dirty=\{closureType !== '' \|\| closureNote !== '' \|\| closureConfirmed\}/);
+  assert.match(component, /querySelector<HTMLButtonElement>\('\.form-sheet-close'\)\?\.click\(\)/);
+  assert.match(component, /<ContactEditor open=\{contactEditorOpen\}/);
   // 409 schliesst das Rollback-Formular (kein Weitersenden gegen
   // die neue Version) und gibt den Fokus an den Button zurueck.
   assert.match(component, /if \(status === 409\) onConflict\?\.\(\)/);
   assert.match(component, /\(\) => closeRollback\(changeId\)/);
   assert.match(component, /rollbackButtons\.current\.get\(changeId\)\?\.focus\(\)/);
-  assert.match(component, /rollbackReasons\.current\.get\(changeId\)\?\.focus\(\)/);
   assert.match(component, /expectedVersion: detail\.masterDataVersion/);
   assert.match(component, /action: 'close'/);
   assert.match(component, /action: 'markRelease'/);
+  // markRelease-409 (case_closed) setzt den Sheet-State zurück,
+  // damit der Fehler außerhalb sichtbar wird.
+  assert.match(component, /action: 'markRelease' \},\s*\n\s*'Auswilderung markiert\.[^']*',\s*\n\s*\(\) => setSheet\(null\)\)/);
   assert.match(component, /X-CSRF-Token/);
   assert.match(component, /csrf_invalid/);
   assert.doesNotMatch(component, /confirm\(/);

@@ -50,6 +50,12 @@ try {
   assert.match(component, /\}, \[tenantId, attempt, returnReloadCounter\]\);/);
   assert.match(component, /if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
   assert.match(app, /<FeedingPlan/);
+  // #185: Plan-Formular im FormSheet-Overlay, Fehler im Formular.
+  assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
+  assert.match(component, /<FormSheet open/);
+  assert.match(component, /dirty=\{JSON\.stringify\(draft\) !== JSON\.stringify\(initialDraft\)\}/);
+  assert.match(component, /busy=\{saving\} onClose=/);
+  assert.match(component, /setFormError\(e instanceof Error/);
   assert.match(component, /X-CSRF-Token/);
   assert.doesNotMatch(component, /confirm\(/);
   assert.doesNotMatch(component, /method: '(?:PUT|PATCH|DELETE)'/);

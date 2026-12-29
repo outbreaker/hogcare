@@ -64,9 +64,12 @@ assert.match(view, /cases-phase-bar/);
 assert.match(view, /aria-current=\{current \? 'step' : undefined\}/);
 assert.match(view, /Schnellaktionen/);
 assert.doesNotMatch(view, /\.finder\b/, 'Kopf ohne Finder-PII');
-for (const id of ['fall-verlauf', 'fall-medikation', 'fall-etikett']) {
+for (const id of ['fall-verlauf', 'fall-medikation']) {
   assert.match(view, new RegExp(id));
 }
+// Boxenetikett nur als Schnellaktion oben, kein Button unten (#185).
+assert.doesNotMatch(view, /cases-label-launch|id="fall-etikett"/);
+assert.match(view, /etikett: \{ label: 'Boxenetikett', icon: 'label'/);
 assert.match(css, /\.cases-quick-actions button\{min-height:44px\}/);
 assert.doesNotMatch(view, /Stammdaten-Gewicht:/);
 // Offener Verlauf-Entwurf wird nicht verworfen, Fokus mit tabIndex.
