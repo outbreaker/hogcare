@@ -66,9 +66,11 @@ const styles = readFileSync(new URL('../src/features/cases/cases.css', import.me
 assert.match(styles, /@media print/);
 assert.match(styles, /\.shell:has\(\.cases-label-preview\)>\*{display:none!important}/);
 assert.match(styles, /body\.cases-printing-labels \.shell:has\(\.cases-label-preview\) \.content \.cases-print-root/);
-assert.match(styles, /-webkit-line-clamp:2/);
+assert.doesNotMatch(styles, /-webkit-line-clamp/);
+assert.doesNotMatch(styles, /\.cases-print-details\{[^}]*overflow:hidden/);
+assert.match(styles, /width:94mm;min-height:62mm;height:auto/);
 assert.match(styles, /cases-label-preview--kompakt/);
-assert.match(styles, /width:62mm;height:42mm/);
+assert.match(styles, /width:62mm;min-height:42mm;height:auto/);
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 assert.match(app, /function sampleLinkFromUrl\(\)/);
 assert.match(app, /setView\('labor'\)/);
