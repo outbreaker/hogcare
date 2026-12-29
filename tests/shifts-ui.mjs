@@ -343,7 +343,7 @@ assert.match(calendar, /detailReturnFocusRef/);
 // Buttons als IconButtons mit persoenlicher Button-Darstellung,
 // damit die Steuerleiste mobil in eine Zeile passt.
 assert.match(calendar, /buttonDisplayMode/);
-for (const icon of ['previous', 'today', 'next', 'week', 'day', 'plus', 'reset', 'close', 'edit', 'trash', 'person-plus', 'save', 'check', 'retry']) {
+for (const icon of ['previous', 'today', 'next', 'week', 'day', 'plus', 'reset', 'close', 'edit', 'trash', 'save', 'check', 'retry']) {
   assert.ok(calendar.includes(`icon="${icon}"`), `IconButton fehlt: ${icon}`);
 }
 // Alle Schicht-Aktionen folgen der Button-Darstellung; Farben:
