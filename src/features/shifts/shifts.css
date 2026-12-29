@@ -19,6 +19,9 @@
 .shifts-open-filter input{width:26px;height:26px;accent-color:var(--green)}
 .shifts-day-chips{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
 .shifts-day-chips button{min-height:48px;flex:1 0 auto;padding:8px 6px;white-space:nowrap}
+/* Tageszahl nur mobil (sieben Chips nebeneinander), Desktop zeigt
+   das volle Datum. */
+.shifts-day-chip-day{display:none}
 
 /* Wochenraster mit Zeitachse */
 .shifts-week{display:grid;grid-template-columns:52px repeat(7,minmax(132px,1fr));gap:6px;overflow-x:auto;padding-bottom:6px;min-width:0;max-width:100%}
@@ -124,22 +127,28 @@
   .shifts-filters select{width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
   .shifts-filters label{width:100%;min-width:0}
   .shifts-open-filter,.shifts-filters>.icon-button{grid-column:1/-1}
-  /* Alle sieben Tages-Chips sichtbar, kein horizontales Scrollen. */
-  .shifts-day-chips{overflow-x:visible;gap:4px}
-  .shifts-day-chips button{flex:1 1 0;min-width:0;padding:6px 1px;font-size:.8rem;line-height:1.15;white-space:normal;overflow-wrap:normal;display:grid;place-items:center;gap:0;overflow:hidden}
-  .shifts-day-chip-date{font-size:.72rem;white-space:nowrap}
+  .shifts-page>.card{padding:14px}
+  /* Alle sieben Tages-Chips sichtbar, kein horizontales Scrollen.
+     Sieben Chips teilen sich ~300px: das volle Datum (29.12.)
+     passt da nicht hinein und wurde abgeschnitten, mobil steht
+     deshalb nur Wochentag + Tageszahl im Chip. */
+  .shifts-day-chips{overflow-x:visible;gap:3px}
+  .shifts-day-chips button{flex:1 1 0;min-width:0;min-height:52px;padding:6px 0;border-radius:14px;font-size:.78rem;line-height:1.15;white-space:nowrap;display:grid;place-items:center;gap:0;overflow:hidden}
+  .shifts-day-chips .shifts-day-chip-date{display:none}
+  .shifts-day-chips .shifts-day-chip-day{display:block;font-size:.82rem;white-space:nowrap}
   .shifts-week:not(.shifts-week-day){grid-template-columns:1fr;overflow:visible}
   .shifts-week:not(.shifts-week-day) .shifts-time-axis{display:none}
-  /* Tagespille eine Zeile: Datumspille, Luecke-Badge und Plus
-     nebeneinander, nichts rutscht allein in die naechste Zeile
-     (Heute-Pille war breiter, Plus brach darunter um). */
-  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;grid-template-rows:auto;align-items:center;gap:6px;min-width:0}
-  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head>*{grid-row:auto}
-  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-gap-badge{justify-self:stretch}
-  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-add{justify-self:end}
+  /* Tageskopf zwei Zeilen: Datumspille + Plus oben, Luecke-Badge
+     darunter. Drei Elemente in einer Zeile waren zu eng: die
+     Heute-Pille (Di 29.12. + Heute) schrumpfte unter ihren
+     Inhalt und ueberlagerte Badge und Plus. */
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:6px;min-width:0}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-title{grid-column:1;grid-row:1;justify-self:start}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-add{grid-column:2;grid-row:1;justify-self:end}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-gap-badge{grid-column:1/-1;grid-row:2;justify-self:start}
   .shifts-week:not(.shifts-week-day) .shifts-day-title{min-width:0;max-width:100%;flex-wrap:nowrap;column-gap:4px;padding:6px 8px}
   .shifts-week:not(.shifts-week-day) .shifts-day-title strong{font-size:1rem}
-  .shifts-week:not(.shifts-week-day) .shifts-gap-badge{min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:center;padding:6px 8px;font-size:.82rem;line-height:1.2}
+  .shifts-week:not(.shifts-week-day) .shifts-gap-badge{min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:left;padding:6px 10px;font-size:.82rem;line-height:1.2}
   .shifts-week:not(.shifts-week-day) .shifts-day-add{flex:none;white-space:nowrap}
   .shifts-week:not(.shifts-week-day) .shifts-day-add.icon-button--icon{width:48px;height:48px;padding:0}
   .shifts-week:not(.shifts-week-day) .shifts-cal-track{height:auto!important;display:grid;gap:6px;padding:6px;background-image:none;min-height:56px}

@@ -273,11 +273,15 @@ assert.match(css, /\.shifts-cal-day-head\{height:152px[^}]*overflow-wrap:normal\
 // (globales overflow-wrap:anywhere in .content).
 assert.match(css, /\.shifts-day-title\{[^}]*flex-wrap:wrap[^}]*overflow-wrap:normal\}/);
 assert.match(css, /\.shifts-day-title>\*\{flex:none;white-space:nowrap\}/);
-// Tagespille mobil eine Zeile: Pille, Luecke-Badge und Plus
-// nebeneinander (kein Umbruch des Plus unter die Heute-Pille),
-// Heute-Badge kompakt, Plus im Icon-Modus fest 48px.
+// Tageskopf mobil zwei Zeilen: Pille + Plus oben, Luecke-Badge
+// darunter (drei Elemente in einer Zeile ueberlagerten sich,
+// Heute-Pille schrumpfte unter ihren Inhalt), Heute-Badge
+// kompakt, Plus im Icon-Modus fest 48px.
 assert.match(css, /\.shifts-day-title \.badge\{padding:2px 7px;font-size:\.75rem\}/);
-assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-cal-day-head\{[^}]*display:grid;grid-template-columns:minmax\(0,auto\) minmax\(0,1fr\) auto[^}]*gap:6px/);
+assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-cal-day-head\{[^}]*display:grid;grid-template-columns:minmax\(0,1fr\) auto;grid-template-rows:auto auto[^}]*gap:6px/);
+assert.match(css, /\.shifts-cal-day-head \.shifts-day-title\{grid-column:1;grid-row:1/);
+assert.match(css, /\.shifts-cal-day-head \.shifts-day-add\{grid-column:2;grid-row:1/);
+assert.match(css, /\.shifts-cal-day-head \.shifts-gap-badge\{grid-column:1\/-1;grid-row:2/);
 assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-day-title\{[^}]*flex-wrap:nowrap/);
 assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-gap-badge\{[^}]*min-width:0;max-width:100%;overflow-wrap:anywhere/);
 assert.match(css, /\.shifts-day-add\.icon-button--icon\{width:48px;height:48px;padding:0\}/);
@@ -374,7 +378,7 @@ assert.doesNotMatch(css, /\.shifts-actions>button\{flex:1 1 100%/);
 assert.match(css, /\.shifts-page\{display:grid;grid-template-columns:minmax\(0,1fr\)[^}]*min-width:0;max-width:100%\}/);
 assert.match(css, /\.shifts-page>\.card\{margin:0;min-width:0;max-width:100%\}/);
 assert.match(css, /\.shifts-cal-head\{display:grid;grid-template-columns:minmax\(0,1fr\);min-width:0\}/);
-assert.match(css, /\.shifts-day-chips button\{flex:1 1 0;min-width:0[^}]*white-space:normal/);
+assert.match(css, /\.shifts-day-chips button\{flex:1 1 0;min-width:0[^}]*white-space:nowrap/);
 assert.match(css, /\.shifts-week-day\{grid-template-columns:44px minmax\(0,1fr\);overflow-x:hidden\}/);
 
 // Mobil keine Ueberlagerungen: Tages-Chips stapeln Wochentag/
@@ -384,15 +388,20 @@ assert.match(css, /\.shifts-week-day\{grid-template-columns:44px minmax\(0,1fr\)
 // Detail bricht um statt ueber die Karte zu ragen.
 assert.match(calendar, /shifts-day-chip-date/);
 assert.match(css, /\.shifts-day-chips button\{[^}]*display:grid;place-items:center[^}]*overflow:hidden/);
-assert.match(css, /\.shifts-day-chip-date\{font-size:\.72rem;white-space:nowrap/);
+// Sieben Chips teilen sich die Kartenbreite: volles Datum passt
+// mobil nicht, nur Wochentag + Tageszahl (Datum im aria-label).
+assert.match(calendar, /shifts-day-chip-day/);
+assert.match(css, /\.shifts-day-chip-day\{display:none\}/);
+assert.match(css, /\.shifts-day-chips \.shifts-day-chip-date\{display:none\}/);
+assert.match(css, /\.shifts-day-chips \.shifts-day-chip-day\{display:block[^}]*white-space:nowrap\}/);
 assert.match(calendar, /shifts-day-add"\s*\n\s*mode=\{compactNav \? 'icon' : buttonDisplayMode\}/);
 assert.match(css, /\.shifts-detail-overlay\{[^}]*max-height:calc\(100dvh - 32px\)/);
 assert.match(css, /\.shifts-dialog-backdrop \.shifts-detail-overlay\{padding:14px;max-height:calc\(100dvh - 24px\)/);
 assert.match(css, /\.shifts-card-heading \.badge\{white-space:normal;overflow-wrap:anywhere;max-width:100%\}/);
 assert.match(css, /\.shifts-actions>button\{min-width:0\}/);
-// Basis-Grid-Zeilen (Badge Zeile 2, Plus Zeile 3) mobil zurueckgesetzt.
-assert.match(css, /grid-template-rows:auto/);
-assert.match(css, /\.shifts-cal-day-head>\*\{grid-row:auto\}/);
+// Basis-Grid-Zeilen (Badge Zeile 2, Plus Zeile 3) mobil durch
+// das Zwei-Zeilen-Raster ersetzt (Pille/Plus Zeile 1, Badge 2).
+assert.match(css, /grid-template-rows:auto auto/);
 
 // Copilot-Fund: 403-Meldungen nennen alle drei editierenden Rollen.
 assert.match(api, /Nur Admin, Stationsleitung und Stationspersonal dürfen Schichten verwalten/);

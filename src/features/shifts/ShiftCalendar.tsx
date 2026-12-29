@@ -773,6 +773,9 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           aria-label={formatDate(date)} onClick={() => setSelectedDate(date)}>
           <span>{formatGermanWeekdayShort(date)}</span>
           <span className="shifts-day-chip-date">{formatGermanDayMonth(date)}</span>
+          {/* Mobil passt nur die Tageszahl in den Chip (sieben Chips
+              nebeneinander), das volle Datum steht im aria-label. */}
+          <span className="shifts-day-chip-day" aria-hidden="true">{Number(date.slice(8, 10))}.</span>
         </button>)}
       </div>}
 
