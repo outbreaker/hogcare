@@ -137,7 +137,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value]),
       ) as ContactPerson;
       if (!Object.values(normalized).some(Boolean)) { await onSave(null); onCancel(); return; }
-      if (!initialValue && tenantId && !caseId && createdId === null) {
+      if (!initialValue && tenantId && createdId === null) {
         const response = await fetch('api/known-contacts.php', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken ?? '' },
@@ -151,7 +151,11 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           setSaveError('Möglicher vorhandener Kontakt: Bitte auswählen oder ausdrücklich neu anlegen.');
           return;
         }
-        if (!response.ok) {
+        if (!response.ok && response.status === 403 && caseId) {
+          // Paeppler im eigenen Fall: keine Vereinsliste/Anlage,
+          // Kontakt wird als Fall-Snapshot gespeichert (ohne Referenz).
+          normalized.knownContactId = null;
+        } else if (!response.ok) {
           // Server-Feldfehler (contact.<feld>) ans Formular uebernehmen
           // statt nur die allgemeine Meldung zu zeigen.
           if (data.fields && typeof data.fields === 'object') {
@@ -166,8 +170,10 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           }
           throw new Error(data.error || 'Kontakt konnte nicht angelegt werden.');
         }
-        normalized.knownContactId = data.contact?.knownContactId ?? null;
-        setCreatedId(normalized.knownContactId ?? null);
+        if (response.ok) {
+          normalized.knownContactId = data.contact?.knownContactId ?? null;
+          setCreatedId(normalized.knownContactId ?? null);
+        }
       }
       // Bearbeiten im Fall aendert nur den Fall-Snapshot, nicht den
       // gemeinsamen Kontakt; Referenz daher loesen.
