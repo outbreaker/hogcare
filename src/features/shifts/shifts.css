@@ -1,5 +1,5 @@
-.shifts-page{display:grid;gap:18px}
-.shifts-page>.card{margin:0}
+.shifts-page{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0;max-width:100%}
+.shifts-page>.card{margin:0;min-width:0;max-width:100%}
 .shifts-page .card h2{margin-top:0}
 .shifts-notice{margin:0}
 .shifts-state,.shifts-empty{color:#5b665b}
@@ -21,7 +21,7 @@
 .shifts-day-chips button{min-height:48px;flex:1 0 auto;padding:8px 6px;white-space:nowrap}
 
 /* Wochenraster mit Zeitachse */
-.shifts-week{display:grid;grid-template-columns:52px repeat(7,minmax(132px,1fr));gap:6px;overflow-x:auto;padding-bottom:6px}
+.shifts-week{display:grid;grid-template-columns:52px repeat(7,minmax(132px,1fr));gap:6px;overflow-x:auto;padding-bottom:6px;min-width:0;max-width:100%}
 .shifts-week:focus-visible,.shifts-cal-track:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .shifts-week-day{grid-template-columns:52px minmax(0,1fr)}
 .shifts-axis-spacer{height:152px}
@@ -112,15 +112,17 @@
   .shifts-view-toggle{gap:2px}
   /* Smartphone: Woche kompakt als Tagesliste mit grossen Touch-Zielen,
      Tag behaelt die Zeitachse in einer breiten Spalte. */
-  .shifts-cal-head{display:grid}
+  .shifts-cal-head{display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
+  .shifts-cal-head>*{min-width:0}
+  .shifts-cal-range{overflow-wrap:anywhere}
   /* Filter kompakt: Station/Person nebeneinander, Rest volle Breite. */
-  .shifts-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .shifts-filters select{width:100%;min-width:0}
+  .shifts-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;min-width:0}
+  .shifts-filters select{width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
   .shifts-filters label{width:100%;min-width:0}
   .shifts-open-filter,.shifts-filters>.icon-button{grid-column:1/-1}
   /* Alle sieben Tages-Chips sichtbar, kein horizontales Scrollen. */
   .shifts-day-chips{overflow-x:visible;gap:4px}
-  .shifts-day-chips button{flex:1 1 0;min-width:0;padding:8px 2px;font-size:.85rem}
+  .shifts-day-chips button{flex:1 1 0;min-width:0;padding:8px 1px;font-size:.8rem;line-height:1.15;white-space:normal;overflow-wrap:normal}
   .shifts-week:not(.shifts-week-day){grid-template-columns:1fr;overflow:visible}
   .shifts-week:not(.shifts-week-day) .shifts-time-axis{display:none}
   .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:flex;flex-wrap:wrap;align-items:center}
@@ -128,7 +130,9 @@
   .shifts-week:not(.shifts-week-day) .shifts-block{position:static!important;width:auto!important;height:auto!important;min-height:56px}
   .shifts-week:not(.shifts-week-day) .shifts-cal-empty{position:static;padding:8px}
   .shifts-week:not(.shifts-week-day) .shifts-axis-cursor{display:none}
-  .shifts-week-day{grid-template-columns:44px minmax(0,1fr)}
+  .shifts-week-day{grid-template-columns:44px minmax(0,1fr);overflow-x:hidden}
+  .shifts-week-day .shifts-time-axis,.shifts-week-day .shifts-cal-day,.shifts-week-day .shifts-cal-track{min-width:0;max-width:100%}
+  .shifts-week-day .shifts-cal-empty{right:10px;overflow-wrap:anywhere}
   .shifts-form{grid-template-columns:1fr}
   .shifts-wide{grid-column:auto}
   .shifts-card-heading{display:grid}

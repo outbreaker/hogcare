@@ -354,7 +354,16 @@ assert.doesNotMatch(calendar, /shifts-cal-nav[\s\S]{0,2000}mode=\{buttonDisplayM
 // Mobil: Tages-Chips ohne Scroll, Filter zweispaltig, Aktionen
 // nebeneinander statt Vollbreiten-Stapel.
 assert.match(css, /\.shifts-day-chips\{overflow-x:visible/);
-assert.match(css, /\.shifts-filters\{display:grid;grid-template-columns:1fr 1fr/);
+assert.match(css, /\.shifts-filters\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/);
 assert.doesNotMatch(css, /\.shifts-actions>button\{flex:1 1 100%/);
+
+// Tagesansicht mobil: Seite darf nicht breiter als der Viewport
+// werden (Grid-Min-Content von Chips/Filter/Karte sprengte die
+// Breite, Seite horizontal scrollbar, Navigation angeschnitten).
+assert.match(css, /\.shifts-page\{display:grid;grid-template-columns:minmax\(0,1fr\)[^}]*min-width:0;max-width:100%\}/);
+assert.match(css, /\.shifts-page>\.card\{margin:0;min-width:0;max-width:100%\}/);
+assert.match(css, /\.shifts-cal-head\{display:grid;grid-template-columns:minmax\(0,1fr\);min-width:0\}/);
+assert.match(css, /\.shifts-day-chips button\{flex:1 1 0;min-width:0[^}]*white-space:normal/);
+assert.match(css, /\.shifts-week-day\{grid-template-columns:44px minmax\(0,1fr\);overflow-x:hidden\}/);
 
 console.log('shifts ui tests ok');
