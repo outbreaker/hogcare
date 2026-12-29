@@ -5,25 +5,27 @@
 .shifts-state,.shifts-empty{color:#5b665b}
 
 /* Kalender-Kopf, Navigation, Filter */
-.shifts-cal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.shifts-cal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:nowrap}
 .shifts-cal-head h2{margin-bottom:2px}
 .shifts-cal-range{margin:0;color:#465846}
-.shifts-cal-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.shifts-cal-nav{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+.shifts-cal-nav button{flex:none;white-space:nowrap}
 .shifts-cal-nav button,.shifts-filters button,.shifts-filters select{min-height:48px}
-.shifts-view-toggle{display:flex;gap:4px}
+.shifts-view-toggle{display:flex;gap:4px;flex:none}
 .shifts-filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:14px 0}
 .shifts-filters label{display:grid;gap:4px}
 .shifts-filters select{min-width:180px}
 .shifts-open-filter{display:flex!important;align-items:center;grid-auto-flow:column;gap:8px;min-height:48px;font-weight:700}
 .shifts-open-filter input{width:26px;height:26px;accent-color:var(--green)}
-.shifts-day-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-.shifts-day-chips button{min-height:48px;flex:1 1 auto;padding:8px 6px}
+.shifts-day-chips{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
+.shifts-day-chips button{min-height:48px;flex:1 0 auto;padding:8px 6px;white-space:nowrap}
 
 /* Wochenraster mit Zeitachse */
 .shifts-week{display:grid;grid-template-columns:52px repeat(7,minmax(132px,1fr));gap:6px;overflow-x:auto;padding-bottom:6px}
 .shifts-week:focus-visible,.shifts-cal-track:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .shifts-week-day{grid-template-columns:52px minmax(0,1fr)}
 .shifts-axis-spacer{height:152px}
+.shifts-week-day .shifts-axis-spacer{height:0}
 .shifts-axis-hour{color:#5b665b;font-size:.78rem;text-align:right;padding:2px 6px 0 0;box-sizing:border-box}
 .shifts-cal-day{min-width:0;display:flex;flex-direction:column}
 .shifts-cal-day-head{height:152px;flex:none;display:grid;grid-template-rows:68px 28px 48px;align-items:center;gap:4px;overflow-wrap:normal}
@@ -93,9 +95,9 @@
 @media(max-width:760px){
   /* Smartphone: Woche kompakt als Tagesliste mit grossen Touch-Zielen,
      Tag behaelt die Zeitachse in einer breiten Spalte. */
-  .shifts-cal-nav,.shifts-filters{display:grid}
-  .shifts-cal-nav button,.shifts-filters select{width:100%}
-  .shifts-view-toggle button{flex:1}
+  .shifts-cal-head{display:grid}
+  .shifts-filters{display:grid}
+  .shifts-filters select{width:100%}
   .shifts-filters label{width:100%}
   .shifts-week:not(.shifts-week-day){grid-template-columns:1fr;overflow:visible}
   .shifts-week:not(.shifts-week-day) .shifts-time-axis{display:none}

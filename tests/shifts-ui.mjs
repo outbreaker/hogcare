@@ -231,6 +231,17 @@ assert.match(calendar, /<option disabled value=\{form\.stationId\}>/);
 assert.match(calendar, /station\.isActive === false \? ' \(deaktiviert\)'/);
 assert.match(api, /\(\$fromDate === null\) !== \(\$toDate === null\)/);
 assert.match(css, /\.shifts-axis-spacer\{height:152px\}/);
+// Tagesansicht: Tag ist oben in den Chips markiert, kein doppelter
+// Tageskopf (Tag/Luecken-Badge/+ Schicht) ueber der Zeitachse; die
+// Wochenansicht behaelt den Kopf je Tag, Achse ohne Leerraum im Tag.
+assert.match(calendar, /\{viewMode === 'week' && <header className="shifts-cal-day-head">/);
+assert.match(css, /\.shifts-week-day \.shifts-axis-spacer\{height:0\}/);
+// Buttons eine Zeile: Kalender-Navigation und Tages-Chips brechen
+// nicht um, sondern scrollen bei Platzmangel horizontal.
+assert.match(css, /\.shifts-cal-nav\{[^}]*flex-wrap:nowrap[^}]*overflow-x:auto[^}]*\}/);
+assert.match(css, /\.shifts-cal-nav button\{flex:none;white-space:nowrap\}/);
+assert.match(css, /\.shifts-day-chips\{[^}]*flex-wrap:nowrap[^}]*overflow-x:auto[^}]*\}/);
+assert.doesNotMatch(css, /\.shifts-cal-nav,\.shifts-filters\{display:grid\}/);
 assert.match(css, /\.shifts-cal-day-head\{height:152px[^}]*overflow-wrap:normal\}/);
 // Tageskopf: "Heute"-Badge bricht als Ganzes um statt zeichenweise
 // (globales overflow-wrap:anywhere in .content).

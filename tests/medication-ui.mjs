@@ -79,7 +79,14 @@ try {
   assert.match(source, /14 \* 86400000 \+ 3600000/);
   assert.match(apiSource, /14 \* 86400 \+ 3600/);
   assert.match(source, /heute-13|midnight - 13 \* 86400000/);
-  assert.match(source, /heading\.current\?\.focus\(\)/);
+  // #185: mode-Formular im FormSheet-Overlay; Dirty gegen den
+  // Ausgangsstand beim Oeffnen, Busy nur beim Speichern (Pending/
+  // Unsicher-Abbrechen bleibt moeglich), Abbrechen ueber Sheet.
+  assert.match(source, /import FormSheet from '..\/..\/FormSheet'/);
+  assert.match(source, /<FormSheet open/);
+  assert.match(source, /dirty=\{JSON\.stringify\(\[form, eventStatus, at,/);
+  assert.match(source, /busy=\{saving\} onClose=\{cancel\}/);
+  assert.match(source, /querySelector<HTMLButtonElement>\('\.form-sheet-close'\)\?\.click\(\)/);
   assert.match(source, /window\.setInterval\(refresh, 60000\)/);
   assert.match(source, /addEventListener\('focus', focus\)/);
   const warning = { eventId: 37, medication: 'Testpräparat', dueAt: '2020-01-01T00:00:00Z',
@@ -108,6 +115,16 @@ try {
   assert.match(source, /Die Änderung könnte bereits gespeichert sein/);
   assert.match(source, /!pending\.uncertain &&/);
   assert.match(source, /<form className="cases-medication-form"[\s\S]*<MedicationSubmitFeedback error=\{formError\}/);
+  // Sheet-Aktionen (Speichern/Wiederholen + Abbrechen) sticky in
+  // form-sheet-actions; Fehler/Warnungen bleiben darüber.
+  assert.match(source, /<div className="form-sheet-actions">[\s\S]*?\{cancel\}\s*\n\s*<\/div>/);
+  assert.match(source, /cancel=\{<button type="button" className="ghost" disabled=\{saving\}/);
+  const feedbackWithCancel = renderToStaticMarkup(React.createElement(
+    MedicationSubmitFeedback, { error: '', pending: null, saving: false,
+      retry: () => {}, edit: () => {},
+      cancel: React.createElement('button', { type: 'button' }, 'Abbrechen') }));
+  assert.match(feedbackWithCancel,
+    /<div class="form-sheet-actions"><button type="submit"[^>]*>Speichern<\/button><button type="button">Abbrechen<\/button><\/div>/);
   assert.match(source, /disabled=\{saving \|\| !!pending\}/);
   assert.doesNotMatch(source, /setData\(null\)/);
   assert.match(source, /due\.versionId/);

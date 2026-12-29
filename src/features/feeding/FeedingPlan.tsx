@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './feeding.css';
 import { formatGermanDateTime } from '../../date-time';
+import FormSheet from '../../FormSheet';
 
 export type FeedingPlanEntry = {
   id: number; entryKind: 'normal' | 'correction' | 'void';
@@ -69,6 +70,8 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
   const [notice, setNotice] = useState('');
   const [form, setForm] = useState<{ kind: 'normal' | 'correction' | 'void'; target?: FeedingPlanEntry } | null>(null);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
+  const [initialDraft, setInitialDraft] = useState<Draft>(() => emptyDraft());
+  const [formError, setFormError] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const alive = useRef(true);
@@ -110,8 +113,11 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
 
   function open(kind: 'normal' | 'correction' | 'void', target?: FeedingPlanEntry) {
     setForm({ kind, target });
-    setDraft(emptyDraft(kind === 'correction' ? target : null));
+    const initial = emptyDraft(kind === 'correction' ? target : null);
+    setDraft(initial);
+    setInitialDraft(initial);
     setFields({});
+    setFormError('');
     setError('');
     setNotice('');
     pending.current = null;
@@ -147,7 +153,7 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
     }
     savingRef.current = true;
     setSaving(true);
-    setError('');
+    setFormError('');
     setFields({});
     try {
       const body = JSON.stringify({ ...payload, idempotencyKey: pending.current.key });
@@ -190,7 +196,8 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
       await load();
     } catch (e) {
       if (alive.current) {
-        setError(e instanceof Error && !(e instanceof TypeError)
+        // Fehler bleibt im offenen Formular (FormSheet), Entwurf erhalten.
+        setFormError(e instanceof Error && !(e instanceof TypeError)
           ? e.message : 'Die Verbindung wurde unterbrochen. Der Eintrag könnte bereits gespeichert sein.');
       }
     } finally {
@@ -221,10 +228,13 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
     </div>}
     {!closed && !writeRole && !loading && !error
       && <p>Den Fütterungsplan legt das Stationspersonal fest.</p>}
-    {form && !closed && <form className="feeding-form" onSubmit={submit}>
-      <h4>{form.kind === 'normal' ? 'Fütterungsplan anlegen'
-        : form.kind === 'void' ? 'Plan ungültig markieren' : 'Plan korrigieren'}</h4>
-      {form.target && <p>Eintrag #{form.target.id}. Das Original bleibt erhalten.</p>}
+    {form && !closed && <FormSheet open
+      title={form.kind === 'normal' ? 'Fütterungsplan anlegen'
+        : form.kind === 'void' ? 'Plan ungültig markieren' : 'Plan korrigieren'}
+      subtitle={form.target ? `Eintrag #${form.target.id}. Das Original bleibt erhalten.` : undefined}
+      dirty={JSON.stringify(draft) !== JSON.stringify(initialDraft)}
+      busy={saving} onClose={() => { setForm(null); setFormError(''); setFields({}); }}>
+    <form className="feeding-form" onSubmit={submit}>
       <fieldset disabled={saving} className="feeding-fields">
         {form.kind !== 'void' && <>
           <label>Art
@@ -257,14 +267,17 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
           <textarea required maxLength={500} value={draft.correctionReason}
             onChange={e => change('correctionReason', e.target.value)} /></label>}
       </fieldset>
+      {formError && <p className="error" role="alert">{formError}</p>}
       {Object.values(fields).filter(Boolean).map((message, index) =>
         <p className="error" role="alert" key={index}>{message}</p>)}
-      <div className="feeding-actions">
+      <div className="feeding-actions form-sheet-actions">
         <button disabled={saving} type="submit">{saving ? 'Speichern …' : 'Speichern'}</button>
-        <button disabled={saving} type="button" className="ghost" onClick={() => setForm(null)}>
-          Abbrechen</button>
+        <button disabled={saving} type="button" className="ghost" onClick={event => {
+          event.currentTarget.closest('.form-sheet')
+            ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+        }}>Abbrechen</button>
       </div>
-    </form>}
+    </form></FormSheet>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {entries.length > 0 && <>

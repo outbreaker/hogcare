@@ -763,7 +763,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
               return <section key={date}
                 className={`shifts-cal-day ${date === today ? 'shifts-today' : ''} ${gapBadge.type === 'empty' ? 'shifts-day-gap' : ''}`}
                 aria-label={formatDate(date)}>
-                <header className="shifts-cal-day-head">
+                {viewMode === 'week' && <header className="shifts-cal-day-head">
                   <button type="button" className="ghost shifts-day-title"
                     aria-label={`${formatDate(date)} als Tag anzeigen`}
                     onClick={() => showDay(date)}>
@@ -779,7 +779,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                     <button type="button" className="ghost shifts-day-add"
                       aria-label={`Schicht am ${formatDate(date)} anlegen`}
                       onClick={() => openCreate(date)}>+ Schicht</button>}
-                </header>
+                </header>}
                 <div className="shifts-cal-track"
                   style={{ height: (toHour - fromHour) * HOUR_HEIGHT }}
                   title={data.canManage && date >= today && data.stations.length > 0
