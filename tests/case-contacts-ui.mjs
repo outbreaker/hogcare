@@ -52,3 +52,10 @@ assert.match(editor,/return \(\) => \{ window\.clearTimeout\(timer\); searchSeq\
 assert.match(editor,/data\.fields/);
 assert.match(editor,/key\.startsWith\('contact\.'\)/);
 assert.match(editor,/setErrors\(fieldErrors\)/);
+
+assert.match(editor,/caseId/);
+assert.match(editor,/caseId=\$\{caseId\}/);
+const master=readFileSync('src/features/cases/CaseMasterDataSection.tsx','utf8');
+assert.match(master,/ContactEditor/);
+assert.match(master,/caseId=\{caseId\}/);
+assert.match(master,/Kontaktperson hinzufügen/);

@@ -24,8 +24,8 @@ const fields: { key: Exclude<keyof ContactPerson, 'knownContactId'>; label: stri
 ];
 
 export function ContactEditor({ open, initialValue, externalErrors, onCancel, onSave,
-  label = 'Kontaktperson', tenantId, csrfToken }: {
-  open: boolean; tenantId?: number; csrfToken?: string;
+  label = 'Kontaktperson', tenantId, caseId, csrfToken }: {
+  open: boolean; tenantId?: number; caseId?: number; csrfToken?: string;
   label?: string;
   initialValue: ContactPerson | null;
   externalErrors?: Record<string, string>;
@@ -97,7 +97,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
     setResults([]);
     const timer = window.setTimeout(() => {
       const seq = ++searchSeq.current; setSearchState('loading');
-      fetch(`api/known-contacts.php?tenantId=${tenantId}&q=${encodeURIComponent(query.trim())}`)
+      fetch(`api/known-contacts.php?tenantId=${tenantId}${caseId ? `&caseId=${caseId}` : ''}&q=${encodeURIComponent(query.trim())}`)
         .then(async response => {
           const data = await response.json().catch(() => ({}));
           if (seq !== searchSeq.current) return;
@@ -109,7 +109,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         }).catch(() => { if (seq === searchSeq.current) setSearchState('error'); });
     }, 250);
     return () => { window.clearTimeout(timer); searchSeq.current++; };
-  }, [open, mode, tenantId, query]);
+  }, [open, mode, tenantId, caseId, query]);
 
   if (!open) return null;
 
@@ -137,7 +137,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value]),
       ) as ContactPerson;
       if (!Object.values(normalized).some(Boolean)) { await onSave(null); onCancel(); return; }
-      if (!initialValue && tenantId && createdId === null) {
+      if (!initialValue && tenantId && !caseId && createdId === null) {
         const response = await fetch('api/known-contacts.php', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken ?? '' },
