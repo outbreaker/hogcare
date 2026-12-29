@@ -20,7 +20,7 @@ import {
 // erzeugen unabhaengige Einzelschichten. Rechte unveraendert
 // (canManage/canAssign kommen vom Server, Pruefung serverseitig).
 
-type Station = { id: number; name: string };
+type Station = { id: number; name: string; isActive?: boolean };
 type Person = {
   membershipId: number; displayName: string;
   replacesMembershipId?: number | null; replacesDisplayName?: string | null;
@@ -262,7 +262,13 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   }
 
   function openCreate(date = selectedDate, startsAt = '08:00') {
-    if (!data?.canManage || dataStale) return;
+    // data.stations enthaelt nur aktive Stationen: ohne aktive
+    // Station gibt es kein Anlageziel, auch nicht ueber die
+    // Zeitachse. Ein Filter auf eine deaktivierte Station (nur
+    // ueber vorhandene Schichten waehlbar) darf nicht als Ziel
+    // vorbelegt werden, sonst lehnt der Server erst beim
+    // Speichern mit "Station nicht gefunden" ab.
+    if (!data?.canManage || dataStale || data.stations.length === 0) return;
     const targetDate = date < today ? today : date;
     if (mondayOf(targetDate) !== weekStart) {
       setWeekStart(mondayOf(targetDate));
@@ -271,7 +277,8 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
     const start = minutesOf(startsAt) ?? 480;
     openForm({
       ...emptyForm(),
-      stationId: stationFilter !== '' ? Number(stationFilter) : data.stations[0]?.id ?? '',
+      stationId: data.stations.some(station => String(station.id) === stationFilter)
+        ? Number(stationFilter) : data.stations[0].id,
       date: targetDate,
       dates: [targetDate],
       startsAt: timeFromMinutes(start),
@@ -322,7 +329,9 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   const stationOptions = [...(data?.stations ?? [])];
   for (const slot of (data?.slots ?? []).filter(slot => visibleSlotIds.has(slot.id))) {
     if (!stationOptions.some(station => station.id === slot.stationId)) {
-      stationOptions.push({ id: slot.stationId, name: slot.stationName });
+      stationOptions.push({
+        id: slot.stationId, name: slot.stationName, isActive: slot.stationActive,
+      });
     }
   }
   const personOptions = new Map<number, string>();
@@ -357,6 +366,9 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   const validation: string[] = [];
   if (formOpen && data) {
     if (form.stationId === '') validation.push('Bitte eine Station auswählen.');
+    else if (!data.stations.some(station => station.id === form.stationId)) {
+      validation.push('Die gewählte Station ist deaktiviert. Bitte eine aktive Station auswählen.');
+    }
     if (form.label.trim() === '') validation.push('Bitte eine Bezeichnung angeben.');
     if (form.label.trim().length > 120) validation.push('Die Bezeichnung darf höchstens 120 Zeichen lang sein.');
     if (formDates.length === 0 || formDates.some(date => !date)) {
@@ -445,6 +457,12 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
         }).filter(conflict => conflict.type === 'person')
           .map(conflict => ({ ...conflict, personName: person.displayName })));
       const freshProblems: string[] = [];
+      // Station kann seit dem Laden deaktiviert worden sein: dann
+      // gar nicht erst schreiben, statt den Server-Fehler abzuwarten.
+      const freshStations = (freshBody.stations ?? []) as Station[];
+      if (!freshStations.some(station => station.id === form.stationId)) {
+        freshProblems.push('Die gewählte Station ist deaktiviert. Bitte eine aktive Station auswählen.');
+      }
       if (freshEditing && Number(form.capacity) < freshEditing.occupied) {
         freshProblems.push(`Die Plätze dürfen nicht unter der aktuellen Belegung (${freshEditing.occupied}) liegen.`);
       }
@@ -666,7 +684,9 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
           <select value={stationFilter} onChange={e => setStationFilter(e.target.value)}>
             <option value="">Alle Stationen</option>
             {stationOptions.map(station =>
-              <option key={station.id} value={station.id}>{station.name}</option>)}
+              <option key={station.id} value={station.id}>
+                {station.name}{station.isActive === false ? ' (deaktiviert)' : ''}
+              </option>)}
           </select>
         </label>
         <label>Person
@@ -743,18 +763,18 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                 </header>
                 <div className="shifts-cal-track"
                   style={{ height: (toHour - fromHour) * HOUR_HEIGHT }}
-                  title={data.canManage && date >= today
+                  title={data.canManage && date >= today && data.stations.length > 0
                     ? 'Klicken, um hier eine Schicht anzulegen' : undefined}
-                  tabIndex={data.canManage && date >= today ? 0 : undefined}
-                  role={data.canManage && date >= today ? 'group' : undefined}
-                  aria-label={data.canManage && date >= today
+                  tabIndex={data.canManage && date >= today && data.stations.length > 0 ? 0 : undefined}
+                  role={data.canManage && date >= today && data.stations.length > 0 ? 'group' : undefined}
+                  aria-label={data.canManage && date >= today && data.stations.length > 0
                     ? `Zeitachse ${formatDate(date)}: Startzeit ${formatTime(timeFromMinutes(axisMinutesFor(date)))} Uhr. Pfeil auf und ab wählt die Startzeit, Eingabe legt dort eine Schicht an.`
                     : undefined}
                   onFocus={event => onAxisFocus(date, event)}
                   onBlur={onAxisBlur}
                   onKeyDown={event => onAxisKeyDown(date, event)}
                   onClick={event => createAt(date, event)}>
-                  {axisCursor?.date === date && data.canManage && date >= today &&
+                  {axisCursor?.date === date && data.canManage && date >= today && data.stations.length > 0 &&
                     <div className="shifts-axis-cursor"
                       style={{ top: ((axisMinutesFor(date) - fromHour * 60) / 60) * HOUR_HEIGHT }}>
                       <span aria-live="polite">
@@ -808,7 +828,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
             <span className="shifts-legend-gap">Lücke</span> = keine Schicht oder freie Plätze.
             Übernacht-Schichten stehen am Folgetag als Fortsetzung.
             Schichtblock antippen zeigt die Details mit Eintragen, Zuteilen und Vertretung unten.
-            {data.canManage ? ' Leere Zeit im Kalender antippen legt dort eine Schicht an. Mit der Tastatur: Zeitachse eines Tages fokussieren, Startzeit mit Pfeil auf/ab wählen, Eingabe legt die Schicht an.' : ''}
+            {data.canManage && data.stations.length > 0 ? ' Leere Zeit im Kalender antippen legt dort eine Schicht an. Mit der Tastatur: Zeitachse eines Tages fokussieren, Startzeit mit Pfeil auf/ab wählen, Eingabe legt die Schicht an.' : ''}
           </p>
         </>}
     </section>
@@ -939,7 +959,9 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
             {data.stations.map(station =>
               <option key={station.id} value={station.id}>{station.name}</option>)}
             {form.stationId !== '' && !data.stations.some(s => s.id === form.stationId) &&
-              <option value={form.stationId}>{editingSlot?.stationName ?? 'Station'}</option>}
+              <option disabled value={form.stationId}>
+                {editingSlot?.stationName ?? 'Station'} (deaktiviert)
+              </option>}
           </select>
         </label>
         <label className="shifts-wide" htmlFor="shift-slot-label">Bezeichnung

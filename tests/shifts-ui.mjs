@@ -39,6 +39,8 @@ assert.equal(isShiftGap(slot({})), true);
 assert.equal(isShiftGap(slot({ free: 0 })), false);
 assert.equal(isShiftGap(slot({ isPast: true })), false);
 assert.equal(isShiftGap(slot({ isActive: false })), false);
+assert.equal(isShiftGap(slot({ stationActive: false })), false,
+  'Schicht an deaktivierter Station ist keine offene Luecke');
 
 // Filter Station/Person/offen.
 const slots = [
@@ -155,7 +157,7 @@ assert.match(calendar, /onClick=\{event => createAt\(date, event\)\}/);
 // Zeitachse tastaturbedienbar: Spur fokussierbar, Pfeile waehlen die
 // Startzeit, Eingabe legt an; Tasten auf Bloecken bleiben deren Sache,
 // Scrollbereich der Woche ist per Tastatur erreichbar.
-assert.match(calendar, /tabIndex=\{data\.canManage && date >= today \? 0 : undefined\}/);
+assert.match(calendar, /tabIndex=\{data\.canManage && date >= today && data\.stations\.length > 0 \? 0 : undefined\}/);
 assert.match(calendar, /onKeyDown=\{event => onAxisKeyDown\(date, event\)\}/);
 assert.match(calendar, /ArrowDown: 30, ArrowUp: -30, PageDown: 60, PageUp: -60/);
 assert.match(calendar, /event\.key === 'Home' \|\| event\.key === 'End'/);
@@ -207,6 +209,16 @@ assert.match(calendar, /freshFrom = addDays\(formDates\[0\], -1\)/);
 assert.match(calendar, /const dataStale = data !== null && loadedWeek !== weekStart/);
 assert.match(calendar, /saving \|\| savingRef\.current/);
 assert.match(calendar, /stationId: e\.target\.value === '' \? '' : Number/);
+// Deaktivierte Station ist kein Anlageziel: Filter darauf wird nicht
+// vorbelegt, ohne aktive Station oeffnet auch die Zeitachse kein
+// Formular, und eine zwischenzeitlich deaktivierte Station wird im
+// Formular bzw. gegen den frischen Stand abgefangen.
+assert.match(calendar, /data\.stations\.some\(station => String\(station\.id\) === stationFilter\)/);
+assert.match(calendar, /!data\?\.canManage \|\| dataStale \|\| data\.stations\.length === 0/);
+assert.match(calendar, /Die gewählte Station ist deaktiviert\. Bitte eine aktive Station auswählen\./);
+assert.match(calendar, /freshStations\.some\(station => station\.id === form\.stationId\)/);
+assert.match(calendar, /<option disabled value=\{form\.stationId\}>/);
+assert.match(calendar, /station\.isActive === false \? ' \(deaktiviert\)'/);
 assert.match(api, /\(\$fromDate === null\) !== \(\$toDate === null\)/);
 assert.match(css, /\.shifts-axis-spacer\{height:152px\}/);
 assert.match(css, /\.shifts-cal-day-head\{height:152px[^}]*overflow-wrap:normal\}/);

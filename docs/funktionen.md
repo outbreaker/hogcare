@@ -448,7 +448,11 @@ beschrieben, dann umgesetzt.
   Tagesansicht) auch in ältere Wochen; geladen wird nur das sichtbare
   Fenster plus beide Randtage für Übernacht-Schichten. Filter nach Station,
   Person und „nur offene Schichten“ grenzen Kalender und die Karten
-  darunter ein. Auf dem Smartphone wird die Woche als kompakte
+  darunter ein. Schichten an einer deaktivierten Station bleiben
+  sichtbar (Station im Filter als „deaktiviert“ gekennzeichnet), sind
+  aber keine offene Lücke und kein Anlageziel: Ein Filter auf sie wird
+  beim Anlegen nicht vorbelegt, und ohne aktive Station bietet auch
+  die Zeitachse kein Anlegen an. Auf dem Smartphone wird die Woche als kompakte
   Tagesliste mit großen Touch-Zielen gezeigt, der Tag behält die
   Zeitachse. Alle Zeiten sind Europe/Berlin, Formate de-DE.
 - Anlegen und Bearbeiten laufen über das Formular-Overlay bzw. die
