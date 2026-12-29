@@ -804,7 +804,61 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                 aria-label={formatDate(date)}>
                 {viewMode === 'week' && <header className="shifts-cal-day-head">
                   <button type="button" className="ghost shifts-day-title"
-                    aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}. ${slot.participants.length > 0 ? `Person: ${slot.participants.map(p => p.displayName).join(', ')}.` : 'Noch keine Person eingetragen.'} Anklicken oder Eingabe oeffnet die Details.`}
+                    aria-label={`${formatDate(date)} als Tag anzeigen`}
+                    onClick={() => showDay(date)}>
+                    <span>{formatGermanWeekdayShort(date)}</span>
+                    <strong>{formatGermanDayMonth(date)}</strong>
+                    {date === today && <span className="badge">Heute</span>}
+                  </button>
+                  {gapBadge.type === 'empty'
+                    ? <span className="badge shifts-gap-badge">Lücke: keine Schicht</span>
+                    : gapBadge.type === 'free' &&
+                      <span className="badge shifts-gap-badge">Lücke · {gapBadge.free} ohne Person</span>}
+                  {data.canManage && date >= today && data.stations.length > 0 &&
+                    <IconButton icon="plus" className="ghost shifts-day-add"
+                      mode={compactNav ? 'icon' : buttonDisplayMode}
+                      label={`Schicht am ${formatDate(date)} anlegen`}
+                      visibleLabel="Schicht"
+                      onClick={() => openCreate(date)} />}
+                </header>}
+                <div className="shifts-cal-track"
+                  style={{ height: (toHour - fromHour) * HOUR_HEIGHT }}
+                  title={data.canManage && date >= today && data.stations.length > 0
+                    ? 'Klicken, um hier eine Schicht anzulegen' : undefined}
+                  tabIndex={data.canManage && date >= today && data.stations.length > 0 ? 0 : undefined}
+                  role={data.canManage && date >= today && data.stations.length > 0 ? 'group' : undefined}
+                  aria-label={data.canManage && date >= today && data.stations.length > 0
+                    ? `Zeitachse ${formatDate(date)}: Startzeit ${formatTime(timeFromMinutes(axisMinutesFor(date)))} Uhr. Pfeil auf und ab wählt die Startzeit, Eingabe legt dort eine Schicht an.`
+                    : undefined}
+                  onFocus={event => onAxisFocus(date, event)}
+                  onBlur={onAxisBlur}
+                  onKeyDown={event => onAxisKeyDown(date, event)}
+                  onClick={event => createAt(date, event)}>
+                  {axisCursor?.date === date && data.canManage && date >= today && data.stations.length > 0 &&
+                    <div className="shifts-axis-cursor"
+                      style={{ top: ((axisMinutesFor(date) - fromHour * 60) / 60) * HOUR_HEIGHT }}>
+                      <span aria-live="polite">
+                        {formatTime(timeFromMinutes(axisMinutesFor(date)))} Uhr
+                      </span>
+                    </div>}
+                  {dayEntries.length === 0 && <p className="shifts-cal-empty">
+                    {filtersActive && dayEntriesAll.length > 0
+                      ? 'Keine Schicht (Filter aktiv)'
+                      : 'Keine Schicht – Lücke'}
+                  </p>}
+                  {layoutShiftEntries(dayEntries).map(item => {
+                    const slot = item.slot;
+                    const gap = isShiftGap(slot);
+                    return <button key={`${slot.id}-${item.continuation ? 'fortsetzung' : 'start'}`} type="button"
+                      className={`shifts-block ${item.continuation ? 'shifts-block-continuation' : ''} ${gap ? 'shifts-block-gap' : ''} ${!slot.isActive || !slot.stationActive ? 'shifts-block-inactive' : ''} ${slot.isPast ? 'shifts-block-past' : ''} ${selectedSlotId === slot.id ? 'shifts-block-selected' : ''}`}
+                      style={{
+                        top: ((item.topMin - fromHour * 60) / 60) * HOUR_HEIGHT,
+                        height: Math.max(HOUR_HEIGHT,
+                          ((item.endMin - item.topMin) / 60) * HOUR_HEIGHT - 2),
+                        left: `calc(${(item.column / item.columns) * 100}% + 2px)`,
+                        width: `calc(${100 / item.columns}% - 4px)`,
+                      }}
+                      aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}. ${slot.participants.length > 0 ? `Person: ${slot.participants.map(p => p.displayName).join(', ')}.` : 'Noch keine Person eingetragen.'} Anklicken oder Eingabe oeffnet die Details.`}
                       onClick={event => {
                         event.stopPropagation();
                         openDetail(slot.id);
