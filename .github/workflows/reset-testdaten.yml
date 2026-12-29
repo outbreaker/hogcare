@@ -27,6 +27,7 @@ jobs:
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       DB_USER: ${{ secrets.DB_USER }}
       HOGCARE_ENVIRONMENT: dev
+      HOGCARE_RESET_ALLOWED_TARGET: ${{ vars.HOGCARE_RESET_ALLOWED_TARGET }}
       HOGCARE_RESET_CONFIRMATION: ${{ inputs.confirmation }}
       HOGCARE_TEST_RESET_ENABLED: "true"
     steps:

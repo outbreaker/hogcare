@@ -30,6 +30,8 @@ assertRotation(str_contains($workflow, 'workflow_dispatch:'), 'workflow is manua
 assertRotation(!preg_match('/^\s*(?:schedule|push|pull_request):/m', $workflow),
     'workflow has no scheduled, push, or PR trigger');
 assertRotation(str_contains($workflow, 'environment: dev'), 'workflow uses protected dev environment');
+assertRotation(str_contains($workflow, 'HOGCARE_RESET_ALLOWED_TARGET: ${{ vars.HOGCARE_RESET_ALLOWED_TARGET }}'),
+    'workflow passes the separately configured reset target allowlist');
 assertRotation(str_contains($workflow, 'hogcare-dev-preview'), 'workflow serializes with preview deploys');
 assertRotation(str_contains($workflow, 'shared') || str_contains($workflow, 'geteilt'),
     'workflow warns that previews share the database');
