@@ -90,6 +90,17 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const savingRef = useRef(false);
   const loadSeqRef = useRef(0);
+  // Aktuelle Woche/Verein fuer Reloads aus asynchronen Aktionen:
+  // mutate/saveSlot laufen in der Closure der Startwoche weiter.
+  // Navigiert der Nutzer waehrenddessen in eine andere Woche (oder
+  // wechselt den Verein), wuerde ein Reload der alten Woche die
+  // neue Ansicht ueberschreiben und als stale stehen bleiben.
+  const weekStartRef = useRef(weekStart);
+  const tenantIdRef = useRef(tenantId);
+  useEffect(() => {
+    weekStartRef.current = weekStart;
+    tenantIdRef.current = tenantId;
+  }, [tenantId, weekStart]);
   const dialogRef = useRef<HTMLElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
@@ -160,8 +171,9 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
     };
   }, [confirmationOpen]);
 
-  async function load(week = weekStart) {
+  async function load(week = weekStartRef.current) {
     const seq = ++loadSeqRef.current;
+    const loadTenantId = tenantIdRef.current;
     setLoading(true);
     setError('');
     try {
@@ -171,14 +183,21 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
       const from = addDays(week, -1);
       const to = addDays(week, 7);
       const response = await fetch(
-        `api/shifts.php?tenantId=${tenantId}&from=${from}&to=${to}`);
+        `api/shifts.php?tenantId=${loadTenantId}&from=${from}&to=${to}`);
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Der Schichtplan konnte nicht geladen werden.');
-      if (seq !== loadSeqRef.current) return; // veraltete Wochen-Antwort
+      // Veraltete Antwort: neuerer Load laeuft oder Woche/Verein
+      // haben sich seit dem Start geaendert (deren Load folgt per
+      // Effekt) – alte Daten duerfen die neue Ansicht nicht ersetzen.
+      if (seq !== loadSeqRef.current
+        || week !== weekStartRef.current
+        || loadTenantId !== tenantIdRef.current) return;
       setData(body as ShiftResponse);
       setLoadedWeek(week);
     } catch (loadError) {
-      if (seq !== loadSeqRef.current) return;
+      if (seq !== loadSeqRef.current
+        || week !== weekStartRef.current
+        || loadTenantId !== tenantIdRef.current) return;
       setError(loadError instanceof Error ? loadError.message : 'Der Schichtplan konnte nicht geladen werden.');
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);

@@ -207,6 +207,16 @@ assert.match(calendar, /from=\$\{from\}&to=\$\{to\}/);
 assert.match(calendar, /const to = addDays\(week, 7\)/);
 assert.match(calendar, /freshFrom = addDays\(formDates\[0\], -1\)/);
 assert.match(calendar, /const dataStale = data !== null && loadedWeek !== weekStart/);
+// Reload-Race: Reloads aus asynchronen Aktionen (mutate/saveSlot)
+// laden die aktuell gezeigte Woche/den aktuellen Verein statt der
+// Closure-Woche vom Aktionsstart; Antworten fuer eine inzwischen
+// verlassene Woche/einen anderen Verein werden verworfen.
+assert.match(calendar, /async function load\(week = weekStartRef\.current\)/);
+assert.match(calendar, /weekStartRef\.current = weekStart/);
+assert.match(calendar, /tenantIdRef\.current = tenantId/);
+assert.match(calendar, /week !== weekStartRef\.current/);
+assert.match(calendar, /loadTenantId !== tenantIdRef\.current/);
+assert.doesNotMatch(calendar, /async function load\(week = weekStart\)/);
 assert.match(calendar, /saving \|\| savingRef\.current/);
 assert.match(calendar, /stationId: e\.target\.value === '' \? '' : Number/);
 // Deaktivierte Station ist kein Anlageziel: Filter darauf wird nicht
