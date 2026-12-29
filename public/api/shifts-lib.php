@@ -88,13 +88,17 @@ function hogcare_shift_validate_slot(array $data): array {
     if (!checkdate($month, $day, $year)) {
         throw new HogcareShiftException('Bitte ein gültiges Datum angeben.', 422, 'date_invalid');
     }
-    $label = $data['label'] ?? null;
-    if (!is_string($label)) {
-        throw new HogcareShiftException('Bitte eine Bezeichnung angeben.', 422, 'label_invalid');
+    // Bezeichnung ist kein Eingabefeld mehr (29.12.): intern fest
+    // 'Schicht', stattdessen optionale Bemerkungen (notes).
+    $label = 'Schicht';
+    $notes = $data['notes'] ?? null;
+    if ($notes !== null && !is_string($notes)) {
+        throw new HogcareShiftException('Die Bemerkungen sind ungültig.', 422, 'notes_invalid');
     }
-    $label = trim((string)preg_replace('/\s+/u', ' ', $label));
-    if ($label === '' || mb_strlen($label) > 120) {
-        throw new HogcareShiftException('Die Bezeichnung muss 1 bis 120 Zeichen lang sein.', 422, 'label_invalid');
+    $notes = $notes === null ? null : trim($notes);
+    if ($notes === '') { $notes = null; }
+    if ($notes !== null && mb_strlen($notes) > 500) {
+        throw new HogcareShiftException('Die Bemerkungen dürfen höchstens 500 Zeichen lang sein.', 422, 'notes_invalid');
     }
     $startsAt = $data['startsAt'] ?? null;
     $endsAt = $data['endsAt'] ?? null;
@@ -118,6 +122,7 @@ function hogcare_shift_validate_slot(array $data): array {
         'stationId' => $stationId,
         'date' => $date,
         'label' => $label,
+        'notes' => $notes,
         'startsAt' => $startsAt,
         'endsAt' => $endsAt,
         'capacity' => $capacity,
@@ -334,11 +339,11 @@ function hogcare_shift_create(
         hogcare_shift_assert_no_duplicate($db, $tenantId, $slot);
         $db->prepare(
             'INSERT INTO shift_slots
-                (tenant_id, station_id, shift_date, label, starts_at, ends_at, capacity,
+                (tenant_id, station_id, shift_date, label, notes, starts_at, ends_at, capacity,
                  created_by_membership_id, updated_by_membership_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
-            $tenantId, $slot['stationId'], $slot['date'], $slot['label'],
+            $tenantId, $slot['stationId'], $slot['date'], $slot['label'], $slot['notes'],
             $slot['startsAt'], $slot['endsAt'], $slot['capacity'],
             $actorMembershipId, $actorMembershipId,
         ]);
@@ -387,10 +392,10 @@ function hogcare_shift_update(
         hogcare_shift_assert_no_duplicate($db, $tenantId, $slot, $id);
         hogcare_shift_assert_participants_free($db, $tenantId, $id, $slot);
         $db->prepare(
-            'UPDATE shift_slots SET station_id = ?, shift_date = ?, label = ?, starts_at = ?,
+            'UPDATE shift_slots SET station_id = ?, shift_date = ?, label = ?, notes = ?, starts_at = ?,
                 ends_at = ?, capacity = ?, updated_by_membership_id = ? WHERE tenant_id = ? AND id = ?'
         )->execute([
-            $slot['stationId'], $slot['date'], $slot['label'], $slot['startsAt'], $slot['endsAt'],
+            $slot['stationId'], $slot['date'], $slot['label'], $slot['notes'], $slot['startsAt'], $slot['endsAt'],
             $slot['capacity'], $actorMembershipId, $tenantId, $id,
         ]);
         hogcare_shift_audit($db, $tenantId, $actorUserId, 'shift.updated', $id, [
@@ -756,6 +761,7 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
             'stationName' => (string)$row['station_name'],
             'date' => (string)$row['shift_date'],
             'label' => (string)$row['label'],
+            'notes' => isset($row['notes']) && $row['notes'] !== null ? (string)$row['notes'] : null,
             'startsAt' => substr((string)$row['starts_at'], 0, 5),
             'endsAt' => substr((string)$row['ends_at'], 0, 5),
             'capacity' => $capacity,

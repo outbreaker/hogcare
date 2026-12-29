@@ -188,7 +188,7 @@ assert.match(calendar, /import FormSheet from '..\/..\/FormSheet'/);
 assert.match(calendar, /<FormSheet open/);
 assert.match(calendar, /dirty=\{JSON\.stringify\(form\) !== initialForm\}/);
 for (const text of ['Tage in dieser Woche', 'Person (optional', 'Beginn', 'Ende',
-  'Plätze (Kapazität)', 'Start- und Endzeit dürfen nicht gleich sein',
+'Start- und Endzeit dürfen nicht gleich sein',
   'Doppelbelegung:', 'Konflikt:', 'bereits beendet',
   'zurück in dieselbe Woche', 'keine Serie']) {
   assert.ok(calendar.includes(text), `Formular fehlt: ${text}`);
@@ -285,5 +285,24 @@ for (const text of ['Wochenkalender', 'Montag bis Sonntag', 'Lücken',
   'Formular-Overlay', 'keine Serien']) {
   assert.ok(docs.includes(text), `Doku fehlt: ${text}`);
 }
+
+// Checkboxen duerfen nicht von .form-sheet-body input (width:100%)
+// aufgeblaeht werden: spezifische Regel mit fester Groesse.
+assert.match(css, /\.shifts-form \.shifts-day-check input\[type="checkbox"\][^{]*\{[^}]*width:20px;height:20px;min-height:0;padding:0/);
+
+// Person-Default beim Anlegen: Filterperson, sonst man selbst, nur mit
+// canAssign (shifts.assign); Bearbeiten bleibt leer.
+assert.match(calendar, /personId: !data\.canAssign \? ''/);
+assert.match(calendar, /person\.membershipId === data\.viewerMembershipId/);
+assert.match(calendar, /capacity: String\(slot\.capacity\), personId: ''/);
+
+// Kapazitaet ist kein Eingabefeld mehr.
+assert.doesNotMatch(calendar, /Plätze \(Kapazität\)/);
+assert.match(calendar, /capacity: '1'/);
+
+// Bezeichnung raus, Bemerkungen rein.
+assert.doesNotMatch(calendar, /shift-slot-label|>Bezeichnung</);
+assert.match(calendar, /Bemerkungen \(optional\)/);
+assert.match(calendar, /slot\.notes/);
 
 console.log('shifts ui tests ok');

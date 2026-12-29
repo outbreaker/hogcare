@@ -20,9 +20,14 @@ function assertShiftError(callable $callback, int $status, string $code, string 
 
 assertTrue(hogcare_role_can('stationsleitung', 'shifts.manage'), 'Stationsleitung kann verwalten');
 assertTrue(hogcare_role_can('stationsleitung', 'shifts.assign'), 'Stationsleitung kann zuteilen');
-assertTrue(hogcare_role_can('stationspersonal', 'shifts.participate'), 'Stationspersonal kann teilnehmen');
+// Sichtbar fuer alle Rollen, editierbar nur Admin/Stationsleitung/
+// Stationspersonal (Entscheidung 29.12.).
+foreach (['shifts.manage', 'shifts.assign', 'shifts.participate'] as $permission) {
+    assertTrue(hogcare_role_can('stationspersonal', $permission), "Stationspersonal kann $permission");
+}
 foreach (['innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
-    foreach (['shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate'] as $permission) {
+    assertTrue(hogcare_role_can($role, 'shifts.view'), "$role sieht Schichten");
+    foreach (['shifts.manage', 'shifts.assign', 'shifts.participate'] as $permission) {
         assertTrue(!hogcare_role_can($role, $permission), "$role ohne $permission");
     }
 }
@@ -37,7 +42,7 @@ foreach ([
     [['startsAt' => '08:00', 'endsAt' => '08:00'], 'time_invalid'],
     [['capacity' => 0], 'capacity_invalid'],
     [['capacity' => 501], 'capacity_invalid'],
-    [['label' => ' '], 'label_invalid'],
+    [['notes' => str_repeat('x', 501)], 'notes_invalid'],
 ] as [$changes, $code]) {
     assertShiftError(
         fn() => hogcare_shift_validate_slot(array_merge($valid, $changes)),
@@ -46,8 +51,9 @@ foreach ([
         "invalid slot " . $code
     );
 }
-$normalized = hogcare_shift_validate_slot(array_merge($valid, ['label' => '  Früh   schicht  ']));
-assertTrue($normalized['label'] === 'Früh schicht', 'label whitespace normalized');
+$normalized = hogcare_shift_validate_slot(array_merge($valid, ['notes' => '  Übergabe  ']));
+assertTrue($normalized['label'] === 'Schicht' && $normalized['notes'] === 'Übergabe', 'label intern Schicht, notes getrimmt');
+assertTrue(hogcare_shift_validate_slot($valid)['notes'] === null, 'notes optional');
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     echo "shift tests ok (sqlite skipped)\n";
@@ -77,7 +83,7 @@ $db->exec('CREATE TABLE stations (
 )');
 $db->exec("CREATE TABLE shift_slots (
     id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
-    shift_date TEXT NOT NULL, label TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
+    shift_date TEXT NOT NULL, label TEXT NOT NULL, notes TEXT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
     capacity INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1,
     created_by_membership_id INTEGER NOT NULL, updated_by_membership_id INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -203,7 +209,7 @@ assertShiftError(
 );
 $listed = hogcare_shift_list($db, 1, 12, $staffRoles);
 assertTrue($listed['slots'][0]['isJoined'] && !$listed['slots'][0]['canJoin'], 'view includes own assignment and no join when full');
-assertTrue($listed['members'] === [] && !$listed['canAssign'] && !$listed['canManage'], 'staff cannot see assign/manage controls');
+assertTrue($listed['canAssign'] && $listed['canManage'] && count($listed['members']) === 3, 'staff can assign/manage (drei editierende Rollen)');
 $managed = hogcare_shift_list($db, 1, 11, $leadRoles);
 assertTrue($managed['canManage'] && $managed['canAssign'] && count($managed['members']) === 3, 'lead receives eligible candidates');
 

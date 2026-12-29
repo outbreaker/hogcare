@@ -472,14 +472,17 @@ beschrieben, dann umgesetzt.
 
 ## Schichtkalender und Vertretung
 
-- Admin und Stationsleitung richten je Station und Tag Schichten mit
-  Bezeichnung, Start-/Endzeit (Berliner Ortszeit) und Kapazität ein.
-  Kapazität kann nicht unter die Zahl der aktiven Einträge sinken.
+- Schichten sind für alle Rollen sichtbar; editieren (anlegen, ändern,
+  zuteilen) dürfen Admin, Stationsleitung und Stationspersonal.
+  Je Station und Tag werden Schichten mit Start-/Endzeit (Berliner
+  Ortszeit), Person (Default: man selbst) und optionalen Bemerkungen
+  eingerichtet; Bezeichnung und Kapazität sind keine Eingabefelder
+  (neue Schicht = eine Person).
   Neu angelegte oder geänderte Schichten dürfen nicht bereits beendet
   sein; der Server prüft das gegen die Berliner Ortszeit.
 - Aktive Stationsleitung und aktives Stationspersonal können sich in eine
   aktive, noch nicht beendete Schicht mit freien Plätzen selbst ein- und austragen.
-  Admin und Stationsleitung dürfen berechtigte Personen zuteilen, entfernen
+  Admin, Stationsleitung und Stationspersonal dürfen berechtigte Personen zuteilen, entfernen
   und Vertretungen eintragen. Andere Rollen benötigen zusätzlich eine
   Stationsrolle.
 - Doppelte Einträge und Überbelegung werden auch bei parallelen Anfragen

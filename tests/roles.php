@@ -73,13 +73,13 @@ $expectedGrants = [
     'stationspersonal' => ['dashboard.view','stations.view','cases.view_all',
         'cases.assign','cases.close','cases.create','finder.view','teams.view',
         'medication.order','tasks.assign',
-        'samples.manage','places.view_own','places.manage_own','shifts.view','shifts.participate'],
+        'samples.manage','places.view_own','places.manage_own','shifts.view','shifts.manage','shifts.assign','shifts.participate'],
     'innenpaeppler' => ['dashboard.view','cases.view_assigned','care.document',
-        'samples.submit','teams.view_own','places.view_own','places.manage_own'],
+        'samples.submit','teams.view_own','places.view_own','places.manage_own','shifts.view'],
     'aussenpaeppler' => ['dashboard.view','cases.view_assigned','care.document',
-        'samples.submit','teams.view_own','places.view_own','places.manage_own'],
-    'labor' => ['dashboard.view','samples.view_pending','samples.result'],
-    'tierarzt' => ['dashboard.view','cases.view_all','medication.order','vet.document'],
+        'samples.submit','teams.view_own','places.view_own','places.manage_own','shifts.view'],
+    'labor' => ['dashboard.view','samples.view_pending','samples.result','shifts.view'],
+    'tierarzt' => ['dashboard.view','cases.view_all','medication.order','vet.document','shifts.view'],
 ];
 // Vollstaendigkeit der Rollenliste selbst: jede Nicht-Admin-Rolle aus
 // HOGCARE_ROLES muss in der Erwartung stehen (und umgekehrt), sonst

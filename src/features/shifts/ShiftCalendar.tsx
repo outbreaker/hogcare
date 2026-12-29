@@ -27,7 +27,7 @@ type Person = {
 };
 type Shift = {
   id: number; stationId: number; stationName: string; date: string; label: string;
-  startsAt: string; endsAt: string; capacity: number; occupied: number; free: number;
+  startsAt: string; endsAt: string; notes: string | null; capacity: number; occupied: number; free: number;
   isActive: boolean; stationActive: boolean; isPast: boolean; isJoined: boolean; canJoin: boolean; canLeave: boolean;
   participants: Person[];
 };
@@ -36,7 +36,7 @@ type ShiftResponse = {
   canManage: boolean; canAssign: boolean;
 };
 type SlotForm = {
-  stationId: number | ''; date: string; dates: string[]; label: string;
+  stationId: number | ''; date: string; dates: string[]; notes: string;
   startsAt: string; endsAt: string; capacity: string; personId: string;
 };
 type Confirmation = { title: string; description: string; action: () => Promise<void> };
@@ -44,7 +44,7 @@ type Confirmation = { title: string; description: string; action: () => Promise<
 const HOUR_HEIGHT = 48;
 
 const emptyForm = (): SlotForm => ({
-  stationId: '', date: '', dates: [], label: '', startsAt: '08:00',
+  stationId: '', date: '', dates: [], notes: '', startsAt: '08:00',
   endsAt: '12:00', capacity: '1', personId: '',
 });
 
@@ -326,15 +326,20 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
       dates: [targetDate],
       startsAt: timeFromMinutes(start),
       endsAt: timeFromMinutes(start + 240),
-      personId: data.canAssign
-        && data.members.some(person => String(person.membershipId) === personFilter)
-        ? personFilter : '',
+      // Default: Filterperson, sonst man selbst. Nur mit shifts.assign
+      // (canAssign) und wenn die Person in der Mitgliederliste steht;
+      // serverseitig wird shifts.assign ohnehin geprueft.
+      personId: !data.canAssign ? ''
+        : data.members.some(person => String(person.membershipId) === personFilter)
+          ? personFilter
+          : data.members.some(person => person.membershipId === data.viewerMembershipId)
+            ? String(data.viewerMembershipId) : '',
     }, null);
   }
 
   function edit(slot: Shift) {
     openForm({
-      stationId: slot.stationId, date: slot.date, dates: [slot.date], label: slot.label,
+      stationId: slot.stationId, date: slot.date, dates: [slot.date], notes: slot.notes ?? '',
       startsAt: formatTime(slot.startsAt), endsAt: formatTime(slot.endsAt),
       capacity: String(slot.capacity), personId: '',
     }, slot.id);
@@ -395,7 +400,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   const formDates = editingId === null ? [...form.dates].sort() : [form.date];
   const conflicts = data ? findShiftConflicts({
     dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
-    stationId: form.stationId, label: form.label, personId: form.personId,
+    stationId: form.stationId, label: 'Schicht', personId: form.personId,
     slots: data.slots, editingId,
   }) : [];
   // Beim Bearbeiten duerfen auch die bereits eingetragenen Personen
@@ -403,7 +408,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   const participantConflicts = data && editingSlot ? editingSlot.participants.flatMap(person =>
     findShiftConflicts({
       dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
-      stationId: form.stationId, label: form.label, personId: person.membershipId,
+      stationId: form.stationId, label: 'Schicht', personId: person.membershipId,
       slots: data.slots, editingId,
     }).filter(conflict => conflict.type === 'person')
       .map(conflict => ({ ...conflict, personName: person.displayName }))) : [];
@@ -413,8 +418,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
     else if (!data.stations.some(station => station.id === form.stationId)) {
       validation.push('Die gewählte Station ist deaktiviert. Bitte eine aktive Station auswählen.');
     }
-    if (form.label.trim() === '') validation.push('Bitte eine Bezeichnung angeben.');
-    if (form.label.trim().length > 120) validation.push('Die Bezeichnung darf höchstens 120 Zeichen lang sein.');
+    if (form.notes.trim().length > 500) validation.push('Die Bemerkungen dürfen höchstens 500 Zeichen lang sein.');
     if (formDates.length === 0 || formDates.some(date => !date)) {
       validation.push('Bitte mindestens einen Tag auswählen.');
     }
@@ -490,13 +494,13 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
         ?? editingSlot?.participants ?? [];
       const freshConflicts = findShiftConflicts({
         dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
-        stationId: form.stationId, label: form.label, personId: form.personId,
+        stationId: form.stationId, label: 'Schicht', personId: form.personId,
         slots: freshSlots, editingId,
       });
       const freshParticipantConflicts = freshParticipants.flatMap(person =>
         findShiftConflicts({
           dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
-          stationId: form.stationId, label: form.label,
+          stationId: form.stationId, label: 'Schicht',
           personId: person.membershipId, slots: freshSlots, editingId,
         }).filter(conflict => conflict.type === 'person')
           .map(conflict => ({ ...conflict, personName: person.displayName })));
@@ -543,7 +547,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
       if (editingId !== null) {
         await request({
           action: 'update', slotId: editingId, stationId: form.stationId,
-          date: form.date, label: form.label, startsAt: form.startsAt,
+          date: form.date, notes: form.notes, startsAt: form.startsAt,
           endsAt: form.endsAt, capacity: Number(form.capacity),
         });
         saved = 1;
@@ -562,7 +566,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
         for (const date of formDates) {
           try {
             const body = await request({
-              action: 'create', stationId: form.stationId, date, label: form.label,
+              action: 'create', stationId: form.stationId, date, notes: form.notes,
               startsAt: form.startsAt, endsAt: form.endsAt, capacity: Number(form.capacity),
             });
             saved += 1;
@@ -908,6 +912,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
               ? 'Station deaktiviert' : `${slot.occupied} von ${slot.capacity} Plätzen · ${slot.free} frei${isShiftGap(slot) ? ' · Lücke' : ''}`}
           </span>
         </div>
+        {slot.notes && <p className="shifts-state">Bemerkungen: {slot.notes}</p>}
         {slot.isPast && <p className="shifts-state">Vergangene Schicht</p>}
         <h4>Eingetragen ({slot.occupied})</h4>
         {slot.participants.length === 0
@@ -1008,10 +1013,10 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
               </option>}
           </select>
         </label>
-        <label className="shifts-wide" htmlFor="shift-slot-label">Bezeichnung
-          <input id="shift-slot-label" required maxLength={120} value={form.label}
-            onChange={e => setForm({ ...form, label: e.target.value })}
-            placeholder="z. B. Frühschicht" />
+        <label className="shifts-wide" htmlFor="shift-slot-notes">Bemerkungen (optional)
+          <textarea id="shift-slot-notes" maxLength={500} rows={3} value={form.notes}
+            onChange={e => setForm({ ...form, notes: e.target.value })}
+            placeholder="z. B. Übergabe, Besonderheiten" />
         </label>
         {editingId === null
           ? <fieldset className="shifts-wide shifts-days-field">
@@ -1045,10 +1050,8 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
           <input required type="time" lang="de-DE" title="Format HH:MM" value={form.endsAt}
             onChange={e => setForm({ ...form, endsAt: e.target.value })} />
         </label>
-        <label>Plätze (Kapazität)
-          <input required type="number" min="1" max="500" step="1" value={form.capacity}
-            onChange={e => setForm({ ...form, capacity: e.target.value })} />
-        </label>
+        {/* Kapazitaet ist kein Eingabefeld mehr (29.12.): neue Schicht
+            = 1 Person, bestehende Kapazitaet bleibt beim Bearbeiten. */}
         {data.canAssign && <label>Person (optional{editingId === null ? ', wird zugeteilt' : ', zusätzlich zuteilen'})
           <select value={form.personId}
             onChange={e => setForm({ ...form, personId: e.target.value })}>
