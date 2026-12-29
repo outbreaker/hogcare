@@ -526,7 +526,6 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     savingRef.current = true;
     setSaving(true);
     setFormError('');
-    let freshCurrent: Person[] | null = null;
     // Konfliktpruefung gegen frischen Stand im Fenster um die
     // Zieltage: deckt auch ein Bearbeitungs-Datum ausserhalb der
     // gezeigten Woche und seit dem Laden angelegte Schichten ab.
@@ -539,9 +538,6 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       const freshBody = await freshResponse.json().catch(() => ({}));
       if (!freshResponse.ok) throw new Error(freshBody.error || 'Laden fehlgeschlagen.');
       const freshSlots = (freshBody.slots ?? []) as Shift[];
-      const freshEditing = editingId === null ? null
-        : freshSlots.find(slot => slot.id === editingId) ?? null;
-      freshCurrent = freshEditing?.participants ?? null;
       const freshConflicts = findShiftConflicts({
         dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
         personId: form.personId, slots: freshSlots, editingId,
