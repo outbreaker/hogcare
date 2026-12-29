@@ -91,14 +91,23 @@ $db->exec('CREATE TABLE stations (
     id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, name TEXT NOT NULL, is_active INTEGER NOT NULL,
     UNIQUE (tenant_id, id), FOREIGN KEY (tenant_id) REFERENCES tenants(id)
 )');
+$db->exec('CREATE TABLE shift_series (
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL,
+    created_by_membership_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+    FOREIGN KEY (tenant_id, created_by_membership_id) REFERENCES tenant_memberships(tenant_id, id)
+)');
 $db->exec("CREATE TABLE shift_slots (
-    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL, series_id INTEGER NULL,
     shift_date TEXT NOT NULL, label TEXT NOT NULL, notes TEXT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
     capacity INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1,
     created_by_membership_id INTEGER NOT NULL, updated_by_membership_id INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, station_id) REFERENCES stations(tenant_id, id),
+    FOREIGN KEY (tenant_id, series_id) REFERENCES shift_series(tenant_id, id),
     FOREIGN KEY (tenant_id, created_by_membership_id) REFERENCES tenant_memberships(tenant_id, id),
     FOREIGN KEY (tenant_id, updated_by_membership_id) REFERENCES tenant_memberships(tenant_id, id),
     CHECK (capacity BETWEEN 1 AND 500), CHECK (starts_at <> ends_at)
@@ -475,6 +484,111 @@ assertShiftError(
     'shift_person_conflict',
     'overnight double booking into next day rejected'
 );
+
+// Serientermine (#212): woechentlich erzeugen, einzeln/alle/ab Tag
+// aendern und loeschen, Konflikt lehnt atomar ab.
+$seriesStart = date('Y-m-d', time() + 60 * 86400);
+$seriesWeekday = (int)(new DateTimeImmutable($seriesStart))->format('N');
+$seriesUntil = date('Y-m-d', strtotime($seriesStart) + 21 * 86400);
+$series = hogcare_shift_create($db, 1, 11, 1, array_merge($valid, [
+    'date' => $seriesStart, 'startsAt' => '08:00', 'endsAt' => '12:00',
+    'membershipId' => 12,
+    'series' => ['frequency' => 'weekly', 'until' => $seriesUntil,
+        'weekdays' => [$seriesWeekday]],
+]));
+assertTrue($series['count'] === 4 && $series['seriesId'] !== null,
+    'weekly series creates 4 occurrences with series id');
+$seriesRows = $db->query(
+    "SELECT id, shift_date, series_id FROM shift_slots WHERE series_id = {$series['seriesId']} ORDER BY shift_date"
+)->fetchAll(PDO::FETCH_ASSOC);
+assertTrue(count($seriesRows) === 4
+    && $seriesRows[0]['shift_date'] === $seriesStart
+    && $seriesRows[3]['shift_date'] === $seriesUntil,
+    'series occurrences span start to until weekly');
+assertTrue((int)$db->query(
+    "SELECT COUNT(*) FROM shift_participations WHERE slot_id IN ("
+    . implode(',', array_column($seriesRows, 'id')) . ") AND membership_id = 12 AND ended_at IS NULL"
+)->fetchColumn() === 4, 'series person assigned to every occurrence');
+$listedSeries = hogcare_shift_list($db, 1, 12, $staffRoles, null, $seriesStart, $seriesUntil);
+assertTrue(array_filter($listedSeries['slots'],
+    static fn(array $row): bool => $row['seriesId'] === $series['seriesId']) !== [],
+    'list exposes seriesId');
+// Konflikt an einem Termin: ganze Serie wird abgelehnt.
+$conflictSeriesStart = date('Y-m-d', strtotime($seriesStart) + 7 * 86400);
+assertShiftError(
+    fn() => hogcare_shift_create($db, 1, 11, 1, array_merge($valid, [
+        'date' => $conflictSeriesStart, 'startsAt' => '10:00', 'endsAt' => '14:00',
+        'membershipId' => 12,
+        'series' => ['frequency' => 'weekly',
+            'until' => date('Y-m-d', strtotime($conflictSeriesStart) + 14 * 86400),
+            'weekdays' => [$seriesWeekday]],
+    ])),
+    409, 'shift_person_conflict', 'series conflict rejected atomically'
+);
+assertTrue((int)$db->query(
+    "SELECT COUNT(*) FROM shift_slots WHERE shift_date > '$seriesUntil' AND starts_at = '10:00'"
+)->fetchColumn() === 0, 'rejected series created no occurrence');
+assertShiftError(
+    fn() => hogcare_shift_create($db, 1, 11, 1, array_merge($valid, [
+        'date' => $seriesStart,
+        'series' => ['frequency' => 'daily',
+            'until' => date('Y-m-d', strtotime($seriesStart) + 400 * 86400)],
+    ])),
+    422, 'series_too_long', 'oversized series rejected'
+);
+// Einzelnen Termin aendern: loest ihn aus der Serie.
+$secondId = (int)$seriesRows[1]['id'];
+hogcare_shift_update($db, 1, 11, 1, [
+    'slotId' => $secondId, 'stationId' => 1,
+    'date' => $seriesRows[1]['shift_date'], 'notes' => 'Ausnahme',
+    'startsAt' => '13:00', 'endsAt' => '17:00', 'capacity' => 1,
+    'membershipId' => 13, 'scope' => 'single',
+]);
+$secondRow = $db->query("SELECT series_id, starts_at FROM shift_slots WHERE id = $secondId")
+    ->fetch(PDO::FETCH_ASSOC);
+assertTrue($secondRow['series_id'] === null && $secondRow['starts_at'] === '13:00',
+    'single edit detaches occurrence from series');
+// Alle Termine aendern: Ausnahme bleibt unberuehrt.
+$firstId = (int)$seriesRows[0]['id'];
+$allUpdate = hogcare_shift_update($db, 1, 11, 1, [
+    'slotId' => $firstId, 'stationId' => 1, 'date' => $seriesStart,
+    'notes' => 'Alle neu', 'startsAt' => '09:00', 'endsAt' => '13:00',
+    'capacity' => 1, 'membershipId' => 12, 'scope' => 'all',
+]);
+assertTrue($allUpdate['count'] === 3, 'all-scope updates remaining series occurrences');
+assertTrue((string)$db->query("SELECT starts_at FROM shift_slots WHERE id = $secondId")
+    ->fetchColumn() === '13:00', 'detached exception untouched by all-scope edit');
+// Ab angeklicktem Tag aendern: fruehere Termine bleiben, Serie trennt sich.
+$thirdId = (int)$seriesRows[2]['id'];
+$followingUpdate = hogcare_shift_update($db, 1, 11, 1, [
+    'slotId' => $thirdId, 'stationId' => 1,
+    'date' => $seriesRows[2]['shift_date'], 'notes' => 'Ab hier',
+    'startsAt' => '14:00', 'endsAt' => '18:00', 'capacity' => 1,
+    'membershipId' => 12, 'scope' => 'following',
+]);
+assertTrue($followingUpdate['count'] === 2
+    && $followingUpdate['seriesId'] !== $series['seriesId'],
+    'following-scope splits series from clicked day');
+assertTrue((string)$db->query("SELECT starts_at FROM shift_slots WHERE id = $firstId")
+    ->fetchColumn() === '09:00', 'earlier occurrence untouched by following-scope edit');
+// Loeschen ab Tag, dann alle restlichen.
+$deletedFollowing = hogcare_shift_deactivate($db, 1, 11, 1,
+    ['slotId' => $thirdId, 'scope' => 'following']);
+assertTrue($deletedFollowing['count'] === 2, 'following-scope delete deactivates clicked and later');
+$deletedAll = hogcare_shift_deactivate($db, 1, 11, 1,
+    ['slotId' => $firstId, 'scope' => 'all']);
+assertTrue($deletedAll['count'] === 1, 'all-scope delete deactivates remaining active occurrence');
+assertTrue((int)$db->query("SELECT is_active FROM shift_slots WHERE id = $secondId")
+    ->fetchColumn() === 1, 'detached exception stays active after series delete');
+assertShiftError(
+    fn() => hogcare_shift_update($db, 1, 11, 1, [
+        'slotId' => $secondId, 'stationId' => 1,
+        'date' => $seriesRows[1]['shift_date'], 'startsAt' => '13:00',
+        'endsAt' => '17:00', 'capacity' => 1, 'scope' => 'kaputt',
+    ]),
+    422, 'scope_invalid', 'invalid scope rejected'
+);
+
 $auditActions = $db->query('SELECT action FROM audit_events ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
 foreach (['shift.created', 'shift.updated', 'shift.assigned', 'shift.removed', 'shift.self_joined', 'shift.self_left', 'shift.deactivated', 'shift.reactivated'] as $action) {
     assertTrue(in_array($action, $auditActions, true), "$action recorded in audit log");

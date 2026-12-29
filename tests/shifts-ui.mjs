@@ -202,7 +202,19 @@ for (const text of ['Tage in dieser Woche', 'Person (optional', 'Beginn', 'Ende'
   assert.ok(calendar.includes(text), `Formular fehlt: ${text}`);
 }
 assert.match(calendar, /findShiftConflicts\(\{/);
-assert.doesNotMatch(calendar, /recurrence|seriesId/);
+// Serientermine (#212): Wiederholung taeglich/woechentlich bis
+// Enddatum, Geltungsbereich einzeln/alle/ab Tag beim Bearbeiten
+// und Loeschen, Serientermin im Detail gekennzeichnet.
+for (const text of ['Wiederholung', 'Täglich (Serie)', 'Wöchentlich (Serie)',
+  'Serie ab', 'Serie bis (einschließlich)', 'Wochentage der Serie',
+  'Änderung gilt für', 'Löschen gilt für', 'Nur dieser Termin',
+  'Dieser und alle folgenden', 'Alle Termine der Serie', 'Serientermin']) {
+  assert.ok(calendar.includes(text), `Serie fehlt: ${text}`);
+}
+assert.match(calendar, /seriesId: number \| null/);
+assert.match(calendar, /scope: form\.scope/);
+assert.match(calendar, /action: 'deactivate', slotId: slot\.id, scope/);
+assert.match(calendar, /frequency: form\.repeat, until: form\.seriesUntil/);
 
 // Eine Person je Eintrag, keine Vertretung: Detail ist nur Ansicht
 // (Bearbeiten + Loeschen-Symbol rechtsbuendig), Person wird im
@@ -214,7 +226,7 @@ for (const action of ["action: 'deactivate'", "action: 'reactivate'",
 assert.doesNotMatch(calendar, /action: 'substitute'|Vertretung|replacesDisplayName|Person zuteilen/);
 assert.match(calendar, /data\.canManage/);
 assert.match(calendar, /data\.canAssign/);
-assert.match(calendar, /title: 'Schicht löschen\?'/);
+assert.match(calendar, /'Serientermin löschen\?' : 'Schicht löschen\?'/);
 assert.match(calendar, /icon="trash" className="ghost shifts-danger-action"/);
 assert.match(calendar, /label="Aktivieren"/);
 assert.match(calendar, /label="Löschen"/);

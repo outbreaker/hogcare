@@ -18,14 +18,16 @@ import {
 // bleiben erhalten. Genau eine Person je Eintrag (weitere Personen
 // bekommen einen eigenen Eintrag, auch zur gleichen Zeit); keine
 // Das Detail ist nur Ansicht, geaendert wird im Formular.
-// Keine Wiederholung/Serien/Tausch/iCal; mehrere Tage beim Anlegen
-// erzeugen unabhaengige Einzelschichten. Rechte unveraendert
+// Serientermine (#212): taeglich/woechentlich bis Enddatum, Termine
+// teilen eine seriesId; Bearbeiten/Loeschen einzeln, alle oder ab
+// angeklicktem Tag. Mehrere Tage ohne Wiederholung erzeugen weiter
+// unabhaengige Einzelschichten. Kein Tausch/iCal. Rechte unveraendert
 // (canManage/canAssign kommen vom Server, Pruefung serverseitig).
 
 type Station = { id: number; name: string; isActive?: boolean };
 type Person = { membershipId: number; displayName: string };
 type Shift = {
-  id: number; stationId: number; stationName: string; date: string; label: string;
+  id: number; seriesId: number | null; stationId: number; stationName: string; date: string; label: string;
   startsAt: string; endsAt: string; notes: string | null; capacity: number; occupied: number; free: number;
   isActive: boolean; stationActive: boolean; isPast: boolean; isJoined: boolean; canJoin: boolean; canLeave: boolean;
   participants: Person[];
@@ -34,17 +36,40 @@ type ShiftResponse = {
   viewerMembershipId: number; stations: Station[]; slots: Shift[]; members: Person[];
   canManage: boolean; canAssign: boolean;
 };
+type ShiftScope = 'single' | 'all' | 'following';
 type SlotForm = {
   stationId: number | ''; date: string; dates: string[]; notes: string;
   startsAt: string; endsAt: string; personId: string;
+  repeat: 'none' | 'daily' | 'weekly'; seriesUntil: string; weekdays: number[];
+  scope: ShiftScope;
 };
-type Confirmation = { title: string; description: string; danger?: boolean; action: () => Promise<void> };
+type Confirmation = {
+  title: string; description: string; danger?: boolean; series?: boolean;
+  action: (scope: ShiftScope) => Promise<void>;
+};
+const WEEKDAY_LABELS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const isoWeekday = (date: string) => ((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
+// Serientermine wie serverseitig (#212): Start bis Enddatum
+// einschliesslich, woechentlich nur gewaehlte Wochentage.
+function seriesDatesFor(form: SlotForm): string[] {
+  if (form.repeat === 'none' || !form.date || !form.seriesUntil
+    || form.seriesUntil < form.date) return [];
+  const dates: string[] = [];
+  for (let date = form.date; date <= form.seriesUntil; date = addDays(date, 1)) {
+    if (form.repeat === 'daily' || form.weekdays.includes(isoWeekday(date))) {
+      dates.push(date);
+      if (dates.length > 366) break;
+    }
+  }
+  return dates;
+}
 
 const HOUR_HEIGHT = 48;
 
 const emptyForm = (): SlotForm => ({
   stationId: '', date: '', dates: [], notes: '', startsAt: '08:00',
-  endsAt: '12:00', personId: '',
+  endsAt: '12:00', personId: '', repeat: 'none', seriesUntil: '',
+  weekdays: [], scope: 'single',
 });
 
 const formatDate = (value: string) => formatGermanWeekdayDate(value);
@@ -86,6 +111,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [confirmationScope, setConfirmationScope] = useState<ShiftScope>('single');
   // Mobil (<=760px) Kalender-Leiste immer reine Icons, unabhaengig von
   // der persoenlichen Button-Darstellung: mit Text (auch "Neue
   // Schicht") laeuft die Zeile ueber die Kartenbreite und muesste
@@ -140,6 +166,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     // Kein alter Seitenfehler im Dialog: dort steht nur, was die
     // bestaetigte Aktion selbst zurueckmeldet.
     setError('');
+    setConfirmationScope('single');
     setConfirmation(next);
   }
 
@@ -398,6 +425,8 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         ? Number(stationFilter) : data.stations[0].id,
       date: targetDate,
       dates: [targetDate],
+      seriesUntil: addDays(targetDate, 28),
+      weekdays: [isoWeekday(targetDate)],
       startsAt: timeFromMinutes(start),
       endsAt: timeFromMinutes(start + 240),
       // Default: Filterperson, sonst man selbst. Nur mit shifts.assign
@@ -418,6 +447,8 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       // Die eine Person des Eintrags; Aendern/Leeren im Formular
       // ersetzt bzw. entfernt sie beim Speichern.
       personId: slot.participants[0] ? String(slot.participants[0].membershipId) : '',
+      repeat: 'none', seriesUntil: slot.date, weekdays: [isoWeekday(slot.date)],
+      scope: 'single',
     }, slot.id);
   }
 
@@ -476,7 +507,8 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     .sort((a, b) => a.displayName.localeCompare(b.displayName, 'de-DE'));
 
   // --- Validierung im FormSheet (sichtbar, vor dem Speichern) ---
-  const formDates = editingId === null ? [...form.dates].sort() : [form.date];
+  const formDates = editingId !== null ? [form.date]
+    : form.repeat === 'none' ? [...form.dates].sort() : seriesDatesFor(form);
   const conflicts = data ? findShiftConflicts({
     dates: formDates, startsAt: form.startsAt, endsAt: form.endsAt,
     personId: form.personId, slots: data.slots, editingId,
@@ -488,8 +520,22 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       validation.push('Die gewählte Station ist deaktiviert. Bitte eine aktive Station auswählen.');
     }
     if (form.notes.trim().length > 500) validation.push('Die Bemerkungen dürfen höchstens 500 Zeichen lang sein.');
+    if (editingId === null && form.repeat !== 'none') {
+      if (!form.date) validation.push('Bitte ein Startdatum für die Serie angeben.');
+      if (!form.seriesUntil || form.seriesUntil < form.date) {
+        validation.push('Bitte ein Enddatum für die Serie angeben, das nicht vor dem Startdatum liegt.');
+      }
+      if (form.repeat === 'weekly' && form.weekdays.length === 0) {
+        validation.push('Bitte mindestens einen Wochentag für die Serie auswählen.');
+      }
+      if (formDates.length > 366) {
+        validation.push('Eine Serie darf höchstens 366 Termine haben. Bitte ein früheres Enddatum wählen.');
+      }
+    }
     if (formDates.length === 0 || formDates.some(date => !date)) {
-      validation.push('Bitte mindestens einen Tag auswählen.');
+      validation.push(editingId === null && form.repeat !== 'none'
+        ? 'Die Serie enthält keinen Termin. Bitte Wochentage und Enddatum prüfen.'
+        : 'Bitte mindestens einen Tag auswählen.');
     }
     const start = minutesOf(form.startsAt);
     const end = minutesOf(form.endsAt);
@@ -529,8 +575,14 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     // Konfliktpruefung gegen frischen Stand im Fenster um die
     // Zieltage: deckt auch ein Bearbeitungs-Datum ausserhalb der
     // gezeigten Woche und seit dem Laden angelegte Schichten ab.
-    // Schlaegt das Laden fehl, wird nichts gespeichert.
+    // Schlaegt das Laden fehl, wird nichts gespeichert. Lange
+    // Serien sprengen das Ladefenster der API; dort prueft der
+    // Server atomar alle Termine und lehnt komplett ab (#212).
+    const freshSpanDays = formDates.length > 0
+      ? Math.round((Date.parse(formDates[formDates.length - 1])
+        - Date.parse(formDates[0])) / 86400000) : 0;
     try {
+      if (freshSpanDays > 60) throw new Error('skip-fresh-check');
       const freshFrom = addDays(formDates[0], -1);
       const freshTo = addDays(formDates[formDates.length - 1], 1);
       const freshResponse = await fetch(
@@ -561,11 +613,13 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         setSaving(false);
         return;
       }
-    } catch {
-      setFormError('Die Konfliktprüfung war nicht möglich (Verbindung?). Es wurde nichts gespeichert. Bitte erneut versuchen.');
-      savingRef.current = false;
-      setSaving(false);
-      return;
+    } catch (freshError) {
+      if (!(freshError instanceof Error) || freshError.message !== 'skip-fresh-check') {
+        setFormError('Die Konfliktprüfung war nicht möglich (Verbindung?). Es wurde nichts gespeichert. Bitte erneut versuchen.');
+        savingRef.current = false;
+        setSaving(false);
+        return;
+      }
     }
     const problems: string[] = [];
     let saved = 0;
@@ -574,12 +628,27 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         await request({
           action: 'update', slotId: editingId, stationId: form.stationId,
           date: form.date, notes: form.notes, startsAt: form.startsAt,
-          endsAt: form.endsAt, capacity: 1,
+          endsAt: form.endsAt, capacity: 1, scope: form.scope,
           // Person-Sync atomar im Backend (auch Altbestand > 1).
           membershipId: data.canAssign
             ? (form.personId === '' ? null : Number(form.personId)) : undefined,
         });
         saved = 1;
+      } else if (form.repeat !== 'none') {
+        // Serie als ein atomarer Request: Konflikt an einem Termin
+        // lehnt alle ab, der Server nennt den Tag (#212).
+        await request({
+          action: 'create', stationId: form.stationId, date: form.date,
+          notes: form.notes, startsAt: form.startsAt, endsAt: form.endsAt,
+          capacity: 1,
+          series: {
+            frequency: form.repeat, until: form.seriesUntil,
+            weekdays: form.repeat === 'weekly' ? form.weekdays : undefined,
+          },
+          membershipId: data.canAssign
+            ? (form.personId === '' ? null : Number(form.personId)) : undefined,
+        });
+        saved = formDates.length;
       } else {
         const remaining: string[] = [];
         for (const date of formDates) {
@@ -612,7 +681,11 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       // selectedDate und Filter bleiben unveraendert.
       closeForm();
       setNotice(editingId === null
-        ? (formDates.length > 1 ? `${formDates.length} Schichten wurden angelegt.` : 'Schicht wurde angelegt.')
+        ? (form.repeat !== 'none'
+          ? `Serie mit ${formDates.length} Terminen wurde angelegt.`
+          : formDates.length > 1 ? `${formDates.length} Schichten wurden angelegt.` : 'Schicht wurde angelegt.')
+        : form.scope === 'all' ? 'Alle Termine der Serie wurden aktualisiert.'
+        : form.scope === 'following' ? 'Dieser und alle folgenden Termine wurden aktualisiert.'
         : 'Schicht wurde aktualisiert.');
     } catch (saveError) {
       setFormError(saveError instanceof Error ? saveError.message : 'Die Änderung konnte nicht gespeichert werden.');
@@ -861,7 +934,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                         left: `calc(${(item.column / item.columns) * 100}% + 2px)`,
                         width: `calc(${100 / item.columns}% - 4px)`,
                       }}
-                      aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}. ${slot.participants.length > 0 ? `Person: ${slot.participants.map(p => p.displayName).join(', ')}.` : 'Noch keine Person eingetragen.'} Anklicken oder Eingabe oeffnet die Details.`}
+                      aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}. ${slot.participants.length > 0 ? `Person: ${slot.participants.map(p => p.displayName).join(', ')}.` : 'Noch keine Person eingetragen.'} Anklicken oder Eingabe öffnet die Details.`}
                       onClick={event => {
                         event.stopPropagation();
                         openDetail(slot.id);
@@ -889,7 +962,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           <p className="shifts-legend">
             <span className="shifts-legend-gap">Lücke</span> = keine Schicht oder Schicht ohne Person.
             Übernacht-Schichten stehen am Folgetag als Fortsetzung.
-            Schichtblock antippen (Tastatur: Eingabe) oeffnet die Details als Ansicht; geändert wird über Bearbeiten im Formular.
+            Schichtblock antippen (Tastatur: Eingabe) öffnet die Details als Ansicht; geändert wird über Bearbeiten im Formular.
             {data.canManage && data.stations.length > 0 ? ' Leere Zeit im Kalender antippen legt dort eine Schicht an. Mit der Tastatur: Zeitachse eines Tages fokussieren, Startzeit mit Pfeil auf/ab wählen, Eingabe legt die Schicht an.' : ''}
           </p>
         </>}
@@ -922,6 +995,10 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
               ? 'Station deaktiviert' : isShiftGap(slot) ? 'Frei · Lücke' : 'Besetzt'}
           </span>
         </div>
+        {slot.seriesId && <p className="shifts-state">
+          Serientermin – Bearbeiten und Löschen können für diesen Termin,
+          alle Termine oder ab diesem Termin gelten.
+        </p>}
         {slot.notes && <p className="shifts-state">Bemerkungen: {slot.notes}</p>}
         {slot.isPast && <p className="shifts-state">Vergangene Schicht</p>}
         <h4>Person</h4>
@@ -946,12 +1023,18 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           <IconButton icon="trash" className="ghost shifts-danger-action"
             mode={buttonDisplayMode} label="Löschen"
             onClick={() => openConfirmation({
-              title: 'Schicht löschen?', danger: true,
-              description: 'Die Schicht wird deaktiviert und bleibt in der Historie sichtbar; Eintragen ist danach nicht mehr möglich.',
-              action: async () => {
+              title: slot.seriesId ? 'Serientermin löschen?' : 'Schicht löschen?',
+              danger: true, series: Boolean(slot.seriesId),
+              description: slot.seriesId
+                ? 'Die ausgewählten Termine werden deaktiviert und bleiben in der Historie sichtbar; Eintragen ist danach nicht mehr möglich. Vergangene Termine bleiben unverändert.'
+                : 'Die Schicht wird deaktiviert und bleibt in der Historie sichtbar; Eintragen ist danach nicht mehr möglich.',
+              action: async (scope) => {
                 const ok = await mutate(
-                  { action: 'deactivate', slotId: slot.id },
-                  'Schicht wurde gelöscht.');
+                  { action: 'deactivate', slotId: slot.id, scope },
+                  scope === 'all' ? 'Alle Termine der Serie wurden gelöscht.'
+                    : scope === 'following'
+                      ? 'Dieser und alle folgenden Termine wurden gelöscht.'
+                      : 'Schicht wurde gelöscht.');
                 if (ok) closeDetail();
               },
             })} />
@@ -985,7 +1068,61 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
             onChange={e => setForm({ ...form, notes: e.target.value })}
             placeholder="z. B. Übergabe, Besonderheiten" />
         </label>
-        {editingId === null
+        {editingId === null && <label>Wiederholung
+          <select value={form.repeat}
+            onChange={e => setForm({
+              ...form, repeat: e.target.value as SlotForm['repeat'],
+            })}>
+            <option value="none">Keine Serie (einzelne Tage)</option>
+            <option value="daily">Täglich (Serie)</option>
+            <option value="weekly">Wöchentlich (Serie)</option>
+          </select>
+        </label>}
+        {editingId === null && form.repeat !== 'none' && <>
+          <label>Serie ab
+            <input required type="date" lang="de-DE" title="Format TT.MM.JJJJ"
+              min={localDateString()} value={form.date}
+              onChange={e => setForm({
+                ...form, date: e.target.value, dates: [e.target.value],
+                weekdays: form.weekdays.length > 0 ? form.weekdays
+                  : [isoWeekday(e.target.value)],
+                seriesUntil: form.seriesUntil >= e.target.value
+                  ? form.seriesUntil : addDays(e.target.value, 28),
+              })} />
+          </label>
+          <label>Serie bis (einschließlich)
+            <input required type="date" lang="de-DE" title="Format TT.MM.JJJJ"
+              min={form.date || localDateString()} value={form.seriesUntil}
+              onChange={e => setForm({ ...form, seriesUntil: e.target.value })} />
+          </label>
+          {form.repeat === 'weekly' &&
+          <fieldset className="shifts-wide shifts-days-field">
+            <legend>Wochentage der Serie</legend>
+            <div className="shifts-day-checks">
+              {WEEKDAY_LABELS.map((label, index) => {
+                const weekday = index + 1;
+                return <label key={weekday} className="shifts-day-check">
+                  <input type="checkbox" checked={form.weekdays.includes(weekday)}
+                    onChange={e => setForm({
+                      ...form,
+                      weekdays: e.target.checked
+                        ? [...form.weekdays, weekday].sort()
+                        : form.weekdays.filter(day => day !== weekday),
+                    })} />
+                  {label}
+                </label>;
+              })}
+            </div>
+          </fieldset>}
+          <p className="shifts-wide shifts-state" role="status">
+            {formDates.length > 0
+              ? `Serie: ${formDates.length} Termin${formDates.length === 1 ? '' : 'e'}`
+                + ` (${formatGermanDate(formDates[0])} bis ${formatGermanDate(formDates[formDates.length - 1])}).`
+                + ' Einzelne Termine können später geändert oder gelöscht werden.'
+              : 'Serie: noch kein Termin – bitte Wochentage und Enddatum prüfen.'}
+          </p>
+        </>}
+        {editingId === null && form.repeat === 'none'
           ? <fieldset className="shifts-wide shifts-days-field">
             <legend>Tage in dieser Woche (mehrere möglich, keine Serie)</legend>
             <div className="shifts-day-checks">
@@ -1002,13 +1139,34 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
               </label>)}
             </div>
           </fieldset>
-          : <label>Datum
+          : editingId !== null && <label>Datum
             {/* min nur beim Anlegen: eine laufende Uebernacht-Schicht hat
                 ihr Startdatum gestern und muss editierbar bleiben; der
                 Server lehnt bereits beendete Zeiten ohnehin ab. */}
             <input required type="date" lang="de-DE" title="Format TT.MM.JJJJ" min={editingId === null ? localDateString() : undefined} value={form.date}
               onChange={e => setForm({ ...form, date: e.target.value, dates: [e.target.value] })} />
           </label>}
+        {editingId !== null && editingSlot?.seriesId &&
+        <fieldset className="shifts-wide shifts-days-field">
+          <legend>Änderung gilt für</legend>
+          <div className="shifts-day-checks">
+            {([
+              ['single', 'Nur dieser Termin'],
+              ['following', 'Dieser und alle folgenden'],
+              ['all', 'Alle Termine der Serie'],
+            ] as [ShiftScope, string][]).map(([scope, label]) =>
+              <label key={scope} className="shifts-day-check">
+                <input type="radio" name="shift-scope" value={scope}
+                  checked={form.scope === scope}
+                  onChange={() => setForm({ ...form, scope })} />
+                {label}
+              </label>)}
+          </div>
+          <p className="shifts-state">
+            Vergangene und gelöschte Termine bleiben unverändert.
+            „Nur dieser Termin“ löst ihn aus der Serie.
+          </p>
+        </fieldset>}
         <label>Beginn
           <input required type="time" lang="de-DE" title="Format HH:MM" value={form.startsAt}
             onChange={e => setForm({ ...form, startsAt: e.target.value })} />
@@ -1048,7 +1206,9 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
             disabled={saving || loading}
             label={saving ? 'Wird gespeichert …'
               : editingId === null
-                ? (form.dates.length > 1 ? `${form.dates.length} Schichten anlegen` : 'Schicht anlegen')
+                ? (form.repeat !== 'none'
+                  ? `Serie anlegen (${formDates.length} Termine)`
+                  : form.dates.length > 1 ? `${form.dates.length} Schichten anlegen` : 'Schicht anlegen')
                 : 'Änderungen speichern'} />
           <IconButton icon="close" className="ghost shifts-cancel-action"
             mode={buttonDisplayMode} label="Abbrechen" disabled={saving}
@@ -1065,12 +1225,28 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         aria-labelledby="shifts-dialog-title" aria-describedby="shifts-dialog-description">
         <h2 id="shifts-dialog-title">{confirmation.title}</h2>
         <p id="shifts-dialog-description">{confirmation.description}</p>
+        {confirmation.series && <fieldset className="shifts-days-field">
+          <legend>Löschen gilt für</legend>
+          <div className="shifts-day-checks">
+            {([
+              ['single', 'Nur dieser Termin'],
+              ['following', 'Dieser und alle folgenden'],
+              ['all', 'Alle Termine der Serie'],
+            ] as [ShiftScope, string][]).map(([scope, label]) =>
+              <label key={scope} className="shifts-day-check">
+                <input type="radio" name="shift-delete-scope" value={scope}
+                  checked={confirmationScope === scope}
+                  onChange={() => setConfirmationScope(scope)} />
+                {label}
+              </label>)}
+          </div>
+        </fieldset>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="shifts-actions">
           <IconButton icon="check" mode={buttonDisplayMode}
             className={confirmation.danger ? 'shifts-danger-confirm' : undefined}
             label={saving ? 'Wird gespeichert …' : 'Bestätigen'}
-            disabled={saving} onClick={() => void confirmation.action()} />
+            disabled={saving} onClick={() => void confirmation.action(confirmationScope)} />
           <IconButton icon="close" className="ghost shifts-cancel-action"
             mode={buttonDisplayMode} label="Abbrechen" autoFocus
             disabled={saving} onClick={closeConfirmation} />
