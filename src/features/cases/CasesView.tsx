@@ -348,6 +348,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     return true;
   };
   const activateTab = (tab: CaseTabKey, scrollTab = true) => {
+    // Bei offenem FormSheet keinen Tabwechsel zulassen: Das Sheet
+    // liegt im aktiven Panel, ein Wechsel würde es per hidden
+    // unsichtbar machen, während Fokusfalle/Scrollsperre weiter
+    // aktiv blieben. Gilt für Klick, Tastatur und Schnellaktionen
+    // (Hashwechsel ist unten ebenso blockiert).
+    if (document.querySelector('.form-sheet')) return false;
     pendingTabScrollRef.current = scrollTab;
     setActiveTab(tab);
     window.history.replaceState(window.history.state, '',
@@ -356,6 +362,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     if (scrollTab && scrollActiveTabIntoView(tab)) {
       pendingTabScrollRef.current = false;
     }
+    return true;
   };
   useEffect(() => {
     if (detailCaseId === null) {
@@ -410,7 +417,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // machen, dann im nächsten Frame scrollen/fokussieren/öffnen.
   // Kein Tab-Scroll, der das Abschnitts-Scrollen überholen würde.
   const goToTabSection = (tab: CaseTabKey, run: () => void) => {
-    activateTab(tab, false);
+    // Blockierter Tabwechsel (offenes FormSheet) darf auch die
+    // Schnellaktion nicht ausführen.
+    if (!activateTab(tab, false)) return;
     window.requestAnimationFrame(run);
   };
 
@@ -818,8 +827,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
               const next = nextCaseTabKey(tab.key, event.key);
               if (!next) return;
               event.preventDefault();
-              activateTab(next);
-              document.getElementById(`fall-tab-${next}`)?.focus();
+              if (activateTab(next)) {
+                document.getElementById(`fall-tab-${next}`)?.focus();
+              }
             }}>{tab.label}</button>)}
         </div>
         <div role="tabpanel" id="fall-panel-uebersicht"

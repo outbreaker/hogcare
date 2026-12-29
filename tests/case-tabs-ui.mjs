@@ -118,11 +118,17 @@ assert.match(view, /addEventListener\('hashchange', onHashChange\)/);
 // Hash-Tabwechsel bei offenem FormSheet ignorieren und Hash auf
 // den aktiven Tab zurücksetzen (kein unsichtbares Overlay).
 assert.match(view, /if \(document\.querySelector\('\.form-sheet'\)\) \{[\s\S]*?caseTabHash\(window\.location\.hash, activeTabRef\.current\)[\s\S]*?return;/);
+// Auch Klick/Tastatur/Schnellaktion dürfen bei offenem FormSheet
+// nicht wechseln: activateTab bricht vor jeder Änderung ab und
+// meldet den Block, Schnellaktion und Fokuswechsel unterbleiben.
+assert.match(view, /const activateTab = \(tab: CaseTabKey, scrollTab = true\) => \{[\s\S]*?if \(document\.querySelector\('\.form-sheet'\)\) return false;[\s\S]*?setActiveTab\(tab\);[\s\S]*?return true;\s*\n\s*\};/);
+assert.match(view, /if \(!activateTab\(tab, false\)\) return;\s*\n\s*window\.requestAnimationFrame\(run\);/);
+assert.match(view, /if \(activateTab\(next\)\) \{\s*\n\s*document\.getElementById\(`fall-tab-\$\{next\}`\)\?\.focus\(\);/);
 // Aktiven Tab mobil sichtbar machen (Aktivierung/Deep-Link),
 // Schnellaktionen scrollen stattdessen zum Abschnitt.
 assert.match(view, /button\.scrollIntoView\(\{ block: 'nearest', inline: 'nearest' \}\)/);
 assert.match(view, /pendingTabScrollRef\.current = tab !== DEFAULT_CASE_TAB;/);
-assert.match(view, /const goToTabSection = \(tab: CaseTabKey, run: \(\) => void\) => \{\s*\n\s*activateTab\(tab, false\);/);
+assert.match(view, /const goToTabSection = \(tab: CaseTabKey, run: \(\) => void\) => \{/);
 // Keine Live-Region um Tabs/Panels; Panels ohne tabIndex (alle
 // enthalten fokussierbare Inhalte), Ladezustand als status.
 assert.doesNotMatch(view, /cases-label-section" aria-live/);
