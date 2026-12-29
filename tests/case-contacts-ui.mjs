@@ -47,12 +47,13 @@ assert.match(editor,/Neuen Kontakt anlegen/);
 assert.ok(editor.indexOf('label="Neuen Kontakt anlegen"') < editor.indexOf('Suche (Name, Telefon'), 'Neuanlage vor Suche');
 assert.ok(editor.indexOf('label="Neuen Kontakt anlegen"') < editor.indexOf('cases-known-contacts'), 'Neuanlage vor Liste');
 // Button-Darstellung (#180) gilt auch im Kontakt-Dialog: Modus wird
-// durchgereicht, Neuanlage/Auswahl/Abbrechen ohne alwaysText, nur
-// Speichern als Primaeraktion immer mit Text.
+// durchgereicht, alle Buttons inkl. Speichern ohne alwaysText:
+// Nur Symbol zeigt Speichern und Abbrechen nur als Symbol.
 assert.match(editor,/icon="person-plus" label="Neuen Kontakt anlegen" mode=\{buttonDisplayMode\}/);
 assert.doesNotMatch(editor,/label="Neuen Kontakt anlegen" alwaysText/);
 assert.match(editor,/icon="check" visibleLabel="Auswählen" mode=\{buttonDisplayMode\}/);
-assert.match(editor,/icon="save" alwaysText mode=\{buttonDisplayMode\}/);
+assert.match(editor,/icon="save" mode=\{buttonDisplayMode\}/);
+assert.doesNotMatch(editor,/icon="save" alwaysText/);
 assert.match(editor,/icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}/);
 // Abbrechen leicht rot abgesetzt (Such- und Formularansicht),
 // Bedeutung weiter ueber Icon+Label, nicht nur Farbe.
@@ -67,7 +68,7 @@ assert.doesNotMatch(editor,/Zur Suche/);
 assert.doesNotMatch(editor,/icon="search"/);
 assert.match(styles,/\.cases-contact-actions \.icon-button--icon\{width:48px;height:48px/);
 assert.doesNotMatch(styles,/\.cases-contact-form \.cases-contact-actions\{display:grid/);
-assert.match(styles,/\.cases-contact-form \.cases-contact-actions \.icon-button--always-text\{flex:1 1 auto\}/);
+assert.match(styles,/\.cases-contact-form \.cases-contact-actions button\[type=submit\]:not\(\.icon-button--icon\)\{flex:1 1 auto\}/);
 assert.match(styles,/\.cases-contact-create\{[^}]*width:100%[^}]*min-height:48px/);
 // Suchansicht mit Grid-Abstand, damit der Fokus-Ring des Suchfelds
 // die Kontaktkarte darunter nicht ueberlagert.

@@ -290,8 +290,9 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         {initialValue && <p>Bearbeiten ändert nur die Angaben in diesem Fall, nicht den gemeinsamen bekannten Kontakt.</p>}
         {saveError && <p className="error" role="alert">{saveError}</p>}
         <div className="cases-contact-actions">
-          {/* Primaer/kritisch: immer Text, Symbol nur ausserhalb Nur-Text. */}
-          <IconButton icon="save" alwaysText mode={buttonDisplayMode} type="submit" disabled={saving}
+          {/* Speichern folgt der Button-Darstellung wie Abbrechen:
+              Nur Symbol zeigt beide nur als Symbol. */}
+          <IconButton icon="save" mode={buttonDisplayMode} type="submit" disabled={saving}
             label={saving ? 'Speichern läuft …' : duplicates.length > 0 ? 'Trotzdem neu anlegen' : 'Speichern'} />
           {/* Kein Zurueck zur Suche im Formular: Wer neu anlegt, legt
               neu an; Abbrechen schliesst, erneutes Oeffnen sucht. */}

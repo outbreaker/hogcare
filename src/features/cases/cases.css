@@ -22,9 +22,9 @@
 .cases-contact-fields input,.cases-contact-fields textarea{width:100%;min-width:0}
 .cases-contact-form textarea{max-width:100%}
 .cases-contact-form .cases-contact-actions{margin-top:4px}
-/* Aktionszeile kompakt in einer Reihe: Speichern (Primaer, immer
-   Text) und Abbrechen nebeneinander; Nur-Symbol quadratisch statt
-   leerer Vollbreiten-Pille. */
+/* Aktionszeile kompakt in einer Reihe: Speichern und Abbrechen
+   nebeneinander, beide folgen der Button-Darstellung; Nur-Symbol
+   quadratisch statt leerer Vollbreiten-Pille. */
 .cases-contact-actions .icon-button--icon{width:48px;height:48px;aspect-ratio:1;padding:0;flex:none}
 .cases-contact-actions .icon-button{min-height:48px}
 /* Abbrechen leicht rot abgesetzt (Bedeutung traegt weiter Icon+Label,
@@ -41,9 +41,9 @@
   .cases-contact-dialog{width:100%;max-height:92dvh;border-radius:18px 18px 0 0;padding:20px 16px calc(18px + env(safe-area-inset-bottom))}
   .cases-contact-fields{grid-template-columns:1fr}
   .cases-contact-fields .wide{grid-column:auto}
-  /* Mobil: Speichern fuellt die Zeile, Abbrechen kompakt daneben
-     (Nur-Symbol 48x48), statt aller Buttons als Vollbreiten-Stapel. */
-  .cases-contact-form .cases-contact-actions .icon-button--always-text{flex:1 1 auto}
+  /* Mobil: Speichern mit Text fuellt die Zeile, Abbrechen kompakt
+     daneben; Nur-Symbol beide 48x48 statt Vollbreiten-Stapel. */
+  .cases-contact-form .cases-contact-actions button[type=submit]:not(.icon-button--icon){flex:1 1 auto}
 }
 /* Boxenetiketten mit QR-Code (Issue #36). */
 .cases-view{display:grid;gap:16px}
