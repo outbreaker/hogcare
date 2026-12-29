@@ -19,6 +19,7 @@ $database = getenv('DB_DATABASE');
 $host = getenv('DB_HOST');
 $user = getenv('DB_USER');
 $password = getenv('DB_PASSWORD');
+$allowedTarget = getenv('HOGCARE_RESET_ALLOWED_TARGET');
 
 if ($environment !== 'dev' || $enabled !== 'true') {
     resetFail('Abbruch: Testumgebung nicht ausdrücklich freigegeben.');
@@ -27,13 +28,28 @@ if ($confirmation !== 'RESET') {
     resetFail('Abbruch: Bestätigung muss exakt RESET lauten.');
 }
 if (!is_string($database) || !preg_match('/^[A-Za-z0-9_-]+$/', $database)
-    || !preg_match('/(^|[_-])(test|testing|dev|demo)([_-]|$)/i', $database)
     || preg_match('/(^|[_-])(prod|production|live)([_-]|$)/i', $database)) {
-    resetFail('Abbruch: Datenbankname ist nicht eindeutig als Testdatenbank markiert.');
+    resetFail('Abbruch: Datenbankname ist nicht als Testdatenbank zulässig.');
 }
 if (!is_string($host) || !preg_match('/^[A-Za-z0-9.:-]+$/', $host)
     || preg_match('/(^|[.-])(prod|production|live)([.-]|$)/i', $host)) {
     resetFail('Abbruch: Datenbankhost ist nicht als Testziel zulässig.');
+}
+// Fail-closed Allowlist statt Namensheuristik: Das exakte Ziel
+// "<host>/<datenbank>" muss getrennt von den DB-Secrets konfiguriert
+// sein (GitHub-Environment-Variable im dev-Environment, nicht aus
+// DB_HOST/DB_DATABASE abgeleitet). Fehlt sie oder weicht das
+// konfigurierte DB-Ziel ab, wird nichts angefasst - auch eine
+// Prod-DB namens *_demo auf einem neutralen Host scheitert hier,
+// solange sie nicht ausdrücklich als einziges Reset-Ziel eingetragen
+// wurde. Host-Vergleich case-insensitiv ohne abschließenden Punkt,
+// Datenbankname exakt.
+$normalizeHost = static fn(string $value): string => rtrim(strtolower(trim($value)), '.');
+$allowedParts = is_string($allowedTarget) ? explode('/', trim($allowedTarget)) : [];
+if (count($allowedParts) !== 2
+    || $normalizeHost($allowedParts[0]) !== $normalizeHost($host)
+    || $allowedParts[1] !== $database) {
+    resetFail('Abbruch: Datenbankziel steht nicht exakt auf der Reset-Allowlist (HOGCARE_RESET_ALLOWED_TARGET).');
 }
 if (!is_string($user) || $user === '' || !is_string($password) || $password === '') {
     resetFail('Abbruch: Datenbankkonfiguration unvollständig.');
@@ -76,6 +92,7 @@ try {
         'stations' => (int)$db->query("SELECT COUNT(*) FROM stations WHERE tenant_id = $sourceId")->fetchColumn(),
         'tenant_memberships' => (int)$db->query("SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id = $sourceId")->fetchColumn(),
         'teams' => (int)$db->query("SELECT COUNT(*) FROM teams WHERE tenant_id = $sourceId")->fetchColumn(),
+        'places' => (int)$db->query("SELECT COUNT(*) FROM places WHERE tenant_id = $sourceId")->fetchColumn(),
         'cases' => (int)$db->query("SELECT COUNT(*) FROM cases WHERE tenant_id = $sourceId")->fetchColumn(),
         'audit_events' => (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE tenant_id = $sourceId")->fetchColumn(),
     ];
@@ -177,7 +194,7 @@ try {
         ?? $findMember('stationsleitung')
         ?? $findMember('admin')
         ?? $members[0];
-    foreach (['innenpaeppler', 'aussenpaeppler'] as $requiredRole) {
+    foreach (['innenpaeppler', 'aussenpaeppler', 'tierarzt'] as $requiredRole) {
         if ($findMember($requiredRole) === null) {
             fwrite(STDOUT, "Warnung: Rolle $requiredRole fehlt; Seed-Zuweisung nutzt Stationsmitgliedschaft.\n");
         }
@@ -193,15 +210,102 @@ try {
     $insertTeamMember = $db->prepare(
         'INSERT INTO team_members (tenant_id, team_id, membership_id, team_role) VALUES (?, ?, ?, ?)'
     );
-    $leaders = [
-        $findMember('stationsleitung') ?? $stationMember,
-        $findMember('stationspersonal') ?? $stationMember,
-    ];
-    foreach ($members as $index => $member) {
-        $teamIndex = $index % 2;
-        $teamRole = (int)$member['id'] === (int)$leaders[$teamIndex]['id']
-            ? 'leader' : 'member';
-        $insertTeamMember->execute([$tenantId, $teamIds[$teamIndex], (int)$member['id'], $teamRole]);
+    // Deterministische Besetzung Nord/Süd: je eine Leitung und eine
+    // Stellvertretung (deputy), alle übrigen aktiven Memberships als
+    // Mitglieder, abwechselnd auf beide Teams verteilt. Leitung Nord
+    // bevorzugt Stationsleitung, Leitung Süd Stationspersonal;
+    // Stellvertretung bevorzugt Stationsleitung/-personal/Admin,
+    // sonst die erste noch nicht vergebene Membership in ID-Reihenfolge.
+    // Niemand bekommt zwei Teamrollen; fehlt eine zweite Person für
+    // ein Team, bleibt die Stellvertretung leer (Warnung statt
+    // Doppelbesetzung).
+    $assignedTeamRole = [];
+    $pickMember = static function (array $preferredRoles) use ($members, $rolesFor, &$assignedTeamRole): ?array {
+        foreach ($preferredRoles as $role) {
+            foreach ($members as $member) {
+                if (!isset($assignedTeamRole[(int)$member['id']])
+                    && in_array($role, $rolesFor($member), true)) {
+                    return $member;
+                }
+            }
+        }
+        foreach ($members as $member) {
+            if (!isset($assignedTeamRole[(int)$member['id']])) {
+                return $member;
+            }
+        }
+        return null;
+    };
+    $teamRosters = [[], []];
+    foreach ([['stationsleitung', 'admin'], ['stationspersonal', 'stationsleitung', 'admin']] as $teamIndex => $leaderRoles) {
+        $leader = $pickMember($leaderRoles);
+        if ($leader !== null) {
+            $assignedTeamRole[(int)$leader['id']] = 'leader';
+            $teamRosters[$teamIndex][] = [$leader, 'leader'];
+        }
+    }
+    foreach ([0, 1] as $teamIndex) {
+        $deputy = $pickMember(['stationsleitung', 'stationspersonal', 'admin']);
+        if ($deputy === null) {
+            fwrite(STDOUT, "Warnung: Keine weitere Membership für Stellvertretung in Team " . ($teamIndex === 0 ? 'Nord' : 'Süd') . ".\n");
+            continue;
+        }
+        $assignedTeamRole[(int)$deputy['id']] = 'deputy';
+        $teamRosters[$teamIndex][] = [$deputy, 'deputy'];
+    }
+    $nextTeam = 0;
+    foreach ($members as $member) {
+        if (isset($assignedTeamRole[(int)$member['id']])) {
+            continue;
+        }
+        $teamRosters[$nextTeam][] = [$member, 'member'];
+        $nextTeam = 1 - $nextTeam;
+    }
+    foreach ($teamRosters as $teamIndex => $roster) {
+        foreach ($roster as [$member, $teamRole]) {
+            $insertTeamMember->execute([$tenantId, $teamIds[$teamIndex], (int)$member['id'], $teamRole]);
+        }
+    }
+
+    // Grundsetup-Plätze je Station: Stationsbox (ohne Owner, Phase
+    // station), Innenplatz (Innenpäppler), Außenplatz und
+    // Winterschlafplatz (Außenpäppler). Tierarzt ist bewusst kein
+    // Platz: Die Tierarzt-Phase läuft ohne Platz (places-lib kennt
+    // keinen Tierarzt-Zweck), der Tierarzt-Fall unten hat place_id NULL.
+    $stage = 'Demo-Plätze anlegen';
+    $innenMember = $findMember('innenpaeppler') ?? $stationMember;
+    $aussenMember = $findMember('aussenpaeppler') ?? $stationMember;
+    $tierarztMember = $findMember('tierarzt') ?? $stationMember;
+    $insertPlace = $db->prepare(
+        'INSERT INTO places
+            (tenant_id, station_id, owner_membership_id, created_by_membership_id,
+             name, location_kind, notes, capacity, occupied_count, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1)'
+    );
+    $insertPurpose = $db->prepare(
+        'INSERT INTO place_purposes (tenant_id, place_id, purpose) VALUES (?, ?, ?)'
+    );
+    $placeIds = [];
+    $placePurposeCount = 0;
+    foreach ($stationIds as $stationSlug => $stationId) {
+        $placeRows = [
+            'station' => ['Demo-Stationsbox', null, 'innen', ['box', 'gehege'], 4],
+            'innen' => ['Demo-Innenplatz', (int)$innenMember['id'], 'innen', ['raum'], 2],
+            'aussen' => ['Demo-Außenplatz', (int)$aussenMember['id'], 'aussen', ['aussengehege'], 2],
+            'winterschlaf' => ['Demo-Winterschlafplatz', (int)$aussenMember['id'], 'aussen', ['winterschlaf'], 2],
+        ];
+        foreach ($placeRows as $placeKey => [$placeName, $ownerId, $locationKind, $purposes, $capacity]) {
+            $insertPlace->execute([
+                $tenantId, $stationId, $ownerId, (int)$stationMember['id'],
+                $placeName, $locationKind, 'Fiktiver Demo-Platz für Tests.', $capacity,
+            ]);
+            $placeId = (int)$db->lastInsertId();
+            $placeIds[$stationSlug][$placeKey] = $placeId;
+            foreach ($purposes as $purpose) {
+                $insertPurpose->execute([$tenantId, $placeId, $purpose]);
+                $placePurposeCount++;
+            }
+        }
     }
 
     $insertCase = $db->prepare(
@@ -211,50 +315,112 @@ try {
              notes, created_by_membership_id, idempotency_key)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
+    // Ausschließlich synthetische Demo-Kontakt-/Überbringerdaten
+    // (example.invalid), damit Finder-Ansicht und Export testbar sind,
+    // ohne echte Personendaten zu seeden.
     $insertFinder = $db->prepare(
         'INSERT INTO case_finder_details
             (tenant_id, case_id, finder_name, find_location, finder_contact, delivered_by)
-         VALUES (?, ?, ?, ?, NULL, NULL)'
+         VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    $insertPerson = $db->prepare(
+        'INSERT INTO case_person_details
+            (tenant_id, case_id, person_role, name, city, email, relationship, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $insertAssignment = $db->prepare(
         'INSERT INTO case_assignments
-            (tenant_id, case_id, membership_id, phase, assigned_by_membership_id, assigned_at)
-         VALUES (?, ?, ?, ?, ?, ?)'
+            (tenant_id, case_id, membership_id, place_id, phase, assigned_by_membership_id, assigned_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    $reservePlace = $db->prepare(
+        'UPDATE places SET occupied_count = occupied_count + 1
+         WHERE tenant_id = ? AND id = ? AND occupied_count < capacity'
     );
     $today = new DateTimeImmutable('today', new DateTimeZone('UTC'));
     $year = (int)$today->format('Y');
     $seedRows = [];
+    $lastSeqByStation = [];
     $stage = 'Demo-Fälle anlegen';
     foreach ($stationIds as $stationSlug => $stationId) {
-        $phaseRows = [
-            ['station', $stationMember],
-            ['innen', $findMember('innenpaeppler') ?? $stationMember],
-            ['aussen', $findMember('aussenpaeppler') ?? $stationMember],
+        // Je Station Station/Innen/Außen; auf der Demo-Station
+        // zusätzlich Winterschlaf (Platz-Zweck, Phase aussen),
+        // Tierarzt (Phase ohne Platz) und ein abgeschlossener Fall
+        // (Auswilderung, Zuweisung beendet, Platz freigegeben).
+        $caseRows = [
+            ['station', 'station', $stationMember, 'station', 1],
+            ['innen', 'innen', $innenMember, 'innen', 2],
+            ['aussen', 'aussen', $aussenMember, 'aussen', 3],
         ];
-        foreach ($phaseRows as $sequence => [$phase, $assignedMember]) {
+        if ($stationSlug === 'demo-station') {
+            $caseRows[] = ['winterschlaf', 'aussen', $aussenMember, 'winterschlaf', 21];
+            $caseRows[] = ['tierarzt', 'tierarzt', $tierarztMember, null, 4];
+            $caseRows[] = ['abgeschlossen', 'aussen', $aussenMember, 'aussen', 30];
+        }
+        foreach ($caseRows as $sequence => [$caseKey, $phase, $assignedMember, $placeKey, $intakeDaysAgo]) {
             $numberSeq = $sequence + 1;
             $caseNumber = sprintf('%d-%s-%04d', $year, $stationSlug === 'demo-station' ? 'DEMO' : 'DEMO2', $numberSeq);
-            $intakeAt = $today->modify('-' . ($sequence + 1) . ' days')->format('Y-m-d H:i:s');
+            $intakeAt = $today->modify('-' . $intakeDaysAgo . ' days')->format('Y-m-d H:i:s');
             $insertCase->execute([
                 $tenantId, $stationId, $intakeAt, $year, $numberSeq, $caseNumber,
                 'zufallsfund', 420 + $sequence * 80, null, 'juvenil',
                 'Fiktiver Demo-Fall für Tests.', 'Demo-Datensatz, keine echten Personendaten.',
-                (int)$stationMember['id'], 'demo-reset-' . $stationSlug . '-' . $phase,
+                (int)$stationMember['id'], 'demo-reset-' . $stationSlug . '-' . $caseKey,
             ]);
             $caseId = (int)$db->lastInsertId();
-            $insertFinder->execute([$tenantId, $caseId, 'Demo Finder', 'Demo-Fundort']);
+            $finderEmail = 'demo-finder-' . $stationSlug . '-' . $caseKey . '@example.invalid';
+            $deliveredEmail = 'demo-ueberbringer-' . $stationSlug . '-' . $caseKey . '@example.invalid';
+            $insertFinder->execute([
+                $tenantId, $caseId, 'Demo Finder', 'Demo-Fundort',
+                $finderEmail, 'Demo Überbringer',
+            ]);
+            $insertPerson->execute([
+                $tenantId, $caseId, 'finder_contact', 'Demo Finder', 'Demo-Ort',
+                $finderEmail, 'Finder', 'Synthetischer Demo-Kontakt.',
+            ]);
+            $insertPerson->execute([
+                $tenantId, $caseId, 'delivered_by', 'Demo Überbringer', 'Demo-Ort',
+                $deliveredEmail, 'Überbringer', 'Synthetischer Demo-Überbringer.',
+            ]);
+            $placeId = $placeKey === null ? null : $placeIds[$stationSlug][$placeKey];
             $insertAssignment->execute([
-                $tenantId, $caseId, (int)$assignedMember['id'], $phase,
+                $tenantId, $caseId, (int)$assignedMember['id'], $placeId, $phase,
                 (int)$stationMember['id'], $intakeAt,
             ]);
+            $assignmentId = (int)$db->lastInsertId();
+            if ($caseKey === 'abgeschlossen') {
+                // Abschluss wie hogcare_case_close(): Zuweisung mit
+                // Grund abschluss beenden, Platz nicht belegt zählen,
+                // Fall mit Abschlussart/-zeit/-person schließen.
+                $closedAt = $today->modify('-2 days')->format('Y-m-d H:i:s');
+                $db->prepare(
+                    'UPDATE case_assignments
+                     SET ended_at = ?, ended_by_membership_id = ?, end_reason = ?
+                     WHERE tenant_id = ? AND id = ? AND ended_at IS NULL'
+                )->execute([$closedAt, (int)$stationMember['id'], 'abschluss', $tenantId, $assignmentId]);
+                $db->prepare(
+                    "UPDATE cases SET status = 'abgeschlossen', closure_type = 'auswilderung',
+                            closed_at = ?, closed_by_membership_id = ?, closure_note = ?
+                     WHERE tenant_id = ? AND id = ? AND status = 'aktiv'"
+                )->execute([
+                    $closedAt, (int)$stationMember['id'],
+                    'Fiktive Demo-Auswilderung.', $tenantId, $caseId,
+                ]);
+            } elseif ($placeId !== null) {
+                $reservePlace->execute([$tenantId, $placeId]);
+                if ($reservePlace->rowCount() !== 1) {
+                    throw new RuntimeException('Demo place capacity exceeded.');
+                }
+            }
             $seedRows[] = [$stationId, $numberSeq];
+            $lastSeqByStation[$stationSlug] = $numberSeq;
         }
     }
     $counter = $db->prepare(
-        'INSERT INTO case_number_counters (tenant_id, station_id, year, last_seq) VALUES (?, ?, ?, 3)'
+        'INSERT INTO case_number_counters (tenant_id, station_id, year, last_seq) VALUES (?, ?, ?, ?)'
     );
     foreach (array_keys($stationIds) as $stationSlug) {
-        $counter->execute([$tenantId, $stationIds[$stationSlug], $year]);
+        $counter->execute([$tenantId, $stationIds[$stationSlug], $year, $lastSeqByStation[$stationSlug]]);
     }
 
     $defaultLists = [
@@ -288,8 +454,11 @@ try {
         'tenant_memberships' => count($members),
         'teams' => 2,
         'team_members' => count($members),
+        'places' => array_sum(array_map('count', $placeIds)),
+        'place_purposes' => $placePurposeCount,
         'cases' => count($seedRows),
         'case_finder_details' => count($seedRows),
+        'case_person_details' => count($seedRows) * 2,
         'case_assignments' => count($seedRows),
         'case_number_counters' => count($stationIds),
         'clinical_list_items' => count($defaultLists),

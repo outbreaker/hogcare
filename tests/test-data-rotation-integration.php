@@ -40,14 +40,26 @@ $roleRows = $db->prepare('SELECT role_key FROM membership_roles WHERE membership
 $roleRows->execute([(int)$user['membership_id']]);
 $expectedRoles = $roleRows->fetchAll(PDO::FETCH_COLUMN);
 $oldCaseCount = $db->prepare('SELECT COUNT(*) FROM cases WHERE tenant_id = ?');
-$oldCaseCount->execute([$sourceId]);
-$oldCasesBefore = (int)$oldCaseCount->fetchColumn();
 
 putenv('HOGCARE_ENVIRONMENT=dev');
 putenv('HOGCARE_TEST_RESET_ENABLED=true');
 putenv('HOGCARE_RESET_CONFIRMATION=RESET');
+// Exakte Reset-Allowlist getrennt von den DB-Secrets: nur dieses
+// eine Host/Datenbank-Ziel darf rotiert werden.
+putenv('HOGCARE_RESET_ALLOWED_TARGET=' . getenv('DB_HOST') . '/' . getenv('DB_DATABASE'));
 $script = dirname(__DIR__) . '/scripts/rotate-demo-tenant.php';
 for ($run = 1; $run <= 2; $run++) {
+    // Baseline je Lauf neu setzen: Im zweiten Lauf ist die Quelle
+    // der im ersten Lauf erzeugte Mandant (9 Fälle statt Seed-Stand),
+    // und die zu prüfende alte Membership ist die des Quellmandanten.
+    $oldCaseCount->execute([$sourceId]);
+    $oldCasesBefore = (int)$oldCaseCount->fetchColumn();
+    $sourceMembership = $db->prepare(
+        'SELECT id FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?'
+    );
+    $sourceMembership->execute([$sourceId, (int)$user['id']]);
+    $sourceMembershipId = (int)$sourceMembership->fetchColumn();
+    rotationCheck($sourceMembershipId > 0, "source membership exists on run $run");
     $pipes = [];
     $process = proc_open([PHP_BINARY, $script],
         [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes, dirname(__DIR__));
@@ -59,7 +71,7 @@ for ($run = 1; $run <= 2; $run++) {
     fclose($pipes[2]);
     $status = proc_close($process);
     rotationCheck($status === 0, "rotation run $run succeeds without logging secret values: " . (string)$stderr);
-    rotationCheck(str_contains((string)$stdout, 'cases: 6'), "rotation run $run reports six cases");
+    rotationCheck(str_contains((string)$stdout, 'cases: 9'), "rotation run $run reports nine cases");
 
     $activeId = (int)$db->query("SELECT id FROM tenants WHERE slug = 'demo-ev'")->fetchColumn();
     rotationCheck($activeId !== $sourceId, "rotation run $run creates a fresh tenant");
@@ -83,17 +95,68 @@ for ($run = 1; $run <= 2; $run++) {
           (SELECT COUNT(*) FROM teams WHERE tenant_id = ?) AS teams,
           (SELECT COUNT(*) FROM cases WHERE tenant_id = ?) AS cases,
           (SELECT COUNT(*) FROM case_assignments WHERE tenant_id = ?) AS assignments,
-          (SELECT COUNT(*) FROM case_finder_details WHERE tenant_id = ?) AS finders'
+          (SELECT COUNT(*) FROM case_finder_details WHERE tenant_id = ?) AS finders,
+          (SELECT COUNT(*) FROM case_person_details WHERE tenant_id = ?) AS persons,
+          (SELECT COUNT(*) FROM places WHERE tenant_id = ?) AS places,
+          (SELECT COUNT(*) FROM place_purposes WHERE tenant_id = ?) AS purposes'
     );
-    $counts->execute([$activeId, $activeId, $activeId, $activeId, $activeId]);
+    $counts->execute(array_fill(0, 8, $activeId));
     $seedCounts = $counts->fetch();
     rotationCheck(array_map('intval', $seedCounts) === [
-        'stations' => 2, 'teams' => 2, 'cases' => 6, 'assignments' => 6, 'finders' => 6,
+        'stations' => 2, 'teams' => 2, 'cases' => 9, 'assignments' => 9,
+        'finders' => 9, 'persons' => 18, 'places' => 8, 'purposes' => 10,
     ], "new tenant has exact baseline counts on run $run");
     $phases = $db->prepare('SELECT DISTINCT phase FROM case_assignments WHERE tenant_id = ? ORDER BY phase');
     $phases->execute([$activeId]);
-    rotationCheck($phases->fetchAll(PDO::FETCH_COLUMN) === ['aussen', 'innen', 'station'],
-        "station and both caregiver case types are present on run $run");
+    rotationCheck($phases->fetchAll(PDO::FETCH_COLUMN) === ['aussen', 'innen', 'station', 'tierarzt'],
+        "station, both caregiver and vet case types are present on run $run");
+    $seedShape = $db->prepare(
+        "SELECT
+          (SELECT COUNT(*) FROM case_assignments a
+             JOIN place_purposes pp ON pp.place_id = a.place_id AND pp.tenant_id = a.tenant_id
+            WHERE a.tenant_id = ? AND a.ended_at IS NULL AND pp.purpose = 'winterschlaf') AS wintering,
+          (SELECT COUNT(*) FROM case_assignments
+            WHERE tenant_id = ? AND phase = 'tierarzt' AND place_id IS NULL AND ended_at IS NULL) AS vet,
+          (SELECT COUNT(*) FROM cases
+            WHERE tenant_id = ? AND status = 'abgeschlossen' AND closure_type = 'auswilderung'
+              AND closed_at IS NOT NULL AND closed_by_membership_id IS NOT NULL) AS completed,
+          (SELECT COUNT(*) FROM case_assignments
+            WHERE tenant_id = ? AND ended_at IS NOT NULL AND end_reason = 'abschluss') AS ended,
+          (SELECT COUNT(*) FROM case_finder_details
+            WHERE tenant_id = ? AND finder_contact LIKE '%@example.invalid'
+              AND delivered_by IS NOT NULL AND delivered_by <> '') AS finder_contacts,
+          (SELECT COUNT(DISTINCT purpose) FROM place_purposes WHERE tenant_id = ?) AS purpose_kinds,
+          (SELECT COALESCE(SUM(occupied_count), 0) FROM places WHERE tenant_id = ?) AS occupied,
+          (SELECT COUNT(*) FROM case_assignments
+            WHERE tenant_id = ? AND ended_at IS NULL AND place_id IS NOT NULL) AS placed_active"
+    );
+    $seedShape->execute(array_fill(0, 8, $activeId));
+    $shape = array_map('intval', $seedShape->fetch());
+    rotationCheck($shape['wintering'] === 1, "one active wintering case on run $run");
+    rotationCheck($shape['vet'] === 1, "one active vet case without place on run $run");
+    rotationCheck($shape['completed'] === 1 && $shape['ended'] === 1,
+        "one completed case with ended assignment on run $run");
+    rotationCheck($shape['finder_contacts'] === 9,
+        "all cases carry synthetic finder contact and deliverer on run $run");
+    rotationCheck($shape['purpose_kinds'] === 5,
+        "places cover box/gehege/raum/aussengehege/winterschlaf on run $run");
+    rotationCheck($shape['occupied'] === $shape['placed_active'] && $shape['occupied'] === 7,
+        "place occupancy matches active placed assignments on run $run");
+    $teamRoles = $db->prepare(
+        "SELECT t.name,
+                SUM(tm.team_role = 'leader') AS leaders,
+                SUM(tm.team_role = 'deputy') AS deputies,
+                SUM(tm.team_role = 'member') AS members
+         FROM teams t JOIN team_members tm ON tm.team_id = t.id AND tm.tenant_id = t.tenant_id
+         WHERE t.tenant_id = ? GROUP BY t.id, t.name ORDER BY t.name"
+    );
+    $teamRoles->execute([$activeId]);
+    $rosters = $teamRoles->fetchAll();
+    rotationCheck(count($rosters) === 2, "two teams seeded on run $run");
+    foreach ($rosters as $roster) {
+        rotationCheck((int)$roster['leaders'] === 1 && (int)$roster['deputies'] === 1,
+            "team {$roster['name']} has exactly one leader and one deputy on run $run");
+    }
     $archived = $db->prepare(
         'SELECT slug, name FROM tenants WHERE id = ?'
     );
@@ -104,7 +167,7 @@ for ($run = 1; $run <= 2; $run++) {
     $oldCaseCount->execute([$sourceId]);
     rotationCheck((int)$oldCaseCount->fetchColumn() === $oldCasesBefore, 'archived cases remain unchanged');
     $oldMembership = $db->prepare('SELECT is_active FROM tenant_memberships WHERE id = ?');
-    $oldMembership->execute([(int)$user['membership_id']]);
+    $oldMembership->execute([$sourceMembershipId]);
     rotationCheck((int)$oldMembership->fetchColumn() === 0, 'archived tenant membership is inactive');
     $sourceId = $activeId;
 }
