@@ -10,6 +10,7 @@ import ExportView from './features/admin/ExportView';
 import BrandingView from './features/admin/BrandingView';
 import StatisticsSettingsView from './features/admin/StatisticsSettingsView';
 import CasesView from './features/cases/CasesView';
+import CaseSearch from './features/cases/CaseSearch';
 import {
   loadClinicalLists, newClinicalKey, postJson,
   type ClinicalListItem,
@@ -526,7 +527,7 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
 
 type IntakeFields = {
   intakeAt: string; finderName: string; findLocation: string;
-  intakeReason: string; weightGrams: string; sex: string;
+  animalName: string; intakeReason: string; weightGrams: string; sex: string;
   ageClass: string; condition: string; notes: string;
 };
 function nowLocal(): string {
@@ -542,7 +543,7 @@ function newIdempotencyKey(): string {
 }
 const emptyIntake = (): IntakeFields => ({
   intakeAt: nowLocal(), finderName: '', findLocation: '',
-  intakeReason: '', weightGrams: '', sex: '', ageClass: '',
+  animalName: '', intakeReason: '', weightGrams: '', sex: '', ageClass: '',
   condition: '', notes: '',
 });
 
@@ -660,6 +661,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       intakeAt: fields.intakeAt, finderName: fields.finderName, findLocation: fields.findLocation,
       finderContactDetails: finderContact || undefined,
       deliveredByDetails: deliveredBy || undefined,
+      animalName: fields.animalName || undefined,
       intakeReason: fields.intakeReason || undefined,
       weightGrams: fields.weightGrams === '' ? undefined : Number(fields.weightGrams),
       sex: fields.sex || undefined, ageClass: fields.ageClass || undefined,
@@ -831,6 +833,8 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       </section>
       </fieldset>
       <fieldset className="intake-group"><legend>Angaben zum Igel</legend>
+      <label>Tiername (optional)
+        <input autoComplete="off" maxLength={190} value={fields.animalName} onChange={set('animalName')} />{fieldError('animalName')}</label>
       <label>Aufnahmegrund
         {clinicalLists.some(i => i.key === 'intake_reason')
           ? <select value={fields.intakeReason}
@@ -1279,6 +1283,8 @@ export default function App() {
   const [sampleLabelTarget, setSampleLabelTarget] = useState(sampleLinkFromUrl);
   const [sampleLabelLinkDenied, setSampleLabelLinkDenied] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [caseSearchOpen, setCaseSearchOpen] = useState(false);
+  const [labFocusSampleId, setLabFocusSampleId] = useState<number | null>(null);
   const [navOrderSaving, setNavOrderSaving] = useState(false);
   const [navOrderNotice, setNavOrderNotice] = useState('');
   const [navOrderError, setNavOrderError] = useState('');
@@ -1428,7 +1434,11 @@ export default function App() {
     // weiteren zu pushen. Sonst bliebe der Aufnahme-Eintrag unter der
     // Akte liegen und Browser-Zurück nach Wegnavigieren würde das
     // Formular unerwartet wieder öffnen (Copilot-Fund #145).
-    const intakeEntryUnderneath = intakePushedRef.current;
+    const intakeEntryUnderneath = intakePushedRef.current
+      // Fall-oeffnen-Suche (#179) ist ein FormSheet mit eigenem
+      // History-Eintrag: Akten-Eintrag ersetzt ihn, sonst landet
+      // Browser-Zurueck auf dem toten FormSheet-Eintrag.
+      || Boolean((window.history.state as { hogcareFormSheet?: unknown } | null)?.hogcareFormSheet);
     setIntakeTarget(null); intakePushedRef.current = false;
     setCaseTarget({ tenantId: caseTenantId, caseId, returnTo });
     setView('fallakte');
@@ -1542,6 +1552,8 @@ export default function App() {
       setLabelLinkDenied(false);
       setSampleLabelTarget(null);
       setSampleLabelLinkDenied(false);
+      setCaseSearchOpen(false);
+      setLabFocusSampleId(null);
       setView('uebersicht');
       setResetNotice('');
       setAuthError('Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.');
@@ -2284,8 +2296,12 @@ export default function App() {
           <div><p className="eyebrow">Ihr Arbeitsbereich</p>
             <h2>Willkommen, {user.displayName}</h2>
             <p>Hier finden Sie Ihren Überblick für {station?.name ?? tenant.name}.</p></div>
-          {can(tenant, 'cases.create') &&
-            <button type="button" onClick={() => openIntake(tenant.id, 'uebersicht')}>Neuen Fall aufnehmen</button>}
+          <div className="overview-actions">
+            {can(tenant, 'cases.create') &&
+              <button type="button" onClick={() => openIntake(tenant.id, 'uebersicht')}>Neuen Fall aufnehmen</button>}
+            {(can(tenant, 'cases.view_assigned') || can(tenant, 'samples.view_pending')) &&
+              <button type="button" onClick={() => setCaseSearchOpen(true)}>Fall öffnen</button>}
+          </div>
         </section>
         <div className="cards">
           <section className="card"><h2>Station</h2>
@@ -2302,6 +2318,17 @@ export default function App() {
             <p>{health ? `${health.app} für ${health.tenant} (${health.status})` : healthError || 'Verbindung wird geprüft.'}</p></section>
         </div>
       </>}
+      <CaseSearch open={caseSearchOpen} tenantId={tenant.id}
+        canFinder={can(tenant, 'finder.view')}
+        onClose={() => setCaseSearchOpen(false)}
+        onOpenCase={caseId => { setCaseSearchOpen(false); openCase(tenant.id, caseId, 'uebersicht'); }}
+        onOpenLab={sampleId => {
+          setCaseSearchOpen(false);
+          // FormSheet-Eintrag ersetzen statt toten Eintrag stehen lassen.
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          setLabFocusSampleId(sampleId);
+          setView('labor');
+        }} />
       {(activeView === 'tagesliste'
         || (activeView === 'fallakte' && caseTarget?.returnTo === 'tagesliste'))
         && <div hidden={activeView !== 'tagesliste'}>
@@ -2364,6 +2391,7 @@ export default function App() {
         : activeView === 'labor' && <LabView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
           canManage={can(tenant, 'samples.manage')} canSubmit={can(tenant, 'samples.submit')}
           linkedSampleId={sampleLabelTarget?.tenantId === tenant.id ? sampleLabelTarget.sampleId : null}
+          focusSampleId={labFocusSampleId} onFocusOpened={() => setLabFocusSampleId(null)}
           onTargetOpened={clearSampleLabelTarget} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}

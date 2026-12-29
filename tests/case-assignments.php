@@ -63,7 +63,7 @@ $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name 
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, UNIQUE(tenant_id, id))');
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
-  intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL,
+  intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL, case_number TEXT NOT NULL, animal_name TEXT,
   intake_reason TEXT, weight_grams INTEGER, sex TEXT, age_class TEXT, condition_notes TEXT, notes TEXT,
   created_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
   status TEXT NOT NULL DEFAULT 'aktiv', closure_type TEXT, closed_at TEXT, closed_by_membership_id INTEGER,
@@ -241,7 +241,7 @@ assertTrue(json_decode((string)$masterAudit, true) === [
 $detail = hogcare_case_detail($db,1,2,$roles(2),2);
 assertTrue($detail['masterDataChanges'][0]['canRollback']
     && $detail['masterDataChanges'][0]['previousValues']['notes'] === null
-    && $detail['masterDataChanges'][0]['newValues'] === $masterFields
+    && $detail['masterDataChanges'][0]['newValues'] === ['animalName'=>null] + $masterFields
     && $detail['masterDataChanges'][0]['resultVersion'] === 2
     && $detail['masterDataChanges'][0]['kind'] === 'update',
     'master history carries old/new snapshot');
@@ -259,8 +259,8 @@ assertTrue(count($detail['masterDataChanges']) === 3
     && $detail['masterDataChanges'][0]['kind'] === 'rollback'
     && $detail['masterDataChanges'][0]['rolledBackChangeId'] === $secondChangeId
     && $detail['masterDataChanges'][0]['reason'] === 'Demo Rollback-Grund'
-    && $detail['masterDataChanges'][0]['previousValues'] === $secondFields
-    && $detail['masterDataChanges'][0]['newValues'] === $masterFields,
+    && $detail['masterDataChanges'][0]['previousValues'] === ['animalName'=>null] + $secondFields
+    && $detail['masterDataChanges'][0]['newValues'] === ['animalName'=>null] + $masterFields,
     'rollback is new append-only history row with old/new/reason');
 assertTrue(hogcare_case_rollback_master_data($db,1,1,$roles(1),1,[
     'caseId'=>2,'changeId'=>$secondChangeId,'expectedVersion'=>3,'reason'=>'Demo Rollback-Grund'])['replayed'],

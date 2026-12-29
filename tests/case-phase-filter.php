@@ -31,7 +31,7 @@ $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id IN
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
   intake_at TEXT NOT NULL, case_number_year INTEGER NOT NULL, case_number_seq INTEGER NOT NULL,
-  case_number TEXT NOT NULL, intake_reason TEXT, weight_grams INTEGER, sex TEXT, age_class TEXT,
+  case_number TEXT NOT NULL, animal_name TEXT, intake_reason TEXT, weight_grams INTEGER, sex TEXT, age_class TEXT,
   condition_notes TEXT, notes TEXT, created_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
   status TEXT NOT NULL DEFAULT 'aktiv', closure_type TEXT, closed_at TEXT,
   closed_by_membership_id INTEGER, closure_note TEXT, release_requested_at TEXT,
