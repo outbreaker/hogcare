@@ -26,11 +26,13 @@ if ($environment !== 'dev' || $enabled !== 'true') {
 if ($confirmation !== 'RESET') {
     resetFail('Abbruch: Bestätigung muss exakt RESET lauten.');
 }
-if (!is_string($database) || !preg_match('/(^|[_-])(test|testing|dev|demo)([_-]|$)/i', $database)
+if (!is_string($database) || !preg_match('/^[A-Za-z0-9_-]+$/', $database)
+    || !preg_match('/(^|[_-])(test|testing|dev|demo)([_-]|$)/i', $database)
     || preg_match('/(^|[_-])(prod|production|live)([_-]|$)/i', $database)) {
     resetFail('Abbruch: Datenbankname ist nicht eindeutig als Testdatenbank markiert.');
 }
-if (!is_string($host) || $host === '' || preg_match('/(^|[.-])(prod|production|live)([.-]|$)/i', $host)) {
+if (!is_string($host) || !preg_match('/^[A-Za-z0-9.:-]+$/', $host)
+    || preg_match('/(^|[.-])(prod|production|live)([.-]|$)/i', $host)) {
     resetFail('Abbruch: Datenbankhost ist nicht als Testziel zulässig.');
 }
 if (!is_string($user) || $user === '' || !is_string($password) || $password === '') {
@@ -38,6 +40,7 @@ if (!is_string($user) || $user === '' || !is_string($password) || $password === 
 }
 
 try {
+    $stage = 'Datenbankverbindung';
     $db = new PDO(
         'mysql:host=' . $host . ';dbname=' . $database . ';charset=utf8mb4',
         $user,
@@ -54,6 +57,7 @@ try {
         resetFail('Abbruch: Reset-Sperre konnte nicht erworben werden.');
     }
 
+    $stage = 'Quellmandant prüfen';
     $source = $db->query("SELECT id FROM tenants WHERE slug = 'demo-ev' FOR UPDATE")->fetchColumn();
     if ($source === false) {
         resetFail('Abbruch: Aktiver Demo-Mandant fehlt; es wurde nichts geändert.');
@@ -87,18 +91,17 @@ try {
     }
 
     $db->beginTransaction();
+    $stage = 'Quellmandant archivieren';
     $archiveSlug = 'demo-ev-archived-' . $sourceId;
     $db->prepare('UPDATE tenants SET slug = ?, name = ? WHERE id = ?')
         ->execute([$archiveSlug, 'Demo e.V. – Archiviert ' . $sourceId, $sourceId]);
     $db->prepare('UPDATE stations SET is_active = 0 WHERE tenant_id = ?')->execute([$sourceId]);
-    $db->prepare(
-        'UPDATE tenant_memberships SET is_active = 0 WHERE tenant_id = ?'
-    )->execute([$sourceId]);
 
     $db->prepare('INSERT INTO tenants (slug, name) VALUES (?, ?)')
         ->execute(['demo-ev', 'Demo e.V.']);
     $tenantId = (int)$db->lastInsertId();
 
+    $stage = 'Memberships und Rollen kopieren';
     $copyMemberships = $db->prepare(
         'INSERT INTO tenant_memberships
             (tenant_id, user_id, role_key, is_active, created_at, updated_at,
@@ -121,11 +124,15 @@ try {
            ON new_membership.tenant_id = ? AND new_membership.user_id = old_membership.user_id
          WHERE old_membership.tenant_id = ?'
     )->execute([$tenantId, $sourceId]);
+    $db->prepare(
+        'UPDATE tenant_memberships SET is_active = 0 WHERE tenant_id = ?'
+    )->execute([$sourceId]);
 
     $stations = [
         ['demo-station', 'Demo-Station', 'DEMO'],
         ['demo-nebenstation', 'Demo-Nebenstation', 'DEMO2'],
     ];
+    $stage = 'Demo-Stationen anlegen';
     $insertStation = $db->prepare(
         'INSERT INTO stations (tenant_id, slug, name, code, is_active) VALUES (?, ?, ?, ?, 1)'
     );
@@ -176,6 +183,7 @@ try {
         }
     }
 
+    $stage = 'Teams anlegen';
     $insertTeam = $db->prepare('INSERT INTO teams (tenant_id, name) VALUES (?, ?)');
     $teamIds = [];
     foreach (['Nord', 'Süd'] as $teamName) {
@@ -216,6 +224,7 @@ try {
     $today = new DateTimeImmutable('today', new DateTimeZone('UTC'));
     $year = (int)$today->format('Y');
     $seedRows = [];
+    $stage = 'Demo-Fälle anlegen';
     foreach ($stationIds as $stationSlug => $stationId) {
         $phaseRows = [
             ['station', $stationMember],
@@ -258,6 +267,7 @@ try {
         ['finding', 'auffaellig', 'Auffällig', 20],
         ['finding', 'untersuchung_ausstehend', 'Untersuchung ausstehend', 30],
     ];
+    $stage = 'Defaultwerte und Audit-Eintrag anlegen';
     $insertList = $db->prepare(
         'INSERT INTO clinical_list_items (tenant_id, list_key, code, label, sort_order) VALUES (?, ?, ?, ?, ?)'
     );
@@ -271,6 +281,7 @@ try {
          VALUES (?, NULL, 'testdaten.reset', 'testdaten.reset', 'tenant', ?, JSON_OBJECT('source', 'testdaten-reset'))"
     )->execute([$tenantId, (string)$tenantId]);
 
+    $stage = 'Transaktion abschließen';
     $db->commit();
     $after = [
         'stations' => 2,
@@ -289,11 +300,12 @@ try {
         fwrite(STDOUT, "$table: $count\n");
     }
     fwrite(STDOUT, "Neuer Seed-Mandant: Demo e.V.; IDs und Daten bleiben intern.\n");
-} catch (Throwable) {
+} catch (Throwable $error) {
     if (isset($db) && $db instanceof PDO && $db->inTransaction()) {
         $db->rollBack();
     }
-    resetFail('Reset fehlgeschlagen; Transaktion zurückgerollt. Keine Details oder Zugangsdaten ausgegeben.');
+    $failureCode = $error instanceof PDOException ? (string)$error->getCode() : get_class($error);
+    resetFail("Reset fehlgeschlagen während „{$stage}“ (Fehlerklasse/-code: $failureCode); Transaktion zurückgerollt. Keine Details oder Zugangsdaten ausgegeben.");
 } finally {
     if (isset($db) && $db instanceof PDO) {
         try {

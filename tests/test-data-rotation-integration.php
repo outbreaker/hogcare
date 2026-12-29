@@ -33,7 +33,7 @@ rotationCheck($user !== false, 'demo role account exists');
 $passwordHash = password_hash('integration-only', PASSWORD_DEFAULT);
 $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$passwordHash, (int)$user['id']]);
 $db->prepare("UPDATE tenant_memberships SET mobile_nav_order = ? WHERE id = ?")
-    ->execute(['[\"faelle\",\"plaetze\"]', (int)$user['membership_id']]);
+    ->execute(['["faelle","plaetze"]', (int)$user['membership_id']]);
 $db->prepare('INSERT IGNORE INTO membership_roles (membership_id, role_key) VALUES (?, ?)')
     ->execute([(int)$user['membership_id'], 'stationsleitung']);
 $roleRows = $db->prepare('SELECT role_key FROM membership_roles WHERE membership_id = ? ORDER BY role_key');

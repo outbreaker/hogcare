@@ -6,7 +6,7 @@ Die Test-DB ist **eine gemeinsame Datenbank für alle PR-Previews**. Eine Rotati
 
 Auf `main` den Workflow **Testdaten-Mandant rotieren** manuell starten und als Bestätigung exakt `RESET` eingeben. Der Workflow ist nicht an PRs, Deployments oder Zeitpläne gebunden. Er läuft unter dem geschützten Environment `dev`, serialisiert sich mit Preview-Deploys und verlangt in `scripts/rotate-demo-tenant.php` zusätzlich DEV-Umgebung, Freigabe und einen als `dev`, `test` oder `demo` markierten DB-Namen. Werte von Secrets werden nicht ausgegeben; geloggt werden nur Tabellenzähler und Warnungen ohne Benutzerkennungen.
 
-Das Skript unterstützt `--dry-run`; dafür gelten dieselben Guards und dieselbe Eingabebestätigung. Lokal nur gegen eine eigens angelegte Test-Datenbank ausführen:
+Das Skript unterstützt `--dry-run`; dafür gelten dieselben Guards und dieselbe Eingabebestätigung. Der Datenbankname muss ausschließlich aus Buchstaben, Zahlen, `_` oder `-` bestehen und ein eigenständiges `dev`, `test` oder `demo` enthalten; Produktionsmarkierungen werden blockiert. Lokal nur gegen eine eigens angelegte Test-Datenbank ausführen:
 
 ```sh
 HOGCARE_ENVIRONMENT=dev \
@@ -17,7 +17,7 @@ DB_USER=test DB_PASSWORD=test \
 php scripts/rotate-demo-tenant.php --dry-run
 ```
 
-Ohne `--dry-run` werden nach der Vorschau bestehende Demo-Mandantendaten nicht gelöscht: Der aktuelle `demo-ev` erhält einen Archiv-Slug und wird umbenannt. Seine Stationen und Mitgliedschaften werden deaktiviert. Ein neuer `demo-ev` mit zwei Stationen wird angelegt, vorhandene Memberships und Rollen werden kopiert, danach werden Teams Nord/Süd, Default-Listen, Fallnummern und je Station Stations-, Innenpflege- und Außenpflege-Demofälle erzeugt. Fehlt ein Päppler-Rollentyp, meldet das Skript eine Warnung und weist den repräsentativen Fall dem Stationsmitglied zu. Die Fall- und Audit-Historie des alten Mandanten bleibt vollständig erhalten; Accounts, Passwörter, globale Rolleninformationen und Nutzersessions werden nicht gelöscht oder geändert. Persönliche `mobile_nav_order`-Einstellungen werden in die kopierten Memberships übernommen.
+Ohne `--dry-run` werden nach der Vorschau bestehende Demo-Mandantendaten nicht gelöscht: Der aktuelle `demo-ev` erhält einen Archiv-Slug und wird umbenannt. Seine Stationen und Mitgliedschaften werden deaktiviert. Ein neuer `demo-ev` mit zwei Stationen wird angelegt, vorhandene Memberships und Rollen werden kopiert, danach werden Teams Nord/Süd, Default-Listen, Fallnummern und je Station Stations-, Innenpflege- und Außenpflege-Demofälle erzeugt. Fehlt ein Päppler-Rollentyp, meldet das Skript eine Warnung und weist den repräsentativen Fall dem Stationsmitglied zu. Die Fall- und Audit-Historie des alten Mandanten bleibt vollständig erhalten; Benutzerkonten, Passwort-Hashes und Sessions bleiben unverändert. Persönliche `mobile_nav_order`-Einstellungen werden in die kopierten Memberships übernommen.
 
 Jeder echte Lauf rotiert erneut. Wegen des Verbots, Fachdaten zu löschen oder Append-only-Trigger zu ändern, ist dies **keine idempotente Löschung**; stattdessen wird pro Lauf ein weiterer archivierter Mandant erhalten.
 

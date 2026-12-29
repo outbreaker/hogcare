@@ -18,7 +18,7 @@ foreach (['HOGCARE_ENVIRONMENT', 'HOGCARE_TEST_RESET_ENABLED', 'RESET', 'DB_DATA
 }
 assertRotation(!preg_match('/\b(?:DELETE\s+FROM|TRUNCATE|DROP\s+TRIGGER|CREATE\s+TRIGGER|ALTER\s+TABLE)\b/i', $script),
     'rotation does not delete records, change schema, or swap triggers');
-foreach (['Demo-Team Nord', 'Demo-Team Süd', 'innenpaeppler', 'aussenpaeppler',
+foreach (['Demo-Team ', "'Nord'", "'Süd'", 'innenpaeppler', 'aussenpaeppler',
     'demo-nebenstation', 'case_assignments', 'mobile_nav_order'] as $seedItem) {
     assertRotation(str_contains($script, $seedItem), "seed covers $seedItem");
 }
@@ -33,16 +33,20 @@ assertRotation(str_contains($workflow, 'shared') || str_contains($workflow, 'get
 $guardCases = [
     ['HOGCARE_ENVIRONMENT' => 'prod', 'HOGCARE_TEST_RESET_ENABLED' => 'true',
         'HOGCARE_RESET_CONFIRMATION' => 'RESET', 'DB_DATABASE' => 'hogcare_demo',
-        'DB_HOST' => 'localhost', 'DB_USER' => 'test', 'DB_PASSWORD' => 'secret',
+        'DB_HOST' => 'localhost', 'DB_USER' => 'test', 'DB_PASSWORD' => 'test-only-not-a-credential',
         'message' => 'Testumgebung'],
     ['HOGCARE_ENVIRONMENT' => 'dev', 'HOGCARE_TEST_RESET_ENABLED' => 'true',
         'HOGCARE_RESET_CONFIRMATION' => 'RESET', 'DB_DATABASE' => 'hogcare_prod',
-        'DB_HOST' => 'localhost', 'DB_USER' => 'test', 'DB_PASSWORD' => 'secret',
+        'DB_HOST' => 'localhost', 'DB_USER' => 'test', 'DB_PASSWORD' => 'test-only-not-a-credential',
         'message' => 'Datenbankname'],
     ['HOGCARE_ENVIRONMENT' => 'dev', 'HOGCARE_TEST_RESET_ENABLED' => 'true',
         'HOGCARE_RESET_CONFIRMATION' => 'reset', 'DB_DATABASE' => 'hogcare_demo',
-        'DB_HOST' => 'localhost', 'DB_USER' => 'test', 'DB_PASSWORD' => 'secret',
+        'DB_HOST' => 'localhost', 'DB_USER' => 'test', 'DB_PASSWORD' => 'test-only-not-a-credential',
         'message' => 'Bestätigung'],
+    ['HOGCARE_ENVIRONMENT' => 'dev', 'HOGCARE_TEST_RESET_ENABLED' => 'true',
+        'HOGCARE_RESET_CONFIRMATION' => 'RESET', 'DB_DATABASE' => 'hogcare_demo',
+        'DB_HOST' => 'localhost;dbname=hogcare_prod', 'DB_USER' => 'test',
+        'DB_PASSWORD' => 'test-only-not-a-credential', 'message' => 'Datenbankhost'],
 ];
 foreach ($guardCases as $case) {
     $env = array_diff_key($case, ['message' => true]);
@@ -58,7 +62,8 @@ foreach ($guardCases as $case) {
     $status = proc_close($process);
     assertRotation($status !== 0, 'unsafe guard case exits unsuccessfully');
     assertRotation(str_contains((string)$stderr, $case['message']), 'expected guard blocks before connection');
-    assertRotation(!str_contains((string)$stdout . (string)$stderr, 'secret'), 'guard never logs secrets');
+    assertRotation(!str_contains((string)$stdout . (string)$stderr, 'test-only-not-a-credential'),
+        'guard never logs supplied database password');
 }
 
 echo "test-data rotation guards ok\n";
