@@ -446,17 +446,25 @@ beschrieben, dann umgesetzt.
 - Web-App für private Handys, Stations-Tablet, PC und Drucker;
   Android/iPhone/Windows. Online zuerst, Offline später, schneller
   Nutzerwechsel mit/ohne PIN später.
-- Boxen-Etikett: Fallnummer, Name, Hinweise, QR-Code zur Akte.
-  Das Boxenetikett lässt sich aus der Fallübersicht als A4-Druckvorschau
-  mit bis zu acht Exemplaren ausgeben. Name und Hinweise werden dafür
-  temporär eingegeben und nicht gespeichert; der QR-Code enthält nur
-  Fall- und Vereinsreferenz. Beim Öffnen prüft die Fallakte Login und
-  Fallrechte erneut serverseitig. Das Probenetikett wird aus der
-  Laboransicht als Druckvorschau erzeugt und enthält Probenkennung,
+- Boxen-Etikett: Fallnummer, Name, Box/Platz, Aufnahme, aktuelles
+  Gewicht (letzter wirksamer Gewichtseintrag, sonst Aufnahmegewicht),
+  Zustand und temporäre Warnung/Hinweise nur aus echten Feldern sowie
+  QR-Code zur Akte. Das Boxenetikett lässt sich aus der Fallakte als
+  Druckvorschau mit bis zu acht Exemplaren ausgeben; wählbar sind Groß
+  (94 × 62 mm) und Kompakt (62 × 42 mm), die Größe wirkt auf Vorschau
+  und Druckausgabe. Name und Warnung/Hinweise werden temporär
+  eingegeben und nicht gespeichert; der QR-Code enthält nur Fall- und
+  Vereinsreferenz. Beim Öffnen prüft die Fallakte Login und Fallrechte
+  erneut serverseitig. Das Probenetikett wird aus der Laboransicht als
+  Druckvorschau in denselben Größen erzeugt und enthält Probenkennung,
   Fallnummer, Probenart, vorhandene Entnahme-/Annahmezeit sowie Station
   und Verein. Sein QR-Code enthält nur die Proben- und Vereinsreferenz;
   Finder-, Kontakt- und Befunddaten werden nicht eingebettet und der
-  Zugriff wird beim Öffnen serverseitig erneut geprüft.
+  Zugriff wird beim Öffnen serverseitig erneut geprüft. Schlägt die
+  QR-Erstellung fehl oder dauert sie zu lange, zeigen beide Vorschauen
+  einen deutschen Fehler mit „QR-Code erneut erstellen“ statt endlos
+  zu laden; Druck bleibt bis zum QR-Code mit sichtbarem Grund gesperrt.
+  Ein Drucker wird weder erkannt noch als Status behauptet.
 - Vereinsbranding für alle Stationen; Admin richtet Verein, Stationen
   und Branding ein. Produktname HogCare, Titel durch Admin anpassbar,
   HogCare-Basis bleibt erkennbar. Logo darf verwendet werden; Upload und

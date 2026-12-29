@@ -15,6 +15,7 @@ import {
 import './cases.css';
 import { formatGermanDate } from '../../date-time';
 import IconButton, { type ButtonDisplayMode, type IconName } from '../../IconButton';
+import { createLabelQr, isLabelSize, LABEL_SIZES, type LabelSize } from '../../label-print.js';
 
 type CaseSummary = {
   id: number;
@@ -43,6 +44,8 @@ type CaseDetail = CaseMasterData & {
   history: Assignment[];
   canAssign: boolean;
   isAssignedToMe: boolean;
+  latestWeightGrams?: number | null;
+  latestWeightAt?: string | null;
 };
 type Tenant = { id: number; permissions: string[] };
 type CaseListSummary = {
@@ -290,8 +293,11 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   const [candidates, setCandidates] = useState<Candidates>(null);
   const [closureTypes, setClosureTypes] = useState<ClosureType[]>([]);
   const [qrImage, setQrImage] = useState('');
+  const [qrError, setQrError] = useState('');
+  const [qrAttempt, setQrAttempt] = useState(0);
   const [labelName, setLabelName] = useState('Igel');
   const [labelHints, setLabelHints] = useState('');
+  const [labelSize, setLabelSize] = useState<LabelSize>('gross');
   const [copies, setCopies] = useState('1');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -458,12 +464,18 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   useEffect(() => {
     let cancelled = false;
     setQrImage('');
+    setQrError('');
     if (!qrUrl) return () => { cancelled = true; };
-    QRCode.toDataURL(qrUrl, { errorCorrectionLevel: 'M', margin: 1, width: 240 })
+    // Mit Zeitlimit und Retry (#164): kein endloses „wird erstellt“,
+    // der Fehler steht an der Vorschau statt in der Fallliste.
+    createLabelQr(() => QRCode.toDataURL(qrUrl,
+      { errorCorrectionLevel: 'M', margin: 1, width: 240 }))
       .then(image => { if (!cancelled) setQrImage(image); })
-      .catch(() => { if (!cancelled) setError('Der QR-Code konnte nicht erstellt werden.'); });
+      .catch(() => {
+        if (!cancelled) setQrError('Der QR-Code konnte nicht erstellt werden.');
+      });
     return () => { cancelled = true; };
-  }, [qrUrl]);
+  }, [qrUrl, qrAttempt]);
 
   const filtersActive = hasActiveCaseFilters(filters, roles, phaseDefaultUntouched);
   // Zuweisungsfilter nur mit cases.view_all aus tenant.permissions
@@ -475,6 +487,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   useEffect(() => {
     setLabelName('Igel');
     setLabelHints('');
+    setLabelSize('gross');
     setCopies('1');
   }, [tenant.id, detailCaseId]);
 
@@ -746,16 +759,25 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           assignment={detail.assignment} /></div>
         <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen')}</div>
         <div className="cases-label-block" id="fall-etikett">
-        <h3>Boxenetikett</h3>
-        <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Hinweise
-          werden nicht gespeichert.</p>
+        <h3>Boxenetikett – Druckvorschau</h3>
+        <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und
+          Warnung/Hinweise werden nicht gespeichert. Die Größe wirkt auf
+          Vorschau und Druck; ein Drucker wird nicht erkannt.</p>
         <div className="cases-label-fields">
           <label htmlFor="cases-label-name">Name des Igels
             <input id="cases-label-name" maxLength={80} value={labelName}
               onChange={event => setLabelName(event.target.value)} /></label>
-          <label htmlFor="cases-label-hints">Hinweise (optional)
+          <label htmlFor="cases-label-hints">Warnung/Hinweise (optional)
             <textarea id="cases-label-hints" rows={2} maxLength={120} value={labelHints}
               onChange={event => setLabelHints(event.target.value)} /></label>
+          <label htmlFor="cases-label-size">Etikettengröße
+            <select id="cases-label-size" value={labelSize}
+              onChange={event => {
+                if (isLabelSize(event.target.value)) setLabelSize(event.target.value);
+              }}>
+              {LABEL_SIZES.map(size =>
+                <option key={size.key} value={size.key}>{size.label}</option>)}
+            </select></label>
           <label htmlFor="cases-label-copies">Anzahl Etiketten
             <select id="cases-label-copies" value={copies}
               onChange={event => setCopies(event.target.value)}>
@@ -763,23 +785,43 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                 .map(count => <option key={count} value={count}>{count}</option>)}
             </select></label>
         </div>
-        <div className="cases-label-preview" aria-label="Druckvorschau Boxenetikett">
+        <div className={`cases-label-preview cases-label-preview--${labelSize}`}
+          aria-label="Druckvorschau Boxenetikett">
           {Array.from({ length: Number(copies) }, (_, index) =>
             <article className="cases-print-label" key={index}>
               <div className="cases-print-details">
                 <strong>{detail.caseNumber}</strong>
-                <span className="cases-label-name">{labelName || 'Igel'}</span>
-                {labelHints.trim() && <span className="cases-label-hints">{labelHints.trim()}</span>}
+                <span className="cases-label-name">{labelName.trim() || 'Igel'}</span>
+                <span>Box/Platz: {detail.assignment?.placeName ?? 'Kein Platz zugewiesen'}</span>
+                <span>Aufnahme: {formatDate(detail.intakeAt)}</span>
+                {(detail.latestWeightGrams ?? detail.weightGrams) !== null
+                  && <span>Gewicht: {detail.latestWeightGrams ?? detail.weightGrams} g
+                    {detail.latestWeightAt
+                      ? ` (${formatDate(detail.latestWeightAt)})` : ' (Aufnahme)'}</span>}
+                {detail.condition?.trim()
+                  && <span className="cases-label-hints">Zustand: {detail.condition.trim()}</span>}
+                {labelHints.trim()
+                  && <span className="cases-label-hints">Warnung: {labelHints.trim()}</span>}
               </div>
               {qrImage
                 ? <img className="cases-label-qr" src={qrImage} alt="QR-Code zur Fallakte" />
-                : <span className="cases-label-qr-placeholder" role="status">QR-Code wird erstellt …</span>}
+                : <span className="cases-label-qr-placeholder"
+                    role={qrError ? 'alert' : 'status'}>
+                    {qrError || 'QR-Code wird erstellt …'}</span>}
             </article>)}
         </div>
-        <IconButton icon="print" label="Etiketten drucken" alwaysText
-          mode={buttonDisplayMode}
-          onClick={() => printWithMode('cases-printing-labels')}
-          disabled={!qrImage} />
+        <div className="cases-label-actions">
+          {qrError && <IconButton icon="retry" label="QR-Code erneut erstellen"
+            mode={buttonDisplayMode} className="ghost"
+            onClick={() => setQrAttempt(attempt => attempt + 1)} />}
+          <IconButton icon="print" label="Etiketten drucken" alwaysText
+            mode={buttonDisplayMode}
+            onClick={() => printWithMode('cases-printing-labels')}
+            disabled={!qrImage} />
+          {!qrImage && <span className="muted" role="status">
+            {qrError ? 'Druck erst nach erfolgreicher QR-Erstellung.'
+              : 'Druck wird nach der QR-Erstellung freigegeben.'}</span>}
+        </div>
         </div>
       </>}
     </section>

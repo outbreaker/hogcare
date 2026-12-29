@@ -74,8 +74,17 @@
 .cases-label-fields>*{min-width:0}
 .cases-label-fields input,.cases-label-fields textarea,.cases-label-fields select{width:100%;min-width:0}
 .cases-label-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:720px}
+.cases-label-preview--kompakt{max-width:520px}
+.cases-label-preview--kompakt .cases-print-label{aspect-ratio:62/42;padding:9px}
+.cases-label-preview--kompakt .cases-print-details{font-size:.82rem;gap:2px}
+.cases-label-preview--kompakt .cases-print-details strong{font-size:1rem}
+.cases-label-preview--kompakt .cases-label-name{font-size:.92rem}
+.cases-label-preview--kompakt .cases-label-qr,.cases-label-preview--kompakt .cases-label-qr-placeholder{width:64px;height:64px}
+.cases-label-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cases-label-actions button{min-height:44px}
 .cases-print-label{aspect-ratio:1.5;border:1px solid #555;background:#fff;color:#111;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;overflow:hidden}
-.cases-print-details{display:grid;align-content:center;gap:5px;min-width:0;overflow:hidden}
+.cases-print-details{display:grid;align-content:center;gap:4px;min-width:0;overflow:hidden;font-size:.9rem;line-height:1.2}
+.cases-print-details span{overflow-wrap:anywhere}
 .cases-print-details strong{font-size:1.2rem;overflow-wrap:anywhere}
 .cases-label-name{font-size:1.05rem;font-weight:700;overflow-wrap:anywhere}
 .cases-label-hints{font-size:.82rem;line-height:1.15;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
@@ -113,6 +122,13 @@
   body.cases-printing-labels .cases-label-name{font-size:12pt}
   body.cases-printing-labels .cases-label-hints{font-size:9pt}
   body.cases-printing-labels .cases-label-qr,body.cases-printing-labels .cases-label-qr-placeholder{width:25mm;height:25mm}
+  body.cases-printing-labels .cases-label-preview--kompakt{grid-template-columns:repeat(3,62mm);gap:3mm}
+  body.cases-printing-labels .cases-label-preview--kompakt .cases-print-label{width:62mm;height:42mm;padding:3mm}
+  body.cases-printing-labels .cases-label-preview--kompakt .cases-print-details{font-size:8pt;gap:1mm}
+  body.cases-printing-labels .cases-label-preview--kompakt .cases-print-details strong{font-size:11pt}
+  body.cases-printing-labels .cases-label-preview--kompakt .cases-label-name{font-size:9.5pt}
+  body.cases-printing-labels .cases-label-preview--kompakt .cases-label-hints{font-size:7.5pt}
+  body.cases-printing-labels .cases-label-preview--kompakt .cases-label-qr,body.cases-printing-labels .cases-label-preview--kompakt .cases-label-qr-placeholder{width:17mm;height:17mm}
   /* Druckoptimierte Fallakte (#40): Navigation, Buttons und
      Formulare raus; Falldaten, Verlauf, Medikation, Labor-/
      Diagnoseeinträge und Abschluss lesbar auf A4. Root-Check nur

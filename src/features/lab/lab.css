@@ -3,9 +3,17 @@
 .lab-label-section>p{margin:0}
 .lab-label-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .lab-label-heading h2{margin:0}
-.lab-label-count{display:grid;gap:6px;max-width:220px}
+.lab-label-fields{display:flex;gap:14px;flex-wrap:wrap}
+.lab-label-count{display:grid;gap:6px;flex:1 1 200px;max-width:260px}
+.lab-label-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lab-label-actions button{min-height:44px}
 .lab-label-count select{width:100%}
 .lab-label-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:720px}
+.lab-label-preview--kompakt{max-width:520px}
+.lab-label-preview--kompakt .lab-print-label{aspect-ratio:62/42;padding:9px}
+.lab-label-preview--kompakt .lab-print-details{font-size:.72rem;gap:2px}
+.lab-label-preview--kompakt .lab-print-details strong{font-size:.92rem}
+.lab-label-preview--kompakt .lab-label-qr,.lab-label-preview--kompakt .lab-label-qr-placeholder{width:64px;height:64px}
 .lab-print-label{aspect-ratio:1.5;border:1px solid #555;background:#fff;color:#111;padding:12px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0}
 .lab-print-details{display:grid;align-content:start;gap:4px;flex:1;min-width:0;font-size:.8rem;line-height:1.15}
 .lab-print-details strong{font-size:1.05rem;overflow-wrap:anywhere}
@@ -91,4 +99,9 @@
   .lab-print-details{font-size:7pt;line-height:1.05}
   .lab-print-details strong{font-size:10pt}
   .lab-label-qr,.lab-label-qr-placeholder{width:20mm;height:20mm}
+  .lab-label-preview--kompakt{grid-template-columns:repeat(3,62mm);gap:3mm}
+  .lab-label-preview--kompakt .lab-print-label{width:62mm;min-height:42mm;padding:3mm}
+  .lab-label-preview--kompakt .lab-print-details{font-size:6.5pt}
+  .lab-label-preview--kompakt .lab-print-details strong{font-size:9pt}
+  .lab-label-preview--kompakt .lab-label-qr,.lab-label-preview--kompakt .lab-label-qr-placeholder{width:15mm;height:15mm}
 }

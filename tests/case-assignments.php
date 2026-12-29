@@ -128,6 +128,18 @@ $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,
   (5,1,1,NULL,'Inaktiv','innen',1,0,0),(6,1,1,3,'Gehege innen','aussen',1,0,1),
   (7,1,1,4,'Box aussen','innen',1,0,1)");
 
+$db->exec('CREATE TABLE case_history_entries (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER,
+  entry_type TEXT, entry_kind TEXT, corrects_entry_id INTEGER, occurred_at TEXT, weight_grams INTEGER)');
+$db->exec("INSERT INTO case_history_entries VALUES
+  (1,1,1,'weight','normal',NULL,'2026-12-25 09:00:00',500),
+  (2,1,1,'weight','correction',1,'2026-12-25 09:00:00',520),
+  (3,1,1,'weight','void',NULL,'2026-12-26 09:00:00',999),
+  (4,2,1,'weight','normal',NULL,'2026-12-27 09:00:00',888)");
+$labelDetail = hogcare_case_detail($db,1,2,$roles(2),1);
+assertTrue($labelDetail['latestWeightGrams'] === 520
+    && $labelDetail['latestWeightAt'] === '2026-12-25T09:00:00',
+    'latest effective weight for box label, correction wins, void/foreign ignored');
+
 // Sichtbarkeit vor Zuweisung: Station/Tierarzt/Admin ja, Paeppler/Labor nein, fremd nein.
 assertTrue(hogcare_case_detail($db,1,2,$roles(2),1)['finder']['name'] === 'Demo Finder', 'personal finder');
 assertTrue(hogcare_case_detail($db,1,2,$roles(2),1)['contactPerson']['name'] === 'Demo Kontakt', 'personal contact');
