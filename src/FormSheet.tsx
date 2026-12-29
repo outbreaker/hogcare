@@ -151,6 +151,20 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
     if (confirmDiscard) keepRef.current?.focus();
   }, [confirmDiscard]);
 
+  // Reload/Tab-Schließen darf einen Entwurf nicht still verwerfen
+  // (Copilot #190): Browser zeigt dann seine Verlassen-Rückfrage.
+  // Navigation in der App ist durch das Overlay blockiert bzw. läuft
+  // über requestClose/popstate mit derselben Rückfrage.
+  useEffect(() => {
+    if (!open || !dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [open, dirty]);
+
   if (!open) return null;
   return <div className="form-sheet-overlay" onMouseDown={event => {
     if (event.target === event.currentTarget) requestClose();

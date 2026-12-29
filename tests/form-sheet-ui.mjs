@@ -72,3 +72,11 @@ for (const term of ['Verlauf', 'Klinik', 'Medikation', 'Fütterungsplan', 'Zuwei
 console.log('form sheet ui tests ok');
 
 assert.match(app, /isDeadFormSheetEntry\(event\.state, false\)/);
+
+// Dirty-Unmount (Copilot #190): Reload/Tab-Schließen fragt zurück,
+// Overlay deckt Navigation ab (z-index ueber Bottom-Nav/Dropdown).
+assert.match(sheet, /addEventListener\('beforeunload', onBeforeUnload\)/);
+assert.match(sheet, /removeEventListener\('beforeunload', onBeforeUnload\)/);
+assert.match(sheet, /if \(!open \|\| !dirty\) return;/);
+assert.match(sheet, /event\.preventDefault\(\);\s*event\.returnValue = '';/);
+assert.match(css, /\.form-sheet-overlay\{position:fixed;inset:0;z-index:80/);
