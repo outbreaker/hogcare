@@ -336,6 +336,12 @@ for (const icon of ['previous', 'today', 'next', 'week', 'day', 'plus', 'reset',
   assert.ok(calendar.includes(`icon="${icon}"`), `IconButton fehlt: ${icon}`);
 }
 assert.match(css, /\.shifts-cal-nav \.icon-button--icon\{width:44px/);
+// Mobil reine Icons in der Kalender-Leiste, auch im Text-Modus und
+// bei "Neue Schicht" (kein alwaysText), sonst Ueberlauf/Scroll.
+assert.match(calendar, /matchMedia\('\(max-width: 760px\)'\)/);
+assert.match(calendar, /const navButtonMode: ButtonDisplayMode = compactNav \? 'icon'/);
+assert.match(calendar, /alwaysText=\{!compactNav\}/);
+assert.doesNotMatch(calendar, /shifts-cal-nav[\s\S]{0,2000}mode=\{buttonDisplayMode\}/);
 // Mobil: Tages-Chips ohne Scroll, Filter zweispaltig, Aktionen
 // nebeneinander statt Vollbreiten-Stapel.
 assert.match(css, /\.shifts-day-chips\{overflow-x:visible/);

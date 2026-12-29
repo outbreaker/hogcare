@@ -91,6 +91,20 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   const [replacements, setReplacements] = useState<Record<number, string>>({});
   const [replaceTargets, setReplaceTargets] = useState<Record<number, string>>({});
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  // Mobil (<=760px) Kalender-Leiste immer reine Icons, unabhaengig von
+  // der persoenlichen Button-Darstellung: mit Text (auch "Neue
+  // Schicht") laeuft die Zeile ueber die Kartenbreite und muesste
+  // horizontal scrollen (Fund 29.12.). aria-label/Tooltip bleiben.
+  const [compactNav, setCompactNav] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)');
+    const update = () => setCompactNav(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const navButtonMode: ButtonDisplayMode = compactNav ? 'icon' : (buttonDisplayMode ?? 'icon');
   const savingRef = useRef(false);
   const loadSeqRef = useRef(0);
   // Aktuelle Woche/Verein fuer Reloads aus asynchronen Aktionen:
@@ -769,20 +783,20 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           <p className="shifts-cal-range">{rangeLabel} · Alle Zeiten Europe/Berlin</p>
         </div>
         <div className="shifts-cal-nav">
-          <IconButton icon="previous" className="ghost" mode={buttonDisplayMode}
+          <IconButton icon="previous" className="ghost" mode={navButtonMode}
             label={viewMode === 'week' ? 'Vorherige Woche' : 'Vorheriger Tag'}
             visibleLabel="Zurück" onClick={() => move(-1)} />
-          <IconButton icon="today" className="ghost" mode={buttonDisplayMode}
+          <IconButton icon="today" className="ghost" mode={navButtonMode}
             label="Heute" onClick={goToday} />
-          <IconButton icon="next" className="ghost" mode={buttonDisplayMode}
+          <IconButton icon="next" className="ghost" mode={navButtonMode}
             label={viewMode === 'week' ? 'Nächste Woche' : 'Nächster Tag'}
             visibleLabel="Weiter" onClick={() => move(1)} />
           <div className="shifts-view-toggle" role="group" aria-label="Ansicht">
             <IconButton icon="week" className={viewMode === 'week' ? '' : 'ghost'}
-              mode={buttonDisplayMode} label="Woche"
+              mode={navButtonMode} label="Woche"
               aria-pressed={viewMode === 'week'} onClick={() => setViewMode('week')} />
             <IconButton icon="day" className={viewMode === 'day' ? '' : 'ghost'}
-              mode={buttonDisplayMode} label="Tag"
+              mode={navButtonMode} label="Tag"
               aria-pressed={viewMode === 'day'} onClick={() => {
                 if (!days.includes(selectedDate)) {
                   setSelectedDate(days.includes(today) ? today : weekStart);
@@ -790,8 +804,8 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                 setViewMode('day');
               }} />
           </div>
-          {data?.canManage && !dataStale && <IconButton icon="plus" alwaysText
-            mode={buttonDisplayMode} label="Neue Schicht"
+          {data?.canManage && !dataStale && <IconButton icon="plus" alwaysText={!compactNav}
+            mode={navButtonMode} label="Neue Schicht"
             disabled={data.stations.length === 0 || dataStale || loading}
             onClick={() => openCreate()} />}
         </div>
