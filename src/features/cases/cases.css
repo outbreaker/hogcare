@@ -22,6 +22,9 @@
 .cases-contact-fields input,.cases-contact-fields textarea{width:100%;min-width:0}
 .cases-contact-form textarea{max-width:100%}
 .cases-contact-form .cases-contact-actions{margin-top:4px}
+/* Aktionszeilen im Dialog rechtsbuendig (Speichern/Abbrechen,
+   Abbrechen in der Suchansicht): intuitiver am rechten Rand. */
+.cases-contact-dialog .cases-contact-actions{justify-content:flex-end}
 /* Aktionszeile kompakt in einer Reihe: Speichern und Abbrechen
    nebeneinander, beide folgen der Button-Darstellung; Nur-Symbol
    quadratisch statt leerer Vollbreiten-Pille. */
