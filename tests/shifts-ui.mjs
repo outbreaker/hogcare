@@ -378,7 +378,13 @@ assert.doesNotMatch(css, /\.shifts-actions>button\{flex:1 1 100%/);
 assert.match(css, /\.shifts-page\{display:grid;grid-template-columns:minmax\(0,1fr\)[^}]*min-width:0;max-width:100%\}/);
 assert.match(css, /\.shifts-page>\.card\{margin:0;min-width:0;max-width:100%\}/);
 assert.match(css, /\.shifts-cal-head\{display:grid;grid-template-columns:minmax\(0,1fr\);min-width:0\}/);
-assert.match(css, /\.shifts-day-chips button\{flex:1 1 0;min-width:0[^}]*white-space:nowrap/);
+assert.match(css, /\.shifts-day-chips\{overflow-x:visible;display:grid;grid-template-columns:repeat\(7,minmax\(0,1fr\)\)/);
+assert.match(css, /\.shifts-day-chips button\{width:100%;max-width:100%;min-width:0[^}]*white-space:nowrap/);
+assert.match(css, /\.shifts-day-chips button\.ghost\{padding:6px 0\}/);
+assert.match(css, /\.shifts-day-chips button:not\(\.ghost\)\{border:1px solid transparent\}/);
+assert.match(css, /\.shifts-day-chips button>span\{min-width:0;max-width:100%;overflow:hidden\}/);
+assert.match(css, /\.shifts-days-field\{[^}]*min-width:0;max-width:100%\}/);
+assert.match(css, /\.shifts-days-field legend\{[^}]*max-width:100%;overflow-wrap:anywhere\}/);
 assert.match(css, /\.shifts-week-day\{grid-template-columns:44px minmax\(0,1fr\);overflow-x:hidden\}/);
 
 // Mobil keine Ueberlagerungen: Tages-Chips stapeln Wochentag/
