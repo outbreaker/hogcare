@@ -173,8 +173,8 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
   return { alerts, canReport, canDecide, canWithdraw, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, post, pending, load };
 }
 
-function DecisionForm({ alert, tenantId, saving, error, onSubmit, onCancel }: {
-  alert: CaseAlert; tenantId: number; saving: boolean; error: string;
+function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCancel }: {
+  alert: CaseAlert; stale: boolean; tenantId: number; saving: boolean; error: string;
   onSubmit: (payload: Record<string, unknown>) => Promise<boolean>;
   onCancel: () => void;
 }) {
@@ -224,6 +224,7 @@ function DecisionForm({ alert, tenantId, saving, error, onSubmit, onCancel }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (stale) return;
     const payload: Record<string, unknown> = {
       action: 'decide', alertId: alert.id, decision,
       expectedVersion: alert.version,
@@ -245,6 +246,10 @@ function DecisionForm({ alert, tenantId, saving, error, onSubmit, onCancel }: {
   <form className="alerts-form" onSubmit={submit}>
     {loadError && <p role="alert">{loadError}</p>}
     {error && <p className="error" role="alert">{error}</p>}
+    {stale && <p className="error" role="alert">
+      Diese Meldung ist nicht mehr offen (inzwischen entschieden oder
+      zurückgezogen). Der Entwurf kann nicht mehr gesendet werden;
+      bitte das Formular schließen.</p>}
     <label>Entscheidung
       <select value={decision} disabled={saving} onChange={e => {
         setDecision(e.target.value); setMembershipId(''); setPlaceId(''); setPhase('');
@@ -284,7 +289,7 @@ function DecisionForm({ alert, tenantId, saving, error, onSubmit, onCancel }: {
         rows={3} maxLength={2000} required={decision === 'keine_aenderung'} />
     </label>
     <div className="alerts-actions form-sheet-actions">
-      <button type="submit" disabled={saving}>Entscheidung speichern</button>
+      <button type="submit" disabled={saving || stale}>Entscheidung speichern</button>
       <button type="button" className="ghost" disabled={saving} onClick={event => {
         event.currentTarget.closest('.form-sheet')
           ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
@@ -305,6 +310,16 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
   // entschieden/zurückgezogen), bleiben Sheet, Entwurf und Fehler
   // sichtbar statt still verloren zu gehen.
   const [decidingAlert, setDecidingAlert] = useState<CaseAlert | null>(null);
+  // Nach einem 409-Reload den aktuellen Stand derselben Meldung
+  // verwenden (neue Version), damit ein erneutes Senden nicht
+  // garantiert wieder an der alten Version scheitert. Der Entwurf
+  // bleibt erhalten (Formular bleibt per id gemountet). Ist die
+  // Meldung nicht mehr offen, wird das Formular gesperrt statt
+  // eine veraltete Entscheidung zu senden.
+  const currentDeciding = decidingAlert
+    ? alerts.find(alert => alert.id === decidingAlert.id) ?? null : null;
+  const decidingStale = decidingAlert !== null
+    && (currentDeciding === null || currentDeciding.status !== 'offen');
   return <>
   {alerts.length === 0
     ? <p>{ownOnly ? 'Keine eigenen Meldungen.' : 'Keine offenen Meldungen.'}</p>
@@ -334,7 +349,8 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
     </li>)}
   </ul>}
   {decidingAlert &&
-    <DecisionForm key={decidingAlert.id} alert={decidingAlert}
+    <DecisionForm key={decidingAlert.id}
+      alert={currentDeciding ?? decidingAlert} stale={decidingStale}
       tenantId={tenantId} saving={saving}
       error={formError}
       onSubmit={payload => post(payload, true)}

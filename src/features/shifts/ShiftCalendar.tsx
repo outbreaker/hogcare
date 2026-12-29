@@ -65,6 +65,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   const today = localDateString();
   const [data, setData] = useState<ShiftResponse | null>(null);
   const [loadedWeek, setLoadedWeek] = useState<string | null>(null);
+  const [loadedTenantId, setLoadedTenantId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -194,6 +195,7 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
         || loadTenantId !== tenantIdRef.current) return;
       setData(body as ShiftResponse);
       setLoadedWeek(week);
+      setLoadedTenantId(loadTenantId);
     } catch (loadError) {
       if (seq !== loadSeqRef.current
         || week !== weekStartRef.current
@@ -205,6 +207,28 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   }
 
   useEffect(() => { void load(weekStart); }, [tenantId, weekStart]);
+
+  // Vereinswechsel: Filter, Auswahl und offene Formulare gehoeren
+  // zum alten Verein (IDs/Namen) und duerfen nicht mit der neuen
+  // tenantId weiterwirken. Die alten Daten selbst blendet
+  // dataStale aus, bis die Antwort des neuen Vereins da ist.
+  const previousTenantRef = useRef(tenantId);
+  useEffect(() => {
+    if (previousTenantRef.current === tenantId) return;
+    previousTenantRef.current = tenantId;
+    setStationFilter('');
+    setPersonFilter('');
+    setOnlyOpen(false);
+    setSelectedSlotId(null);
+    setAxisCursor(null);
+    setAssignments({});
+    setReplacements({});
+    setReplaceTargets({});
+    setConfirmation(null);
+    setFormOpen(false);
+    setEditingId(null);
+    setNotice('');
+  }, [tenantId]);
 
   async function request(payload: Record<string, unknown>) {
     const response = await fetch('api/shifts.php', {
@@ -343,10 +367,11 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
   // Daten einer anderen Woche (Navigation laedt noch oder ist
   // fehlgeschlagen) nie als leere Woche mit Luecken zeigen und
   // nicht dagegen anlegen: Konfliktpruefung waere falsch.
-  const dataStale = data !== null && loadedWeek !== weekStart;
+  const dataStale = data !== null
+    && (loadedWeek !== weekStart || loadedTenantId !== tenantId);
 
-  const stationOptions = [...(data?.stations ?? [])];
-  for (const slot of (data?.slots ?? []).filter(slot => visibleSlotIds.has(slot.id))) {
+  const stationOptions = [...(dataStale ? [] : data?.stations ?? [])];
+  for (const slot of (dataStale ? [] : data?.slots ?? []).filter(slot => visibleSlotIds.has(slot.id))) {
     if (!stationOptions.some(station => station.id === slot.stationId)) {
       stationOptions.push({
         id: slot.stationId, name: slot.stationName, isActive: slot.stationActive,
@@ -354,8 +379,8 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
     }
   }
   const personOptions = new Map<number, string>();
-  for (const person of data?.members ?? []) personOptions.set(person.membershipId, person.displayName);
-  for (const slot of (data?.slots ?? []).filter(slot => visibleSlotIds.has(slot.id))) {
+  for (const person of dataStale ? [] : data?.members ?? []) personOptions.set(person.membershipId, person.displayName);
+  for (const slot of (dataStale ? [] : data?.slots ?? []).filter(slot => visibleSlotIds.has(slot.id))) {
     for (const person of slot.participants) {
       if (!personOptions.has(person.membershipId)) {
         personOptions.set(person.membershipId, person.displayName);
@@ -690,12 +715,12 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
                 setViewMode('day');
               }}>Tag</button>
           </div>
-          {data?.canManage && <button type="button"
+          {data?.canManage && !dataStale && <button type="button"
             disabled={data.stations.length === 0 || dataStale || loading}
             onClick={() => openCreate()}>Neue Schicht</button>}
         </div>
       </div>
-      {data?.canManage && data.stations.length === 0 &&
+      {data?.canManage && !dataStale && data.stations.length === 0 &&
         <p>Es gibt keine aktive Station, für die Schichten angelegt werden können.</p>}
 
       <div className="shifts-filters">
@@ -741,8 +766,8 @@ export default function ShiftCalendar({ tenantId, csrfToken }: { tenantId: numbe
         ? <p>Schichtplan wird geladen …</p>
         : dataStale
           ? <p className="shifts-state" role="status">
-            {loading ? 'Woche wird geladen …'
-              : 'Diese Woche konnte nicht geladen werden. Bitte erneut laden.'}
+            {loading ? 'Schichtplan wird geladen …'
+              : 'Der Schichtplan konnte nicht geladen werden. Bitte erneut laden.'}
           </p>
           : data && <>
           {loading && <p className="shifts-state" role="status">Wird aktualisiert …</p>}

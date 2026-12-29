@@ -124,6 +124,11 @@ export function shiftGapBadge(allEntries, filteredEntries, filters = {}) {
   const hasActive = (entries) => (entries ?? []).some(
     (entry) => entry.slot.isActive && entry.slot.stationActive);
   if (hasActive(filteredEntries)) return { type: 'none', free: 0 };
+  // Sichtbare Schicht an deaktivierter Station (oder deaktivierte
+  // Schicht selbst) ist vorhanden, aber keine offene Luecke.
+  if (filters.stationId && (filteredEntries ?? []).length > 0) {
+    return { type: 'none', free: 0 };
+  }
   if (filters.personId) return { type: 'none', free: 0 };
   if (filters.onlyOpen && hasActive(allEntries)) return { type: 'none', free: 0 };
   return { type: 'empty', free: 0 };
@@ -149,6 +154,10 @@ export function filterShiftSlots(slots, { stationId = '', personId = '', onlyOpe
  * Schicht selbst zaehlt nicht als Konflikt. Rueckgabe strukturiert,
  * Texte baut die UI mit de-DE-Formaten.
  */
+// Hinweis Mehrtages-Auswahl: Alle gewaehlten Tage teilen dieselbe
+// Start-/Endzeit und ein Intervall ist kuerzer als 24 Stunden,
+// daher koennen sich die gewaehlten Intervalle untereinander nie
+// ueberschneiden (Uebernacht Mo 22-06 endet vor Di 22 Uhr).
 export function findShiftConflicts({
   dates, startsAt, endsAt, stationId, label, personId, slots, editingId = null,
 }) {

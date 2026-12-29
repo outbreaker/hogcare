@@ -505,7 +505,9 @@ beschrieben, dann umgesetzt.
   sichtbar (Station im Filter als „deaktiviert“ gekennzeichnet), sind
   aber keine offene Lücke und kein Anlageziel: Ein Filter auf sie wird
   beim Anlegen nicht vorbelegt, und ohne aktive Station bietet auch
-  die Zeitachse kein Anlegen an. Auf dem Smartphone wird die Woche als kompakte
+  die Zeitachse kein Anlegen an. Beim Vereinswechsel werden die
+  Daten des alten Vereins ausgeblendet, bis der neue Stand geladen
+  ist; Filter und offene Formulare werden zurückgesetzt. Auf dem Smartphone wird die Woche als kompakte
   Tagesliste mit großen Touch-Zielen gezeigt, der Tag behält die
   Zeitachse. In der Tagesansicht ist der gewählte Tag oben markiert
   und wird über der Zeitachse nicht noch einmal als Tageskopf

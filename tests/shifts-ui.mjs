@@ -121,6 +121,7 @@ assert.deepEqual(layoutShiftEntries(shiftDayEntries(
 const gapDay = [
   slot({ id: 30, stationId: 1, free: 2, participants: [{ membershipId: 7 }] }),
   slot({ id: 31, stationId: 2, free: 3 }),
+  slot({ id: 33, stationId: 3, stationActive: false, free: 2 }),
 ];
 const badgeFor = (filters) => shiftGapBadge(
   shiftDayEntries(gapDay, '2026-12-29'),
@@ -135,6 +136,15 @@ assert.deepEqual(shiftGapBadge(
   { onlyOpen: true }), { type: 'none', free: 0 },
   'volle Schicht ist bei nur-offen keine Luecke');
 assert.deepEqual(shiftGapBadge([], [], {}), { type: 'empty', free: 0 });
+// Schicht an deaktivierter Station: vorhanden, aber keine Luecke.
+assert.deepEqual(badgeFor({ stationId: '3' }), { type: 'none', free: 0 },
+  'deaktivierte Station ist keine leere Luecke');
+// Mehrtages-Auswahl teilt eine Start-/Endzeit (<24h): Uebernacht
+// Mo 22-06 und Di 22-06 ueberschneiden sich nicht selbst.
+assert.deepEqual(findShiftConflicts({
+  dates: ['2026-12-28', '2026-12-29'], startsAt: '22:00', endsAt: '06:00',
+  stationId: 1, label: 'Nachtschicht', personId: '7', slots: [],
+}), [], 'gleiche Zeit an Folgetagen ist keine Selbst-Kollision');
 
 // UI: Wochen-Default Mo-So, Navigation, optional Tag, Filter, Luecken.
 assert.match(calendar, /useState<'week' \| 'day'>\('week'\)/);
@@ -206,7 +216,9 @@ assert.match(calendar, /from=\$\{from\}&to=\$\{to\}/);
 // kein Doppel-Submit, Station-Platzhalter bleibt leer statt 0.
 assert.match(calendar, /const to = addDays\(week, 7\)/);
 assert.match(calendar, /freshFrom = addDays\(formDates\[0\], -1\)/);
-assert.match(calendar, /const dataStale = data !== null && loadedWeek !== weekStart/);
+assert.match(calendar, /loadedTenantId !== tenantId/);
+assert.match(calendar, /setLoadedTenantId\(loadTenantId\)/);
+assert.match(calendar, /previousTenantRef/);
 // Reload-Race: Reloads aus asynchronen Aktionen (mutate/saveSlot)
 // laden die aktuell gezeigte Woche/den aktuellen Verein statt der
 // Closure-Woche vom Aktionsstart; Antworten fuer eine inzwischen
