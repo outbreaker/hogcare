@@ -936,17 +936,11 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                         left: `calc(${(item.column / item.columns) * 100}% + 2px)`,
                         width: `calc(${100 / item.columns}% - 4px)`,
                       }}
-                      aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}, ${slot.occupied} von ${slot.capacity} Plätzen belegt${gap ? `, Lücke: ${slot.free} frei` : ''}. ${slot.participants.length > 0 ? `Eingetragen: ${slot.participants.map(p => p.replacesDisplayName ? `${p.displayName} (Vertretung für ${p.replacesDisplayName})` : p.displayName).join(', ')}.` : 'Noch niemand eingetragen.'} Doppelklick oder Eingabe oeffnet die Details.`}
+                      aria-label={`${slot.label}, ${item.continuation ? `Fortsetzung vom Vortag, begonnen ${formatDate(slot.date)} ${formatTime(slot.startsAt)} Uhr, endet ${formatTime(slot.endsAt)} Uhr` : `${formatDate(slot.date)}, ${formatTime(slot.startsAt)} bis ${formatTime(slot.endsAt)}${item.overnight ? ' am Folgetag' : ''}`}, ${slot.stationName}, ${slot.occupied} von ${slot.capacity} Plätzen belegt${gap ? `, Lücke: ${slot.free} frei` : ''}. ${slot.participants.length > 0 ? `Eingetragen: ${slot.participants.map(p => p.replacesDisplayName ? `${p.displayName} (Vertretung für ${p.replacesDisplayName})` : p.displayName).join(', ')}.` : 'Noch niemand eingetragen.'} Anklicken oder Eingabe oeffnet die Details.`}
                       onClick={event => {
                         event.stopPropagation();
-                        // Tastatur-Aktivierung (Enter/Leertaste) ist ein
-                        // Klick ohne Mausdetail: Details oeffnen, damit
-                        // sie ohne Doppelklick erreichbar sind. Maus-
-                        // Einfachklick markiert nur, Doppelklick oeffnet.
-                        if (event.detail === 0) openDetail(slot.id);
-                        else setSelectedSlotId(slot.id);
-                      }}
-                      onDoubleClick={event => { event.stopPropagation(); openDetail(slot.id); }}>
+                        openDetail(slot.id);
+                      }}>
                       <span className="shifts-block-time">
                         {item.continuation
                           ? `00:00–${formatTime(slot.endsAt)} · Fortsetzung`
@@ -973,7 +967,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           <p className="shifts-legend">
             <span className="shifts-legend-gap">Lücke</span> = keine Schicht oder freie Plätze.
             Übernacht-Schichten stehen am Folgetag als Fortsetzung.
-            Schichtblock doppelt antippen (Tastatur: Eingabe) oeffnet die Details mit Eintragen, Zuteilen und Vertretung als Overlay.
+            Schichtblock antippen (Tastatur: Eingabe) oeffnet die Details mit Eintragen, Zuteilen und Vertretung als Overlay.
             {data.canManage && data.stations.length > 0 ? ' Leere Zeit im Kalender antippen legt dort eine Schicht an. Mit der Tastatur: Zeitachse eines Tages fokussieren, Startzeit mit Pfeil auf/ab wählen, Eingabe legt die Schicht an.' : ''}
           </p>
         </>}

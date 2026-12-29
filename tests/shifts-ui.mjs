@@ -320,12 +320,12 @@ assert.doesNotMatch(calendar, /Schichten dieser Woche/);
 assert.match(calendar, /slot\.id === selectedSlotId/);
 assert.match(calendar, /Ausgewählte Schicht/);
 
-// Doppelklick oeffnet Detail als Overlay, Tastatur (Enter/Leertaste
-// als Klick ohne Mausdetail) ebenfalls; Dialog mit Escape, Fokus-
+// Einfachklick oeffnet Detail als Overlay, Tastatur (Enter/Leertaste)
+// ebenfalls; kein Doppelklick noetig. Dialog mit Escape, Fokus-
 // Falle und Fokus-Rueckgabe wie der Bestaetigungsdialog.
-assert.match(calendar, /onDoubleClick/);
+assert.doesNotMatch(calendar, /onDoubleClick|Doppelklick|doppelt antippen/);
+assert.match(calendar, /onClick=\{event => \{\s*event\.stopPropagation\(\);\s*openDetail\(slot\.id\);\s*\}\}/);
 assert.match(calendar, /shifts-detail-overlay/);
-assert.match(calendar, /event\.detail === 0/);
 assert.match(calendar, /detailDialogRef/);
 assert.match(calendar, /detailReturnFocusRef/);
 
