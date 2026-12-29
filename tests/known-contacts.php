@@ -33,3 +33,5 @@ assertTrue((int)$db->query('SELECT COUNT(*) FROM known_contacts')->fetchColumn()
 $audit=$db->query('SELECT metadata FROM audit_events')->fetchAll(PDO::FETCH_COLUMN);
 assertTrue(!str_contains(implode(' ',$audit),'demo@example'),'audit ohne PII');
 echo "known contacts tests ok\n";
+
+// Preview erneut
