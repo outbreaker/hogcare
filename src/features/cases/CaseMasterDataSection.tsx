@@ -33,6 +33,7 @@ function contactLines(legacy: string | null,
   return lines;
 }
 export type MasterDataValues = {
+  animalName?: string | null;
   intakeReason: string | null; weightGrams: number | null;
   sex: string | null; ageClass: string | null;
   condition: string | null; notes: string | null;
@@ -50,6 +51,7 @@ export type CaseMasterData = {
   closureLabel: string | null; closedAt: string | null; closedByName: string | null;
   closureNote: string | null;
   releaseRequestedAt: string | null; releaseRequestedByName: string | null;
+  animalName?: string | null;
   intakeReason: string | null; weightGrams: number | null;
   sex: string | null; ageClass: string | null;
   condition: string | null; notes: string | null;
@@ -61,7 +63,7 @@ export type CaseMasterData = {
 };
 
 const FIELD_LABELS: Record<string, string> = {
-  intakeReason: 'Aufnahmegrund', weightGrams: 'Gewicht', sex: 'Geschlecht',
+  animalName: 'Tiername', intakeReason: 'Aufnahmegrund', weightGrams: 'Gewicht', sex: 'Geschlecht',
   ageClass: 'Alter', condition: 'Zustand', notes: 'Notizen',
 };
 
@@ -91,6 +93,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   buttonDisplayMode?: ButtonDisplayMode;
   onCsrfToken: (token: string) => void; onChanged: () => void;
 }) {
+  const [animalName, setAnimalName] = useState(detail.animalName ?? '');
   const [intakeReason, setIntakeReason] = useState(detail.intakeReason ?? '');
   const [weightGrams, setWeightGrams] = useState(
     detail.weightGrams === null ? '' : String(detail.weightGrams));
@@ -174,13 +177,15 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     // Offenes Formular nicht durch einen Reload mit dem neuen Stand
     // ueberschreiben (Entwurf erhalten); erneutes Oeffnen laedt frisch.
     if (sheet) return;
+     setAnimalName(detail.animalName ?? '');
     setIntakeReason(detail.intakeReason ?? '');
     setWeightGrams(detail.weightGrams === null ? '' : String(detail.weightGrams));
     setSex(detail.sex ?? '');
     setAgeClass(detail.ageClass ?? '');
     setCondition(detail.condition ?? '');
     setNotes(detail.notes ?? '');
-  }, [detail.masterDataVersion, detail.intakeReason, detail.weightGrams,
+  }, [detail.masterDataVersion, detail.animalName, detail.intakeReason,
+      detail.weightGrams,
     detail.sex, detail.ageClass, detail.condition, detail.notes, sheet]);
 
   async function post(payload: Record<string, unknown>, success: string,
@@ -296,6 +301,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     </div>}
 
     <dl className="cases-detail">
+      {detail.animalName && <div><dt>Tiername</dt><dd>{detail.animalName}</dd></div>}
       {detail.sex && <div><dt>Geschlecht</dt><dd>{germanMasterDisplay(detail.sex)}</dd></div>}
       {detail.ageClass && <div><dt>Alter</dt><dd>{germanMasterDisplay(detail.ageClass)}</dd></div>}
       {detail.releaseRequestedAt && <div><dt>Auswilderung markiert</dt>
@@ -353,7 +359,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
           setError('Gewicht muss eine ganze Zahl in Gramm sein.'); return;
         }
         if (!reason.trim()) { setError('Änderungsgrund ist ein Pflichtfeld.'); return; }
-        const unchanged = (intakeReason.trim() || null) === detail.intakeReason
+        const unchanged = (animalName.trim() || null) === (detail.animalName ?? null)
+          && (intakeReason.trim() || null) === detail.intakeReason
           && (weight ? Number(weight) : null) === detail.weightGrams
           && (sex.trim() || null) === detail.sex
           && (ageClass.trim() || null) === detail.ageClass
@@ -365,6 +372,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
           expectedVersion: detail.masterDataVersion,
           reason: reason.trim(),
           fields: {
+            animalName: animalName.trim() || null,
             intakeReason: intakeReason.trim() || null,
             weightGrams: weight ? Number(weight) : null,
             sex: sex.trim() || null,
@@ -376,6 +384,9 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
           .then(saved => { if (saved) { setReason(''); setSheet(null); } });
       }}>
       <div className="cases-master-fields">
+        <label>Tiername
+          <input maxLength={190} value={animalName} disabled={busy}
+            onChange={event => setAnimalName(event.target.value)} /></label>
         <label>Aufnahmegrund
           <input maxLength={255} value={intakeReason} disabled={busy}
             onChange={event => setIntakeReason(event.target.value)} /></label>

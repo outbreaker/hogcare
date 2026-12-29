@@ -131,4 +131,12 @@ $m037=file_get_contents(__DIR__.'/../database/migrations/037_known_contacts.sql'
 assertTrue(str_contains($m037,'CREATE TABLE IF NOT EXISTS known_contacts'),'037 idempotent');
 assertTrue(str_contains($m037,'known_contact_id')&&str_contains($m037,'ON DELETE RESTRICT'),'037 snapshot ref');
 assertTrue(!str_contains($m037,'DROP TABLE'),'037 additive');
+// 038: Tiername optional, idempotent, additiv.
+$m038 = file_get_contents(__DIR__ . '/../database/migrations/038_case_animal_name.sql');
+assertTrue(str_contains($m038, "COLUMN_NAME = 'animal_name'"), '038 guard');
+assertTrue(str_contains($m038, 'ADD COLUMN animal_name VARCHAR(190) NULL'), '038 optional');
+assertTrue(str_contains($m038, 'idx_case_tenant_animal_name (tenant_id, animal_name)'), '038 animal index');
+assertTrue(str_contains($m038, 'idx_case_tenant_seq (tenant_id, case_number_seq)'), '038 seq index');
+assertTrue(str_contains($m038, 'idx_finder_tenant_name (tenant_id, finder_name)'), '038 finder index');
+assertTrue(!str_contains($m038, 'DROP'), '038 additive only');
 echo "migration tests ok\n";

@@ -5,11 +5,12 @@
 // festgehalten und im Browser-History-State mitgeführt, damit
 // Browser-Zurück/Vorwärts dieselbe Ansicht wiederherstellt.
 
-export const CASE_RETURN_VIEWS = ['faelle', 'tagesliste'];
+export const CASE_RETURN_VIEWS = ['faelle', 'tagesliste', 'uebersicht'];
 export const INTAKE_RETURN_VIEWS = ['faelle', 'uebersicht'];
 
 export function caseReturnLabel(returnTo) {
-  return returnTo === 'tagesliste' ? 'Zurück zur Tagesliste' : 'Zurück zur Fallliste';
+  return returnTo === 'tagesliste' ? 'Zurück zur Tagesliste'
+    : returnTo === 'uebersicht' ? 'Zurück zur Übersicht' : 'Zurück zur Fallliste';
 }
 
 /**

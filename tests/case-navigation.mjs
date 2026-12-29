@@ -102,7 +102,7 @@ assert.match(app, /if \(!visible\) \{ setEditorTarget\(null\); if \(createdNumbe
 // Copilot #145: Akte über offener Aufnahme ersetzt den gepushten
 // Aufnahme-Eintrag (replaceState) statt einen weiteren zu pushen,
 // damit kein stale Intake-Eintrag unter der Akte zurückbleibt.
-assert.match(app, /const intakeEntryUnderneath = intakePushedRef\.current;[\s\S]*?if \(intakeEntryUnderneath\) \{\s*window\.history\.replaceState\(caseHistoryState/);
+assert.match(app, /const intakeEntryUnderneath = intakePushedRef\.current[\s\S]*?hogcareFormSheet[\s\S]*?;[\s\S]*?if \(intakeEntryUnderneath\) \{\s*window\.history\.replaceState\(caseHistoryState/);
 assert.match(app, /parseCaseHistoryState\(event\.state\)/);
 assert.match(app, /parseIntakeHistoryState\(event\.state\)/);
 assert.match(cases, /returnReloadCounter !== initialReturnReloadRef\.current/);
