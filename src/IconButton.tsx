@@ -18,6 +18,7 @@ export function normalizeButtonDisplayMode(value: unknown): ButtonDisplayMode {
 export type IconName =
   | 'plus' | 'reset' | 'open' | 'more' | 'list' | 'previous' | 'next'
   | 'print' | 'retry' | 'weight' | 'feeding' | 'medication' | 'label'
+  | 'observation' | 'urine' | 'feces'
   | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
@@ -39,6 +40,11 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   // Futternapf mit Futterhügel und Löffel.
   feeding: <><path d="M3 13h18a9 9 0 0 1-18 0z" /><path d="M7 13a5 4 0 0 1 10 0" /><circle cx="10" cy="10.5" r=".6" fill="currentColor" /><circle cx="13.5" cy="9.5" r=".6" fill="currentColor" /><path d="M16 4l3.5 6" /><ellipse cx="15" cy="4" rx="2.2" ry="1.4" transform="rotate(-35 15 4)" /></>,
   medication: <><path d="M10.5 3.5a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7-7z" /><path d="M7 7l10 10" /></>,
+  // Auge (Beobachtung), Tropfen (Urin), Häufchen (Kot): Pflege-
+  // Aktionsleiste (#207), Bedeutung trägt immer auch das Label.
+  observation: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>,
+  urine: <path d="M12 3.5c2.8 3.6 5.5 7.1 5.5 10.2a5.5 5.5 0 1 1-11 0C6.5 10.6 9.2 7.1 12 3.5z" />,
+  feces: <><path d="M12 4.5c.8 1.6 2.4 2.3 3.8 3.1 1.7 1 2.7 2.3 2.7 4.1H5.5c0-1.8 1-3.1 2.7-4.1 1.4-.8 3-1.5 3.8-3.1z" /><path d="M4 16.5c0-1.5 3.6-2.5 8-2.5s8 1 8 2.5-3.6 2.5-8 2.5-8-1-8-2.5z" /></>,
   label: <><path d="M4 4h7l9 9-7 7-9-9z" /><circle cx="8.5" cy="8.5" r="1.6" /></>,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,

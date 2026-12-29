@@ -10,22 +10,20 @@ try {
   const render = (roles, closed = false) => renderToStaticMarkup(React.createElement(HistoryView, {
     tenantId: 1, caseId: 2, csrfToken: 'test', onCsrfToken: () => {}, roles, closed,
   }));
+  // Erfassungs-Buttons stehen in der Pflege-Aktionsleiste
+  // (CasesView, #207), nicht mehr im Verlauf selbst.
   const care = render(['innenpaeppler']);
   for (const label of ['Gewicht', 'Fütterung', 'Beobachtung', 'Urin', 'Kot']) {
-    assert.match(care, new RegExp(`>${label}</button>`));
+    assert.doesNotMatch(care, new RegExp(`>${label}</button>`));
   }
-  const vet = render(['tierarzt']);
-  assert.match(vet, />Beobachtung<\/button>/);
-  assert.doesNotMatch(vet, />Gewicht<\/button>/);
-  assert.match(render(['tierarzt', 'innenpaeppler']), />Gewicht<\/button>/);
-  const lab = render(['labor']);
-  assert.doesNotMatch(lab, />Beobachtung<\/button>/);
-  assert.doesNotMatch(lab, />Gewicht<\/button>/);
+  assert.match(care, /Pflege-Aktionsleiste/);
   const closed = render(['stationspersonal'], true);
   assert.match(closed, /nur lesbar/);
-  assert.doesNotMatch(closed, />Gewicht<\/button>/);
+  // Zeitraumfilter Default letzte 5 Tage, aktiv sichtbar (#207).
+  assert.match(care, /Aktiver Zeitraum: letzte 5 Tage/);
+  assert.match(care, /<option value="5" selected="">Letzte 5 Tage<\/option>/);
   assert.match(care, /Verlauf wird geladen/);
-  // Gewichtskurve in der Übersicht (#185), nicht im Verlauf.
+  // Gewichtskurve im Pflege-Tab (#207), nicht im Verlauf selbst.
   assert.doesNotMatch(care, /Gewichtskurve/);
   const curve = renderToStaticMarkup(React.createElement(WeightCurveOverview, {
     tenantId: 1, caseId: 2,
@@ -51,6 +49,13 @@ try {
   assert.match(component, /form\.kind !== 'void'\) payload\.occurredAt/);
   assert.match(component, /disabled=\{saving \|\| uncertain\}/);
   assert.doesNotMatch(component, /method: '(?:PUT|PATCH|DELETE)'/);
+  // Öffnen per Event aus der Aktionsleiste, nur eigene Referenz
+  // und erlaubte Art; Zeitraumfilter clientseitig auf Wandzeiten.
+  assert.match(component, /HISTORY_OPEN_EVENT = 'hogcare:case-history-open'/);
+  assert.match(component, /detail\?\.tenantId === tenantId && detail\?\.caseId === caseId/);
+  assert.match(component, /types\.includes\(detail\.type\)/);
+  assert.match(component, /const \[periodDays, setPeriodDays\] = useState\('5'\);/);
+  assert.match(cases, /cases-care-actions/);
   console.log('history UI tests ok');
 } finally {
   await server.close();

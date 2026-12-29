@@ -6,9 +6,11 @@ import {
   nextCaseTabKey, parseCaseTab,
 } from '../src/features/cases/case-navigation.js';
 
-// Vier Tabs in fester Reihenfolge, ohne Chips/Badges (Issue #185).
+// Fünf Tabs in fester Reihenfolge, Pflege weit vorne (#207),
+// ohne Chips/Badges (Issue #185).
 assert.deepEqual(CASE_TABS, [
   { key: 'uebersicht', label: 'Übersicht' },
+  { key: 'pflege', label: 'Pflege' },
   { key: 'stammdaten', label: 'Stammdaten' },
   { key: 'medikation', label: 'Medikation' },
   { key: 'behandlung', label: 'Behandlung' },
@@ -46,7 +48,9 @@ assert.equal(deepLinkCaseTabHashSuffix('#tenant=1&case=2&tab=unbekannt', 1, 2), 
 assert.equal(deepLinkCaseTabHashSuffix('#tenant=1&case=2', 1, 2), '');
 
 // Tastatur: Pfeile mit Umlauf, Home/End, andere Tasten ohne Eingriff.
-assert.equal(nextCaseTabKey('uebersicht', 'ArrowRight'), 'stammdaten');
+assert.equal(nextCaseTabKey('uebersicht', 'ArrowRight'), 'pflege');
+assert.equal(nextCaseTabKey('pflege', 'ArrowRight'), 'stammdaten');
+assert.equal(parseCaseTab('#tab=pflege'), 'pflege');
 assert.equal(nextCaseTabKey('behandlung', 'ArrowRight'), 'uebersicht');
 assert.equal(nextCaseTabKey('uebersicht', 'ArrowLeft'), 'behandlung');
 assert.equal(nextCaseTabKey('medikation', 'ArrowDown'), 'behandlung');
@@ -138,22 +142,45 @@ assert.match(panel('stammdaten'), /<CaseMasterDataSection/);
 assert.match(panel('medikation'), /<MedicationSection/);
 assert.doesNotMatch(panel('medikation'), /ClinicalSection|AssignmentSection/);
 assert.match(panel('behandlung'), /<ClinicalSection/);
-assert.match(panel('behandlung'), /id="fall-verlauf"/);
-assert.match(panel('behandlung'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'behandlung'\)/);
-assert.ok(panel('behandlung').indexOf('ClinicalSection')
-  < panel('behandlung').indexOf('fall-verlauf'), 'Clinical vor Verlauf');
-// renderHistory-Teile in App: Übersicht = Gewichtskurve +
-// CaseAlerts, Behandlung = HistoryView + FeedingPlan.
+// Pflege-Einträge nicht doppelt in Behandlung (#207): nur
+// kompakter Verweis in den Pflege-Tab, kein Verlauf/Plan dort.
+assert.doesNotMatch(panel('behandlung'), /id="fall-verlauf"|renderHistory/);
+assert.match(panel('behandlung'), /cases-care-link/);
+assert.match(panel('behandlung'), /onClick=\{\(\) => activateTab\('pflege'\)\}/);
+// Pflege-Tab: Aktionsleiste direkt unter der Tab-Leiste vor dem
+// Inhalt, dann Plan/Kurve/Verlauf über renderHistory.
+assert.match(panel('pflege'), /cases-care-actions" aria-label="Pflege erfassen"/);
+assert.ok(panel('pflege').indexOf('cases-care-actions')
+  < panel('pflege').indexOf('id="fall-verlauf"'), 'Aktionsleiste vor Inhalt');
+assert.match(panel('pflege'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'pflege'\)/);
+assert.match(view, /careEntryActions\(roles, detail\.status\)/);
+assert.match(view, /visibleLabel=\{CARE_ACTION_CONFIG\[type\]\.label\}/);
+assert.match(view, /mode=\{buttonDisplayMode\} className="ghost"\s*\n\s*onClick=\{\(\) => requestHistoryQuickAction\(/);
+// Rechte der Aktionsleiste: Station/Päppler alle fünf, Tierarzt
+// nur Beobachtung, Labor keine, abgeschlossen keine.
+assert.match(view, /return \['weight', 'feeding', 'observation', 'urine', 'feces'\];/);
+assert.match(view, /return roles\.includes\('tierarzt'\) \? \['observation'\] : \[\];/);
+assert.match(view, /if \(status !== 'aktiv'\) return \[\];/);
+for (const icon of ['observation', 'urine', 'feces']) {
+  assert.match(readFileSync('src/IconButton.tsx', 'utf8'),
+    new RegExp(`${icon}: <`));
+}
+// Sticky, mobil eine scrollbare Zeile, Touch-Ziele >= 44px.
+assert.match(css, /\.cases-care-actions\{position:sticky;top:0;[^}]*overflow-x:auto/);
+assert.match(css, /\.cases-care-actions button\{[^}]*min-height:44px/);
+assert.match(css, /\.cases-care-actions button\{[^}]*white-space:nowrap/);
+// renderHistory-Teile in App: Übersicht = CaseAlerts, Pflege =
+// FeedingPlan + Gewichtskurve + HistoryView.
 assert.match(app, /renderHistory=\{\(caseId, closed, part\) => part === 'uebersicht'/);
-assert.match(app, /part === 'uebersicht'\s*\n\s*\? <>\s*\n\s*<WeightCurveOverview/);
 assert.match(app, /<CaseAlerts key=\{`alerts-\$\{tenant\.id\}-\$\{caseId\}`\}/);
-assert.ok(app.indexOf('<WeightCurveOverview') < app.indexOf('<CaseAlerts'),
-  'Gewichtskurve vor Auffälligkeiten in der Übersicht');
+assert.ok(app.indexOf('<FeedingPlan') < app.indexOf('<WeightCurveOverview')
+  && app.indexOf('<WeightCurveOverview') < app.indexOf('<HistoryView'),
+  'Pflege: Plan vor Kurve vor Verlauf');
 const history = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
 assert.match(history, /export function WeightCurveOverview/);
 assert.match(history, /addEventListener\(HISTORY_CHANGED_EVENT, onChanged\)/);
 assert.match(history, /notifyHistoryChanged\(tenantId, caseId\);/);
-// Kurve nicht doppelt: HistoryView (Behandlung) rendert sie nicht.
+// Kurve nicht doppelt: HistoryView selbst rendert sie nicht.
 const historyViewPart = history.slice(history.indexOf('export default function HistoryView'));
 assert.doesNotMatch(historyViewPart, /<WeightChart|Gewichtskurve/);
 assert.match(app, /<HistoryView key=\{`\$\{tenant\.id\}-\$\{caseId\}`\}/);
@@ -211,8 +238,8 @@ assert.match(app, /window\.location\.pathname \+ window\.location\.search \+ tab
 assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{[\s\S]*?caseTabHashSuffix\(window\.location\.hash\)/);
 
 // Schnellaktionen wechseln in den Ziel-Tab, Druck bleibt.
-assert.match(view, /goToTabSection\('behandlung', \(\) =>\s*\n\s*requestHistoryQuickAction\('weight', 'Gewicht'/);
-assert.match(view, /goToTabSection\('behandlung', \(\) =>\s*\n\s*requestHistoryQuickAction\('feeding', 'Fütterung'/);
+assert.match(view, /goToTabSection\('pflege', \(\) =>\s*\n\s*requestHistoryQuickAction\(tenant\.id, detail\.id, 'weight'/);
+assert.match(view, /goToTabSection\('pflege', \(\) =>\s*\n\s*requestHistoryQuickAction\(tenant\.id, detail\.id, 'feeding'/);
 assert.match(view, /goToTabSection\('medikation', \(\) =>\s*\n\s*scrollToCaseSection\('fall-medikation'\)\)/);
 assert.match(view, /goToTabSection\('uebersicht', \(\) =>\s*\n\s*setLabelOpen\(true\)\)/,
   'Schnellaktion öffnet Etikett-Overlay statt zu scrollen');

@@ -162,7 +162,31 @@ export function caseQuickActions(roles: string[], status: string,
   actions.push('etikett', 'druck');
   return actions;
 }
-export type HistoryQuickActionTarget = 'weight' | 'feeding';
+export type HistoryQuickActionTarget =
+  'weight' | 'feeding' | 'observation' | 'urine' | 'feces';
+// Pflege-Aktionsleiste (#207): wichtige Erfassungs-Buttons direkt
+// unter der Tab-Leiste. Nur rechteabhängig sinnvolle Arten:
+// Station/Päppler alle, Tierarzt nur Beobachtung, Labor keine
+// (Labor braucht den Pflege-Tab nicht und sieht nie Finder-PII;
+// die API prüft jeden Zugriff serverseitig). Abgeschlossen:
+// keine Erfassung, Verlauf nur lesbar.
+export function careEntryActions(roles: string[], status: string):
+  HistoryQuickActionTarget[] {
+  if (status !== 'aktiv') return [];
+  if (roles.some(role => ['admin', 'stationsleitung',
+    'stationspersonal', 'innenpaeppler', 'aussenpaeppler'].includes(role))) {
+    return ['weight', 'feeding', 'observation', 'urine', 'feces'];
+  }
+  return roles.includes('tierarzt') ? ['observation'] : [];
+}
+const CARE_ACTION_CONFIG: Record<HistoryQuickActionTarget,
+  { label: string; icon: IconName }> = {
+  weight: { label: 'Gewicht', icon: 'weight' },
+  feeding: { label: 'Fütterung', icon: 'feeding' },
+  observation: { label: 'Beobachtung', icon: 'observation' },
+  urine: { label: 'Urin', icon: 'urine' },
+  feces: { label: 'Kot', icon: 'feces' },
+};
 const HISTORY_ENTRY_LABELS: Record<string, string> = {
   weight: 'Gewicht', feeding: 'Fütterung', observation: 'Beobachtung',
   urine: 'Urin', feces: 'Kot',
@@ -186,7 +210,8 @@ export function historyQuickActionDecision(
 }
 type PendingHistorySwitch = {
   targetType: HistoryQuickActionTarget; targetLabel: string;
-  buttonText: string; openType: string; openKind: string;
+  tenantId: number; caseId: number;
+  openType: string; openKind: string;
   openLabel: string; canSwitch: boolean;
 };
 function focusHistoryForm(form: Element) {
@@ -194,9 +219,22 @@ function focusHistoryForm(form: Element) {
   form.querySelector<HTMLElement>('input, textarea, select, button')
     ?.focus({ preventScroll: true });
 }
-function findHistoryActionButton(section: HTMLElement, buttonText: string) {
-  return [...section.querySelectorAll('button')]
-    .find(item => item.textContent?.trim() === buttonText);
+// Formular im Verlauf öffnen: Die Buttons stehen in der
+// Aktionsleiste (CasesView), das Formular gehört HistoryView;
+// geöffnet wird per Event mit Fall-/Vereinsreferenz (#207).
+function dispatchHistoryOpen(tenantId: number, caseId: number,
+  targetType: HistoryQuickActionTarget) {
+  window.dispatchEvent(new CustomEvent('hogcare:case-history-open',
+    { detail: { tenantId, caseId, type: targetType } }));
+  window.requestAnimationFrame(() => {
+    const form = document.querySelector('form.history-form');
+    if (form) focusHistoryForm(form);
+  });
+}
+function historyFormBusy(section: HTMLElement) {
+  // Speichern/Unklar: Feldset ist deaktiviert, ein Wechsel würde
+  // den laufenden Vorgang abbrechen statt nur den Entwurf.
+  return Boolean(section.querySelector('form.history-form fieldset')?.hasAttribute('disabled'));
 }
 function scrollToCaseSection(id: string) {
   const section = document.getElementById(id);
@@ -209,7 +247,8 @@ function scrollToCaseSection(id: string) {
   }
 }
 function requestHistoryQuickAction(
-  targetType: HistoryQuickActionTarget, buttonText: string,
+  tenantId: number, caseId: number,
+  targetType: HistoryQuickActionTarget,
   onDecision: (pending: PendingHistorySwitch | null) => void,
 ) {
   const section = document.getElementById('fall-verlauf');
@@ -224,22 +263,16 @@ function requestHistoryQuickAction(
     return;
   }
   if (decision === 'confirm-switch' && openType && openKind) {
-    const button = findHistoryActionButton(section, buttonText);
     onDecision({
-      targetType, targetLabel: HISTORY_ENTRY_LABELS[targetType], buttonText,
+      targetType, targetLabel: HISTORY_ENTRY_LABELS[targetType],
+      tenantId, caseId,
       openType, openKind, openLabel: historyFormLabel(openType, openKind),
-      canSwitch: Boolean(button && !button.disabled),
+      canSwitch: !historyFormBusy(section),
     });
     return;
   }
   onDecision(null);
-  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  findHistoryActionButton(section, buttonText)?.click();
-  const heading = section.querySelector<HTMLElement>('h3');
-  if (heading) {
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
-  }
+  dispatchHistoryOpen(tenantId, caseId, targetType);
 }
 function confirmHistorySwitch(
   pending: PendingHistorySwitch,
@@ -258,21 +291,14 @@ function confirmHistorySwitch(
       focusHistoryForm(openForm);
       return null;
     }
-    const button = findHistoryActionButton(section, pending.buttonText);
     return {
       ...pending, openType, openKind,
       openLabel: historyFormLabel(openType, openKind),
-      canSwitch: Boolean(button && !button.disabled),
+      canSwitch: !historyFormBusy(section),
     };
   }
-  const button = findHistoryActionButton(section, pending.buttonText);
-  if (!button || button.disabled) return { ...pending, canSwitch: false };
-  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  button.click();
-  window.requestAnimationFrame(() => {
-    const form = section.querySelector('form.history-form');
-    if (form) focusHistoryForm(form);
-  });
+  if (historyFormBusy(section)) return { ...pending, canSwitch: false };
+  dispatchHistoryOpen(pending.tenantId, pending.caseId, pending.targetType);
   return null;
 }
 function cancelHistorySwitch() {
@@ -300,12 +326,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // und gesicherte Listenposition bleiben erhalten (kein neues
   // Öffnen aus der Liste).
   onNavigateCase: (caseId: number) => void; onCloseCase: () => void;
-  // Verlauf-Teile je Tab (#185): Übersicht = Gewichtskurve +
-  // Auffälligkeiten, Behandlung = Verlauf + Fütterungsplan.
-  // Beide Panels bleiben
-  // gemountet (hidden), Entwürfe/Kontext gehen nicht verloren.
+  // Verlauf-Teile je Tab (#185/#207): Übersicht =
+  // Auffälligkeiten, Pflege = Fütterungsplan + Gewichtskurve +
+  // Verlauf. Alle Panels bleiben gemountet (hidden),
+  // Entwürfe/Kontext gehen nicht verloren.
   renderHistory: (caseId: number, closed: boolean,
-    part: 'uebersicht' | 'behandlung') => ReactNode;
+    part: 'uebersicht' | 'pflege') => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [detail, setDetail] = useState<CaseDetail | null>(null);
@@ -813,12 +839,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             {caseQuickActions(roles, detail.status, detail.isAssignedToMe).map(action => {
               const config: Record<string, { label: string; icon: IconName; run: () => void }> = {
                 gewicht: { label: 'Gewicht erfassen', icon: 'weight',
-                  run: () => goToTabSection('behandlung', () =>
-                    requestHistoryQuickAction('weight', 'Gewicht',
+                  run: () => goToTabSection('pflege', () =>
+                    requestHistoryQuickAction(tenant.id, detail.id, 'weight',
                       setPendingHistorySwitch)) },
                 fuetterung: { label: 'Fütterung erfassen', icon: 'feeding',
-                  run: () => goToTabSection('behandlung', () =>
-                    requestHistoryQuickAction('feeding', 'Fütterung',
+                  run: () => goToTabSection('pflege', () =>
+                    requestHistoryQuickAction(tenant.id, detail.id, 'feeding',
                       setPendingHistorySwitch)) },
                 medikation: { label: 'Medikation', icon: 'medication',
                   run: () => goToTabSection('medikation', () =>
@@ -966,6 +992,26 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         </div>
         </FormSheet>}
         </div>
+        <div role="tabpanel" id="fall-panel-pflege"
+          aria-labelledby="fall-tab-pflege"
+          className="cases-tabpanel cases-tabpanel--pflege"
+          hidden={activeTab !== 'pflege'}>
+        {/* Aktionsleiste direkt unter der Tab-Leiste (#207): ohne
+            Scrollen sichtbar, sticky beim Scrollen im Pflege-Tab,
+            mobil eine horizontal scrollbare Zeile. Darstellung
+            folgt der persönlichen Button-Einstellung (#180). */}
+        {careEntryActions(roles, detail.status).length > 0
+          && <nav className="cases-care-actions" aria-label="Pflege erfassen">
+            {careEntryActions(roles, detail.status).map(type =>
+              <IconButton key={type} icon={CARE_ACTION_CONFIG[type].icon}
+                label={`${CARE_ACTION_CONFIG[type].label} erfassen`}
+                visibleLabel={CARE_ACTION_CONFIG[type].label}
+                mode={buttonDisplayMode} className="ghost"
+                onClick={() => requestHistoryQuickAction(
+                  tenant.id, detail.id, type, setPendingHistorySwitch)} />)}
+          </nav>}
+        <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'pflege')}</div>
+        </div>
         <div role="tabpanel" id="fall-panel-stammdaten"
           aria-labelledby="fall-tab-stammdaten"
           className="cases-tabpanel cases-tabpanel--stammdaten"
@@ -1000,7 +1046,13 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           caseId={detail.id} status={detail.status}
           isAssignedToMe={detail.isAssignedToMe} /></div>
-        <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'behandlung')}</div>
+        {/* Pflege-Einträge stehen nur im Pflege-Tab (#207), hier
+            höchstens kompakt verlinkt statt doppelt gelistet. */}
+        <p className="cases-care-link">Gewicht, Fütterung, Beobachtung,
+          Urin und Kot stehen im Pflege-Tab.
+          <button type="button" className="ghost"
+            onClick={() => activateTab('pflege')}>
+            Pflege-Tab öffnen</button></p>
         </div>
       </>}
     </section>

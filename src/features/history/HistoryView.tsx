@@ -57,12 +57,18 @@ function valueText(entry: Entry) {
   return [value, entry.note].filter(Boolean).join(' · ');
 }
 
-// Gewichtskurve gehört in den Übersicht-Tab (#185), der Verlauf
-// selbst in Behandlung. Nach dem Speichern/Konflikt-Reload im
-// Verlauf meldet HistoryView die Änderung, damit die Kurve in der
-// Übersicht ohne Seitenwechsel aktuell wird (beide Panels bleiben
-// gemountet). Nur Fall-/Vereinsreferenz, keine Personendaten.
+// Gewichtskurve und Verlauf gehören in den Pflege-Tab (#207).
+// Nach dem Speichern/Konflikt-Reload im Verlauf meldet HistoryView
+// die Änderung, damit die Kurve ohne Seitenwechsel aktuell wird
+// (alle Panels bleiben gemountet). Nur Fall-/Vereinsreferenz,
+// keine Personendaten.
 const HISTORY_CHANGED_EVENT = 'hogcare:case-history-changed';
+// Erfassungs-Buttons stehen in der Aktionsleiste direkt unter der
+// Tab-Leiste (CasesView, #207); sie öffnen das Formular hier über
+// ein Event mit Fall-/Vereinsreferenz und Eintragsart. Rechte
+// prüft weiter die API beim Speichern, die Leiste zeigt nur
+// rechteabhängig sinnvolle Buttons.
+export const HISTORY_OPEN_EVENT = 'hogcare:case-history-open';
 function notifyHistoryChanged(tenantId: number, caseId: number) {
   window.dispatchEvent(new CustomEvent(HISTORY_CHANGED_EVENT,
     { detail: { tenantId, caseId } }));
@@ -151,6 +157,10 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const [entries, setEntries] = useState<Entry[]>([]);
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [filter, setFilter] = useState('');
+  // Zeitraumfilter (#207): Default letzte 5 Tage, aktiver Zeitraum
+  // sichtbar und änderbar (14/30 Tage, alle). Wirkt auf die
+  // geladenen Einträge; „Weitere laden“ holt ältere Seiten nach.
+  const [periodDays, setPeriodDays] = useState('5');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -207,6 +217,22 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   }
   useEffect(() => { setEntries([]); setCursor(null); void load(); }, [tenantId, caseId, filter]);
 
+  // Öffnen aus der Pflege-Aktionsleiste (#207). Nur eigene
+  // Fall-/Vereinsreferenz und nur Arten, die diese Rolle erfassen
+  // darf; geschlossen bleibt der Verlauf lesbar.
+  const openRef = useRef<(type: EntryType) => void>(() => {});
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ tenantId: number; caseId: number; type: EntryType }>).detail;
+      if (detail?.tenantId === tenantId && detail?.caseId === caseId
+        && types.includes(detail.type)) openRef.current(detail.type);
+    };
+    window.addEventListener(HISTORY_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(HISTORY_OPEN_EVENT, onOpen);
+    // types hängt nur an roles; Listener je Fall/Verein/Rollen neu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId, caseId, roles.join(',')]);
+
   function open(type: EntryType, kind: Kind = 'normal', target?: Entry) {
     setForm({ type, kind, target });
     const initial = emptyDraft(target);
@@ -219,6 +245,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     setUncertain(false);
     pending.current = null;
   }
+  openRef.current = (type: EntryType) => { if (!closed) open(type); };
   function change(field: keyof Draft, value: string) {
     setDraft(previous => ({ ...previous, [field]: value }));
     setFields(previous => ({ ...previous, [field]: '' }));
@@ -304,15 +331,27 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     }
   }
 
+  // Sichtbare Einträge im Zeitraum: naive Berlin-Wandzeiten als
+  // Text vergleichen (occurredAt und Jetzt in Berlin), Zukunft
+  // bleibt sichtbar. Korrekturen/Stornos zählen mit ihrem
+  // occurredAt wie normale Einträge.
+  const periodCutoff = periodDays
+    ? (() => {
+        const now = new Date(`${berlinNow()}:00Z`);
+        now.setUTCDate(now.getUTCDate() - Number(periodDays));
+        return now.toISOString().slice(0, 16).replace('T', ' ');
+      })()
+    : '';
+  const visibleEntries = periodCutoff
+    ? entries.filter(entry => entry.occurredAt.replace('T', ' ').slice(0, 16) >= periodCutoff)
+    : entries;
+
   return <section className="history-view" aria-label="Verlauf">
     <h3>Verlauf</h3>
-    {closed ? <p>Der Fall ist abgeschlossen. Der Verlauf ist nur lesbar.</p> : <>
-      <p>Die Berechtigung zum Erfassen und Korrigieren wird beim Speichern geprüft.</p>
-      <div className="history-actions" aria-label="Schnellaktionen">
-        {types.map(type => <button type="button" key={type} disabled={saving || uncertain}
-          onClick={() => open(type)}>{labels[type]}</button>)}
-      </div>
-    </>}
+    {closed ? <p>Der Fall ist abgeschlossen. Der Verlauf ist nur lesbar.</p>
+      : <p>Erfassen über die Buttons oben in der Pflege-Aktionsleiste.
+        Die Berechtigung zum Erfassen und Korrigieren wird beim
+        Speichern geprüft.</p>}
     {form && !closed && <FormSheet open
       title={form.kind === 'normal' ? `${labels[form.type]} erfassen` : form.kind === 'void' ? 'Eintrag ungültig markieren' : 'Eintrag korrigieren'}
       subtitle={form.target ? `Eintrag #${form.target.id} · ${labels[form.type]}. Das Original bleibt erhalten.` : 'Nach dem Speichern geht es zurück in die Fallakte.'}
@@ -361,15 +400,27 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     </form></FormSheet>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
+    <label>Zeitraum
+      <select value={periodDays} disabled={loading || saving || uncertain}
+        onChange={e => setPeriodDays(e.target.value)}>
+        <option value="5">Letzte 5 Tage</option>
+        <option value="14">Letzte 14 Tage</option>
+        <option value="30">Letzte 30 Tage</option>
+        <option value="">Alle Einträge</option>
+      </select></label>
+    <p role="status">Aktiver Zeitraum: {periodDays
+      ? `letzte ${periodDays} Tage` : 'alle Einträge'}.</p>
     <label>Eintragsart filtern
       <select value={filter} disabled={loading || saving || uncertain} onChange={e => setFilter(e.target.value)}>
         <option value="">Alle Einträge</option>
         {(Object.keys(labels) as EntryType[]).map(type => <option value={type} key={type}>{labels[type]}</option>)}
       </select></label>
     {loading && <p role="status">Verlauf wird geladen …</p>}
-    {!loading && !error && entries.length === 0 && <p>Noch keine Verlaufseinträge vorhanden.</p>}
+    {!loading && !error && visibleEntries.length === 0 && <p>{entries.length === 0
+      ? 'Noch keine Verlaufseinträge vorhanden.'
+      : 'Keine Einträge im gewählten Zeitraum. Zeitraum erweitern oder weitere Einträge laden.'}</p>}
     <ol className="history-list">
-      {entries.map(entry => <li key={entry.id}>
+      {visibleEntries.map(entry => <li key={entry.id}>
         <strong>{labels[entry.entryType]} · {formatTime(entry.occurredAt)}</strong>
         <p>{valueText(entry)}</p>
         <p>Von {entry.authorDisplayName || 'Unbekannt'} · erfasst {formatTime(entry.recordedAt)}

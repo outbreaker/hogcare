@@ -138,13 +138,15 @@ export function resolveIntakePopState(state, currentTarget, currentTenantId) {
 }
 
 /**
- * Tabs der Fallakte (Issue #185, Teil A). Reine Logik ohne DOM:
+ * Tabs der Fallakte (Issue #185, Pflege-Tab #207). Reine Logik ohne DOM:
  * aktiver Tab steht als #tab=<key> im URL-Hash, andere
  * Hash-Parameter bleiben erhalten. Ungültig oder fehlend gilt als
  * Übersicht. Keine Chips/Badges an den Tabs.
  */
 export const CASE_TABS = [
   { key: 'uebersicht', label: 'Übersicht' },
+  // Pflege bewusst weit vorne (#207): tägliche Arbeit der Päppler.
+  { key: 'pflege', label: 'Pflege' },
   { key: 'stammdaten', label: 'Stammdaten' },
   { key: 'medikation', label: 'Medikation' },
   { key: 'behandlung', label: 'Behandlung' },
