@@ -568,8 +568,11 @@ beschrieben, dann umgesetzt.
   Fall-Snapshot (Referenz wird gelöst), der gemeinsame Kontakt wird
   dadurch nicht geändert und historische Akten werden nicht still
   verfälscht. Nur `finder.view` (Admin/Stationsleitung/-personal)
-  darf suchen/anlegen; Labor/Päppler/Tierarzt 403 ohne Trefferzahlen,
-  fremde Vereine 404, Audit ohne PII-Werte. Retention löscht
+  darf suchen/anlegen; Labor/Tierarzt 403 ohne Trefferzahlen,
+  fremde Vereine 404, Audit ohne PII-Werte. Zugewiesene Päppler
+  bekommen keine Vereinsliste, sondern nur die an ihrem Fall
+  verknüpften Kontakte (`GET known-contacts.php?caseId=`) und dürfen
+  keine fremde Referenz setzen. Retention löscht
   bekannte Kontakte erst ohne verbleibende Fall-Referenz.
 - Audit-Log (Issue #20): Lese-UI in der Verwaltung nur mit Recht
   `audit.view` (Admin/Stationsleitung) auf der Audit-Lese-API
@@ -681,7 +684,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `health.php` | – | – | – | – | public | – | – | – | `tests/health.php` |
 | `invitation-accept.php` | POST | (default), preview | – | Token + Rate-Limit (keine Permission) | token | 400, 404, 405, 409, 429, 500 | members.invite | 400, 401, 403, 404, 405, 409, 429, 500 | `tests/invitations.php` |
 | `invitations.php` | GET, POST | create, revoke | members.invite | – | tenant | 400, 401, 403, 404, 405, 409, 429, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/invitations.php` |
-| `known-contacts.php` | GET, POST | – | finder.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/known-contacts.php` |
+| `known-contacts.php` | GET, POST | – | finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/known-contacts.php` |
 | `lab.php` | GET, POST | cancel, create, finding, receive, reject | samples.manage, samples.result, samples.submit, samples.view_pending | – | tenant+sample | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/lab.php` |
 | `login.php` | POST | – | – | Credentials + Rate-Limit (keine Permission) | public-credentials | 400, 401, 405, 429, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |
 | `logout.php` | POST | – | – | eigene Session (keine Permission) | own-session | 400, 401, 403, 405, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |

@@ -83,7 +83,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
   useEffect(() => {
     if (open) {
       setMode(!initialValue && tenantId ? 'search' : 'form');
-      setQuery(''); setResults([]); setDuplicates([]); setCreatedId(null); setSearchState('idle');
+      searchSeq.current++; setQuery(''); setResults([]); setDuplicates([]); setCreatedId(null); setSearchState('idle');
       setDraft(initialValue ? { ...initialValue } : emptyContactPerson());
       setErrors(externalErrors ?? {});
       setSaveError('');
@@ -92,6 +92,9 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
 
   useEffect(() => {
     if (!open || mode !== 'search' || !tenantId) return;
+    // Veraltete Treffer sofort verwerfen: Sie gehoeren zur alten
+    // Eingabe und duerfen nicht mehr auswaehlbar sein.
+    setResults([]);
     const timer = window.setTimeout(() => {
       const seq = ++searchSeq.current; setSearchState('loading');
       fetch(`api/known-contacts.php?tenantId=${tenantId}&q=${encodeURIComponent(query.trim())}`)
@@ -105,7 +108,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           setSearchState('idle');
         }).catch(() => { if (seq === searchSeq.current) setSearchState('error'); });
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); searchSeq.current++; };
   }, [open, mode, tenantId, query]);
 
   if (!open) return null;
@@ -148,7 +151,21 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           setSaveError('Möglicher vorhandener Kontakt: Bitte auswählen oder ausdrücklich neu anlegen.');
           return;
         }
-        if (!response.ok) throw new Error(data.error || 'Kontakt konnte nicht angelegt werden.');
+        if (!response.ok) {
+          // Server-Feldfehler (contact.<feld>) ans Formular uebernehmen
+          // statt nur die allgemeine Meldung zu zeigen.
+          if (data.fields && typeof data.fields === 'object') {
+            const fieldErrors: Record<string, string> = {};
+            for (const [key, message] of Object.entries(data.fields)) {
+              const field = key.startsWith('contact.') ? key.slice('contact.'.length) : key;
+              if (typeof message === 'string' && (field === 'note' || fields.some(f => f.key === field))) {
+                fieldErrors[field] = message;
+              }
+            }
+            if (Object.keys(fieldErrors).length > 0) setErrors(fieldErrors);
+          }
+          throw new Error(data.error || 'Kontakt konnte nicht angelegt werden.');
+        }
         normalized.knownContactId = data.contact?.knownContactId ?? null;
         setCreatedId(normalized.knownContactId ?? null);
       }
@@ -186,7 +203,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
       {mode === 'search' ? <div className="cases-contact-form">
         <p>Zuerst bekannte Kontakte suchen und auswählen. Nur wenn es den Kontakt noch nicht gibt, neu anlegen.</p>
         <label>Suche (Name, Telefon, E-Mail oder Ort)
-          <input autoFocus value={query} onChange={event => setQuery(event.target.value)} /></label>
+          <input autoFocus value={query} onChange={event => { searchSeq.current++; setResults([]); setQuery(event.target.value); }} /></label>
         {searchState === 'loading' && <p>Suche läuft …</p>}
         {searchState === 'error' && <p className="error" role="alert">Suche fehlgeschlagen. Neuanlage ist möglich.</p>}
         {searchState === 'idle' && results.length === 0 && <p>Keine bekannten Kontakte gefunden.</p>}
@@ -202,7 +219,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         </ul>
         {saveError && <p className="error" role="alert">{saveError}</p>}
         <div className="cases-contact-actions">
-          <button type="button" onClick={() => setMode('form')}>Neuen Kontakt anlegen</button>
+          <button type="button" onClick={() => { searchSeq.current++; setResults([]); setMode('form'); }}>Neuen Kontakt anlegen</button>
           <button type="button" className="ghost" onClick={onCancel}>Abbrechen</button>
         </div>
       </div> : <form className="cases-contact-form" noValidate onSubmit={submit}>

@@ -158,7 +158,16 @@ function hogcare_case_contact_save(
         $changed = $wasPresent
             && (hogcare_case_contact_fingerprint($current) !== hogcare_case_contact_fingerprint($values)
                 || (($current['knownContactId'] ?? null) !== $knownRefEarly));
-        $knownRef = hogcare_known_contact_ref($db, $tenantId, $values);
+        $knownRef = $knownRefEarly;
+        // Ohne finder.view (zugewiesene Paeppler) darf nur die bereits
+        // an diesem Fall verknuepfte Referenz bestehen bleiben; eine
+        // fremde Referenz aus der Vereinsliste zu setzen oder deren
+        // Existenz zu pruefen ist nicht erlaubt (wie nicht gefunden).
+        if (!array_filter($roles, static fn(string $role): bool => hogcare_role_can($role, 'finder.view'))
+            && $knownRef !== null
+            && $knownRef !== ($current['knownContactId'] ?? null)) {
+            throw new DomainException('known_contact_not_found');
+        }
         $hasRef = hogcare_known_contact_column_exists($db, 'case_contact_details');
         $columns = array_map(static fn(array $field): string => $field[0], HOGCARE_CASE_CONTACT_FIELDS);
         if ($hasRef) $columns[] = 'known_contact_id';

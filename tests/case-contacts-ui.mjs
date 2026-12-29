@@ -46,3 +46,9 @@ console.log('case contact UI ok');
 
 assert.match(styles,/\.cases-known-contacts button\{[^}]*white-space:nowrap/);
 assert.match(editor,/Ohne Namen'\}<\/strong>\{\[contact\.city[^}]*' · '/);
+
+assert.match(editor,/searchSeq\.current\+\+; setResults\(\[\]\); setQuery/);
+assert.match(editor,/return \(\) => \{ window\.clearTimeout\(timer\); searchSeq\.current\+\+; \}/);
+assert.match(editor,/data\.fields/);
+assert.match(editor,/key\.startsWith\('contact\.'\)/);
+assert.match(editor,/setErrors\(fieldErrors\)/);

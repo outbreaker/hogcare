@@ -11,6 +11,10 @@ foreach([
 'CREATE TABLE membership_roles(membership_id INTEGER,role_key TEXT)',
 'CREATE TABLE audit_events(id INTEGER PRIMARY KEY AUTOINCREMENT,tenant_id INTEGER,actor_user_id INTEGER,action TEXT,event_type TEXT,entity_type TEXT,entity_id TEXT,metadata TEXT)',
 'CREATE TABLE known_contacts(id INTEGER PRIMARY KEY AUTOINCREMENT,tenant_id INTEGER,name TEXT,street TEXT,postal_code TEXT,city TEXT,phone TEXT,mobile TEXT,email TEXT,relationship TEXT,note TEXT)',
+'CREATE TABLE cases(id INTEGER PRIMARY KEY,tenant_id INTEGER,status TEXT,contact_payload_state INTEGER DEFAULT 0)',
+'CREATE TABLE case_assignments(id INTEGER PRIMARY KEY,tenant_id INTEGER,case_id INTEGER,membership_id INTEGER,ended_at TEXT)',
+'CREATE TABLE case_contact_details(tenant_id INTEGER,case_id INTEGER,name TEXT,street TEXT,postal_code TEXT,city TEXT,phone TEXT,mobile TEXT,email TEXT,relationship TEXT,note TEXT,intake_payload_hash TEXT,known_contact_id INTEGER)',
+'CREATE TABLE case_person_details(tenant_id INTEGER,case_id INTEGER,person_role TEXT,name TEXT,street TEXT,postal_code TEXT,city TEXT,phone TEXT,mobile TEXT,email TEXT,relationship TEXT,note TEXT,known_contact_id INTEGER)',
 ] as $sql)$db->exec($sql);
 $db->exec("INSERT INTO tenants VALUES(1),(2)");
 $roles=[1=>'stationspersonal',2=>'labor',3=>'innenpaeppler',4=>'tierarzt',5=>'stationsleitung'];
@@ -32,6 +36,34 @@ hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>'Demo Kontakt','em
 assertTrue((int)$db->query('SELECT COUNT(*) FROM known_contacts')->fetchColumn()===3,'confirm duplicate');
 $audit=$db->query('SELECT metadata FROM audit_events')->fetchAll(PDO::FETCH_COLUMN);
 assertTrue(!str_contains(implode(' ',$audit),'demo@example'),'audit ohne PII');
+
+// Exakter Fingerprint: Retry ohne E-Mail/Telefon ist Duplikat-Kandidat.
+$onlyName=hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>'Nur Name Demo','note'=>'Demo-Notiz']])['contact'];
+$extra=expectStatus(fn()=>hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>' nur name demo ','note'=>'Demo-Notiz']]),409,'fingerprint duplikat 409');
+assertTrue(count($extra['duplicates'])===1,'fingerprint kandidat');
+// Duplikat-Pruefung nicht auf erste 500 begrenzt.
+for($i=0;$i<501;$i++)$db->exec("INSERT INTO known_contacts(tenant_id,name,email) VALUES(1,'Fueller $i','fueller$i@example.org')");
+$extra=expectStatus(fn()=>hogcare_known_contacts_create($db,$actor,['contact'=>['name'=>'Fueller 500','email'=>'FUELLER500@example.org']]),409,'duplikat hinter 500');
+assertTrue(count($extra['duplicates'])>=1,'duplikat hinter 500 kandidat');
+// Fallgebundener Leseweg: zugewiesener Paeppler nur verknuepfte Kontakte.
+$db->exec("INSERT INTO cases VALUES(1,1,'aktiv',0),(2,1,'aktiv',0)");
+$db->exec("INSERT INTO case_assignments VALUES(1,1,1,3,NULL)");
+$db->prepare('INSERT INTO case_contact_details(tenant_id,case_id,name,city,email,known_contact_id) VALUES(1,1,?,?,?,?)')
+  ->execute([$a['name'],$a['city'],$a['email'],$a['knownContactId']]);
+$linked=hogcare_known_contacts_for_case($db,3,1,1)['contacts'];
+assertTrue(count($linked)===1&&$linked[0]['knownContactId']===$a['knownContactId'],'paeppler nur fallgebunden');
+expectStatus(fn()=>hogcare_known_contacts_for_case($db,3,1,2),404,'paeppler fremder fall 404');
+expectStatus(fn()=>hogcare_known_contacts_for_case($db,2,1,1),404,'labor fallgebunden 404');
+expectStatus(fn()=>hogcare_known_contacts_for_case($db,4,1,1),404,'tierarzt fallgebunden 404');
+expectStatus(fn()=>hogcare_known_contacts_for_case($db,3,2,1),404,'paeppler cross-tenant 404');
+// Paeppler darf keine fremde Referenz setzen, bestehende bleibt erlaubt.
+$snapshotB=['name'=>$b['name'],'street'=>null,'postalCode'=>null,'city'=>$b['city'],'phone'=>null,'mobile'=>null,'email'=>$b['email'],'relationship'=>null,'note'=>null,'knownContactId'=>$b['knownContactId']];
+try{ hogcare_case_contact_save($db,1,3,['innenpaeppler'],3,1,$snapshotB);
+  assertTrue(false,'paeppler fremde referenz'); }
+catch(DomainException $e){ assertTrue($e->getMessage()==='known_contact_not_found','paeppler fremde referenz 422'); }
+$snapshotA=['name'=>$a['name'],'street'=>null,'postalCode'=>null,'city'=>$a['city'],'phone'=>null,'mobile'=>null,'email'=>$a['email'],'relationship'=>null,'note'=>null,'knownContactId'=>$a['knownContactId']];
+$saved=hogcare_case_contact_save($db,1,3,['innenpaeppler'],3,1,$snapshotA);
+assertTrue(($saved['knownContactId']??null)===$a['knownContactId'],'paeppler bestehende referenz bleibt');
 echo "known contacts tests ok\n";
 
 // Preview erneut

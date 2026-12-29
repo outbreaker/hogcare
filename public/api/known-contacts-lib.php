@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/auth-lib.php';
-require_once __DIR__ . '/case-contacts-lib.php';
+require_once __DIR__ . '/case-assignments-lib.php';
 final class HogcareKnownContactsException extends RuntimeException {
  public function __construct(string $m, public readonly int $status, public readonly array $extra=[]) { parent::__construct($m); }
 }
@@ -31,11 +31,23 @@ function hogcare_known_contacts_search(PDO $db,array $actor,string $q): array {
  return ['contacts'=>array_map('hogcare_known_contact_dto',$stmt->fetchAll(PDO::FETCH_ASSOC))];
 }
 function hogcare_known_contacts_duplicates(PDO $db,int $tenantId,array $v): array {
- $stmt=$db->prepare('SELECT * FROM known_contacts WHERE tenant_id=? ORDER BY id LIMIT 500');
+ $stmt=$db->prepare('SELECT * FROM known_contacts WHERE tenant_id=? ORDER BY id');
  $stmt->execute([$tenantId]);
  $norm=fn($x)=>mb_strtolower(trim((string)$x));
  $digits=fn($x)=>preg_replace('/\D+/','',(string)$x);
  $phones=array_filter([$digits($v['phone']??''),$digits($v['mobile']??'')],fn($x)=>strlen($x)>=6);
+ // Exakter Fingerprint (normalisiert): Retry/Doppelanlage desselben
+ // Datensatzes ist auch ohne E-Mail/Telefon ein Duplikat-Kandidat.
+ $fingerprint=function(array $x) use ($norm,$digits): string {
+  $canonical=[];
+  foreach(HOGCARE_CASE_CONTACT_FIELDS as $key=>[$col]){
+   $value=$x[$key]??$x[$col]??null;
+   $canonical[$key]=$value===null||trim((string)$value)==='' ? null
+    : (in_array($key,['phone','mobile'],true) ? $digits($value) : $norm($value));
+  }
+  return hash('sha256',(string)json_encode($canonical,JSON_UNESCAPED_UNICODE));
+ };
+ $ownFingerprint=$fingerprint($v);
  $out=[];
  foreach($stmt->fetchAll(PDO::FETCH_ASSOC) as $row){
   $sameName=!empty($v['name'])&&$norm($row['name'])===$norm($v['name']);
@@ -44,7 +56,7 @@ function hogcare_known_contacts_duplicates(PDO $db,int $tenantId,array $v): arra
   $samePhone=(bool)array_intersect($phones,$rowPhones);
   $sameAddr=$sameName&&((!empty($v['street'])&&$norm($row['street'])===$norm($v['street']))
     ||(!empty($v['city'])&&$norm($row['city'])===$norm($v['city'])));
-  if($sameEmail||$samePhone||$sameAddr) $out[]=hogcare_known_contact_dto($row);
+  if($sameEmail||$samePhone||$sameAddr||$fingerprint($row)===$ownFingerprint) $out[]=hogcare_known_contact_dto($row);
   if(count($out)>=10)break;
  }
  return $out;
@@ -55,6 +67,10 @@ function hogcare_known_contacts_create(PDO $db,array $actor,array $data): array 
  if(hogcare_case_contact_is_empty($v)) throw new HogcareKnownContactsException('Bitte mindestens eine Angabe eintragen.',422);
  $db->beginTransaction();
  try{
+  // hogcare_write_actor sperrt die Vereinszeile (FOR UPDATE) und
+  // serialisiert damit Duplikat-Pruefung + Anlage je Verein: Eine
+  // parallele Anlage wartet und sieht danach den committeten
+  // Bestand, statt beide Male die Pruefung zu passieren.
   $fresh=hogcare_write_actor($db,$actor['tenantId'],$actor['membershipId'],$actor['userId']);
   if(!$fresh||!array_filter($fresh['roles'],fn($r)=>hogcare_role_can($r,'finder.view')))
     throw new HogcareKnownContactsException('Dafür fehlt die Berechtigung.',403);
@@ -70,4 +86,35 @@ function hogcare_known_contacts_create(PDO $db,array $actor,array $data): array 
  }catch(Throwable $e){ if($db->inTransaction())$db->rollBack(); throw $e; }
  $stmt=$db->prepare('SELECT * FROM known_contacts WHERE tenant_id=? AND id=?');$stmt->execute([$actor['tenantId'],$id]);
  return ['contact'=>hogcare_known_contact_dto($stmt->fetch(PDO::FETCH_ASSOC))];
+}
+
+/**
+ * Fallgebundener Leseweg: nur die an diesem Fall verknuepften
+ * bekannten Kontakte. Zugewiesene Paeppler (canFinder ueber die
+ * Zuweisung) lesen so ihre Fall-Kontakte, bekommen aber nie die
+ * Vereinsliste/Suche (dafuer bleibt finder.view noetig). Nicht
+ * sichtbarer Fall, Labor/Tierarzt ohne Finder-Recht und fremder
+ * Verein ergeben einheitlich 404.
+ */
+function hogcare_known_contacts_for_case(PDO $db,int $userId,int $tenantId,int $caseId): array {
+ $membership=hogcare_cases_membership($db,$userId,$tenantId);
+ if($membership===null) throw new HogcareKnownContactsException('Fall nicht gefunden.',404);
+ $access=hogcare_case_access($db,$tenantId,$membership['id'],$membership['roles'],$caseId);
+ if($access===null||!$access['canFinder'])
+   throw new HogcareKnownContactsException('Fall nicht gefunden.',404);
+ $ids=[];
+ if(hogcare_known_contact_column_exists($db,'case_contact_details')){
+  $stmt=$db->prepare('SELECT known_contact_id FROM case_contact_details WHERE tenant_id=? AND case_id=? AND known_contact_id IS NOT NULL');
+  $stmt->execute([$tenantId,$caseId]); $ids=array_merge($ids,$stmt->fetchAll(PDO::FETCH_COLUMN));
+ }
+ if(hogcare_case_person_table_exists($db)&&hogcare_known_contact_column_exists($db,'case_person_details')){
+  $stmt=$db->prepare('SELECT known_contact_id FROM case_person_details WHERE tenant_id=? AND case_id=? AND known_contact_id IS NOT NULL');
+  $stmt->execute([$tenantId,$caseId]); $ids=array_merge($ids,$stmt->fetchAll(PDO::FETCH_COLUMN));
+ }
+ $ids=array_values(array_unique(array_map('intval',$ids)));
+ if($ids===[]) return ['contacts'=>[]];
+ $marks=implode(',',array_fill(0,count($ids),'?'));
+ $stmt=$db->prepare("SELECT * FROM known_contacts WHERE tenant_id=? AND id IN ($marks) ORDER BY name IS NULL, name, id");
+ $stmt->execute([$tenantId,...$ids]);
+ return ['contacts'=>array_map('hogcare_known_contact_dto',$stmt->fetchAll(PDO::FETCH_ASSOC))];
 }
