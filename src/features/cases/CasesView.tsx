@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
-import { caseListNeighbors, caseReturnLabel, type CaseReturnView } from './case-navigation.js';
+import {
+  caseListNeighbors, caseReturnLabel, caseTabHash, parseCaseTab, nextCaseTabKey,
+  CASE_TABS, DEFAULT_CASE_TAB, type CaseReturnView, type CaseTabKey,
+} from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
 import { MedicationSection } from './MedicationSection';
 import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
@@ -283,7 +286,11 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // und gesicherte Listenposition bleiben erhalten (kein neues
   // Öffnen aus der Liste).
   onNavigateCase: (caseId: number) => void; onCloseCase: () => void;
-  renderHistory: (caseId: number, closed: boolean) => ReactNode;
+  // Verlauf-Teile je Tab (#185): Übersicht = Auffälligkeiten,
+  // Behandlung = Verlauf + Fütterungsplan. Beide Panels bleiben
+  // gemountet (hidden), Entwürfe/Kontext gehen nicht verloren.
+  renderHistory: (caseId: number, closed: boolean,
+    part: 'uebersicht' | 'behandlung') => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [detail, setDetail] = useState<CaseDetail | null>(null);
@@ -318,6 +325,103 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   const [pendingHistorySwitch, setPendingHistorySwitch] =
     useState<PendingHistorySwitch | null>(null);
   const historySwitchKeepRef = useRef<HTMLButtonElement>(null);
+  // Aktiver Fallakten-Tab (#185): Deep-Link #tab=<key>, ungültig
+  // gilt als Übersicht. Beim Öffnen/Reload und bei Nachbar-Akten
+  // aus dem Hash gelesen; Tabwechsel ersetzt nur den Hash im
+  // bestehenden History-Eintrag (State der Akte bleibt erhalten,
+  // Browser-Zurück führt weiter zur Ausgangsansicht).
+  const [activeTab, setActiveTabState] = useState<CaseTabKey>(DEFAULT_CASE_TAB);
+  const activeTabRef = useRef(activeTab);
+  const setActiveTab = (tab: CaseTabKey) => {
+    activeTabRef.current = tab;
+    setActiveTabState(tab);
+  };
+  // Aktiven Tab in der mobil scrollbaren Leiste sichtbar machen
+  // (Aktivierung/Deep-Link); erst konsumieren, wenn die Tab-Buttons
+  // mit den Detaildaten im DOM stehen.
+  const pendingTabScrollRef = useRef(false);
+  const previousTabCaseRef = useRef<number | null>(null);
+  const scrollActiveTabIntoView = (tab: CaseTabKey) => {
+    const button = document.getElementById(`fall-tab-${tab}`);
+    if (!button) return false;
+    button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return true;
+  };
+  const activateTab = (tab: CaseTabKey, scrollTab = true) => {
+    // Bei offenem FormSheet keinen Tabwechsel zulassen: Das Sheet
+    // liegt im aktiven Panel, ein Wechsel würde es per hidden
+    // unsichtbar machen, während Fokusfalle/Scrollsperre weiter
+    // aktiv blieben. Gilt für Klick, Tastatur und Schnellaktionen
+    // (Hashwechsel ist unten ebenso blockiert).
+    if (document.querySelector('.form-sheet')) return false;
+    pendingTabScrollRef.current = scrollTab;
+    setActiveTab(tab);
+    window.history.replaceState(window.history.state, '',
+      window.location.pathname + window.location.search
+      + caseTabHash(window.location.hash, tab));
+    if (scrollTab && scrollActiveTabIntoView(tab)) {
+      pendingTabScrollRef.current = false;
+    }
+    return true;
+  };
+  useEffect(() => {
+    if (detailCaseId === null) {
+      previousTabCaseRef.current = null;
+      pendingTabScrollRef.current = false;
+      return;
+    }
+    const openedFromList = previousTabCaseRef.current === null;
+    previousTabCaseRef.current = detailCaseId;
+    const tab = parseCaseTab(window.location.hash);
+    setActiveTab(tab);
+    // Deep-Link auf einen Nicht-Übersicht-Tab: Button mobil in der
+    // Leiste sichtbar machen. Nachbar-Akten (vorherige Akte offen)
+    // und Übersicht (erster Tab) scrollen die Seite nicht weg.
+    if (openedFromList) {
+      pendingTabScrollRef.current = tab !== DEFAULT_CASE_TAB;
+    }
+    // Hash normalisieren (fehlend/ungültig -> Übersicht), andere
+    // Parameter und der History-State bleiben unangetastet.
+    window.history.replaceState(window.history.state, '',
+      window.location.pathname + window.location.search
+      + caseTabHash(window.location.hash, tab));
+  }, [detailCaseId]);
+  useEffect(() => {
+    if (!pendingTabScrollRef.current) return;
+    if (scrollActiveTabIntoView(activeTab)) {
+      pendingTabScrollRef.current = false;
+    }
+  }, [activeTab, detail?.id]);
+  useEffect(() => {
+    if (detailCaseId === null) return undefined;
+    // Manuell geänderter/eingefügter #tab=…-Hash bei offener Akte.
+    // Bei offenem FormSheet ignorieren und Hash auf den aktiven
+    // Tab zurücksetzen: Ein Panelwechsel würde das Overlay im
+    // hidden-Panel unsichtbar machen (Fokusfalle/Scrollsperre
+    // blieben aktiv).
+    const onHashChange = () => {
+      if (document.querySelector('.form-sheet')) {
+        window.history.replaceState(window.history.state, '',
+          window.location.pathname + window.location.search
+          + caseTabHash(window.location.hash, activeTabRef.current));
+        return;
+      }
+      const tab = parseCaseTab(window.location.hash);
+      if (tab !== activeTabRef.current) pendingTabScrollRef.current = true;
+      setActiveTab(tab);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [detailCaseId]);
+  // Schnellaktion in einen anderen Tab: erst Panel sichtbar
+  // machen, dann im nächsten Frame scrollen/fokussieren/öffnen.
+  // Kein Tab-Scroll, der das Abschnitts-Scrollen überholen würde.
+  const goToTabSection = (tab: CaseTabKey, run: () => void) => {
+    // Blockierter Tabwechsel (offenes FormSheet) darf auch die
+    // Schnellaktion nicht ausführen.
+    if (!activateTab(tab, false)) return;
+    window.requestAnimationFrame(run);
+  };
 
   useEffect(() => {
     setPendingHistorySwitch(null);
@@ -639,14 +743,14 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       <span>{detail.stationName ? `Station: ${detail.stationName} · ` : ''}
         Druckdatum: {formatPrintDate()}</span>
     </header>}
-    <section className="cases-label-section" aria-live="polite">
+    <section className="cases-label-section">
       {detailError ? <>
         <p className="error" role="alert">{detailError}</p>
         <IconButton icon="retry" label="Fall erneut laden"
           mode={buttonDisplayMode} className="ghost"
           onClick={() => setDetailAttempt(attempt => attempt + 1)} />
       </>
-        : !detail ? <p>Fallakte wird geprüft …</p> : <>
+        : !detail ? <p role="status">Fallakte wird geprüft …</p> : <>
         <div className="cases-file-head">
           <div className="cases-file-title">
             <strong>{detail.caseNumber}</strong>
@@ -670,15 +774,19 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             {caseQuickActions(roles, detail.status, detail.isAssignedToMe).map(action => {
               const config: Record<string, { label: string; icon: IconName; run: () => void }> = {
                 gewicht: { label: 'Gewicht erfassen', icon: 'weight',
-                  run: () => requestHistoryQuickAction('weight', 'Gewicht',
-                    setPendingHistorySwitch) },
+                  run: () => goToTabSection('behandlung', () =>
+                    requestHistoryQuickAction('weight', 'Gewicht',
+                      setPendingHistorySwitch)) },
                 fuetterung: { label: 'Fütterung erfassen', icon: 'feeding',
-                  run: () => requestHistoryQuickAction('feeding', 'Fütterung',
-                    setPendingHistorySwitch) },
+                  run: () => goToTabSection('behandlung', () =>
+                    requestHistoryQuickAction('feeding', 'Fütterung',
+                      setPendingHistorySwitch)) },
                 medikation: { label: 'Medikation', icon: 'medication',
-                  run: () => scrollToCaseSection('fall-medikation') },
+                  run: () => goToTabSection('medikation', () =>
+                    scrollToCaseSection('fall-medikation')) },
                 etikett: { label: 'Boxenetikett', icon: 'label',
-                  run: () => scrollToCaseSection('fall-etikett') },
+                  run: () => goToTabSection('uebersicht', () =>
+                    scrollToCaseSection('fall-etikett')) },
                 druck: { label: 'Fallakte drucken', icon: 'print',
                   run: () => printWithMode('cases-printing-file') },
               };
@@ -708,6 +816,26 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             </div>
           </div>}
         </div>
+        <div className="cases-tabs" role="tablist" aria-label="Bereiche der Fallakte">
+          {CASE_TABS.map(tab => <button key={tab.key} type="button" role="tab"
+            id={`fall-tab-${tab.key}`} aria-selected={activeTab === tab.key}
+            aria-controls={`fall-panel-${tab.key}`}
+            tabIndex={activeTab === tab.key ? 0 : -1}
+            className={activeTab === tab.key ? 'is-active' : ''}
+            onClick={() => activateTab(tab.key)}
+            onKeyDown={event => {
+              const next = nextCaseTabKey(tab.key, event.key);
+              if (!next) return;
+              event.preventDefault();
+              if (activateTab(next)) {
+                document.getElementById(`fall-tab-${next}`)?.focus();
+              }
+            }}>{tab.label}</button>)}
+        </div>
+        <div role="tabpanel" id="fall-panel-uebersicht"
+          aria-labelledby="fall-tab-uebersicht"
+          className="cases-tabpanel cases-tabpanel--uebersicht"
+          hidden={activeTab !== 'uebersicht'}>
         <dl className="cases-detail">
           <div><dt>Fallnummer</dt><dd>{detail.caseNumber}</dd></div>
           <div><dt>Status</dt><dd>{detail.status === 'abgeschlossen'
@@ -724,27 +852,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           {detail.condition && <div><dt>Zustand</dt><dd>{detail.condition}</dd></div>}
           {detail.notes && <div><dt>Notizen</dt><dd>{detail.notes}</dd></div>}
         </dl>
-        <div id="fall-zuweisung"><AssignmentSection key={`assign-${tenant.id}-${detail.id}`} tenantId={tenant.id}
-          caseId={detail.id} stationId={detail.stationId} status={detail.status}
-          assignment={detail.assignment} history={detail.history ?? []}
-          candidates={candidates} canAssign={detail.canAssign}
-          isAssignedToMe={detail.isAssignedToMe} csrfToken={csrfToken}
-          onCsrfToken={onCsrfToken}
-          onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
-        <div id="fall-stammdaten"><CaseMasterDataSection key={`master-${tenant.id}-${detail.id}`} tenantId={tenant.id}
-          caseId={detail.id} detail={detail} closureTypes={closureTypes}
-          csrfToken={csrfToken} onCsrfToken={onCsrfToken}
-          buttonDisplayMode={buttonDisplayMode}
-          onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
-        <div id="fall-diagnose"><ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
-          roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
-          caseId={detail.id} status={detail.status}
-          isAssignedToMe={detail.isAssignedToMe} /></div>
-        <div id="fall-medikation"><MedicationSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
-          caseId={detail.id} roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
-          status={detail.status} isAssignedToMe={detail.isAssignedToMe}
-          assignment={detail.assignment} /></div>
-        <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen')}</div>
+        {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'uebersicht')}
         <div className="cases-label-block" id="fall-etikett">
         <h3>Boxenetikett</h3>
         <p>Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Hinweise
@@ -780,6 +888,43 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           mode={buttonDisplayMode}
           onClick={() => printWithMode('cases-printing-labels')}
           disabled={!qrImage} />
+        </div>
+        </div>
+        <div role="tabpanel" id="fall-panel-stammdaten"
+          aria-labelledby="fall-tab-stammdaten"
+          className="cases-tabpanel cases-tabpanel--stammdaten"
+          hidden={activeTab !== 'stammdaten'}>
+        <div id="fall-zuweisung"><AssignmentSection key={`assign-${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          caseId={detail.id} stationId={detail.stationId} status={detail.status}
+          assignment={detail.assignment} history={detail.history ?? []}
+          candidates={candidates} canAssign={detail.canAssign}
+          isAssignedToMe={detail.isAssignedToMe} csrfToken={csrfToken}
+          onCsrfToken={onCsrfToken}
+          onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
+        <div id="fall-stammdaten"><CaseMasterDataSection key={`master-${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          caseId={detail.id} detail={detail} closureTypes={closureTypes}
+          csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+          buttonDisplayMode={buttonDisplayMode}
+          onChanged={() => setDetailAttempt(attempt => attempt + 1)} /></div>
+        </div>
+        <div role="tabpanel" id="fall-panel-medikation"
+          aria-labelledby="fall-tab-medikation"
+          className="cases-tabpanel cases-tabpanel--medikation"
+          hidden={activeTab !== 'medikation'}>
+        <div id="fall-medikation"><MedicationSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          caseId={detail.id} roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+          status={detail.status} isAssignedToMe={detail.isAssignedToMe}
+          assignment={detail.assignment} /></div>
+        </div>
+        <div role="tabpanel" id="fall-panel-behandlung"
+          aria-labelledby="fall-tab-behandlung"
+          className="cases-tabpanel cases-tabpanel--behandlung"
+          hidden={activeTab !== 'behandlung'}>
+        <div id="fall-diagnose"><ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
+          roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+          caseId={detail.id} status={detail.status}
+          isAssignedToMe={detail.isAssignedToMe} /></div>
+        <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'behandlung')}</div>
         </div>
       </>}
     </section>

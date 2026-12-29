@@ -25,6 +25,7 @@ import {
   caseHistoryState, intakeHistoryState, intakeReturnLabel, resolveCasePopState,
   isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
   parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
+  caseTabHashSuffix, deepLinkCaseTabHashSuffix,
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
 import { isDeadFormSheetEntry } from './form-sheet-history.js';
@@ -1419,7 +1420,8 @@ export default function App() {
       .finally(() => setInviteLoading(false));
   }, [inviteToken]);
 
-  const openCase = useCallback((caseTenantId: number, caseId: number, returnTo: CaseReturnView) => {
+  const openCase = useCallback((caseTenantId: number, caseId: number,
+    returnTo: CaseReturnView, deepLinkTabHash?: string) => {
     if (viewRef.current !== 'fallaufnahme') {
       caseScrollRef.current = { view: returnTo, y: window.scrollY };
     }
@@ -1432,12 +1434,19 @@ export default function App() {
     setIntakeTarget(null); intakePushedRef.current = false;
     setCaseTarget({ tenantId: caseTenantId, caseId, returnTo });
     setView('fallakte');
+    // Tab nur bei Deep-Link mit case-Param auf diese Akte behalten
+    // (#185); ein veralteter #tab=… aus Liste/Tagesliste wird nicht
+    // in die nächste Akte geerbt. Der Etikett-Flow konsumiert
+    // tenant/case vorher und übergibt den Tab explizit. Andere
+    // Hash-Parameter (tenant/case/invite/reset) werden konsumiert.
+    const tabHash = deepLinkTabHash
+      ?? deepLinkCaseTabHashSuffix(window.location.hash, caseTenantId, caseId);
     if (intakeEntryUnderneath) {
       window.history.replaceState(caseHistoryState(caseTenantId, caseId, returnTo), '',
-        window.location.pathname + window.location.search);
+        window.location.pathname + window.location.search + tabHash);
     } else {
       window.history.pushState(caseHistoryState(caseTenantId, caseId, returnTo), '',
-        window.location.pathname + window.location.search);
+        window.location.pathname + window.location.search + tabHash);
     }
     casePushedRef.current = true;
     window.scrollTo(0, 0);
@@ -1451,9 +1460,11 @@ export default function App() {
     const current = caseTargetRef.current;
     if (!current || current.caseId === caseId) return;
     setCaseTarget({ ...current, caseId });
+    // Nachbar-Akte behält den aktiven Tab (#185).
     window.history.replaceState(
       caseHistoryState(current.tenantId, caseId, current.returnTo), '',
-      window.location.pathname + window.location.search);
+      window.location.pathname + window.location.search
+      + caseTabHashSuffix(window.location.hash));
     window.scrollTo(0, 0);
   }, []);
   const closeCaseTo = useCallback((returnTo: CaseReturnView) => {
@@ -1675,10 +1686,13 @@ export default function App() {
       // Hash-Eintrag (#tenant=…&case=…) zuerst per replaceState
       // konsumieren, sonst stellt Browser-Zurück das Fragment wieder
       // her und hashchange öffnet den Fall erneut. openCase pusht
-      // danach den Fallakten-State ohne Fragment.
+      // danach den Fallakten-State nur mit dem Tab-Fragment; den
+      // Tab des Deep-Links übergibt dieser Flow explizit, weil der
+      // case-Param dann schon konsumiert ist.
+      const tabHash = caseTabHashSuffix(window.location.hash);
       window.history.replaceState(null, '',
-        window.location.pathname + window.location.search);
-      openCase(labelTarget.tenantId, labelTarget.caseId, 'faelle');
+        window.location.pathname + window.location.search + tabHash);
+      openCase(labelTarget.tenantId, labelTarget.caseId, 'faelle', tabHash);
       setLabelTarget(null);
     } else {
       setView('faelle');
@@ -2329,17 +2343,18 @@ export default function App() {
             onOpenCase={caseId => openCase(tenant.id, caseId, 'faelle')}
             onNavigateCase={navigateCase}
             onCloseCase={closeCase}
-            renderHistory={(caseId, closed) => <>
-              <HistoryView key={`${tenant.id}-${caseId}`}
-                tenantId={tenant.id} caseId={caseId} closed={closed}
-                roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-              <FeedingPlan key={`feeding-${tenant.id}-${caseId}`}
-                tenantId={tenant.id} caseId={caseId} closed={closed}
-                roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-              <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
-                tenantId={tenant.id} caseId={caseId} closed={closed}
-                roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-            </>} /></div>}
+            renderHistory={(caseId, closed, part) => part === 'uebersicht'
+              ? <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
+                  tenantId={tenant.id} caseId={caseId} closed={closed}
+                  roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+              : <>
+                  <HistoryView key={`${tenant.id}-${caseId}`}
+                    tenantId={tenant.id} caseId={caseId} closed={closed}
+                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+                  <FeedingPlan key={`feeding-${tenant.id}-${caseId}`}
+                    tenantId={tenant.id} caseId={caseId} closed={closed}
+                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+                </>} /></div>}
         {activeView === 'faelle' && labelLinkDenied && <section className="card empty" role="alert">
           <h2>Keine Berechtigung</h2>
           <p>Sie dürfen diese Fallakte nicht öffnen.</p>

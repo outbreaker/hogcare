@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
+import FormSheet from '../../FormSheet';
 
 type Data = {
   name: string; dosage: string; unit: string; application: string; intervalMinutes: number;
@@ -49,18 +50,25 @@ export function MedicationWarnings({ warnings }: { warnings: Warning[] }) {
       {' · '}{statuses[warning.status] ?? warning.status} · Zeitpunkt {display(warning.administeredAt)}</li>)}</ul>
   </div>;
 }
-export function MedicationSubmitFeedback({ error, pending, saving, retry, edit }: {
+export function MedicationSubmitFeedback({ error, pending, saving, retry, edit, cancel }: {
   error: string; pending: Pending | null; saving: boolean; retry: () => void; edit: () => void;
+  cancel?: ReactNode;
 }) {
+  // Fehler/Warnungen über der Aktionsleiste; Speichern/Wiederholen
+  // und Abbrechen sticky am Sheet-Fuß (form-sheet-actions, #185).
   return <>
     {error && <p role="alert" className="error">{error}</p>}
-    {pending ? <div>
-      {pending.warnings.length > 0 && <MedicationWarnings warnings={pending.warnings} />}
-      {pending.uncertain && <p role="alert">Die Antwort ist unsicher. Die Änderung könnte bereits gespeichert sein. Erneut versuchen oder mit diesem Hinweis abbrechen und neu laden.</p>}
-      <button type="button" disabled={saving} onClick={retry}>
-        {pending.uncertain ? 'Unverändert erneut versuchen' : 'Geprüft und trotzdem speichern'}</button>
-      {!pending.uncertain && <button type="button" disabled={saving} onClick={edit}>Eingaben bearbeiten</button>}
-    </div> : <button type="submit" disabled={saving}>{saving ? 'Speichert …' : 'Speichern'}</button>}
+    {pending && pending.warnings.length > 0
+      && <MedicationWarnings warnings={pending.warnings} />}
+    {pending?.uncertain && <p role="alert">Die Antwort ist unsicher. Die Änderung könnte bereits gespeichert sein. Erneut versuchen oder mit diesem Hinweis abbrechen und neu laden.</p>}
+    <div className="form-sheet-actions">
+      {pending ? <>
+        <button type="button" disabled={saving} onClick={retry}>
+          {pending.uncertain ? 'Unverändert erneut versuchen' : 'Geprüft und trotzdem speichern'}</button>
+        {!pending.uncertain && <button type="button" disabled={saving} onClick={edit}>Eingaben bearbeiten</button>}
+      </> : <button type="submit" disabled={saving}>{saving ? 'Speichert …' : 'Speichern'}</button>}
+      {cancel}
+    </div>
   </>;
 }
 function localInput(date: Date) {
@@ -163,8 +171,8 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
   const [at, setAt] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
   const [saving, setSaving] = useState(false);
+  const [initialForm, setInitialForm] = useState('');
   const generation = useRef(0);
-  const heading = useRef<HTMLHeadingElement>(null);
   const staff = roles.some(role => ['admin', 'stationsleitung', 'stationspersonal'].includes(role));
   const prescriber = staff || roles.includes('tierarzt');
   const writable = status === 'aktiv';
@@ -213,17 +221,20 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
     window.addEventListener('focus', focus);
     return () => { generation.current++; window.clearInterval(timer); window.removeEventListener('focus', focus); };
   }, [load, automaticWindow]);
-  useEffect(() => { if (mode) heading.current?.focus(); }, [mode]);
 
   function open(next: Mode) {
     setMode(next); setPending(null); setFormError(''); setNotice('');
-    setForm(next.order ? { ...next.order.data, startsAt: next.kind === 'revise' ? '' : localInput(new Date(next.order.data.startsAt)),
+    const nextForm = next.order ? { ...next.order.data, startsAt: next.kind === 'revise' ? '' : localInput(new Date(next.order.data.startsAt)),
       endsAt: localInput(new Date(next.order.data.endsAt)),
-      reason: '' } : emptyData());
+      reason: '' } : emptyData();
+    setForm(nextForm);
     setOffsets(previous => ({ ...previous, startsAt: '', endsAt: '', at: '' }));
     const nextStatus = next.event?.current.data.status ?? 'gegeben';
     setEventStatus(nextStatus);
-    setAt(medicationDefaultAdministrationTime(nextStatus, next.due?.dueAt, next.event?.current.data.administeredAt));
+    const nextAt = medicationDefaultAdministrationTime(nextStatus, next.due?.dueAt, next.event?.current.data.administeredAt);
+    setAt(nextAt);
+    // Ausgangsstand fuer die FormSheet-Dirty-Pruefung (#185).
+    setInitialForm(JSON.stringify([nextForm, nextStatus, nextAt, '', '', '']));
   }
   function cancel() {
     const uncertain = pending?.uncertain;
@@ -379,10 +390,14 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       })}</ul>
     </>}
     {!writable && <p>Der Fall ist abgeschlossen; Medikation ist nur lesbar.</p>}
-    {mode && <form className="cases-medication-form" onSubmit={submit}>
-      <h4 ref={heading} tabIndex={-1}>{({ order: 'Medikation anordnen', revise: 'Anordnung ändern', stop: 'Anordnung absetzen',
+    {mode && <FormSheet open
+      title={({ order: 'Medikation anordnen', revise: 'Anordnung ändern', stop: 'Anordnung absetzen',
         grant: 'Freigabe erteilen', revoke: 'Freigabe entziehen', event: 'Gabe dokumentieren',
-        correction: 'Gabe korrigieren', void: 'Gabe stornieren' })[mode.kind]}</h4>
+        correction: 'Gabe korrigieren', void: 'Gabe stornieren' })[mode.kind]}
+      dirty={JSON.stringify([form, eventStatus, at,
+        offsets.startsAt, offsets.endsAt, offsets.at]) !== initialForm}
+      busy={saving} onClose={cancel}>
+    <form className="cases-medication-form" onSubmit={submit}>
       {mode.version ? <p>{summary(mode.version.data)} · fällig {display(mode.due?.dueAt ?? mode.event?.dueAt ?? '')}</p> : mode.order && <p>{mode.order.data.name}</p>}
       {(mode.kind === 'grant' || mode.kind === 'revoke') && <p>Person: {assignee?.displayName || assignment?.memberName || 'Zugewiesene Person'}</p>}
       <fieldset disabled={saving || !!pending} className="cases-medication-fields">
@@ -418,8 +433,11 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
           value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
       </fieldset>
       <MedicationSubmitFeedback error={formError} pending={pending} saving={saving}
-        retry={() => { if (pending) void send(pending.payload, pending.warnings); }} edit={() => setPending(null)} />
-      <button type="button" disabled={saving} onClick={cancel}>Abbrechen</button>
-    </form>}
+        retry={() => { if (pending) void send(pending.payload, pending.warnings); }} edit={() => setPending(null)}
+        cancel={<button type="button" className="ghost" disabled={saving} onClick={event => {
+          event.currentTarget.closest('.form-sheet')
+            ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+        }}>Abbrechen</button>} />
+    </form></FormSheet>}
   </section>;
 }
