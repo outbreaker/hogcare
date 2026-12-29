@@ -560,7 +560,9 @@ beschrieben, dann umgesetzt.
   `not_captured` mit `value: null` ausgewiesen, nie als 0; nicht
   berechenbare Werte sind ebenfalls `null`. Beispielverein: Demo e.V.
 - Bekannte Kontakte (Issue #177, Beispielverein Demo e.V.): Beim
-  Hinzufügen von Kontaktperson/Kontakt/Überbringer zuerst bekannte
+  Hinzufügen von Kontakt/Überbringer in der Aufnahme (keine separate
+  Kontaktperson mehr unten im Aufnahmeformular, sie bleibt in der
+  Fallakte pflegbar) zuerst bekannte
   Kontakte des eigenen Vereins suchen (Name/Telefon/E-Mail/Ort,
   kompakte Anzeige) und auswählen; Neuanlage erst bei keinem Treffer
   oder ausdrücklicher Wahl, mit Duplikat-Hinweis (gleicher Name plus

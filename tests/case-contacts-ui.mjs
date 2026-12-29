@@ -13,7 +13,10 @@ assert.match(editor, /Bitte geben Sie eine gültige E-Mail-Adresse ein/);
 for (const field of ['name', 'street', 'postalCode', 'city', 'phone', 'mobile', 'email', 'relationship', 'note']) {
   assert.match(editor, new RegExp(`key: '${field}'|draft\\.${field}`), `${field} field`);
 }
-assert.match(app, /Kontaktperson hinzufügen/);
+// Keine doppelte Kontaktperson unten in der Aufnahme: oben stehen
+// Kontakt + Ueberbringer, die separate Kontaktperson bleibt nur in
+// der Fallakte (Bestandsdaten weiter pflegbar).
+assert.doesNotMatch(app, /Kontaktperson hinzufügen|Kontaktperson vorgemerkt|Keine Kontaktperson angegeben/);
 // Kontakt/Ueberbringer (#159): Overlay wie Kontaktperson statt
 // Freitext, Zusammenfassung mit Bearbeiten/Entfernen, Titel je Rolle.
 assert.match(app, /Kontakt hinzufügen/);
@@ -32,8 +35,8 @@ assert.match(app, /personFieldErrors\('deliveredByDetails\.'\)/);
 assert.doesNotMatch(app, /setContactErrors\(personErrors\)/);
 assert.match(editor, /label = 'Kontaktperson'/);
 assert.match(editor, /\$\{label\} hinzufügen/);
-assert.match(app, /case-contacts\.php/);
-assert.match(app, /onRemove/);
+// case-contacts.php nur noch Fallakte (MasterData), nicht Aufnahme.
+assert.doesNotMatch(app, /case-contacts\.php/);
 assert.match(styles, /\.cases-contact-overlay\{[^}]*place-items:center/);
 assert.match(styles, /@media\(max-width:640px\)[\s\S]*?\.cases-contact-overlay\{align-items:end/);
 assert.match(styles, /\.cases-contact-dialog\{[^}]*max-height:min\(88vh,760px\)/);
@@ -85,6 +88,7 @@ const master=readFileSync('src/features/cases/CaseMasterDataSection.tsx','utf8')
 assert.match(master,/ContactEditor/);
 assert.match(master,/caseId=\{caseId\}/);
 assert.match(master,/Kontaktperson hinzufügen/);
+assert.match(master,/case-contacts\.php/);
 
 // CSRF-403 ist kein Paeppler-Fallback: Token-Refresh + Retry, danach
 // sichtbarer Fehler; nur echter Rechte-403 darf Snapshot sein.
