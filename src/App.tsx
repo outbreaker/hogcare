@@ -27,6 +27,7 @@ import {
   parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
+import { isDeadFormSheetEntry } from './form-sheet-history.js';
 import { SESSION_EXPIRED_EVENT } from './session.js';
 import { berlinDateTimeInput, formatGermanDate } from './date-time';
 
@@ -1500,11 +1501,16 @@ export default function App() {
     const onPopState = (event: PopStateEvent) => {
       // Formular-Overlay (#176) besitzt seinen History-Eintrag selbst:
       // Schließen/Zurück darf die Akte nicht neu öffnen oder scrollen.
-      if (document.querySelector('.form-sheet')
-        || (event.state && typeof event.state === 'object'
-          && 'hogcareFormSheet' in event.state)
-        || sessionStorage.getItem('hogcare-form-sheet-consume')) {
+      if (sessionStorage.getItem('hogcare-form-sheet-consume')) {
         sessionStorage.removeItem('hogcare-form-sheet-consume');
+        return;
+      }
+      if (document.querySelector('.form-sheet')) return;
+      if (isDeadFormSheetEntry(event.state, false)) {
+        // Browser-Vorwaerts auf den konsumierten Formular-Eintrag:
+        // toten State sofort wieder verlassen statt desynchronisieren.
+        sessionStorage.setItem('hogcare-form-sheet-consume', '1');
+        window.history.back();
         return;
       }
       // Dispatch nach State-Inhalt: Case- und Intake-Einträge können

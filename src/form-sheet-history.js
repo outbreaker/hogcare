@@ -12,3 +12,10 @@ export function formSheetMarker(state) {
 export function isOwnFormSheetEntry(state, marker) {
   return Boolean(marker) && formSheetMarker(state) === marker;
 }
+
+// Toter Eintrag: Marker im History-State, aber kein offenes Formular
+// (Browser-Vorwaerts nach programmatischem Schliessen). Er darf die
+// App nicht desynchronisieren und wird per back() wieder verlassen.
+export function isDeadFormSheetEntry(state, sheetOpen) {
+  return !sheetOpen && formSheetMarker(state) !== null;
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formSheetMarker, isOwnFormSheetEntry } from '../src/form-sheet-history.js';
+import { formSheetMarker, isOwnFormSheetEntry, isDeadFormSheetEntry } from '../src/form-sheet-history.js';
 import {
   caseHistoryState, intakeHistoryState,
   isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
@@ -32,6 +32,10 @@ assert.equal(isOwnFormSheetEntry({ hogcareFormSheet: 'a' }, 'a'), true);
 assert.equal(isOwnFormSheetEntry({ hogcareFormSheet: 'b' }, 'a'), false);
 assert.equal(isOwnFormSheetEntry(null, 'a'), false);
 assert.equal(isOwnFormSheetEntry({ hogcareFormSheet: 'a' }, null), false);
+assert.equal(isDeadFormSheetEntry({ hogcareFormSheet: 'a' }, false), true);
+assert.equal(isDeadFormSheetEntry({ hogcareFormSheet: 'a' }, true), false);
+assert.equal(isDeadFormSheetEntry({}, false), false);
+assert.equal(isDeadFormSheetEntry(null, false), false);
 // Parent-Navigation: back() nur bei eigenem Eintrag ohne Overlay oben
 const caseTarget = { tenantId: 3, caseId: 7, returnTo: 'faelle' };
 assert.equal(isCurrentCaseHistoryEntry(caseHistoryState(3, 7, 'faelle'), caseTarget), true);
@@ -66,3 +70,5 @@ for (const term of ['Verlauf', 'Klinik', 'Medikation', 'Fütterungsplan', 'Zuwei
   assert.ok(inventory.includes(term), `Inventar fehlt: ${term}`);
 }
 console.log('form sheet ui tests ok');
+
+assert.match(app, /isDeadFormSheetEntry\(event\.state, false\)/);
