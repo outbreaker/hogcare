@@ -80,3 +80,8 @@ assert.match(sheet, /removeEventListener\('beforeunload', onBeforeUnload\)/);
 assert.match(sheet, /if \(!open \|\| !dirty\) return;/);
 assert.match(sheet, /event\.preventDefault\(\);\s*event\.returnValue = '';/);
 assert.match(css, /\.form-sheet-overlay\{position:fixed;inset:0;z-index:80/);
+
+// Verwerfen darf laufendes Speichern nicht ueberholen (Copilot #190):
+// closeNow prueft busy, Verwerfen-Button ist waehrend busy deaktiviert.
+assert.match(sheet, /if \(closingRef\.current \|\| stateRef\.current\.busy\) return;/);
+assert.match(sheet, /disabled=\{busy\} onClick=\{closeNow\}/);
