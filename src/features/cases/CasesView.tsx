@@ -798,16 +798,16 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                   && <span>Gewicht: {detail.latestWeightGrams ?? detail.weightGrams} g
                     {detail.latestWeightAt
                       ? ` (${formatDate(detail.latestWeightAt)})` : ' (Aufnahme)'}</span>}
-                {detail.condition?.trim()
-                  && <span className="cases-label-hints">Zustand: {detail.condition.trim()}</span>}
-                {labelHints.trim()
-                  && <span className="cases-label-hints">Warnung: {labelHints.trim()}</span>}
               </div>
               {qrImage
                 ? <img className="cases-label-qr" src={qrImage} alt="QR-Code zur Fallakte" />
                 : <span className="cases-label-qr-placeholder"
                     role={qrError ? 'alert' : 'status'}>
                     {qrError || 'QR-Code wird erstellt …'}</span>}
+              {detail.condition?.trim()
+                && <span className="cases-label-hints">Zustand: {detail.condition.trim()}</span>}
+              {labelHints.trim()
+                && <span className="cases-label-hints">Warnung: {labelHints.trim()}</span>}
             </article>)}
         </div>
         <div className="cases-label-actions">
