@@ -269,6 +269,14 @@ assert.match(css, /\.shifts-cal-day-head\{height:152px[^}]*overflow-wrap:normal\
 // (globales overflow-wrap:anywhere in .content).
 assert.match(css, /\.shifts-day-title\{[^}]*flex-wrap:wrap[^}]*overflow-wrap:normal\}/);
 assert.match(css, /\.shifts-day-title>\*\{flex:none;white-space:nowrap\}/);
+// Tagespille mobil eine Zeile: Pille, Luecke-Badge und Plus
+// nebeneinander (kein Umbruch des Plus unter die Heute-Pille),
+// Heute-Badge kompakt, Plus im Icon-Modus fest 48px.
+assert.match(css, /\.shifts-day-title \.badge\{padding:2px 7px;font-size:\.75rem\}/);
+assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-cal-day-head\{[^}]*flex-wrap:nowrap[^}]*gap:6px/);
+assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-day-title\{[^}]*flex-wrap:nowrap/);
+assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-gap-badge\{[^}]*flex:1 1 auto;min-width:0/);
+assert.match(css, /\.shifts-day-add\.icon-button--icon\{width:48px;height:48px;padding:0\}/);
 assert.match(api, /'from'/);
 assert.match(api, /date_invalid/);
 assert.match(lib, /\?string \$fromDate = null, \?string \$toDate = null/);

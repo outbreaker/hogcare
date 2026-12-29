@@ -35,6 +35,8 @@
 .shifts-day-title>*{flex:none;white-space:nowrap}
 .shifts-day-title strong{font-size:1.05rem}
 .shifts-today .shifts-day-title{outline:2px solid var(--green)}
+/* Heute-Badge kompakt, damit die Tagespille nicht aufblaet. */
+.shifts-day-title .badge{padding:2px 7px;font-size:.75rem}
 .shifts-day-add{min-height:48px;padding:6px 10px}
 .shifts-gap-badge{background:#fff3d6;border-color:#d9a441;color:#6b4a00;white-space:normal}
 .shifts-cal-track{position:relative;border:1px solid var(--sage);border-radius:10px;background:#fff;background-image:linear-gradient(to bottom,transparent 47px,var(--sage) 47px,var(--sage) 48px);background-size:100% 48px}
@@ -125,7 +127,15 @@
   .shifts-day-chips button{flex:1 1 0;min-width:0;padding:8px 1px;font-size:.8rem;line-height:1.15;white-space:normal;overflow-wrap:normal}
   .shifts-week:not(.shifts-week-day){grid-template-columns:1fr;overflow:visible}
   .shifts-week:not(.shifts-week-day) .shifts-time-axis{display:none}
-  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:flex;flex-wrap:wrap;align-items:center}
+  /* Tagespille eine Zeile: Datumspille, Luecke-Badge und Plus
+     nebeneinander, nichts rutscht allein in die naechste Zeile
+     (Heute-Pille war breiter, Plus brach darunter um). */
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:flex;flex-wrap:nowrap;align-items:center;gap:6px;min-width:0}
+  .shifts-week:not(.shifts-week-day) .shifts-day-title{flex:none;flex-wrap:nowrap;column-gap:4px;padding:6px 10px}
+  .shifts-week:not(.shifts-week-day) .shifts-day-title strong{font-size:1rem}
+  .shifts-week:not(.shifts-week-day) .shifts-gap-badge{flex:1 1 auto;min-width:0;text-align:center;padding:6px 8px;font-size:.82rem;line-height:1.2}
+  .shifts-week:not(.shifts-week-day) .shifts-day-add{flex:none;white-space:nowrap}
+  .shifts-week:not(.shifts-week-day) .shifts-day-add.icon-button--icon{width:48px;height:48px;padding:0}
   .shifts-week:not(.shifts-week-day) .shifts-cal-track{height:auto!important;display:grid;gap:6px;padding:6px;background-image:none;min-height:56px}
   .shifts-week:not(.shifts-week-day) .shifts-block{position:static!important;width:auto!important;height:auto!important;min-height:56px}
   .shifts-week:not(.shifts-week-day) .shifts-cal-empty{position:static;padding:8px}
