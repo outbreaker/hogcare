@@ -69,6 +69,16 @@
 .shifts-small-action{padding:5px 10px;font-size:.85rem;min-height:48px}
 .shifts-actions{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:14px}
 .shifts-actions button{min-height:48px}
+/* Button-Farben wie Fallakte/Aufnahme: Primaer gruen (Standard),
+   Abbrechen/Abmelden leicht rot, Entfernen/Deaktivieren rot
+   abgesetzt. Bedeutung traegt weiter Icon+Label/aria-label. */
+.shifts-cancel-action{background:#fdecec!important;color:#8f1d1d!important;border:1px solid #e0a0a0!important}
+.shifts-cancel-action:hover:not(:disabled){background:#fbdcdc!important}
+.shifts-danger-action{color:#8f1d1d!important;border-color:#e0a0a0!important}
+.shifts-danger-action:hover:not(:disabled){background:#fdecec!important}
+.shifts-danger-confirm{background:#8f1d1d!important;color:#fff!important;border-color:#8f1d1d!important}
+.shifts-danger-confirm:hover:not(:disabled){background:#731616!important}
+.shifts-actions .icon-button--icon,.shifts-substitute .icon-button--icon,.shifts-people .icon-button--icon{width:48px;height:48px;padding:0;flex:none}
 .shifts-inline-label{display:flex;align-items:center;flex-direction:row;gap:8px;flex-wrap:wrap}
 .shifts-inline-label select{min-width:180px;min-height:48px}
 .shifts-substitute{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:10px}

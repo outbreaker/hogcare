@@ -40,7 +40,7 @@ type SlotForm = {
   stationId: number | ''; date: string; dates: string[]; notes: string;
   startsAt: string; endsAt: string; capacity: string; personId: string;
 };
-type Confirmation = { title: string; description: string; action: () => Promise<void> };
+type Confirmation = { title: string; description: string; danger?: boolean; action: () => Promise<void> };
 
 const HOUR_HEIGHT = 48;
 
@@ -973,9 +973,9 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         </>}
     </section>
 
-    {error && <button type="button" className="ghost shifts-retry" onClick={() => void load()}>
-      Schichtplan erneut laden
-    </button>}
+    {error && <IconButton icon="retry" className="ghost shifts-retry"
+      mode={buttonDisplayMode} label="Schichtplan erneut laden"
+      onClick={() => void load()} />}
 
     {data && !dataStale && detailOpen && cardSlots.length > 0 &&
     <div className="shifts-dialog-backdrop" onClick={closeDetail}>
@@ -1010,18 +1010,21 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
               {person.replacesDisplayName
                 ? ` · Vertretung für ${person.replacesDisplayName}` : ''}</span>
             {data.canAssign && !slot.isPast && slot.isActive &&
-              <button type="button" className="ghost shifts-small-action"
+              <IconButton icon="trash" className="ghost shifts-small-action shifts-danger-action"
+                mode={buttonDisplayMode} label="Entfernen"
                 onClick={() => openConfirmation({
-                  title: 'Eintrag entfernen?',
+                  title: 'Eintrag entfernen?', danger: true,
                   description: `${person.displayName} wird aus dieser Schicht ausgetragen.`,
                   action: async () => { await mutate({ action: 'remove', slotId: slot.id, membershipId: person.membershipId }, 'Eintrag wurde entfernt.'); },
-                })}>Entfernen</button>}
+                })} />}
           </li>)}</ul>}
         <div className="shifts-actions">
-          {slot.canJoin && <button type="button" disabled={saving}
-            onClick={() => void mutate({ action: 'join', slotId: slot.id }, 'Sie sind für die Schicht eingetragen.')}>Selbst eintragen</button>}
-          {slot.canLeave && <button type="button" className="ghost" disabled={saving}
-            onClick={() => void mutate({ action: 'leave', slotId: slot.id }, 'Sie wurden aus der Schicht ausgetragen.')}>Selbst abmelden</button>}
+          {slot.canJoin && <IconButton icon="person-plus" mode={buttonDisplayMode}
+            label="Selbst eintragen" disabled={saving}
+            onClick={() => void mutate({ action: 'join', slotId: slot.id }, 'Sie sind für die Schicht eingetragen.')} />}
+          {slot.canLeave && <IconButton icon="close" className="ghost shifts-cancel-action"
+            mode={buttonDisplayMode} label="Selbst abmelden" disabled={saving}
+            onClick={() => void mutate({ action: 'leave', slotId: slot.id }, 'Sie wurden aus der Schicht ausgetragen.')} />}
           {data.canAssign && !slot.isPast && slot.isActive && slot.stationActive && data.members.length > 0 && <>
             <label className="shifts-inline-label">Person zuteilen
               <select aria-label={`Person für ${slot.label} zuteilen`}
@@ -1032,10 +1035,11 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                   .map(person => <option key={person.membershipId} value={person.membershipId}>{person.displayName}</option>)}
               </select>
             </label>
-            <button type="button" className="ghost" disabled={saving || !assignments[slot.id]}
+            <IconButton icon="person-plus" className="ghost" mode={buttonDisplayMode}
+              label="Zuteilen" disabled={saving || !assignments[slot.id]}
               onClick={() => void mutate({
                 action: 'assign', slotId: slot.id, membershipId: Number(assignments[slot.id]),
-              }, 'Person wurde zugeteilt.')}>Zuteilen</button>
+              }, 'Person wurde zugeteilt.')} />
           </>}
         </div>
         {data.canAssign && !slot.isPast && slot.isActive && slot.stationActive && slot.participants.length > 0 && data.members.length > 0 &&
@@ -1057,7 +1061,9 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                   .map(person => <option key={person.membershipId} value={person.membershipId}>{person.displayName}</option>)}
               </select>
             </label>
-            <button type="button" className="ghost" disabled={saving || !replaceTargets[slot.id] || !replacements[slot.id]}
+            <IconButton icon="person-plus" className="ghost" mode={buttonDisplayMode}
+              label="Vertretung eintragen"
+              disabled={saving || !replaceTargets[slot.id] || !replacements[slot.id]}
               onClick={() => {
                 const replacementName = data.members.find(person =>
                   person.membershipId === Number(replacements[slot.id]))?.displayName ?? 'Die Vertretung';
@@ -1065,18 +1071,19 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                   action: 'substitute', slotId: slot.id, membershipId: Number(replaceTargets[slot.id]),
                   replacementMembershipId: Number(replacements[slot.id]), reason: 'vertretung',
                 }, `${replacementName} übernimmt die Vertretung.`);
-              }}>Vertretung eintragen</button>
+              }} />
           </div>}
         {data.canManage && <div className="shifts-actions shifts-manage-actions">
           {slot.isActive && !slot.isPast && slot.stationActive &&
             <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
               label="Bearbeiten" onClick={() => { closeDetail(); edit(slot); }} />}
-          {slot.isActive && <button type="button" className="ghost"
+          {slot.isActive && <IconButton icon="trash" className="ghost shifts-danger-action"
+            mode={buttonDisplayMode} label="Deaktivieren"
             onClick={() => openConfirmation({
-              title: 'Schicht deaktivieren?',
+              title: 'Schicht deaktivieren?', danger: true,
               description: 'Die Schicht bleibt in der Historie sichtbar; Ein- und Austragen ist danach nicht mehr möglich.',
               action: async () => { await mutate({ action: 'deactivate', slotId: slot.id }, 'Schicht wurde deaktiviert.'); },
-            })}>Deaktivieren</button>}
+            })} />}
         </div>}
       </article>)}</div>
     </section></div>}
@@ -1159,16 +1166,18 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           </div>}
         {formError && <p className="error shifts-wide" role="alert">{formError}</p>}
         <div className="form-sheet-actions shifts-wide">
-          <button type="submit" disabled={saving || loading}>
-            {saving ? 'Wird gespeichert …'
+          <IconButton type="submit" icon="save" mode={buttonDisplayMode}
+            disabled={saving || loading}
+            label={saving ? 'Wird gespeichert …'
               : editingId === null
                 ? (form.dates.length > 1 ? `${form.dates.length} Schichten anlegen` : 'Schicht anlegen')
-                : 'Änderungen speichern'}
-          </button>
-          <button type="button" className="ghost" disabled={saving} onClick={event => {
-            event.currentTarget.closest('.form-sheet')
-              ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-          }}>Abbrechen</button>
+                : 'Änderungen speichern'} />
+          <IconButton icon="close" className="ghost shifts-cancel-action"
+            mode={buttonDisplayMode} label="Abbrechen" disabled={saving}
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
         </div>
       </form>
     </FormSheet>}
@@ -1180,10 +1189,13 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         <p id="shifts-dialog-description">{confirmation.description}</p>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="shifts-actions">
-          <button type="button" disabled={saving} onClick={() => void confirmation.action()}>
-            {saving ? 'Wird gespeichert …' : 'Bestätigen'}
-          </button>
-          <button type="button" className="ghost" autoFocus disabled={saving} onClick={closeConfirmation}>Abbrechen</button>
+          <IconButton icon="check" mode={buttonDisplayMode}
+            className={confirmation.danger ? 'shifts-danger-confirm' : undefined}
+            label={saving ? 'Wird gespeichert …' : 'Bestätigen'}
+            disabled={saving} onClick={() => void confirmation.action()} />
+          <IconButton icon="close" className="ghost shifts-cancel-action"
+            mode={buttonDisplayMode} label="Abbrechen" autoFocus
+            disabled={saving} onClick={closeConfirmation} />
         </div>
       </section>
     </div>}

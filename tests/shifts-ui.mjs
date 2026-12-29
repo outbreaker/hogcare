@@ -332,9 +332,18 @@ assert.match(calendar, /detailReturnFocusRef/);
 // Buttons als IconButtons mit persoenlicher Button-Darstellung,
 // damit die Steuerleiste mobil in eine Zeile passt.
 assert.match(calendar, /buttonDisplayMode/);
-for (const icon of ['previous', 'today', 'next', 'week', 'day', 'plus', 'reset', 'close', 'edit']) {
+for (const icon of ['previous', 'today', 'next', 'week', 'day', 'plus', 'reset', 'close', 'edit', 'trash', 'person-plus', 'save', 'check', 'retry']) {
   assert.ok(calendar.includes(`icon="${icon}"`), `IconButton fehlt: ${icon}`);
 }
+// Alle Schicht-Aktionen folgen der Button-Darstellung; Farben:
+// Abbrechen leicht rot, Entfernen/Deaktivieren rot, Bestaetigen
+// bei destruktiven Aktionen dunkelrot, Primaer bleibt gruen.
+assert.doesNotMatch(calendar, />Entfernen<\/button>|>Selbst eintragen<\/button>|>Zuteilen<\/button>|>Deaktivieren<\/button>|>Abbrechen<\/button>|>Bestätigen<\/button>/);
+assert.match(calendar, /shifts-cancel-action/);
+assert.match(calendar, /shifts-danger-action/);
+assert.match(calendar, /confirmation\.danger \? 'shifts-danger-confirm'/);
+assert.match(css, /\.shifts-cancel-action\{background:#fdecec/);
+assert.match(css, /\.shifts-danger-confirm\{background:#8f1d1d/);
 assert.match(css, /\.shifts-cal-nav \.icon-button--icon\{width:44px/);
 // Mobil reine Icons in der Kalender-Leiste, auch im Text-Modus und
 // bei "Neue Schicht" (kein alwaysText), sonst Ueberlauf/Scroll.
