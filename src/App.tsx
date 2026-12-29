@@ -120,9 +120,9 @@ function sampleLinkFromUrl(): { tenantId: number; sampleId: number } | null {
 function contactFromApi(value: Partial<ContactPerson> | null | undefined): ContactPerson | null {
   if (!value) return null;
   const blank = emptyContactPerson();
-  return Object.fromEntries(Object.keys(blank).map(key => [
+  return { ...Object.fromEntries(Object.keys(blank).map(key => [
     key, value[key as keyof ContactPerson] ?? '',
-  ])) as ContactPerson;
+  ])), knownContactId: value.knownContactId ?? null } as ContactPerson;
 }
 
 // Einladungs-Token überlebt einen Reload (z. B. mobil versehentlich),
@@ -716,6 +716,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         initialValue={editorTarget === 'finderContact' ? finderContact
           : editorTarget === 'deliveredBy' ? deliveredBy : contact}
         externalErrors={contactErrors}
+        tenantId={tenant.id} csrfToken={csrfToken}
         onCancel={closeContactEditor} onSave={persistContact} />
 
       {clinicalError && <>
@@ -831,6 +832,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         initialValue={editorTarget === 'finderContact' ? finderContact
           : editorTarget === 'deliveredBy' ? deliveredBy : contact}
         externalErrors={contactErrors}
+        tenantId={tenant.id} csrfToken={csrfToken}
         onCancel={closeContactEditor} onSave={persistContact} />
   </section>;
 }

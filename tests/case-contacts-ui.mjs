@@ -38,4 +38,8 @@ assert.match(styles, /\.cases-contact-overlay\{[^}]*place-items:center/);
 assert.match(styles, /@media\(max-width:640px\)[\s\S]*?\.cases-contact-overlay\{align-items:end/);
 assert.match(styles, /\.cases-contact-dialog\{[^}]*max-height:min\(88vh,760px\)/);
 assert.doesNotMatch(globalStyles, /\.cases-contact-|\.contact-overlay/);
+assert.match(editor,/Zuerst bekannte Kontakte suchen/);
+assert.match(editor,/Neuen Kontakt anlegen/);
+assert.match(editor,/Möglicher vorhandener Kontakt/);
+assert.match(editor,/known-contacts\.php/);
 console.log('case contact UI ok');

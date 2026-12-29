@@ -120,4 +120,9 @@ assertTrue(!str_contains($m034, 'DROP TABLE') && !str_contains($m034, 'DROP COLU
 $m035 = file_get_contents(__DIR__ . '/../database/migrations/035_user_button_display_mode.sql');
 assertTrue(str_contains($m035, 'information_schema.COLUMNS') && str_contains($m035, "button_display_mode VARCHAR(16) NOT NULL DEFAULT ''icon''"), '035 guarded default icon');
 assertTrue(!str_contains($m035, 'DROP') && !str_contains($m035, 'UPDATE users'), '035 nur additiv');
+// 037: Bekannte Kontakte, idempotent, Snapshot-Referenz, additiv.
+$m037=file_get_contents(__DIR__.'/../database/migrations/037_known_contacts.sql');
+assertTrue(str_contains($m037,'CREATE TABLE IF NOT EXISTS known_contacts'),'037 idempotent');
+assertTrue(str_contains($m037,'known_contact_id')&&str_contains($m037,'ON DELETE RESTRICT'),'037 snapshot ref');
+assertTrue(!str_contains($m037,'DROP TABLE'),'037 additive');
 echo "migration tests ok\n";

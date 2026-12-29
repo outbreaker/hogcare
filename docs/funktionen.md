@@ -554,6 +554,23 @@ beschrieben, dann umgesetzt.
   Default). Keine Finder-Personendaten in der Statistik. Kosten werden noch nicht erfasst und als
   `not_captured` mit `value: null` ausgewiesen, nie als 0; nicht
   berechenbare Werte sind ebenfalls `null`. Beispielverein: Demo e.V.
+- Bekannte Kontakte (Issue #177, Beispielverein Demo e.V.): Beim
+  Hinzufügen von Kontaktperson/Kontakt/Überbringer zuerst bekannte
+  Kontakte des eigenen Vereins suchen (Name/Telefon/E-Mail/Ort,
+  kompakte Anzeige) und auswählen; Neuanlage erst bei keinem Treffer
+  oder ausdrücklicher Wahl, mit Duplikat-Hinweis (gleicher Name plus
+  Telefon/E-Mail/Adresse) und Auswahl des Bestands statt stillem
+  zweiten Datensatz, kein automatisches Zusammenführen. Schlanke
+  vereinsbezogene Liste `known_contacts` (Migration 037, Bestand aus
+  Fall-Kontakten dedupliziert übernommen), kein CRM. Semantik:
+  Snapshot je Fall plus Referenz `known_contact_id` – Auswahl kopiert
+  die Angaben in den Fall, Bearbeiten im Fall ändert nur den
+  Fall-Snapshot (Referenz wird gelöst), der gemeinsame Kontakt wird
+  dadurch nicht geändert und historische Akten werden nicht still
+  verfälscht. Nur `finder.view` (Admin/Stationsleitung/-personal)
+  darf suchen/anlegen; Labor/Päppler/Tierarzt 403 ohne Trefferzahlen,
+  fremde Vereine 404, Audit ohne PII-Werte. Retention löscht
+  bekannte Kontakte erst ohne verbleibende Fall-Referenz.
 - Audit-Log (Issue #20): Lese-UI in der Verwaltung nur mit Recht
   `audit.view` (Admin/Stationsleitung) auf der Audit-Lese-API
   `GET api/audit.php?tenantId=&from=&to=&action=&entityType=&entityId=&actorUserId=&limit=&cursor=`
@@ -655,15 +672,16 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `case-alerts.php` | GET, POST | create, decide, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
 | `case-assignments.php` | GET, POST | assign, close, decline, markRelease, rollbackMasterData, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
 | `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
-| `case-contacts.php` | DELETE, PUT | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |
+| `case-contacts.php` | DELETE, PUT | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |
 | `case-history.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/history-access.php` |
-| `cases.php` | POST | – | cases.create, finder.view | – | tenant+station | 400, 401, 403, 404, 405, 409, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/cases.php` |
+| `cases.php` | POST | – | cases.create, finder.view | – | tenant+station | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/cases.php` |
 | `clinical-lists.php` | GET, POST | – | – | hogcare_clinical_can_manage (Rollen: admin/stationsleitung) | tenant | 400, 401, 403, 404, 405, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/clinical.php` |
 | `export.php` | GET | – | export.run, finder.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/export.php` |
 | `feeding-plan.php` | GET, POST | – | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/feeding-plan.php` |
 | `health.php` | – | – | – | – | public | – | – | – | `tests/health.php` |
 | `invitation-accept.php` | POST | (default), preview | – | Token + Rate-Limit (keine Permission) | token | 400, 404, 405, 409, 429, 500 | members.invite | 400, 401, 403, 404, 405, 409, 429, 500 | `tests/invitations.php` |
 | `invitations.php` | GET, POST | create, revoke | members.invite | – | tenant | 400, 401, 403, 404, 405, 409, 429, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/invitations.php` |
+| `known-contacts.php` | GET, POST | – | finder.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/known-contacts.php` |
 | `lab.php` | GET, POST | cancel, create, finding, receive, reject | samples.manage, samples.result, samples.submit, samples.view_pending | – | tenant+sample | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/lab.php` |
 | `login.php` | POST | – | – | Credentials + Rate-Limit (keine Permission) | public-credentials | 400, 401, 405, 429, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |
 | `logout.php` | POST | – | – | eigene Session (keine Permission) | own-session | 400, 401, 403, 405, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |

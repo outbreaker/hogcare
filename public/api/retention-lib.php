@@ -275,6 +275,7 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
         'blockedRetentionGroupCount' => $blockedFrist,
         'ambiguousNameGroupCount' => $ambiguousName,
         'blockedAmbiguousGroupCount' => $blockedAmbiguous,
+        'eligibleKnownContactCount' => hogcare_retention_orphan_known_count($db,$tenantId,$today),
         'eligible' => $eligible,
     ];
 }
@@ -300,6 +301,13 @@ function hogcare_retention_dry_run(PDO $db, array $actor, ?string $today = null)
  * Fallakte, Verlauf und Audit-Historie bleiben bestehen; das Audit
  * dieser Aktion enthaelt nur Zaehlwerte/Codes, keine Personendaten.
  */
+function hogcare_retention_orphan_known_count(PDO $db,int $tenantId,string $today): int {
+ if(!hogcare_known_contact_column_exists($db,'case_contact_details')) return 0;
+ try{$stmt=$db->prepare('SELECT COUNT(*) FROM known_contacts WHERE tenant_id=? AND created_at < ?'
+  .' AND NOT EXISTS (SELECT 1 FROM case_contact_details c WHERE c.tenant_id=known_contacts.tenant_id AND c.known_contact_id=known_contacts.id)'
+  .(hogcare_known_contact_column_exists($db,'case_person_details')?' AND NOT EXISTS (SELECT 1 FROM case_person_details p WHERE p.tenant_id=known_contacts.tenant_id AND p.known_contact_id=known_contacts.id)':''));
+ $stmt->execute([$tenantId,$today.' 00:00:00']);return (int)$stmt->fetchColumn();}catch(PDOException){return 0;}
+}
 function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today = null): array {
     $tenantId = (int)$actor['tenantId'];
     $today ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m-d');
@@ -442,9 +450,28 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
                 }
             }
         }
+        // Bekannte Kontakte (#177): nur loeschen, wenn kein Fall-Snapshot
+        // mehr referenziert (verwaist oder alle Bezuege oben geloescht).
+        // Kontakte mit aufbewahrungspflichtigen Faellen bleiben.
+        $knownDeleted = 0;
+        $knownExists = false;
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $knownExists = (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='known_contacts'")->fetchColumn() > 0;
+        } else {
+            $st=$db->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
+            $st->execute(['known_contacts']); $knownExists=(int)$st->fetchColumn()>0;
+        }
+        if ($knownExists && hogcare_known_contact_column_exists($db,'case_contact_details')) {
+            $personRef = hogcare_known_contact_column_exists($db,'case_person_details')
+                ? ' AND NOT EXISTS (SELECT 1 FROM case_person_details p WHERE p.tenant_id=known_contacts.tenant_id AND p.known_contact_id=known_contacts.id)' : '';
+            $del=$db->prepare('DELETE FROM known_contacts WHERE tenant_id=? AND created_at < ?'
+                .' AND NOT EXISTS (SELECT 1 FROM case_contact_details c WHERE c.tenant_id=known_contacts.tenant_id AND c.known_contact_id=known_contacts.id)'
+                .$personRef);
+            $del->execute([$tenantId,$today.' 00:00:00']); $knownDeleted=$del->rowCount();
+        }
         $groupCount = $finderGroups + $contactGroups + $finderContactGroups + $deliveredByGroups;
         $caseIds = $finderCases + $contactCases + $personCases;
-        if ($groupCount > 0) {
+        if ($groupCount > 0 || $knownDeleted > 0) {
             hogcare_audit_log($db, $tenantId, (int)$actor['userId'], 'privacy.retention.deleted',
                 'tenant', $tenantId, [
                     'group_count' => $groupCount,
@@ -456,6 +483,7 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
                     'finder_contact_group_count' => $finderContactGroups,
                     'delivered_by_group_count' => $deliveredByGroups,
                     'person_case_count' => count($personCases),
+                    'known_contact_count' => $knownDeleted,
                     'retention_years' => $years,
                 ]);
         }
@@ -471,6 +499,7 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
         'finderContactGroupCount' => $finderContactGroups,
         'deliveredByGroupCount' => $deliveredByGroups,
         'personCaseCount' => count($personCases),
+        'knownContactDeletedCount' => $knownDeleted,
         'summary' => hogcare_retention_dry_run($db, $actor, $today),
     ];
 }
