@@ -59,11 +59,32 @@ try {
         } else {
             $stationId = null;
         }
+        // Optionales sichtbares Fenster des Wochenkalenders (#178).
+        $fromDate = filter_input(INPUT_GET, 'from', FILTER_UNSAFE_RAW);
+        $toDate = filter_input(INPUT_GET, 'to', FILTER_UNSAFE_RAW);
+        foreach ([$fromDate, $toDate] as $bound) {
+            if ($bound !== null && (!is_string($bound)
+                || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $bound)
+                || !checkdate((int)substr($bound, 5, 2), (int)substr($bound, 8, 2), (int)substr($bound, 0, 4)))) {
+                hogcare_respond(['error' => 'Ungültiger Zeitraum.', 'code' => 'date_invalid'], 422);
+            }
+        }
+        // Nur beide Grenzen zusammen: eine einzelne Grenze liesse das
+        // Fenster zur anderen Seite unbegrenzt (gesamte Historie bzw.
+        // Zukunft inkl. Teilnehmenden-Namen in einer Antwort).
+        if (($fromDate === null) !== ($toDate === null)) {
+            hogcare_respond(['error' => 'Ungültiger Zeitraum.', 'code' => 'date_invalid'], 422);
+        }
+        if ($fromDate !== null && $toDate !== null
+            && ($fromDate > $toDate
+                || (new DateTimeImmutable($fromDate))->diff(new DateTimeImmutable($toDate))->days > 62)) {
+            hogcare_respond(['error' => 'Ungültiger Zeitraum.', 'code' => 'date_invalid'], 422);
+        }
         $stations = $db->prepare(
             'SELECT id, name FROM stations WHERE tenant_id = ? AND is_active = 1 ORDER BY name'
         );
         $stations->execute([$tenantId]);
-        $result = hogcare_shift_list($db, $tenantId, $membershipId, $roles, $stationId);
+        $result = hogcare_shift_list($db, $tenantId, $membershipId, $roles, $stationId, $fromDate, $toDate);
         hogcare_respond([
             'viewerMembershipId' => $membershipId,
             'stations' => array_map(static fn(array $row): array => [

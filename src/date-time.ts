@@ -177,6 +177,25 @@ export function formatGermanWeekdayDate(value: string): string {
   }).format(parsed.date);
 }
 
+/** „Mo“ aus JJJJ-MM-TT (Wochenkalender); ungültig bleibt Rohwert. */
+export function formatGermanWeekdayShort(value: string): string {
+  const parsed = parseValue(value);
+  if (!parsed) return value;
+  return new Intl.DateTimeFormat(GERMAN_LOCALE, {
+    weekday: 'short', timeZone: parsed.naive ? 'UTC' : BERLIN_TIME_ZONE,
+  }).format(parsed.date);
+}
+
+/** „29.12.“ aus JJJJ-MM-TT (Kalenderkopf); ungültig bleibt Rohwert. */
+export function formatGermanDayMonth(value: string): string {
+  const parsed = parseValue(value);
+  if (!parsed) return value;
+  return new Intl.DateTimeFormat(GERMAN_LOCALE, {
+    day: '2-digit', month: '2-digit',
+    timeZone: parsed.naive ? 'UTC' : BERLIN_TIME_ZONE,
+  }).format(parsed.date);
+}
+
 function berlinParts(date: Date): Record<string, string> {
   const parts = new Intl.DateTimeFormat(GERMAN_LOCALE, {
     timeZone: BERLIN_TIME_ZONE, year: 'numeric', month: '2-digit',

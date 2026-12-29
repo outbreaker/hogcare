@@ -575,15 +575,21 @@ function hogcare_shift_substitute(
     }
 }
 
-function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $roles, ?int $stationId = null): array {
-    // Begrenztes Fenster statt wachsender Gesamthistorie: 14 Tage zurueck
-    // (Berliner Datum) plus alle kuenftigen Slots.
-    $fromDate = (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
+function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $roles, ?int $stationId = null, ?string $fromDate = null, ?string $toDate = null): array {
+    // Begrenztes Fenster statt wachsender Gesamthistorie: ohne Angabe
+    // 14 Tage zurueck (Berliner Datum) plus alle kuenftigen Slots.
+    // Der Wochenkalender (#178) gibt sein sichtbares Fenster explizit
+    // an (validiert in shifts.php), damit auch aeltere Wochen stimmen.
+    $fromDate ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
         ->modify('-14 days')->format('Y-m-d');
     $sql = 'SELECT s.*, st.name AS station_name, st.is_active AS station_is_active
         FROM shift_slots s JOIN stations st ON st.id = s.station_id AND st.tenant_id = s.tenant_id
         WHERE s.tenant_id = ? AND s.shift_date >= ?';
     $params = [$tenantId, $fromDate];
+    if ($toDate !== null) {
+        $sql .= ' AND s.shift_date <= ?';
+        $params[] = $toDate;
+    }
     if ($stationId !== null) {
         $sql .= ' AND s.station_id = ?';
         $params[] = $stationId;
@@ -594,19 +600,30 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $peopleBySlot = [];
     $participants = $db->prepare(
-        'SELECT p.slot_id, p.membership_id, COALESCE(m.offboard_label, u.display_name) AS display_name
+        'SELECT p.slot_id, p.membership_id, COALESCE(m.offboard_label, u.display_name) AS display_name,
+                p.replaces_membership_id,
+                COALESCE(rm.offboard_label, ru.display_name) AS replaces_display_name
          FROM shift_participations p
          JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.id = p.membership_id
          JOIN users u ON u.id = m.user_id
+         LEFT JOIN tenant_memberships rm ON rm.tenant_id = p.tenant_id AND rm.id = p.replaces_membership_id
+         LEFT JOIN users ru ON ru.id = rm.user_id
          JOIN shift_slots s ON s.tenant_id = p.tenant_id AND s.id = p.slot_id
-         WHERE p.tenant_id = ? AND p.ended_at IS NULL AND s.shift_date >= ?
-         ORDER BY p.slot_id, display_name, p.id'
+         WHERE p.tenant_id = ? AND p.ended_at IS NULL AND s.shift_date >= ?'
+        . ($toDate !== null ? ' AND s.shift_date <= ?' : '')
+        . ' ORDER BY p.slot_id, display_name, p.id'
     );
-    $participants->execute([$tenantId, $fromDate]);
+    $participants->execute($toDate !== null ? [$tenantId, $fromDate, $toDate] : [$tenantId, $fromDate]);
     foreach ($participants->fetchAll(PDO::FETCH_ASSOC) as $person) {
         $peopleBySlot[(int)$person['slot_id']][] = [
             'membershipId' => (int)$person['membership_id'],
             'displayName' => (string)$person['display_name'],
+            // Vertretung sichtbar machen (#178): nur Anzeigename wie bei
+            // Teilnehmenden, keine weiteren Personendaten.
+            'replacesMembershipId' => $person['replaces_membership_id'] === null
+                ? null : (int)$person['replaces_membership_id'],
+            'replacesDisplayName' => $person['replaces_display_name'] === null
+                ? null : (string)$person['replaces_display_name'],
         ];
     }
     $slots = [];
