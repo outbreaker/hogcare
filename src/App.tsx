@@ -2319,6 +2319,7 @@ export default function App() {
         </div>
       </>}
       <CaseSearch open={caseSearchOpen} tenantId={tenant.id}
+        csrfToken={csrfToken} onCsrfToken={setCsrfToken}
         canFinder={can(tenant, 'finder.view')
           || tenant.roles.includes('innenpaeppler')
           || tenant.roles.includes('aussenpaeppler')}

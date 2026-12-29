@@ -35,4 +35,12 @@ assert.match(search, /setResults\(\[\]\); setActiveIndex\(-1\); setSearched\(fal
 assert.match(app, /hogcareFormSheet/);
 assert.match(app, /focusSampleId=\{labFocusSampleId\}/);
 assert.doesNotMatch(search, /event\.key === 'Home'/);
+// POST statt GET: Suchbegriff nur im Body, nie in der URL (Logs/Verlauf).
+assert.match(search, /method: 'POST'[\s\S]*action: 'searchCases', q: trimmed/);
+assert.match(search, /'X-CSRF-Token': token/);
+assert.doesNotMatch(search, /suggestions=1|&q=/);
+assert.match(app, /<CaseSearch[\s\S]*csrfToken=\{csrfToken\} onCsrfToken=\{setCsrfToken\}/);
+const endpoint = readFileSync(new URL('../public/api/case-assignments.php', import.meta.url), 'utf8');
+assert.match(endpoint, /\$action === 'searchCases'/);
+assert.doesNotMatch(endpoint, /INPUT_GET, '(suggestions|q)'/);
 console.log('case search ui tests ok');

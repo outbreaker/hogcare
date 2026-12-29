@@ -168,6 +168,8 @@ beschrieben, dann umgesetzt.
 - Umgesetzt (#179): „Fall öffnen“ in der Übersicht neben „Neuen Fall
   aufnehmen“ öffnet eine Live-Suche (PC/Tablet Overlay, Smartphone
   eigene Seite, Muster #176). Beim Tippen sucht sie serverseitig
+  per POST (Suchbegriff nur im Body, nie als GET-Parameter in
+  Logs/Verlauf)
   Teiltreffer auf Fallnummer (laufende Nummer ohne führende
   Nullen/Präfix tolerant), Tiername (optional bei Aufnahme und in
   den Stammdaten pflegbar, Migration 038) und Findername

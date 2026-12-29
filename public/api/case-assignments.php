@@ -8,6 +8,8 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * GET ?tenantId=[&caseId=|&status=&stationId=&assignment=&phase=&search=
  *      &limit=&offset=|&cursorIntakeAt=&cursorCaseId=]
  * POST {tenantId, action: assign|unassign|decline|close|markRelease|updateMasterData|rollbackMasterData, ...}
+ * POST {tenantId, action: searchCases, q} Live-Suche (#179): Suchbegriff
+ * nur im Body, nie als GET-Parameter (Findername in Logs/Verlauf).
  * Fremder Verein und nicht sichtbarer Fall: 404. Mitglied ohne
  * Fallrechte (z. B. nur Labor) in der Liste: 403 ohne Daten.
  * Finder-Daten nur im Detail und nur nach Zugriffspraedikat.
@@ -70,12 +72,6 @@ try {
                 ),
             ]);
         }
-        if (filter_input(INPUT_GET, 'suggestions', FILTER_UNSAFE_RAW) === '1') {
-            $suggestions = hogcare_case_search_suggestions(
-                $db, $tenantId, $membershipId, $roles,
-                (string)(filter_input(INPUT_GET, 'q', FILTER_UNSAFE_RAW) ?? ''));
-            hogcare_respond(['suggestions' => $suggestions]);
-        }
         $stationId = filter_input(INPUT_GET, 'stationId', FILTER_VALIDATE_INT);
         $result = hogcare_case_list($db, $tenantId, $membershipId, $roles, [
             'status' => filter_input(INPUT_GET, 'status', FILTER_UNSAFE_RAW),
@@ -101,6 +97,12 @@ try {
     }
 
     $action = $data['action'] ?? null;
+    if ($action === 'searchCases') {
+        $suggestions = hogcare_case_search_suggestions(
+            $db, $tenantId, $membershipId, $roles,
+            is_string($data['q'] ?? null) ? $data['q'] : '');
+        hogcare_respond(['suggestions' => $suggestions]);
+    }
     // Sichtbarkeits-Ordnung: Wer den Fall nicht sehen darf, bekommt
     // auch bei verbotenen Aktionen 404 statt 403 (keine Existenzinfo).
     if (in_array($action, ['assign', 'unassign', 'close', 'updateMasterData', 'rollbackMasterData'], true)

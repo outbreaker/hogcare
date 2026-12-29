@@ -16,8 +16,10 @@ export type CaseSuggestion = {
   intakeAt: string; labSampleId: number | null; canOpenCase: boolean; finderName?: string | null;
 };
 
-export default function CaseSearch({ open, tenantId, canFinder, onClose, onOpenCase, onOpenLab }: {
+export default function CaseSearch({ open, tenantId, canFinder, csrfToken, onCsrfToken,
+  onClose, onOpenCase, onOpenLab }: {
   open: boolean; tenantId: number; canFinder: boolean;
+  csrfToken: string; onCsrfToken: (token: string) => void;
   onClose: () => void; onOpenCase: (caseId: number) => void;
   onOpenLab: (sampleId: number) => void;
 }) {
@@ -50,13 +52,29 @@ export default function CaseSearch({ open, tenantId, canFinder, onClose, onOpenC
     setLoading(true); setError('');
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      fetch(`api/case-assignments.php?tenantId=${tenantId}&suggestions=1&q=${encodeURIComponent(trimmed)}`,
-        { signal: controller.signal })
-        .then(async response => {
-          const data = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error(data.error || 'Die Suche ist fehlgeschlagen. Bitte erneut versuchen.');
-          return data.suggestions as CaseSuggestion[];
-        })
+      // POST statt GET: Suchbegriff (ggf. Findername) nie in der URL,
+      // damit er nicht in Server-Logs oder Browser-Verlauf landet.
+      const request = (token: string) => fetch('api/case-assignments.php', {
+        method: 'POST', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1',
+          'X-CSRF-Token': token },
+        body: JSON.stringify({ tenantId, action: 'searchCases', q: trimmed }),
+      });
+      (async () => {
+        let response = await request(csrfToken);
+        let data = await response.json().catch(() => ({}));
+        if (response.status === 403 && data.code === 'csrf_invalid') {
+          const me = await fetch('api/me.php', { signal: controller.signal });
+          const fresh = await me.json().catch(() => ({}));
+          if (me.ok && fresh.csrfToken) {
+            onCsrfToken(fresh.csrfToken);
+            response = await request(fresh.csrfToken);
+            data = await response.json().catch(() => ({}));
+          }
+        }
+        if (!response.ok) throw new Error(data.error || 'Die Suche ist fehlgeschlagen. Bitte erneut versuchen.');
+        return data.suggestions as CaseSuggestion[];
+      })()
         .then(suggestions => {
           if (seqRef.current !== seq) return;
           setResults(Array.isArray(suggestions) ? suggestions : []);
@@ -71,7 +89,7 @@ export default function CaseSearch({ open, tenantId, canFinder, onClose, onOpenC
         .finally(() => { if (seqRef.current === seq) setLoading(false); });
     }, 200);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [open, query, tenantId]);
+  }, [open, query, tenantId, csrfToken, onCsrfToken]);
 
   function choose(suggestion: CaseSuggestion) {
     if (openingRef.current || loading) return;
