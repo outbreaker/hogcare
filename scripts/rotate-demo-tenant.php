@@ -360,7 +360,8 @@ try {
         foreach ($caseRows as $sequence => [$caseKey, $phase, $assignedMember, $placeKey, $intakeDaysAgo]) {
             $numberSeq = $sequence + 1;
             $caseNumber = sprintf('%d-%s-%04d', $year, $stationSlug === 'demo-station' ? 'DEMO' : 'DEMO2', $numberSeq);
-            $intakeAt = $today->modify('-' . $intakeDaysAgo . ' days')->format('Y-m-d H:i:s');
+            $intakeAt = $today->modify('-' . $intakeDaysAgo . ' days')
+                ->setTime(9 + ($sequence % 6), 15)->format('Y-m-d H:i:s');
             $insertCase->execute([
                 $tenantId, $stationId, $intakeAt, $year, $numberSeq, $caseNumber,
                 'zufallsfund', 420 + $sequence * 80, null, 'juvenil',
@@ -392,7 +393,7 @@ try {
                 // Abschluss wie hogcare_case_close(): Zuweisung mit
                 // Grund abschluss beenden, Platz nicht belegt zählen,
                 // Fall mit Abschlussart/-zeit/-person schließen.
-                $closedAt = $today->modify('-2 days')->format('Y-m-d H:i:s');
+                $closedAt = $today->modify('-2 days')->setTime(11, 0)->format('Y-m-d H:i:s');
                 $db->prepare(
                     'UPDATE case_assignments
                      SET ended_at = ?, ended_by_membership_id = ?, end_reason = ?
