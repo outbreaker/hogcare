@@ -61,6 +61,15 @@ type CaseListResponse = {
 
 const formatDate = (value: string) => formatGermanDate(value);
 
+// Offenes FormSheet (Overlay/Vollbild, #176) blockiert jede
+// Navigation aus der Akte heraus (Tab, Zurück, Vorherige/Nächste):
+// Ein Wechsel würde das Sheet unmounten bzw. per hidden
+// unsichtbar machen und einen Entwurf still verwerfen, während
+// Fokusfalle/Scrollsperre/History-Marker aktiv blieben. Maus ist
+// durchs Overlay blockiert, Tastatur/Screenreader/programmatische
+// Aktivierung sind es nicht (Copilot #200).
+const formSheetOpen = () => document.querySelector('.form-sheet') !== null;
+
 // Druckmodus am body, damit Fallakte und Boxenetikett nicht
 // gegenseitig ihre Druckansicht verdrängen (beide window.print).
 // Ohne Modus (Strg+P in der Akte) gilt die Fallakte.
@@ -353,7 +362,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     // unsichtbar machen, während Fokusfalle/Scrollsperre weiter
     // aktiv blieben. Gilt für Klick, Tastatur und Schnellaktionen
     // (Hashwechsel ist unten ebenso blockiert).
-    if (document.querySelector('.form-sheet')) return false;
+    if (formSheetOpen()) return false;
     pendingTabScrollRef.current = scrollTab;
     setActiveTab(tab);
     window.history.replaceState(window.history.state, '',
@@ -400,7 +409,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     // hidden-Panel unsichtbar machen (Fokusfalle/Scrollsperre
     // blieben aktiv).
     const onHashChange = () => {
-      if (document.querySelector('.form-sheet')) {
+      if (formSheetOpen()) {
         window.history.replaceState(window.history.state, '',
           window.location.pathname + window.location.search
           + caseTabHash(window.location.hash, activeTabRef.current));
@@ -596,12 +605,17 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   const canLoadNextCase = neighbors.index >= 0 && !neighbors.next
     && nextCursor !== null;
   async function openNextCase() {
+    if (formSheetOpen()) return;
     if (neighbors.next) { onNavigateCase(neighbors.next.id); return; }
     if (!canLoadNextCase || loadingMore) return;
     const merged = await loadMoreCases();
+    // Wurde während des Nachladens ein FormSheet geöffnet, darf
+    // die Akte nicht mehr unter dem Overlay wechseln.
+    if (formSheetOpen()) return;
     const target = merged?.[neighbors.index + 1];
     if (target) onNavigateCase(target.id);
   }
+  const closeCase = () => { if (!formSheetOpen()) onCloseCase(); };
 
   if (detailCaseId === null) return <section className="card cases-view">
     <div className="cases-list-head"><h2>Fallübersicht</h2>
@@ -711,7 +725,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     <div className="cases-detail-head">
       <div className="cases-detail-actions">
         <IconButton icon="list" label={caseReturnLabel(returnTo)}
-          mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
+          mode={buttonDisplayMode} className="ghost" onClick={closeCase} />
         <div className="cases-detail-neighbors">
         <IconButton icon="previous" visibleLabel="Vorherige Akte"
           label={neighbors.previous
@@ -721,8 +735,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
               : 'Keine vorherige Akte'}
           mode={buttonDisplayMode} className="ghost"
           disabled={!neighbors.previous}
-          onClick={() => neighbors.previous
-            && onNavigateCase(neighbors.previous.id)} />
+          onClick={() => { if (!formSheetOpen() && neighbors.previous) {
+            onNavigateCase(neighbors.previous.id);
+          } }} />
         <IconButton icon="next" visibleLabel="Nächste Akte"
           label={neighbors.next
             ? `Nächste Akte ${neighbors.next.caseNumber} öffnen`
@@ -836,21 +851,26 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           aria-labelledby="fall-tab-uebersicht"
           className="cases-tabpanel cases-tabpanel--uebersicht"
           hidden={activeTab !== 'uebersicht'}>
-        <dl className="cases-detail">
-          <div><dt>Fallnummer</dt><dd>{detail.caseNumber}</dd></div>
+        {/* Kompakte Zusammenfassung (#185): nur Status/Phase/Ort,
+            Verantwortlich/Platz, Aufnahme und Gewicht auf einen
+            Blick. Fallnummer steht im Kartenkopf, Aufnahmegrund/
+            Zustand/Notizen sind Stammdaten und werden hier nicht
+            dupliziert. */}
+        <dl className="cases-detail cases-overview-summary"
+          aria-label="Kompakte Zusammenfassung">
           <div><dt>Status</dt><dd>{detail.status === 'abgeschlossen'
             ? `Abgeschlossen${detail.closureLabel ? ` · ${detail.closureLabel}` : ''}`
             : 'Aktiv'}</dd></div>
-          <div><dt>Aufnahme</dt><dd>{formatDate(detail.intakeAt)}</dd></div>
+          <div><dt>Phase</dt><dd>{detail.assignment
+            ? germanPhaseLabel(detail.assignment.phase, detail.assignment.phaseLabel)
+            : 'Nicht zugewiesen'}</dd></div>
+          <div><dt>Verantwortlich</dt>
+            <dd>{detail.assignment?.memberName ?? '—'}</dd></div>
+          <div><dt>Platz</dt>
+            <dd>{detail.assignment?.placeName ?? 'Kein Platz'}</dd></div>
           {detail.stationName && <div><dt>Station</dt><dd>{detail.stationName}</dd></div>}
-          {detail.assignment && <div><dt>Phase</dt><dd>{germanPhaseLabel(detail.assignment.phase, detail.assignment.phaseLabel)}</dd></div>}
-          {detail.assignment?.memberName && <div><dt>Verantwortlich</dt>
-            <dd>{detail.assignment.memberName}
-              {detail.assignment.placeName ? ` · ${detail.assignment.placeName}` : ''}</dd></div>}
-          {detail.intakeReason && <div><dt>Aufnahmegrund</dt><dd>{detail.intakeReason}</dd></div>}
+          <div><dt>Aufnahme</dt><dd>{formatDate(detail.intakeAt)}</dd></div>
           {detail.weightGrams !== null && <div><dt>Gewicht</dt><dd>{detail.weightGrams} g</dd></div>}
-          {detail.condition && <div><dt>Zustand</dt><dd>{detail.condition}</dd></div>}
-          {detail.notes && <div><dt>Notizen</dt><dd>{detail.notes}</dd></div>}
         </dl>
         {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'uebersicht')}
         <div className="cases-label-block" id="fall-etikett">
@@ -930,7 +950,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     </section>
     <div className="cases-detail-head">
       <IconButton icon="list" label={caseReturnLabel(returnTo)}
-        mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
+        mode={buttonDisplayMode} className="ghost" onClick={closeCase} />
     </div>
   </section>;
 }

@@ -89,7 +89,19 @@ const panel = (key) => {
   const next = view.indexOf('role="tabpanel"', start + 1);
   return view.slice(start, next < 0 ? view.indexOf('</section>', start) : next);
 };
-assert.match(panel('uebersicht'), /<dl className="cases-detail">/);
+assert.match(panel('uebersicht'), /<dl className="cases-detail cases-overview-summary"/);
+assert.match(panel('uebersicht'), /aria-label="Kompakte Zusammenfassung"/);
+// Kompakt: Status/Phase/Verantwortlich/Platz/Aufnahme/Gewicht,
+// keine Stammdaten-Duplikate (Aufnahmegrund/Zustand/Notizen) und
+// keine Fallnummer (steht im Kartenkopf).
+for (const label of ['Status', 'Phase', 'Verantwortlich', 'Platz', 'Aufnahme', 'Gewicht']) {
+  assert.match(panel('uebersicht'), new RegExp(`<dt>${label}</dt>`));
+}
+assert.doesNotMatch(panel('uebersicht'),
+  /detail\.(intakeReason|condition|notes)|<dt>(Fallnummer|Aufnahmegrund|Zustand|Notizen)<\/dt>/);
+assert.match(panel('uebersicht'), /'Nicht zugewiesen'/);
+assert.match(panel('uebersicht'), /'Kein Platz'/);
+assert.match(css, /\.cases-overview-summary\{[^}]*overflow-wrap:normal\}/);
 assert.match(panel('uebersicht'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'uebersicht'\)/);
 assert.match(panel('uebersicht'), /id="fall-etikett"/);
 assert.doesNotMatch(panel('uebersicht'), /MedicationSection|ClinicalSection|AssignmentSection/);
@@ -117,13 +129,31 @@ assert.doesNotMatch(view, /history\.pushState/, 'Tabwechsel stapelt keine Histor
 assert.match(view, /addEventListener\('hashchange', onHashChange\)/);
 // Hash-Tabwechsel bei offenem FormSheet ignorieren und Hash auf
 // den aktiven Tab zurücksetzen (kein unsichtbares Overlay).
-assert.match(view, /if \(document\.querySelector\('\.form-sheet'\)\) \{[\s\S]*?caseTabHash\(window\.location\.hash, activeTabRef\.current\)[\s\S]*?return;/);
+assert.match(view, /if \(formSheetOpen\(\)\) \{[\s\S]*?caseTabHash\(window\.location\.hash, activeTabRef\.current\)[\s\S]*?return;/);
 // Auch Klick/Tastatur/Schnellaktion dürfen bei offenem FormSheet
 // nicht wechseln: activateTab bricht vor jeder Änderung ab und
 // meldet den Block, Schnellaktion und Fokuswechsel unterbleiben.
-assert.match(view, /const activateTab = \(tab: CaseTabKey, scrollTab = true\) => \{[\s\S]*?if \(document\.querySelector\('\.form-sheet'\)\) return false;[\s\S]*?setActiveTab\(tab\);[\s\S]*?return true;\s*\n\s*\};/);
+assert.match(view, /const activateTab = \(tab: CaseTabKey, scrollTab = true\) => \{[\s\S]*?if \(formSheetOpen\(\)\) return false;[\s\S]*?setActiveTab\(tab\);[\s\S]*?return true;\s*\n\s*\};/);
 assert.match(view, /if \(!activateTab\(tab, false\)\) return;\s*\n\s*window\.requestAnimationFrame\(run\);/);
 assert.match(view, /if \(activateTab\(next\)\) \{\s*\n\s*document\.getElementById\(`fall-tab-\$\{next\}`\)\?\.focus\(\);/);
+// Navigation bei offenem FormSheet blockiert (Copilot #200):
+// Zurück (oben+unten), Vorherige/Nächste inkl. Nachladen, sowie
+// in App Aktenwechsel/Schließen, Haupt-/Mobilnavigation,
+// Vereinswechsel und Einstellungen. Overlay blockiert nur Maus.
+assert.match(view, /const formSheetOpen = \(\) => document\.querySelector\('\.form-sheet'\) !== null;/);
+assert.match(view, /const closeCase = \(\) => \{ if \(!formSheetOpen\(\)\) onCloseCase\(\); \};/);
+assert.equal((view.match(/onClick=\{closeCase\}/g) ?? []).length, 2);
+assert.doesNotMatch(view, /onClick=\{onCloseCase\}/);
+assert.match(view, /async function openNextCase\(\) \{\s*\n\s*if \(formSheetOpen\(\)\) return;/);
+assert.match(view, /const merged = await loadMoreCases\(\);[\s\S]*?if \(formSheetOpen\(\)\) return;[\s\S]*?onNavigateCase\(target\.id\)/);
+assert.match(view, /if \(!formSheetOpen\(\) && neighbors\.previous\)/);
+assert.match(app, /const formSheetOpen = \(\) => document\.querySelector\('\.form-sheet'\) !== null;/);
+assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{\s*\n\s*if \(formSheetOpen\(\)\) return;/);
+assert.match(app, /const closeCase = useCallback\(\(\) => \{\s*\n\s*if \(formSheetOpen\(\)\) return;/);
+// Hauptmenü, Vereinswechsel (Wert zurücksetzen), Einstellungen,
+// Mobilnavigation: Guard vor jeder Zustandsänderung.
+assert.equal((app.match(/if \(formSheetOpen\(\)\) return;/g) ?? []).length, 5);
+assert.match(app, /if \(formSheetOpen\(\)\) \{ e\.target\.value = String\(tenant\.id\); return; \}/);
 // Aktiven Tab mobil sichtbar machen (Aktivierung/Deep-Link),
 // Schnellaktionen scrollen stattdessen zum Abschnitt.
 assert.match(view, /button\.scrollIntoView\(\{ block: 'nearest', inline: 'nearest' \}\)/);

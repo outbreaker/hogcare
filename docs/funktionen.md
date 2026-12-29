@@ -191,7 +191,8 @@ beschrieben, dann umgesetzt.
   gebaut. Keine
   Fake-Funktionen, Labor erhält über den Kopf keine Finder-Daten.
 - Umgesetzt (#185, Teil A): Unter dem Kartenkopf gliedern vier Tabs
-  die Fallakte – Übersicht (Zusammenfassung, Auffälligkeiten,
+  die Fallakte – Übersicht (kompakte Zusammenfassung mit Status/Phase/
+  Verantwortlich/Platz/Station/Aufnahme/Gewicht, Auffälligkeiten,
   Boxenetikett), Stammdaten (Zuweisung und Stammdaten), Medikation
   und Behandlung (Diagnose/Klinik, Verlauf, Fütterungsplan). Echte
   Tablist mit Pfeiltasten/Home/End, mobil horizontal scrollbar,

@@ -1234,6 +1234,13 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
     </section>
   </>;}
 
+// Offenes FormSheet blockiert Navigation (Haupt-/Mobilmenü,
+// Vereinswechsel, Einstellungen, Aktenwechsel): Das Overlay
+// blockiert nur die Maus; Tastatur/Screenreader könnten sonst
+// unter dem Sheet weg navigieren und einen Entwurf still
+// verwerfen (Copilot #200). Session-Ablauf/Logout bleiben frei.
+const formSheetOpen = () => document.querySelector('.form-sheet') !== null;
+
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState('');
@@ -1457,6 +1464,7 @@ export default function App() {
   // „Zurück zur Liste“ und Browser-Zurück direkt zur Ausgangsliste
   // führen und nicht erst durch alle besuchten Akten.
   const navigateCase = useCallback((caseId: number) => {
+    if (formSheetOpen()) return;
     const current = caseTargetRef.current;
     if (!current || current.caseId === caseId) return;
     setCaseTarget({ ...current, caseId });
@@ -1475,6 +1483,7 @@ export default function App() {
     setView(returnTo);
   }, []);
   const closeCase = useCallback(() => {
+    if (formSheetOpen()) return;
     // Browser-Zurück nur nutzen, wenn der eigene Akten-Eintrag oben
     // liegt; popstate schließt dann und stellt Scroll/Kontext wieder
     // her. Liegt ein Formular-Overlay (#176) darueber oder wurde der
@@ -2189,6 +2198,7 @@ export default function App() {
           aria-label={item.label} title={item.label}
           aria-current={navView === item.view ? 'page' : undefined}
           onClick={() => {
+            if (formSheetOpen()) return;
             setLabelTarget(null); setLabelLinkDenied(false); setView(item.view);
             leaveCaseViaNavigation();
             window.scrollTo(0, 0);
@@ -2224,6 +2234,7 @@ export default function App() {
         <div className="topbar-actions">
           {user.tenants.length > 1 && <label className="tenant-select">Verein
             <select value={tenant.id} onChange={e => {
+              if (formSheetOpen()) { e.target.value = String(tenant.id); return; }
               setLabelTarget(null); setLabelLinkDenied(false);
               leaveCaseViaNavigation();
               setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
@@ -2245,6 +2256,7 @@ export default function App() {
                 <span>{tenant.roleLabels.join(', ') || 'Mitglied'}</span>
               </div>
               <button type="button" ref={userSettingsButtonRef} onClick={() => {
+                if (formSheetOpen()) return;
                 setUserMenuOpen(false);
                 setLabelTarget(null); setLabelLinkDenied(false);
                 leaveCaseViaNavigation();
@@ -2441,6 +2453,7 @@ export default function App() {
       </>}
     </div>
     <MobileNavigation items={mobileNav} activeView={navView} onNavigate={nextView => {
+      if (formSheetOpen()) return;
       setLabelTarget(null); setLabelLinkDenied(false); setView(nextView as View);
       leaveCaseViaNavigation();
       window.scrollTo(0, 0);

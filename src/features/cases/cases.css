@@ -262,6 +262,9 @@
 .cases-tabs button.is-active{background:var(--green);color:#fff;border-color:var(--green)}
 .cases-tabs button:focus-visible{outline:3px solid var(--lime);outline-offset:-3px}
 .cases-tabpanel{display:grid;gap:14px;min-width:0}
+/* Übersicht: kompakte Zusammenfassung statt Stammdaten-Duplikat. */
+.cases-overview-summary{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px 14px;border:1px solid var(--sage);border-radius:12px;padding:12px 14px;background:var(--cream);overflow-wrap:normal}
+.cases-overview-summary dd{overflow-wrap:normal}
 .cases-tabpanel[hidden]{display:none}
 @media print{
   /* Druck zeigt alle Panels, Tab-Leiste bleibt draußen. Im
