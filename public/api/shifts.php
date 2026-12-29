@@ -98,11 +98,11 @@ try {
     $action = $data['action'] ?? null;
     if (in_array($action, ['create', 'update', 'deactivate'], true)
         && !hogcare_shift_roles_can($roles, 'shifts.manage')) {
-        throw new HogcareShiftException('Nur Admin und Stationsleitung dürfen Schichten verwalten.', 403, 'manage_forbidden');
+        throw new HogcareShiftException('Nur Admin, Stationsleitung und Stationspersonal dürfen Schichten verwalten.', 403, 'manage_forbidden');
     }
     if (in_array($action, ['assign', 'remove', 'substitute'], true)
         && !hogcare_shift_roles_can($roles, 'shifts.assign')) {
-        throw new HogcareShiftException('Nur Admin und Stationsleitung dürfen zuteilen oder entfernen.', 403, 'assign_forbidden');
+        throw new HogcareShiftException('Nur Admin, Stationsleitung und Stationspersonal dürfen zuteilen oder entfernen.', 403, 'assign_forbidden');
     }
     if (in_array($action, ['join', 'leave'], true)
         && !hogcare_shift_roles_can($roles, 'shifts.participate')) {

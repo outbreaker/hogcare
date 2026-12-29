@@ -391,4 +391,9 @@ assert.match(css, /\.shifts-actions>button,\.shifts-substitute>button\{min-width
 assert.match(css, /grid-template-rows:auto/);
 assert.match(css, /\.shifts-cal-day-head>\*\{grid-row:auto\}/);
 
+// Copilot-Fund: 403-Meldungen nennen alle drei editierenden Rollen.
+assert.match(api, /Nur Admin, Stationsleitung und Stationspersonal dürfen Schichten verwalten/);
+assert.match(api, /Nur Admin, Stationsleitung und Stationspersonal dürfen zuteilen oder entfernen/);
+assert.doesNotMatch(api, /Nur Admin und Stationsleitung dürfen/);
+
 console.log('shifts ui tests ok');
