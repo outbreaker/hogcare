@@ -387,5 +387,8 @@ assert.match(css, /\.shifts-detail-overlay\{[^}]*max-height:calc\(100dvh - 32px\
 assert.match(css, /\.shifts-dialog-backdrop \.shifts-detail-overlay\{padding:14px;max-height:calc\(100dvh - 24px\)/);
 assert.match(css, /\.shifts-card-heading \.badge\{white-space:normal;overflow-wrap:anywhere;max-width:100%\}/);
 assert.match(css, /\.shifts-actions>button,\.shifts-substitute>button\{min-width:0\}/);
+// Basis-Grid-Zeilen (Badge Zeile 2, Plus Zeile 3) mobil zurueckgesetzt.
+assert.match(css, /grid-template-rows:auto/);
+assert.match(css, /\.shifts-cal-day-head>\*\{grid-row:auto\}/);
 
 console.log('shifts ui tests ok');

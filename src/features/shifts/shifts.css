@@ -132,7 +132,10 @@
   /* Tagespille eine Zeile: Datumspille, Luecke-Badge und Plus
      nebeneinander, nichts rutscht allein in die naechste Zeile
      (Heute-Pille war breiter, Plus brach darunter um). */
-  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;align-items:center;gap:6px;min-width:0}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;grid-template-rows:auto;align-items:center;gap:6px;min-width:0}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head>*{grid-row:auto}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-gap-badge{justify-self:stretch}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-add{justify-self:end}
   .shifts-week:not(.shifts-week-day) .shifts-day-title{min-width:0;max-width:100%;flex-wrap:nowrap;column-gap:4px;padding:6px 8px}
   .shifts-week:not(.shifts-week-day) .shifts-day-title strong{font-size:1rem}
   .shifts-week:not(.shifts-week-day) .shifts-gap-badge{min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:center;padding:6px 8px;font-size:.82rem;line-height:1.2}
