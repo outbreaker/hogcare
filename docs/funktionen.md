@@ -194,7 +194,7 @@ beschrieben, dann umgesetzt.
 - Umgesetzt (#185, Teil A): Unter dem Kartenkopf gliedern vier Tabs
   die Fallakte – Übersicht (kompakte Zusammenfassung mit Status/Phase/
   Verantwortlich/Platz/Station/Aufnahme/Gewicht, Gewichtskurve,
-  Auffälligkeiten, Boxenetikett nur als Button), Stammdaten
+  Auffälligkeiten), Stammdaten
   (Zuweisung und Stammdaten), Medikation
   und Behandlung (Diagnose/Klinik, Verlauf, Fütterungsplan). Echte
   Tablist mit Pfeiltasten/Home/End, mobil horizontal scrollbar,
@@ -473,8 +473,8 @@ beschrieben, dann umgesetzt.
 - Boxen-Etikett: Fallnummer, Name, Box/Platz, Aufnahme, aktuelles
   Gewicht (letzter wirksamer Gewichtseintrag, sonst Aufnahmegewicht),
   Zustand und temporäre Warnung/Hinweise nur aus echten Feldern sowie
-  QR-Code zur Akte. Das Boxenetikett steht in der Übersicht nur als
-  Button (und als Schnellaktion); Felder und Druckvorschau öffnen
+  QR-Code zur Akte. Das Boxenetikett wird nur über die Schnellaktion
+  im Kartenkopf geöffnet; Felder und Druckvorschau öffnen
   als Overlay und lassen sich mit bis zu acht Exemplaren ausgeben;
   wählbar sind Groß
   (94 × 62 mm) und Kompakt (62 × 42 mm), die Größe wirkt auf Vorschau

@@ -65,8 +65,6 @@
 .cases-detail dt{font-size:.82rem;color:#5a6b5a}
 .cases-detail dd{margin:2px 0 0;overflow-wrap:anywhere}
 .cases-label-section{border-top:1px solid var(--sage);padding-top:18px;display:grid;gap:14px}
-.cases-label-launch{display:flex}
-.cases-label-launch button{min-height:44px}
 .cases-label-block{display:grid;gap:14px}
 /* Druckvorschau-Overlay (#185) etwas breiter als Formulare,
    damit zwei Etiketten nebeneinander lesbar bleiben. */
@@ -165,7 +163,6 @@
   body:not(.cases-printing-labels) .cases-print-root textarea,
   body:not(.cases-printing-labels) .cases-print-root label,
   body:not(.cases-printing-labels) .cases-label-block,
-  body:not(.cases-printing-labels) .cases-label-launch,
   body:not(.cases-printing-labels) .cases-detail-head{display:none!important}
   body:not(.cases-printing-labels) .cases-label-section{border:0;padding:0;display:block}
   body:not(.cases-printing-labels) .cases-print-root h3{font-size:13pt;margin:16px 0 6px;break-after:avoid}

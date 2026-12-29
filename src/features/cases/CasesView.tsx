@@ -892,14 +892,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           {detail.weightGrams !== null && <div><dt>Gewicht</dt><dd>{detail.weightGrams} g</dd></div>}
         </dl>
         {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'uebersicht')}
-        {/* Boxenetikett in der Übersicht nur als Button (#185):
+        {/* Boxenetikett nur über die Schnellaktion oben (#185):
             Felder und Druckvorschau öffnen als Overlay, statt die
-            Übersicht dauerhaft mit der Vorschau zu füllen. */}
-        <div className="cases-label-launch" id="fall-etikett">
-          <IconButton icon="label" label="Boxenetikett" alwaysText
-            mode={buttonDisplayMode} className="ghost"
-            onClick={() => { if (!formSheetOpen()) setLabelOpen(true); }} />
-        </div>
+            Übersicht dauerhaft mit Button oder Vorschau zu füllen. */}
         {labelOpen && <FormSheet open title="Boxenetikett – Druckvorschau"
           subtitle="Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Warnung/Hinweise werden nicht gespeichert. Die Größe wirkt auf Vorschau und Druck; ein Drucker wird nicht erkannt."
           dirty={false} onClose={() => setLabelOpen(false)}>

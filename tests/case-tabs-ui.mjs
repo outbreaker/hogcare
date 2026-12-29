@@ -116,21 +116,19 @@ assert.match(css, /\.cases-overview-summary>\*\{min-width:0\}/);
 assert.match(css, /\.cases-overview-summary dd\{overflow-wrap:anywhere\}/);
 assert.doesNotMatch(css, /\.cases-overview-summary dd\{[^}]*overflow-wrap:normal\}/);
 assert.match(panel('uebersicht'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'uebersicht'\)/);
-assert.match(panel('uebersicht'), /id="fall-etikett"/);
-// Boxenetikett in der Übersicht nur als Button (#185): Der
-// Launch-Block enthält nur den Button, Felder/Vorschau stehen
-// erst im Druckvorschau-Overlay (FormSheet).
-const launchStart = panel('uebersicht').indexOf('cases-label-launch');
-const launch = panel('uebersicht').slice(launchStart,
-  panel('uebersicht').indexOf('</div>', launchStart));
-assert.match(launch, /<IconButton icon="label" label="Boxenetikett" alwaysText/);
-assert.doesNotMatch(launch, /cases-label-(preview|fields)|<input|<textarea|<select/);
+// Boxenetikett nur über die Schnellaktion im Kartenkopf (#185):
+// kein zweiter Button unten in der Übersicht, Felder/Vorschau
+// stehen erst im Druckvorschau-Overlay (FormSheet).
+assert.doesNotMatch(panel('uebersicht'), /cases-label-launch|id="fall-etikett"/);
+assert.doesNotMatch(panel('uebersicht'),
+  /<IconButton icon="label" label="Boxenetikett"/);
+assert.doesNotMatch(css, /cases-label-launch/);
+assert.match(view,
+  /etikett: \{ label: 'Boxenetikett', icon: 'label',\s*\n\s*run: \(\) => goToTabSection\('uebersicht', \(\) =>\s*\n\s*setLabelOpen\(true\)\) \}/,
+  'Schnellaktion oben öffnet das Overlay');
 assert.match(panel('uebersicht'),
   /\{labelOpen && <FormSheet open title="Boxenetikett – Druckvorschau"/);
 assert.match(panel('uebersicht'), /dirty=\{false\} onClose=\{\(\) => setLabelOpen\(false\)\}/);
-assert.ok(panel('uebersicht').indexOf('cases-label-launch')
-  < panel('uebersicht').indexOf('Boxenetikett – Druckvorschau'),
-  'Button vor Overlay');
 assert.match(view, /const \[labelOpen, setLabelOpen\] = useState\(false\);/);
 assert.match(view, /setLabelOpen\(false\);\s*\n\s*\}, \[tenant\.id, detailCaseId\]\);/,
   'Overlay schließt bei Fallwechsel');
