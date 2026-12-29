@@ -1,4 +1,4 @@
-export type CaseReturnView = 'faelle' | 'tagesliste';
+export type CaseReturnView = 'faelle' | 'tagesliste' | 'uebersicht';
 export type CaseTarget = { tenantId: number; caseId: number; returnTo: CaseReturnView };
 export const CASE_RETURN_VIEWS: CaseReturnView[];
 export function caseReturnLabel(returnTo: CaseReturnView): string;
