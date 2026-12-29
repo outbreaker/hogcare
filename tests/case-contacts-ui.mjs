@@ -54,6 +54,10 @@ assert.doesNotMatch(editor,/label="Neuen Kontakt anlegen" alwaysText/);
 assert.match(editor,/icon="check" visibleLabel="Auswählen" mode=\{buttonDisplayMode\}/);
 assert.match(editor,/icon="save" alwaysText mode=\{buttonDisplayMode\}/);
 assert.match(editor,/icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}/);
+// Abbrechen leicht rot abgesetzt (Such- und Formularansicht),
+// Bedeutung weiter ueber Icon+Label, nicht nur Farbe.
+assert.equal((editor.match(/cases-contact-cancel/g) || []).length, 2);
+assert.match(styles,/\.cases-contact-actions \.cases-contact-cancel\{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0\}/);
 assert.match(app,/buttonDisplayMode=\{buttonDisplayMode\}/);
 assert.match(styles,/\.cases-contact-create\.icon-button--icon\{width:48px/);
 // Kein Zurueck-zur-Suche-Button im Neuanlage-Formular; Aktionszeile

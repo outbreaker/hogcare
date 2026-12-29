@@ -259,7 +259,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
         {saveError && <p className="error" role="alert">{saveError}</p>}
         <div className="cases-contact-actions">
           <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
-            className="ghost" onClick={onCancel} />
+            className="ghost cases-contact-cancel" onClick={onCancel} />
         </div>
       </div> : <form className="cases-contact-form" noValidate onSubmit={submit}>
         <div className="cases-contact-fields">
@@ -296,7 +296,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
           {/* Kein Zurueck zur Suche im Formular: Wer neu anlegt, legt
               neu an; Abbrechen schliesst, erneutes Oeffnen sucht. */}
           <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
-            className="ghost" disabled={saving} onClick={onCancel} />
+            className="ghost cases-contact-cancel" disabled={saving} onClick={onCancel} />
         </div>
       </form>}
     </section>
