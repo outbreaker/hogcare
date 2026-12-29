@@ -17,10 +17,64 @@ foreach (['DB_HOST', 'DB_DATABASE', 'DB_USER', 'DB_PASSWORD'] as $name) {
     $config[$name] = $value;
 }
 
-// Optional: Passwort-Reset-Mail (Copilot #123). Nur uebernehmen, wenn gesetzt.
-foreach (['HOGCARE_MAIL_FROM', 'HOGCARE_PUBLIC_URL'] as $name) {
-    $value = getenv($name);
-    if ($value !== false && $value !== '') { $config[$name] = $value; }
+// Optional: Passwort-Reset-Mail (#122). Beide Variablen zusammen
+// oder keine: halb gesetzte/ungueltige Konfiguration bricht den
+// Deploy fail-closed ab, statt still ohne Mailversand zu laufen
+// (Admin-Reset-Link bleibt Fallback, wenn beide fehlen).
+$mailFromRaw = getenv('HOGCARE_MAIL_FROM');
+$mailFromNameRaw = getenv('HOGCARE_MAIL_FROM_NAME');
+$publicUrlRaw = getenv('HOGCARE_PUBLIC_URL');
+// Nur Whitespace ist gesetzt, aber leer: fail-closed ablehnen statt
+// still als "keine Mail-Konfiguration" zu behandeln.
+foreach ([$mailFromRaw, $mailFromNameRaw, $publicUrlRaw] as $raw) {
+    if ($raw !== false && $raw !== '' && trim($raw) === '') {
+        fwrite(STDERR, "HOGCARE_MAIL_FROM/HOGCARE_MAIL_FROM_NAME/HOGCARE_PUBLIC_URL ungueltig (nur Whitespace).\n");
+        exit(1);
+    }
+}
+$mailFrom = $mailFromRaw === false ? '' : trim($mailFromRaw);
+// Optionaler Absendername (#122): nur zusammen mit der
+// Mail-Konfiguration, sonst fail-closed statt still ignoriert.
+$mailFromName = $mailFromNameRaw === false ? '' : trim($mailFromNameRaw);
+$publicUrl = $publicUrlRaw === false ? '' : trim($publicUrlRaw);
+if (($mailFrom === '') !== ($publicUrl === '') || ($mailFromName !== '' && $mailFrom === '')) {
+    fwrite(STDERR, "HOGCARE_MAIL_FROM und HOGCARE_PUBLIC_URL muessen zusammen gesetzt sein; HOGCARE_MAIL_FROM_NAME nur zusammen mit ihnen.\n");
+    exit(1);
+}
+if ($mailFrom !== '') {
+    $parts = parse_url($publicUrl);
+    // parse_url liefert IPv6-Hosts mit Klammern, z. B. [::1].
+    $host = is_array($parts) ? strtolower((string)($parts['host'] ?? '')) : '';
+    if (str_starts_with($host, '[') && str_ends_with($host, ']')) $host = substr($host, 1, -1);
+    $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+    // Whitespace/Steuerzeichen in der URL ablehnen, auch am Rand
+    // (Rohwert pruefen, trim wuerde sie sonst still entfernen).
+    // Backslash ebenfalls ablehnen: Browser deuten ihn in speziellen
+    // URLs als Schraegstrich um, der Host koennte abweichen.
+    $urlOk = preg_match('/[\x00-\x20\x7F\\\\]/', (string)$publicUrlRaw) !== 1
+        && filter_var($publicUrl, FILTER_VALIDATE_URL) !== false
+        && is_array($parts) && !empty($parts['host'])
+        && !isset($parts['user']) && !isset($parts['pass'])
+        && !isset($parts['query']) && !isset($parts['fragment'])
+        && (($parts['scheme'] ?? '') === 'https' || (($parts['scheme'] ?? '') === 'http' && $isLocal));
+    // Absendername: keine Steuerzeichen/Zeilenumbrueche (Header-
+    // Injection), keine spitzen Klammern, Laenge begrenzt. Umlaute
+    // sind erlaubt und werden beim Versand RFC-2047-kodiert.
+    // Rohwert pruefen: trim wuerde fuehrende/abschliessende CR/LF
+    // sonst still entfernen statt fail-closed abzulehnen. Ungueltiges
+    // UTF-8 ebenfalls hier ablehnen, sonst wuerde der Deploy laufen,
+    // aber jeder Mailversand spaeter still uebersprungen.
+    $nameOk = $mailFromName === ''
+        || (strlen($mailFromName) <= 100
+            && preg_match('//u', (string)$mailFromNameRaw) === 1
+            && preg_match('/[\x00-\x1F\x7F<>]/', (string)$mailFromNameRaw) !== 1);
+    if (strlen($mailFrom) > 190 || filter_var($mailFrom, FILTER_VALIDATE_EMAIL) === false || !$urlOk || !$nameOk) {
+        fwrite(STDERR, "HOGCARE_MAIL_FROM/HOGCARE_MAIL_FROM_NAME/HOGCARE_PUBLIC_URL ungueltig (Absender-E-Mail, Absendername ohne Steuerzeichen/<> , kanonische HTTPS-URL ohne Zugangsdaten/Query/Fragment).\n");
+        exit(1);
+    }
+    $config['HOGCARE_MAIL_FROM'] = $mailFrom;
+    if ($mailFromName !== '') $config['HOGCARE_MAIL_FROM_NAME'] = $mailFromName;
+    $config['HOGCARE_PUBLIC_URL'] = $publicUrl;
 }
 
 $configFile = rtrim($targetDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'hogcare-config.php';

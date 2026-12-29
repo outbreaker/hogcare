@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
-import { caseReturnLabel, type CaseReturnView } from './case-navigation.js';
+import { caseListNeighbors, caseReturnLabel, type CaseReturnView } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
 import { MedicationSection } from './MedicationSection';
 import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
@@ -14,6 +14,7 @@ import {
 } from './case-list.js';
 import './cases.css';
 import { formatGermanDate } from '../../date-time';
+import IconButton, { type ButtonDisplayMode, type IconName } from '../../IconButton';
 
 type CaseSummary = {
   id: number;
@@ -266,16 +267,22 @@ export function formatPrintDate(date = new Date()) {
   return formatGermanDate(date);
 }
 
-export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
-  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onCloseCase, renderHistory }: {
+export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, buttonDisplayMode,
+  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onNavigateCase, onCloseCase, renderHistory }: {
   tenant: Tenant; roles: string[]; csrfToken: string;
+  // Persoenliche Button-Darstellung (#180), Default Icon.
+  buttonDisplayMode?: ButtonDisplayMode;
   onCsrfToken: (token: string) => void;
   // Fallakte ist eine eigene Ansicht (Issue #130): detailCaseId gesetzt
   // = nur Akte, sonst nur Liste. Die Komponente bleibt dabei gemountet,
   // damit Suche/Listenstand für die Rückkehr erhalten bleiben.
   detailCaseId: number | null; returnTo: CaseReturnView;
   canCreate: boolean; onCreateCase: () => void; returnReloadCounter: number;
-  onOpenCase: (caseId: number) => void; onCloseCase: () => void;
+  onOpenCase: (caseId: number) => void;
+  // Vorherige/nächste Akte aus der offenen Akte heraus: Rückkehrziel
+  // und gesicherte Listenposition bleiben erhalten (kein neues
+  // Öffnen aus der Liste).
+  onNavigateCase: (caseId: number) => void; onCloseCase: () => void;
   renderHistory: (caseId: number, closed: boolean) => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
@@ -391,8 +398,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenant.id, listReload, returnReloadCounter, filters]);
 
-  async function loadMoreCases() {
-    if (!nextCursor || loadingMore) return;
+  async function loadMoreCases(): Promise<CaseSummary[] | null> {
+    if (!nextCursor || loadingMore) return null;
     const current = listGeneration.current;
     setLoadingMore(true);
     setError('');
@@ -401,14 +408,17 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
       const data = await response.json().catch(() => ({})) as Partial<CaseListResponse>
         & { error?: string };
       if (!response.ok) throw new Error(data.error || 'Weitere Fälle konnten nicht geladen werden.');
-      if (listGeneration.current !== current) return;
-      setCases(previous => mergeCasePages(previous, data.cases ?? []));
+      if (listGeneration.current !== current) return null;
+      const merged = mergeCasePages(cases, data.cases ?? []);
+      setCases(merged);
       setNextCursor(data.nextCursor ?? null);
       if (data.summary !== undefined) setSummary(data.summary);
       if (data.stations) setStations(data.stations);
+      return merged;
     } catch (loadError) {
       if (listGeneration.current === current) setError(loadError instanceof Error
         ? loadError.message : 'Weitere Fälle konnten nicht geladen werden.');
+      return null;
     } finally {
       // Immer zuruecksetzen: Bei Filterwechsel waehrend des Ladens
       // wuerde der Generation-Guard den Button sonst dauerhaft
@@ -468,9 +478,30 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
     setCopies('1');
   }, [tenant.id, detailCaseId]);
 
+  // Vorherige/nächste Akte nur in der aktuellen Falllistenreihenfolge.
+  // Die Liste ist serverseitig gefiltert/berechtigt, es werden also nur
+  // sichtbare Fälle angesteuert; die Detail-API prüft den Zugriff
+  // beim Öffnen erneut (keine Rechteänderung). Aus der Tagesliste
+  // geöffnet gibt es keine gemeinsame Aktenreihenfolge ihrer Bereiche,
+  // daher liefert caseListNeighbors dann bewusst keine Nachbarn.
+  const neighbors = detailCaseId === null
+    ? { index: -1, previous: null, next: null }
+    : caseListNeighbors(cases, detailCaseId, returnTo);
+  // Am Ende der geladenen Seite ist noch nicht Schluss, solange der
+  // Server eine weitere Seite anbietet: erst laden, dann öffnen.
+  const canLoadNextCase = neighbors.index >= 0 && !neighbors.next
+    && nextCursor !== null;
+  async function openNextCase() {
+    if (neighbors.next) { onNavigateCase(neighbors.next.id); return; }
+    if (!canLoadNextCase || loadingMore) return;
+    const merged = await loadMoreCases();
+    const target = merged?.[neighbors.index + 1];
+    if (target) onNavigateCase(target.id);
+  }
+
   if (detailCaseId === null) return <section className="card cases-view">
     <div className="cases-list-head"><h2>Fallübersicht</h2>
-      {canCreate && <button type="button" onClick={onCreateCase}>Neuen Fall aufnehmen</button>}
+      {canCreate && <IconButton icon="plus" label="Neuen Fall aufnehmen" mode={buttonDisplayMode} alwaysText onClick={onCreateCase} />}
     </div>
     {summary && <dl className="cases-detail cases-summary" aria-label="Bestand und Kapazität im Verein">
       <div><dt>Aktive Fälle</dt><dd>{summary.active}</dd></div>
@@ -533,12 +564,13 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           <option value="unassigned">Nicht zugewiesen</option>
           <option value="assigned">Zugewiesen</option>
         </select></label>}
-      {filtersActive && <button type="button" className="ghost"
+      {filtersActive && <IconButton icon="reset" label="Filter zurücksetzen"
+        mode={buttonDisplayMode} className="ghost"
         onClick={() => {
           setSearch('');
           setFilters(defaultCaseListFilters(roles));
           setPhaseDefaultUntouched(true);
-        }}>Filter zurücksetzen</button>}
+        }} />}
     </div>
     {loading ? <p role="status">Fälle werden geladen …</p>
       : cases.length === 0 ? <p>{filtersActive || filters.phase !== ''
@@ -559,27 +591,49 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
                 {item.lastDecline && <span className="cases-decline-note">
                   Abgelehnt{item.lastDecline.memberName ? ` von ${item.lastDecline.memberName}` : ''}
                   {item.lastDecline.reason ? `: ${item.lastDecline.reason}` : ''}</span>}</div>
-              <button type="button" className="ghost"
-                aria-label={`Fall ${item.caseNumber} öffnen`}
-                onClick={() => { setError(''); onOpenCase(item.id); }}>
-                Fall öffnen</button>
+              <IconButton icon="open" label={`Fall ${item.caseNumber} öffnen`}
+                mode={buttonDisplayMode} className="ghost"
+                onClick={() => { setError(''); onOpenCase(item.id); }} />
             </li>)}
           </ul>
-          {nextCursor && <button type="button" className="ghost"
-            disabled={loadingMore} onClick={() => void loadMoreCases()}>
-            {loadingMore ? 'Weitere Fälle werden geladen …' : 'Weitere Fälle laden'}</button>}
+          {nextCursor && <IconButton icon="more" className="ghost"
+            label={loadingMore ? 'Weitere Fälle werden geladen …' : 'Weitere Fälle laden'}
+            mode={buttonDisplayMode} alwaysText={loadingMore}
+            disabled={loadingMore} onClick={() => void loadMoreCases()} />}
         </>}
   </section>;
 
   return <section className="card cases-view cases-print-root">
     <div className="cases-detail-head">
-      <button type="button" className="ghost" onClick={onCloseCase}>
-        ← {caseReturnLabel(returnTo)}</button>
+      <div className="cases-detail-actions">
+        <IconButton icon="list" label={caseReturnLabel(returnTo)}
+          mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
+        <div className="cases-detail-neighbors">
+        <IconButton icon="previous" visibleLabel="Vorherige Akte"
+          label={neighbors.previous
+            ? `Vorherige Akte ${neighbors.previous.caseNumber} öffnen`
+            : returnTo === 'tagesliste'
+              ? 'Vorherige Akte aus der Tagesliste nicht verfügbar'
+              : 'Keine vorherige Akte'}
+          mode={buttonDisplayMode} className="ghost"
+          disabled={!neighbors.previous}
+          onClick={() => neighbors.previous
+            && onNavigateCase(neighbors.previous.id)} />
+        <IconButton icon="next" visibleLabel="Nächste Akte"
+          label={neighbors.next
+            ? `Nächste Akte ${neighbors.next.caseNumber} öffnen`
+            : canLoadNextCase ? 'Nächste Akte öffnen'
+              : returnTo === 'tagesliste'
+                ? 'Nächste Akte aus der Tagesliste nicht verfügbar'
+                : 'Keine nächste Akte'}
+          mode={buttonDisplayMode} className="ghost"
+          disabled={(!neighbors.next && !canLoadNextCase) || loadingMore}
+          onClick={() => void openNextCase()} />
+        </div>
+      </div>
       <h2 ref={detailHeadingRef} tabIndex={-1}>Fallakte{detail ? ` ${detail.caseNumber}` : ''}</h2>
-      {detail && <button type="button" className="ghost cases-print-button"
-        onClick={() => printWithMode('cases-printing-file')}>
-        Fallakte drucken</button>}
     </div>
+    {error && <p className="error" role="alert">{error}</p>}
     {detail && <header className="cases-print-header" aria-hidden="true">
       <strong>Fallakte {detail.caseNumber}</strong>
       <span>{detail.stationName ? `Station: ${detail.stationName} · ` : ''}
@@ -588,8 +642,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
     <section className="cases-label-section" aria-live="polite">
       {detailError ? <>
         <p className="error" role="alert">{detailError}</p>
-        <button type="button" className="ghost"
-          onClick={() => setDetailAttempt(attempt => attempt + 1)}>Fall erneut laden</button>
+        <IconButton icon="retry" label="Fall erneut laden"
+          mode={buttonDisplayMode} className="ghost"
+          onClick={() => setDetailAttempt(attempt => attempt + 1)} />
       </>
         : !detail ? <p>Fallakte wird geprüft …</p> : <>
         <div className="cases-file-head">
@@ -613,23 +668,24 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
           </ol>
           <nav className="cases-quick-actions" aria-label="Schnellaktionen">
             {caseQuickActions(roles, detail.status, detail.isAssignedToMe).map(action => {
-              const config: Record<string, { label: string; run: () => void }> = {
-                gewicht: { label: 'Gewicht erfassen',
+              const config: Record<string, { label: string; icon: IconName; run: () => void }> = {
+                gewicht: { label: 'Gewicht erfassen', icon: 'weight',
                   run: () => requestHistoryQuickAction('weight', 'Gewicht',
                     setPendingHistorySwitch) },
-                fuetterung: { label: 'Fütterung erfassen',
+                fuetterung: { label: 'Fütterung erfassen', icon: 'feeding',
                   run: () => requestHistoryQuickAction('feeding', 'Fütterung',
                     setPendingHistorySwitch) },
-                medikation: { label: 'Medikation',
+                medikation: { label: 'Medikation', icon: 'medication',
                   run: () => scrollToCaseSection('fall-medikation') },
-                etikett: { label: 'Boxenetikett',
+                etikett: { label: 'Boxenetikett', icon: 'label',
                   run: () => scrollToCaseSection('fall-etikett') },
-                druck: { label: 'Fallakte drucken',
+                druck: { label: 'Fallakte drucken', icon: 'print',
                   run: () => printWithMode('cases-printing-file') },
               };
               const item = config[action];
-              return item && <button key={action} type="button" className="ghost"
-                onClick={item.run}>{item.label}</button>;
+              return item && <IconButton key={action} icon={item.icon}
+                label={item.label} mode={buttonDisplayMode} className="ghost"
+                onClick={item.run} />;
             })}
           </nav>
           {pendingHistorySwitch && <div className="cases-history-switch"
@@ -719,15 +775,16 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken,
                 : <span className="cases-label-qr-placeholder" role="status">QR-Code wird erstellt …</span>}
             </article>)}
         </div>
-        <button type="button" onClick={() => printWithMode('cases-printing-labels')}
-          disabled={!qrImage}>
-          Etiketten drucken</button>
+        <IconButton icon="print" label="Etiketten drucken" alwaysText
+          mode={buttonDisplayMode}
+          onClick={() => printWithMode('cases-printing-labels')}
+          disabled={!qrImage} />
         </div>
       </>}
     </section>
     <div className="cases-detail-head">
-      <button type="button" className="ghost" onClick={onCloseCase}>
-        ← {caseReturnLabel(returnTo)}</button>
+      <IconButton icon="list" label={caseReturnLabel(returnTo)}
+        mode={buttonDisplayMode} className="ghost" onClick={onCloseCase} />
     </div>
   </section>;
 }

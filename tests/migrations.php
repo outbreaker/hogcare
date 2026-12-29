@@ -122,4 +122,8 @@ $m036 = file_get_contents(__DIR__ . '/../database/migrations/036_user_sidebar_co
 assertTrue(str_contains($m036, "COLUMN_NAME = 'sidebar_collapsed'"), '036 guard');
 assertTrue(str_contains($m036, 'ADD COLUMN sidebar_collapsed TINYINT(1) NOT NULL DEFAULT 0'), '036 default ausgeklappt');
 assertTrue(!str_contains($m036, 'DROP'), '036 additive only');
+// 035: Button-Darstellung je Nutzer, idempotent, Default Icon, additiv.
+$m035 = file_get_contents(__DIR__ . '/../database/migrations/035_user_button_display_mode.sql');
+assertTrue(str_contains($m035, 'information_schema.COLUMNS') && str_contains($m035, "button_display_mode VARCHAR(16) NOT NULL DEFAULT ''icon''"), '035 guarded default icon');
+assertTrue(!str_contains($m035, 'DROP') && !str_contains($m035, 'UPDATE users'), '035 nur additiv');
 echo "migration tests ok\n";

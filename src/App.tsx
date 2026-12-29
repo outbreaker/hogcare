@@ -28,6 +28,7 @@ import {
 } from './features/cases/case-navigation.js';
 import { SESSION_EXPIRED_EVENT } from './session.js';
 import { berlinDateTimeInput, formatGermanDate } from './date-time';
+import { ButtonIcon, normalizeButtonDisplayMode, type ButtonDisplayMode } from './IconButton';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -62,7 +63,7 @@ const STATUS_LABELS: Record<Invitation['status'], string> = {
 };
 
 const formatDate = (value: string) => formatGermanDate(value);
-type User = { id: number; email: string; displayName: string; sidebarCollapsed?: boolean; tenants: Tenant[] };
+type User = { id: number; email: string; displayName: string; sidebarCollapsed?: boolean; tenants: Tenant[]; buttonDisplayMode?: ButtonDisplayMode };
 type AuthResponse = { user: User; csrfToken: string };
 // Tenantlose Sitzung (gueltig, aber kein aktiver Verein): me.php
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
@@ -1247,6 +1248,9 @@ export default function App() {
   const [navOrderNotice, setNavOrderNotice] = useState('');
   const [navOrderError, setNavOrderError] = useState('');
   const [sidebarSaving, setSidebarSaving] = useState(false);
+  const [buttonModeSaving, setButtonModeSaving] = useState(false);
+  const [buttonModeNotice, setButtonModeNotice] = useState('');
+  const [buttonModeError, setButtonModeError] = useState('');
   const [resetToken, setResetToken] = useState(resetTokenFromUrl);
   const [resetPassword, setResetPassword] = useState('');
   const [resetPassword2, setResetPassword2] = useState('');
@@ -1401,6 +1405,20 @@ export default function App() {
         window.location.pathname + window.location.search);
     }
     casePushedRef.current = true;
+    window.scrollTo(0, 0);
+  }, []);
+  // Vorherige/nächste Akte aus der offenen Akte: gleicher Verein,
+  // gleiches Rückkehrziel, gesicherte Listenposition bleibt. Der
+  // History-Eintrag wird ersetzt statt gestapelt, damit
+  // „Zurück zur Liste“ und Browser-Zurück direkt zur Ausgangsliste
+  // führen und nicht erst durch alle besuchten Akten.
+  const navigateCase = useCallback((caseId: number) => {
+    const current = caseTargetRef.current;
+    if (!current || current.caseId === caseId) return;
+    setCaseTarget({ ...current, caseId });
+    window.history.replaceState(
+      caseHistoryState(current.tenantId, caseId, current.returnTo), '',
+      window.location.pathname + window.location.search);
     window.scrollTo(0, 0);
   }, []);
   const closeCaseTo = useCallback((returnTo: CaseReturnView) => {
@@ -2032,6 +2050,46 @@ export default function App() {
       setSidebarSaving(false);
     }
   }
+  const buttonDisplayMode = normalizeButtonDisplayMode(user.buttonDisplayMode);
+  async function saveButtonDisplayMode(nextMode: ButtonDisplayMode) {
+    if (buttonModeSaving || nextMode === buttonDisplayMode) return;
+    const previousMode = buttonDisplayMode;
+    // Sofort wirksam (optimistisch), bei Fehler ehrlich zurueck.
+    setUser(current => current && current.id === currentUserId
+      ? { ...current, buttonDisplayMode: nextMode } : current);
+    setButtonModeSaving(true);
+    setButtonModeNotice('');
+    setButtonModeError('');
+    try {
+      const requestMode = (token: string) => fetch('api/me.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+        body: JSON.stringify({ buttonDisplayMode: nextMode }),
+      });
+      let response = await requestMode(csrfToken);
+      let data = await response.json().catch(() => ({}));
+      if (response.status === 403 && data.code === 'csrf_invalid') {
+        const me = await fetch('api/me.php').catch(() => null);
+        const fresh = me?.ok ? await me.json().catch(() => null) : null;
+        if (fresh?.csrfToken && fresh.user?.id === currentUserId) {
+          setCsrfToken(fresh.csrfToken);
+          response = await requestMode(fresh.csrfToken);
+          data = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) throw new Error(data.error || 'Die Button-Darstellung konnte nicht gespeichert werden.');
+      setUser(current => current && current.id === currentUserId
+        ? { ...current, buttonDisplayMode: normalizeButtonDisplayMode(data.buttonDisplayMode) } : current);
+      setButtonModeNotice('Button-Darstellung gespeichert.');
+    } catch (saveError) {
+      setUser(current => current && current.id === currentUserId
+        ? { ...current, buttonDisplayMode: previousMode } : current);
+      setButtonModeError(saveError instanceof Error ? saveError.message
+        : 'Die Button-Darstellung konnte nicht gespeichert werden.');
+    } finally {
+      setButtonModeSaving(false);
+    }
+  }
   const activeView = view === 'einstellungen' || view === 'statistik' || nav.some(item => item.view === view)
     || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
     || (view === 'fallaufnahme' && intakeTarget !== null && intakeTarget.tenantId === tenant.id && can(tenant, 'cases.create'))
@@ -2132,6 +2190,30 @@ export default function App() {
         <h2 ref={settingsHeadingRef} tabIndex={-1}>Meine Einstellungen</h2>
         <p>{user.displayName} · {user.email}</p>
         <p>{tenant.name} · {tenant.roleLabels.join(', ') || 'Mitglied'}</p>
+        <section className="button-display-setting" aria-labelledby="button-display-title">
+          <p id="button-display-title" className="mobile-nav-order-title">Button-Darstellung</p>
+          <p className="mobile-nav-order-hint">Gilt für Fallakte und Fallliste, wird sofort wirksam und für Ihr Konto gespeichert. Primäre und kritische Aktionen zeigen immer Text.</p>
+          <div className="button-display-options" role="radiogroup" aria-label="Button-Darstellung">
+            {([
+              { value: 'icon', label: 'Nur Symbol' },
+              { value: 'icon-text', label: 'Symbol und Text' },
+              { value: 'text', label: 'Nur Text' },
+            ] as { value: ButtonDisplayMode; label: string }[]).map(option =>
+              <label key={option.value} className="check button-display-option">
+                <input type="radio" name="button-display-mode" value={option.value}
+                  checked={buttonDisplayMode === option.value}
+                  disabled={buttonModeSaving}
+                  onChange={() => void saveButtonDisplayMode(option.value)} />
+                <span>{option.label}</span>
+                <span className="icon-button icon-button-preview" aria-hidden="true">
+                  {option.value !== 'text' && <ButtonIcon name="print" />}
+                  {option.value !== 'icon' && <span className="icon-button-label">Fallakte drucken</span>}
+                </span>
+              </label>)}
+          </div>
+          {buttonModeNotice && <p role="status">{buttonModeNotice}</p>}
+          {buttonModeError && <p className="error" role="alert">{buttonModeError}</p>}
+        </section>
         <MobileNavOrderEditor items={mobileNav}
           hasCustomOrder={Boolean(tenant.mobileNavOrder?.length)}
           saving={navOrderSaving} notice={navOrderNotice} error={navOrderError}
@@ -2178,13 +2260,14 @@ export default function App() {
       {(activeView === 'faelle' || activeView === 'fallakte' || activeView === 'fallaufnahme') && <>
         {!labelLinkDenied && can(tenant, 'cases.view_assigned')
           && <div hidden={activeView === 'fallaufnahme'}><CasesView key={tenant.id} tenant={tenant} roles={tenant.roles}
-            csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+            csrfToken={csrfToken} onCsrfToken={setCsrfToken} buttonDisplayMode={buttonDisplayMode}
             detailCaseId={activeView === 'fallakte' ? caseTarget?.caseId ?? null : null}
             returnTo={caseTarget?.returnTo ?? 'faelle'}
             canCreate={can(tenant, 'cases.create')}
             onCreateCase={() => openIntake(tenant.id, 'faelle')}
             returnReloadCounter={caseListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'faelle')}
+            onNavigateCase={navigateCase}
             onCloseCase={closeCase}
             renderHistory={(caseId, closed) => <>
               <HistoryView key={`${tenant.id}-${caseId}`}

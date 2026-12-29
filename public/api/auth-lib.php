@@ -46,6 +46,66 @@ function hogcare_set_session_cookie(string $token, int $expires): void {
 function hogcare_clear_session_cookie(): void {
     hogcare_set_session_cookie('', time() - 3600);
 }
+const HOGCARE_BUTTON_DISPLAY_MODES = ['icon', 'icon-text', 'text'];
+/** Gespeicherte Button-Darstellung (#180) sicher lesen: unbekannt/fehlend = Default 'icon'. */
+function hogcare_button_display_mode_decode(mixed $raw): string {
+    return is_string($raw) && in_array($raw, HOGCARE_BUTTON_DISPLAY_MODES, true) ? $raw : 'icon';
+}
+/** Eingabe pruefen: nur die drei bekannten Modi, sonst Fehler (422 im Endpunkt). */
+function hogcare_button_display_mode_validate(mixed $value): string {
+    if (!is_string($value) || !in_array($value, HOGCARE_BUTTON_DISPLAY_MODES, true)) {
+        throw new InvalidArgumentException('button_display_mode');
+    }
+    return $value;
+}
+/**
+ * Eigene Button-Darstellung nur fuer den eigenen aktiven Nutzer
+ * speichern (#180). Kein Verein noetig: die Einstellung gilt je
+ * Nutzer, andere Nutzer bleiben unveraendert. Die Sperre auf der
+ * users-Zeile serialisiert gegen gleichzeitige Deaktivierung.
+ * Fehlt die Spalte (Migration 035 noch nicht gelaufen), schlaegt das
+ * Speichern ehrlich fehl statt still nichts zu tun.
+ */
+function hogcare_save_button_display_mode(PDO $db, int $userId, string $mode): bool {
+    $ownTransaction = !$db->inTransaction();
+    if ($ownTransaction) { $db->beginTransaction(); }
+    try {
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+        $stmt->execute([$userId]);
+        if ((int)$stmt->fetchColumn() !== 1) {
+            if ($ownTransaction) { $db->rollBack(); }
+            return false;
+        }
+        $db->prepare('UPDATE users SET button_display_mode = ? WHERE id = ?')
+            ->execute([$mode, $userId]);
+        if ($ownTransaction) { $db->commit(); }
+        return true;
+    } catch (Throwable $e) {
+        if ($ownTransaction && $db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
+}
+/**
+ * Button-Darstellung fuer die Payload lesen. Fehlende Spalte vor
+ * Migration 035 (Alt-/Test-Schema) ergibt den Default statt eines
+ * Fehlers; echte DB-Fehler werden weitergereicht.
+ */
+function hogcare_button_display_mode(PDO $db, int $userId): string {
+    try {
+        $stmt = $db->prepare('SELECT button_display_mode FROM users WHERE id = ?');
+        $stmt->execute([$userId]);
+        return hogcare_button_display_mode_decode($stmt->fetchColumn());
+    } catch (PDOException $e) {
+        $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+        $driverCode = (int)($e->errorInfo[1] ?? 0);
+        if ($sqlState === '42S22' || $driverCode === 1054
+            || str_contains($e->getMessage(), 'no such column: button_display_mode')) {
+            return 'icon';
+        }
+        throw $e;
+    }
+}
 const HOGCARE_MOBILE_NAV_VIEWS = ['uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams', 'schichten', 'statistik', 'verwaltung'];
 /** Gespeicherte Reihenfolge sicher lesen: nur bekannte Schluessel, ohne Duplikate; korrupt = Standard (null). */
 function hogcare_mobile_nav_order_decode(?string $raw): ?array {
@@ -281,6 +341,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
         'email' => (string)$user['email'],
         'displayName' => (string)$user['display_name'],
         'sidebarCollapsed' => hogcare_user_sidebar_collapsed($db, (int)$user['id']),
+        'buttonDisplayMode' => hogcare_button_display_mode($db, (int)$user['id']),
         'tenants' => $tenants,
     ];
 }
@@ -557,6 +618,88 @@ function hogcare_start_session(PDO $db, int $userId): string {
 }
 
 const HOGCARE_PASSWORD_RESET_MINUTES = 60;
+/**
+ * Reset-Link nur aus konfigurierter kanonischer URL (nie HTTP_HOST,
+ * Copilot #123) und nur mit gueltiger Absenderadresse. Reset-Token
+ * nur ueber HTTPS, http nur lokal. Ohne vollstaendige Konfiguration
+ * null: kein Mailversand, Admin-Reset-Link bleibt Fallback (#122).
+ */
+function hogcare_password_reset_mail_url(?string $from, ?string $publicUrl, string $token): ?string {
+    if ($from === null || !hogcare_valid_email($from) || $publicUrl === null || $token === '') return null;
+    // Whitespace/Steuerzeichen/Backslash in der URL nie in einen
+    // Mail-Link uebernehmen: Browser deuten Backslash in speziellen
+    // URLs als Schraegstrich um, der Host koennte abweichen.
+    if (preg_match('/[\x00-\x20\x7F\\\\]/', $publicUrl) === 1) return null;
+    if (filter_var($publicUrl, FILTER_VALIDATE_URL) === false) return null;
+    $parts = parse_url($publicUrl);
+    if (!is_array($parts) || empty($parts['host'])
+        || isset($parts['user']) || isset($parts['pass'])
+        || isset($parts['query']) || isset($parts['fragment'])) return null;
+    // parse_url liefert IPv6-Hosts mit Klammern, z. B. [::1].
+    $host = strtolower((string)$parts['host']);
+    if (str_starts_with($host, '[') && str_ends_with($host, ']')) $host = substr($host, 1, -1);
+    $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+    if (($parts['scheme'] ?? '') !== 'https' && !(($parts['scheme'] ?? '') === 'http' && $isLocal)) return null;
+    return rtrim($publicUrl, '/') . '/#reset=' . rawurlencode($token);
+}
+/**
+ * From-Header aus Absenderadresse + optionalem Absendernamen
+ * (HOGCARE_MAIL_FROM_NAME, #122). Ohne Namen nur die Adresse.
+ * Ungueltiger Name (Steuerzeichen, spitze Klammern, zu lang) oder
+ * ungueltige Adresse: null, kein Versand. Nicht-ASCII/Sonderzeichen
+ * im Namen werden als RFC-2047-Encoded-Word kodiert, damit der
+ * Header nie roh aus der Konfiguration uebernommen wird.
+ */
+function hogcare_mail_from_header(?string $from, ?string $name): ?string {
+    if ($from === null || !hogcare_valid_email($from)) return null;
+    // Rohwert pruefen: trim wuerde fuehrende/abschliessende CR/LF
+    // sonst still entfernen statt den Namen abzulehnen.
+    if ($name !== null && preg_match('/[\x00-\x1F\x7F<>]/', $name) === 1) return null;
+    $name = $name === null ? '' : trim($name);
+    if ($name === '') return $from;
+    if (strlen($name) > 100) return null;
+    if (preg_match("/^[A-Za-z0-9 .'-]+$/", $name) === 1) return $name . ' <' . $from . '>';
+    // RFC 2047: Ein Encoded-Word darf hoechstens 75 Zeichen lang
+    // sein. Lange Namen daher an Zeichengrenzen (nie mitten in
+    // einer UTF-8-Sequenz) in mehrere Encoded-Words teilen;
+    // 45 Bytes ergeben 60 Base64-Zeichen plus 12 Zeichen Rahmen.
+    if (preg_match_all('/./us', $name, $chars) === false) return null;
+    $words = [];
+    $chunk = '';
+    foreach ($chars[0] as $char) {
+        if ($chunk !== '' && strlen($chunk) + strlen($char) > 45) {
+            $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+            $chunk = '';
+        }
+        $chunk .= $char;
+    }
+    if ($chunk !== '') $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+    return implode(' ', $words) . ' <' . $from . '>';
+}
+/**
+ * Reset-Mail als fertige Nachricht (#122): Betreff RFC-2047-kodiert
+ * (rohes UTF-8 im Subject lehnen manche MTAs ab), Envelope-Sender
+ * gleich Absenderadresse, damit SPF/Hosting-Absenderpruefung nicht
+ * am PHP-Default-Sender scheitert. null bei ungueltiger Konfiguration.
+ */
+function hogcare_password_reset_mail_message(?string $from, ?string $name, ?string $publicUrl, string $token): ?array {
+    $url = hogcare_password_reset_mail_url($from, $publicUrl, $token);
+    $fromHeader = hogcare_mail_from_header($from, $name);
+    if ($url === null || $fromHeader === null || $from === null) return null;
+    return [
+        'subject' => '=?UTF-8?B?' . base64_encode('HogCare: Passwort zurücksetzen') . '?=',
+        'body' => "Setzen Sie Ihr Passwort innerhalb von 60 Minuten zurück:\n$url\n\nFalls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.",
+        'headers' => 'From: ' . $fromHeader . "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8",
+        'envelope' => $from,
+    ];
+}
+function hogcare_send_password_reset_mail(string $email, array $message): bool {
+    $sent = @mail($email, $message['subject'], $message['body'], $message['headers'], '-f' . $message['envelope']);
+    // Nur Ergebnis loggen, nie Adresse/Token: sonst waere der
+    // Versand auf dem Hosting voellig unbeobachtbar (#122).
+    error_log('hogcare password reset mail ' . ($sent ? 'accepted by mail()' : 'REJECTED by mail()'));
+    return $sent;
+}
 function hogcare_password_reset_expiry(PDO $db): string {
     return $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
         ? "datetime('now', '+" . HOGCARE_PASSWORD_RESET_MINUTES . " minutes')"

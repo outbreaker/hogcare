@@ -465,6 +465,31 @@ beschrieben, dann umgesetzt.
   leer bleiben, Audit nur bei echter Änderung. Kein Logo-Upload,
   keine Farberkennung, keine neue Vereinsanlage.
 
+- Icon-Buttons, Versuchsscheibe (Issue #180): Persönliche Einstellung
+  „Button-Darstellung“ auf der Einstellungsseite – nur Symbol
+  (Default), Symbol und Text oder nur Text. Serverseitig je Nutzer
+  gespeichert (`users.button_display_mode`, Migration 035,
+  `api/me.php`), sofort wirksam, überlebt die Anmeldung, andere
+  Nutzer bleiben unverändert; keine Rechteänderung. Umgestellt sind
+  nur Fallliste (Filter zurücksetzen, Fall öffnen, Weitere Fälle
+  laden) und Fallakte (Zurück zur Liste mit Listen-Symbol,
+  vorherige/nächste Akte in der aktuellen Falllistenreihenfolge über
+  Pfeile – an den Listenenden deaktiviert, nur sichtbare Fälle,
+  Listenkontext bleibt erhalten; aus der Tagesliste geöffnet sind
+  die Pfeile deaktiviert, weil deren Bereiche keine gemeinsame
+  Aktenreihenfolge haben –, Fall erneut laden,
+  Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck;
+  Drucken nur dort, nicht doppelt über dem Titel)
+  über die zentrale Komponente `src/IconButton.tsx` mit eigenen
+  SVG-Symbolen (keine Emoji, keine externe Bibliothek).
+  `aria-label` und Tooltip tragen immer die volle deutsche
+  Bezeichnung, Touch-Ziele mindestens 44×44 px, sichtbarer Fokus.
+  Ausnahme: Primäre Aktionen (Neuen Fall aufnehmen, Etiketten
+  drucken) und kritische Aktionen (Entwurf behalten/verwerfen)
+  zeigen immer Text, damit Hauptweg und Folgen nie nur an einem
+  Symbol hängen. Weitere Bereiche folgen erst nach Auswertung der
+  Versuchsscheibe.
+
 ## Datenschutz, Auth, Export, Statistik
 
 - Finder-Daten liegen getrennt vom Fall (`case_finder_details`) in einem
