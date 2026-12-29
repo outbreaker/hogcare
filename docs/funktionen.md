@@ -170,11 +170,13 @@ beschrieben, dann umgesetzt.
   eigene Seite, Muster #176). Beim Tippen sucht sie serverseitig
   Teiltreffer auf Fallnummer (laufende Nummer ohne führende
   Nullen/Präfix tolerant), Tiername (optional bei Aufnahme und in
-  den Stammdaten pflegbar, Migration 038) und – nur mit
-  `finder.view` – Findername. Vorschläge zeigen Fallnummer, Tiername,
-  Status, Phase/Ort, Station, verantwortliche Person und
+  den Stammdaten pflegbar, Migration 038) und Findername
+  (`finder.view` vereinsweit, Päppler nur fallgebunden bei aktuell
+  eigener Zuweisung). Vorschläge zeigen Fallnummer, Tiername,
+  Status, Phase/Ort, Station, Platz, verantwortliche Person und
   Aufnahmezeitpunkt, nie Kontakt-PII. Päppler finden nur eigene
-  Fälle, Labor nur Fälle mit Probe im Labor-Sichtfenster und nie
+  Fälle, Labor nur Fälle mit Probe im Labor-Sichtfenster, ohne
+  Platzdaten und nie
   Finder-Daten oder Finder-Suche (Klick führt Labor allein – auch
   bei Labor+Päppler für fremd zugewiesene Fälle, Entscheidung pro
   Vorschlag serverseitig – in die Laboransicht zur offenen Probe

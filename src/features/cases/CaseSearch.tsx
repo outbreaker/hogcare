@@ -6,12 +6,13 @@ import './case-search.css';
 // Fall öffnen (#179): Live-Suche in der Übersicht. PC/Tablet Overlay,
 // Smartphone eigene Seite (FormSheet-Muster #176). Vorschläge kommen
 // serverseitig berechtigt; Findername liefert die API nur mit
-// finder.view, Labor nie. Labor allein öffnet keine Fallakte,
+// finder.view oder bei eigener Päppler-Zuweisung, Labor nie.
+// Labor allein öffnet keine Fallakte,
 // sondern die Laboransicht zur sichtbaren Probe.
 export type CaseSuggestion = {
   id: number; caseNumber: string; animalName: string | null;
   status: string; statusLabel: string; phaseLabel: string;
-  stationName: string; responsibleName: string | null;
+  stationName: string; placeName: string | null; responsibleName: string | null;
   intakeAt: string; labSampleId: number | null; canOpenCase: boolean; finderName?: string | null;
 };
 
@@ -128,6 +129,7 @@ export default function CaseSearch({ open, tenantId, canFinder, onClose, onOpenC
               <strong>{suggestion.caseNumber}
                 {suggestion.animalName ? ` · ${suggestion.animalName}` : ''}</strong>
               <span>{suggestion.statusLabel} · {suggestion.phaseLabel} · {suggestion.stationName}
+                {suggestion.placeName ? ` · Platz: ${suggestion.placeName}` : ''}
                 {suggestion.responsibleName ? ` · ${suggestion.responsibleName}` : ' · Nicht zugewiesen'}</span>
               <span>Aufnahme {formatGermanDateTime(suggestion.intakeAt)}
                 {suggestion.finderName ? ` · Finder: ${suggestion.finderName}` : ''}</span>

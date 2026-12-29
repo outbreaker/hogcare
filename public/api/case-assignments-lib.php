@@ -424,13 +424,14 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
 /**
  * Live-Suche "Fall öffnen" (#179): Teiltreffer auf Fallnummer
  * (laufende Nummer ohne führende Nullen/Präfix tolerant), Tiername
- * und - nur mit finder.view - Findername. Sichtbarkeit serverseitig:
+ * und Findername (finder.view vereinsweit, Päppler nur fallgebunden
+ * bei aktuell eigener Zuweisung). Sichtbarkeit serverseitig:
  * view_all alle, Päppler nur aktuell zugewiesene, Labor nur Fälle
  * mit Probe im Labor-Sichtfenster (ausstehend oder 14 Tage nach
- * Befund/Ablehnung, wie lab-lib). Finder-Join und Finder-Feld
- * existieren nur im finder.view-Zweig; Labor/Tierarzt/Päppler
- * erhalten strukturell kein Finder-Feld und können nicht nach
- * Findername suchen. Keine Kontakt-PII in Vorschlägen.
+ * Befund/Ablehnung, wie lab-lib). Finder-Join/-Suche/-Feld sind an
+ * diese Rechte gebunden; Labor/Tierarzt erhalten strukturell kein
+ * Finder-Feld und können nicht nach Findername suchen, Labor auch
+ * keinen Platz. Keine Kontakt-PII in Vorschlägen.
  * Leere Eingabe = keine Vorschläge (UI zeigt Hinweis).
  */
 function hogcare_case_search_suggestions(
@@ -450,11 +451,19 @@ function hogcare_case_search_suggestions(
             'Fälle sind für Ihre Rolle nicht verfügbar.', 403, 'cases_forbidden');
     }
     $canFinder = hogcare_cases_roles_can($roles, 'finder.view');
+    $isCarer = in_array('innenpaeppler', $roles, true)
+        || in_array('aussenpaeppler', $roles, true);
+    // Paeppler sehen Finder-Daten nur in der eigenen Akte; die Suche
+    // darf deshalb nur bei aktuell eigener Zuweisung auf den
+    // Findernamen matchen (auch nicht ueber ein Labor-Sichtfenster
+    // auf fremde Faelle, Labor+Paeppler-Kombination).
+    $canFinderAssigned = $isCarer && $canAssigned;
+    $canFinderSearch = $canFinder || $canFinderAssigned;
     $now ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
         ->format('Y-m-d H:i:s');
     $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query) . '%';
     $match = ["LOWER(c.case_number) LIKE LOWER(?) ESCAPE '!'",
-        "LOWER(c.animal_name) LIKE LOWER(?) ESCAPE CHAR(33)"];
+        "LOWER(c.animal_name) LIKE LOWER(?) ESCAPE '!'"];
     $params = [$like, $like];
     if (preg_match('/^\d+$/', $query)) {
         // Nur laufende Nummer, führende Nullen egal ("7" wie "0007").
@@ -463,6 +472,11 @@ function hogcare_case_search_suggestions(
     }
     if ($canFinder) {
         $match[] = "LOWER(COALESCE(f.finder_name, '')) LIKE LOWER(?) ESCAPE '!'";
+        $params[] = $like;
+    } elseif ($canFinderAssigned) {
+        $match[] = "(a.membership_id = ?"
+            . " AND LOWER(COALESCE(f.finder_name, '')) LIKE LOWER(?) ESCAPE '!')";
+        $params[] = $membershipId;
         $params[] = $like;
     }
     $visibility = [];
@@ -481,8 +495,12 @@ function hogcare_case_search_suggestions(
                        AND ls.lab_visible_until > ?)))";
         $visibilityParams[] = $now;
     }
-    $finderSelect = $canFinder ? ', f.finder_name' : '';
-    $finderJoin = $canFinder
+    // Findername nur ausgeben, wenn vereinsweit berechtigt oder die
+    // aktive Zuweisung die eigene Paeppler-Zuweisung ist.
+    $finderSelect = $canFinderSearch
+        ? ', CASE WHEN ' . ($canFinder ? '1 = 1' : 'a.membership_id = ' . $membershipId)
+            . ' THEN f.finder_name ELSE NULL END AS finder_name' : '';
+    $finderJoin = $canFinderSearch
         ? ' LEFT JOIN case_finder_details f ON f.tenant_id = c.tenant_id AND f.case_id = c.id' : '';
     // Neueste sichtbare Labor-Probe fuer den Labor-Einstieg (Labor
     // allein oeffnet keine Fallakte, sondern die Laboransicht).
@@ -496,6 +514,7 @@ function hogcare_case_search_suggestions(
                      ls2.id DESC LIMIT 1) AS lab_sample_id" : ', NULL AS lab_sample_id';
     $sql = 'SELECT c.id, c.case_number, c.animal_name, c.status, c.intake_at,
                    s.name AS station_name, a.phase, a.membership_id AS assignment_membership_id,
+                   p.name AS place_name,
                    COALESCE(m.offboard_label, u.display_name) AS member_name'
         . $finderSelect . $labSelect . '
             FROM cases c
@@ -505,11 +524,12 @@ function hogcare_case_search_suggestions(
               ON a.case_id = c.id AND a.tenant_id = c.tenant_id AND a.ended_at IS NULL
             LEFT JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = c.tenant_id
             LEFT JOIN users u ON u.id = m.user_id
+            LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id
             WHERE c.tenant_id = ? AND (' . implode(' OR ', $match) . ')
               AND (' . implode(' OR ', $visibility) . ')
             ORDER BY CASE WHEN c.case_number_seq = ? THEN 0
                           WHEN LOWER(c.case_number) = LOWER(?) THEN 0
-                          WHEN LOWER(c.animal_name) LIKE LOWER(?) ESCAPE CHAR(33) THEN 1
+                          WHEN LOWER(c.animal_name) LIKE LOWER(?) ESCAPE \'!\' THEN 1
                           ELSE 2 END,
                      c.intake_at DESC, c.id DESC LIMIT 10';
     $stmt = $db->prepare($sql);
@@ -519,7 +539,13 @@ function hogcare_case_search_suggestions(
         $tenantId, ...$params, ...$visibilityParams,
         preg_match('/^\d+$/', $query) ? (int)$query : -1, $query, $prefixLike,
     ]);
-    return array_map(static function (array $row) use ($canFinder, $canViewAll, $canAssigned, $membershipId): array {
+    return array_map(static function (array $row) use (
+        $canFinder, $canViewAll, $canAssigned, $isCarer, $membershipId
+    ): array {
+        $isOwnAssignment = ($row['assignment_membership_id'] ?? null) !== null
+            && (int)$row['assignment_membership_id'] === $membershipId;
+        $canOpenCase = $canViewAll || ($canAssigned && $isOwnAssignment);
+        $canSeeFinder = $canFinder || ($isCarer && $isOwnAssignment);
         $suggestion = [
             'id' => (int)$row['id'],
             'caseNumber' => (string)$row['case_number'],
@@ -530,20 +556,21 @@ function hogcare_case_search_suggestions(
             'phaseLabel' => $row['phase'] === null ? 'Nicht zugewiesen'
                 : (HOGCARE_CASE_PHASES[(string)$row['phase']] ?? (string)$row['phase']),
             'stationName' => (string)$row['station_name'],
+            // Platz nur fuer Faelle, deren Akte geoeffnet werden darf;
+            // ueber die reine Labor-Sicht keine Platzdaten.
+            'placeName' => $canOpenCase && ($row['place_name'] ?? null) !== null
+                ? (string)$row['place_name'] : null,
             'responsibleName' => ($canViewAll || $canFinder
-                || ($canAssigned && ($row['assignment_membership_id'] ?? null) !== null
-                    && (int)$row['assignment_membership_id'] === $membershipId))
+                || ($canAssigned && $isOwnAssignment))
                 && $row['member_name'] !== null ? (string)$row['member_name'] : null,
             'intakeAt' => str_replace(' ', 'T', (string)$row['intake_at']),
             'labSampleId' => ($row['lab_sample_id'] ?? null) === null ? null : (int)$row['lab_sample_id'],
             // Pro Vorschlag, nicht global: Labor+Paeppler sieht per
             // Labor-Fenster auch fremde Faelle, darf deren Akte aber
             // nicht oeffnen (sonst 404 statt Laboransicht).
-            'canOpenCase' => $canViewAll
-                || ($canAssigned && ($row['assignment_membership_id'] ?? null) !== null
-                    && (int)$row['assignment_membership_id'] === $membershipId),
+            'canOpenCase' => $canOpenCase,
         ];
-        if ($canFinder) {
+        if ($canSeeFinder) {
             $suggestion['finderName'] = ($row['finder_name'] ?? null) === null
                 ? null : (string)$row['finder_name'];
         }

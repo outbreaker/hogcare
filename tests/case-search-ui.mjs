@@ -25,6 +25,9 @@ assert.match(search, /role="alert"/); assert.match(search, /Vorschläge erschein
 assert.match(css, /min-height:56px/);
 // Finder-Hinweis nur mit Recht, Labor-Einstieg statt Akte.
 assert.match(search, /canFinder \? ' oder Findername'/);
+assert.match(app, /canFinder=\{can\(tenant, 'finder\.view'\)[\s\S]*innenpaeppler[\s\S]*aussenpaeppler/);
+assert.match(search, /placeName: string \| null/);
+assert.match(search, /Platz: \$\{suggestion\.placeName\}/);
 assert.match(search, /onOpenLab\(suggestion\.labSampleId\)/);
 // Review-Fixes: pro Vorschlag canOpenCase, History-Ersatz, stale Treffer.
 assert.match(search, /suggestion\.canOpenCase/);

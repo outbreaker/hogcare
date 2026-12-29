@@ -2319,7 +2319,9 @@ export default function App() {
         </div>
       </>}
       <CaseSearch open={caseSearchOpen} tenantId={tenant.id}
-        canFinder={can(tenant, 'finder.view')}
+        canFinder={can(tenant, 'finder.view')
+          || tenant.roles.includes('innenpaeppler')
+          || tenant.roles.includes('aussenpaeppler')}
         onClose={() => setCaseSearchOpen(false)}
         onOpenCase={caseId => { setCaseSearchOpen(false); openCase(tenant.id, caseId, 'uebersicht'); }}
         onOpenLab={sampleId => {

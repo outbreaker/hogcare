@@ -41,7 +41,9 @@ $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year
          (2,1,1,'2026-12-21 10:00:00',2026,17,'2026-DEMO-0017','Borste',1,'abgeschlossen'),
          (3,2,2,'2026-12-22 10:00:00',2026,7,'2026-FREMD-0007','Stachel',5,'aktiv')");
 $db->exec("INSERT INTO case_finder_details VALUES (1,1,'Geheim Finder','Geheim Ort','geheim@example.invalid',NULL),(1,2,'Andere Finder','Ort',NULL,NULL)");
-$db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,NULL,'innen',1,'2026-12-20 11:00:00',NULL,NULL,NULL,NULL,NULL)");
+$db->exec("INSERT INTO places VALUES (1,1,'Box 1')");
+$db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,1,'innen',1,'2026-12-20 11:00:00',NULL,NULL,NULL,NULL,NULL),
+  (2,1,2,1,1,'station',1,'2026-12-21 11:00:00',NULL,NULL,NULL,NULL,NULL)");
 $db->exec("INSERT INTO case_samples VALUES (1,1,1,'labor','erstellt',NULL),(2,1,2,'labor','befundet','2026-12-01 00:00:00')");
 $now = '2026-12-29 12:00:00';
 $search = static fn(int $mid, string $q): array =>
@@ -60,19 +62,25 @@ $byFinder = $search(1, 'geheim find');
 assertSearch($ids($byFinder) === [1] && $byFinder[0]['finderName'] === 'Geheim Finder', 'staff finder search');
 assertSearch(!str_contains((string)json_encode($byFinder), 'geheim@example'), 'no contact PII');
 assertSearch($byFinder[0]['animalName'] === 'Stachel' && $byFinder[0]['statusLabel'] === 'Aktiv'
-    && $byFinder[0]['phaseLabel'] === 'Innenpflege' && $byFinder[0]['responsibleName'] === 'Demo innen',
-    'short info');
-// Päppler nur eigene, kein Finder-Feld/-Suche.
+    && $byFinder[0]['phaseLabel'] === 'Innenpflege' && $byFinder[0]['responsibleName'] === 'Demo innen'
+    && $byFinder[0]['placeName'] === 'Box 1',
+    'short info incl. place');
+// Päppler nur eigene; Finder-Suche/-Feld nur fallgebunden eigen.
 assertSearch($ids($search(2, 'stachel')) === [1], 'carer own case');
-assertSearch($search(2, 'borste') === [], 'carer not unassigned case');
-assertSearch($search(2, 'geheim') === [], 'carer no finder search');
-assertSearch(!array_key_exists('finderName', $search(2, 'stachel')[0]), 'carer no finder field');
+assertSearch($search(2, 'borste') === [], 'carer not other case');
+$carerByFinder = $search(2, 'geheim find');
+assertSearch($ids($carerByFinder) === [1]
+    && $carerByFinder[0]['finderName'] === 'Geheim Finder'
+    && $carerByFinder[0]['placeName'] === 'Box 1',
+    'carer finder search own assigned case');
+assertSearch($search(2, 'andere find') === [], 'carer no finder search other case');
 // Labor nur Sichtfenster, nie Finder.
 assertSearch($ids($search(3, 'stachel')) === [1], 'labor pending window');
 assertSearch($search(3, 'borste') === [], 'labor expired window hidden');
 assertSearch($search(3, 'geheim') === [], 'labor no finder search');
 $labRow = $search(3, '0007')[0];
-assertSearch(!array_key_exists('finderName', $labRow) && $labRow['labSampleId'] === 1, 'labor dto finder-free + sample');
+assertSearch(!array_key_exists('finderName', $labRow) && $labRow['placeName'] === null
+    && $labRow['labSampleId'] === 1, 'labor dto finder/place-free + sample');
 // Tierarzt view_all ohne Finder.
 assertSearch($ids($search(4, 'borste')) === [2], 'vet sees case');
 assertSearch($search(4, 'geheim') === []
@@ -94,6 +102,11 @@ $combo = hogcare_case_search_suggestions($db, 1, 2, ['labor', 'innenpaeppler'], 
 assertSearch(count($combo) === 1 && $combo[0]['canOpenCase'] === false, 'Kombi canOpenCase false');
 assertSearch($combo[0]['labSampleId'] === 3, 'offene Probe vor neuerer abgelehnter');
 assertSearch($combo[0]['responsibleName'] === null, 'keine Person ueber Labor-Sicht');
+assertSearch($combo[0]['placeName'] === null
+    && !array_key_exists('finderName', $combo[0]),
+    'kein Platz/Finder ueber Labor-Sicht fremder Fall');
+assertSearch(hogcare_case_search_suggestions($db, 1, 2, ['labor', 'innenpaeppler'], 'andere find', $now) === [],
+    'Kombi keine Finder-Suche fremder Fall trotz Labor-Fenster');
 // Ranking: exakte laufende Nummer zuerst trotz neuerer Teiltreffer.
 for ($i = 17; $i <= 27; $i += 10) {
     $db->prepare("INSERT INTO cases (id,tenant_id,station_id,case_number,case_number_year,case_number_seq,animal_name,status,intake_at,created_by_membership_id) VALUES (?,?,?,?,2026,?,NULL,'aktiv','2026-12-28 10:00:00',1)")
