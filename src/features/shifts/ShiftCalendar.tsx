@@ -849,7 +849,8 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           className={date === selectedDate ? '' : 'ghost'}
           aria-pressed={date === selectedDate}
           aria-label={formatDate(date)} onClick={() => setSelectedDate(date)}>
-          {formatGermanWeekdayShort(date)} {formatGermanDayMonth(date)}
+          <span>{formatGermanWeekdayShort(date)}</span>
+          <span className="shifts-day-chip-date">{formatGermanDayMonth(date)}</span>
         </button>)}
       </div>}
 
@@ -893,7 +894,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                       <span className="badge shifts-gap-badge">Lücke · {gapBadge.free} frei</span>}
                   {data.canManage && date >= today && data.stations.length > 0 &&
                     <IconButton icon="plus" className="ghost shifts-day-add"
-                      mode={buttonDisplayMode}
+                      mode={compactNav ? 'icon' : buttonDisplayMode}
                       label={`Schicht am ${formatDate(date)} anlegen`}
                       visibleLabel="Schicht"
                       onClick={() => openCreate(date)} />}

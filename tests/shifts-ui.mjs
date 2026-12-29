@@ -273,9 +273,9 @@ assert.match(css, /\.shifts-day-title>\*\{flex:none;white-space:nowrap\}/);
 // nebeneinander (kein Umbruch des Plus unter die Heute-Pille),
 // Heute-Badge kompakt, Plus im Icon-Modus fest 48px.
 assert.match(css, /\.shifts-day-title \.badge\{padding:2px 7px;font-size:\.75rem\}/);
-assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-cal-day-head\{[^}]*flex-wrap:nowrap[^}]*gap:6px/);
+assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-cal-day-head\{[^}]*display:grid;grid-template-columns:minmax\(0,auto\) minmax\(0,1fr\) auto[^}]*gap:6px/);
 assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-day-title\{[^}]*flex-wrap:nowrap/);
-assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-gap-badge\{[^}]*flex:1 1 auto;min-width:0/);
+assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-gap-badge\{[^}]*min-width:0;max-width:100%;overflow-wrap:anywhere/);
 assert.match(css, /\.shifts-day-add\.icon-button--icon\{width:48px;height:48px;padding:0\}/);
 assert.match(api, /'from'/);
 assert.match(api, /date_invalid/);
@@ -352,7 +352,7 @@ assert.match(calendar, /shifts-danger-action/);
 assert.match(calendar, /confirmation\.danger \? 'shifts-danger-confirm'/);
 assert.match(css, /\.shifts-cancel-action\{background:#fdecec/);
 assert.match(css, /\.shifts-danger-confirm\{background:#8f1d1d/);
-assert.match(css, /\.shifts-cal-nav \.icon-button--icon\{width:44px/);
+assert.match(css, /\.shifts-cal-nav \.icon-button--icon\{flex:1 1 0;min-width:0;width:auto;max-width:48px/);
 // Mobil reine Icons in der Kalender-Leiste, auch im Text-Modus und
 // bei "Neue Schicht" (kein alwaysText), sonst Ueberlauf/Scroll.
 assert.match(calendar, /matchMedia\('\(max-width: 760px\)'\)/);
@@ -373,5 +373,19 @@ assert.match(css, /\.shifts-page>\.card\{margin:0;min-width:0;max-width:100%\}/)
 assert.match(css, /\.shifts-cal-head\{display:grid;grid-template-columns:minmax\(0,1fr\);min-width:0\}/);
 assert.match(css, /\.shifts-day-chips button\{flex:1 1 0;min-width:0[^}]*white-space:normal/);
 assert.match(css, /\.shifts-week-day\{grid-template-columns:44px minmax\(0,1fr\);overflow-x:hidden\}/);
+
+// Mobil keine Ueberlagerungen: Tages-Chips stapeln Wochentag/
+// Datum (Datum als Ganzes in der Chip-Breite), Steuerleiste
+// teilt die Breite, Plus je Tag mobil reines Icon, Detail-
+// Overlay/Dialog nie hoeher als der Viewport, Badge im
+// Detail bricht um statt ueber die Karte zu ragen.
+assert.match(calendar, /shifts-day-chip-date/);
+assert.match(css, /\.shifts-day-chips button\{[^}]*display:grid;place-items:center[^}]*overflow:hidden/);
+assert.match(css, /\.shifts-day-chip-date\{font-size:\.72rem;white-space:nowrap/);
+assert.match(calendar, /shifts-day-add"\s*\n\s*mode=\{compactNav \? 'icon' : buttonDisplayMode\}/);
+assert.match(css, /\.shifts-detail-overlay\{[^}]*max-height:calc\(100dvh - 32px\)/);
+assert.match(css, /\.shifts-dialog-backdrop \.shifts-detail-overlay\{padding:14px;max-height:calc\(100dvh - 24px\)/);
+assert.match(css, /\.shifts-card-heading \.badge\{white-space:normal;overflow-wrap:anywhere;max-width:100%\}/);
+assert.match(css, /\.shifts-actions>button,\.shifts-substitute>button\{min-width:0\}/);
 
 console.log('shifts ui tests ok');
