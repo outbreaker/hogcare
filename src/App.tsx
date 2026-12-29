@@ -23,6 +23,7 @@ import { ContactEditor, emptyContactPerson, type ContactPerson } from './feature
 import { MobileNavigation, MobileNavOrderEditor, orderMobileNavItems } from './MobileNavigation';
 import {
   caseHistoryState, intakeHistoryState, intakeReturnLabel, resolveCasePopState,
+  isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
   parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
@@ -1410,9 +1411,15 @@ export default function App() {
     setView(returnTo);
   }, []);
   const closeCase = useCallback(() => {
-    // Browser-Zurück nutzen, wenn wir den Eintrag gepusht haben;
-    // popstate schließt dann und stellt Scroll/Kontext wieder her.
-    if (casePushedRef.current) { window.history.back(); return; }
+    // Browser-Zurück nur nutzen, wenn der eigene Akten-Eintrag oben
+    // liegt; popstate schließt dann und stellt Scroll/Kontext wieder
+    // her. Liegt ein Formular-Overlay (#176) darueber oder wurde der
+    // Eintrag ersetzt, wuerde back() den falschen Eintrag treffen.
+    if (casePushedRef.current
+      && isCurrentCaseHistoryEntry(window.history.state, caseTargetRef.current)) {
+      window.history.back(); return;
+    }
+    casePushedRef.current = false;
     if (caseTargetRef.current) closeCaseTo(caseTargetRef.current.returnTo);
   }, [closeCaseTo]);
   const openIntake = useCallback((intakeTenantId: number, returnTo: IntakeReturnView) => {
@@ -1431,7 +1438,12 @@ export default function App() {
     setView(returnTo);
   }, []);
   const closeIntake = useCallback(() => {
-    if (intakePushedRef.current) { window.history.back(); return; }
+    // Wie closeCase: back() nur bei eigenem Eintrag oben.
+    if (intakePushedRef.current
+      && isCurrentIntakeHistoryEntry(window.history.state, intakeTargetRef.current)) {
+      window.history.back(); return;
+    }
+    intakePushedRef.current = false;
     if (intakeTargetRef.current) closeIntakeTo(intakeTargetRef.current.returnTo);
   }, [closeIntakeTo]);
   const leaveCaseViaNavigation = useCallback(() => {

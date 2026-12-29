@@ -5,6 +5,7 @@ export function caseReturnLabel(returnTo: CaseReturnView): string;
 export function parseCaseHistoryState(state: unknown): CaseTarget | null;
 export function caseHistoryState(tenantId: number, caseId: number, returnTo: CaseReturnView):
   { hogcareCase: CaseTarget };
+export function isCurrentCaseHistoryEntry(state: unknown, target: CaseTarget | null): boolean;
 export function resolveCasePopState(
   state: unknown, currentTarget: CaseTarget | null, currentTenantId: number | null):
   { action: 'open'; target: CaseTarget }
@@ -24,6 +25,7 @@ export function intakeReturnLabel(returnTo: IntakeReturnView): string;
 export function parseIntakeHistoryState(state: unknown): IntakeTarget | null;
 export function intakeHistoryState(tenantId: number, returnTo: IntakeReturnView):
   { hogcareIntake: IntakeTarget };
+export function isCurrentIntakeHistoryEntry(state: unknown, target: IntakeTarget | null): boolean;
 export function resolveIntakePopState(
   state: unknown, currentTarget: IntakeTarget | null, currentTenantId: number | null):
   { action: 'open'; target: IntakeTarget }

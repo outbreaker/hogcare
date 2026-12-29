@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { isOwnFormSheetEntry } from './form-sheet-history.js';
 import './form-sheet.css';
 
 // Gemeinsames Formularmuster (Issue #176): PC/Tablet fokussiertes
@@ -17,6 +18,8 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
   stateRef.current = { dirty, busy, onClose };
   const pushedRef = useRef(false);
   const closingRef = useRef(false);
+  const markerRef = useRef<string | null>(null);
+  const consumeTimerRef = useRef<number | null>(null);
 
   function requestClose() {
     if (stateRef.current.busy) return;
@@ -26,11 +29,14 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
   function closeNow() {
     if (closingRef.current) return;
     setConfirmDiscard(false);
-    if (pushedRef.current) {
+    if (pushedRef.current && isOwnFormSheetEntry(window.history.state, markerRef.current)) {
       // Eigenen History-Eintrag konsumieren; popstate schließt dann.
+      // Liegt er nicht mehr oben (Parent-Navigation hat ihn ersetzt),
+      // wuerde back() eine fremde Navigation ausloesen.
       closingRef.current = true;
       window.history.back();
     } else {
+      pushedRef.current = false;
       stateRef.current.onClose();
     }
   }
@@ -45,12 +51,28 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
       ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    // StrictMode fuehrt den Effekt in der Entwicklung doppelt aus
+    // (Mount, Cleanup, Remount). Das verzögerte Konsumieren aus dem
+    // Cleanup hier abbrechen und den eigenen Eintrag wiederverwenden,
+    // statt ihn per back() zu poppen und erneut zu pushen.
+    if (consumeTimerRef.current !== null) {
+      window.clearTimeout(consumeTimerRef.current);
+      consumeTimerRef.current = null;
+      sessionStorage.removeItem('hogcare-form-sheet-consume');
+    }
     // Eigener History-Eintrag: Browser-Zurück schließt das Formular
     // statt die Akte zu verlassen. Bestehender State bleibt erhalten.
-    const marker = `form-sheet-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    window.history.pushState({ ...(window.history.state ?? {}), hogcareFormSheet: marker }, '');
-    pushedRef.current = true;
-    const onPopState = () => {
+    if (!(pushedRef.current && isOwnFormSheetEntry(window.history.state, markerRef.current))) {
+      markerRef.current = `form-sheet-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      window.history.pushState(
+        { ...(window.history.state ?? {}), hogcareFormSheet: markerRef.current }, '');
+      pushedRef.current = true;
+    }
+    const marker = markerRef.current;
+    const onPopState = (event: PopStateEvent) => {
+      // Browser-Vorwaerts auf den eigenen Eintrag: Formular ist schon
+      // offen, nichts schließen oder erneut pushen.
+      if (isOwnFormSheetEntry(event.state, marker)) return;
       if (closingRef.current) {
         closingRef.current = false;
         pushedRef.current = false;
@@ -105,10 +127,21 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, onClose,
       document.body.style.overflow = previousOverflow;
       // Programmatisches Schließen (Speichern) konsumiert den eigenen
       // History-Eintrag, sonst schluckt er das nächste Browser-Zurück.
+      // Verzoegert, damit ein StrictMode-Remount es abbrechen kann,
+      // und nur, wenn der eigene Marker dann noch oben liegt: Hat die
+      // Parent-Navigation den Eintrag ersetzt, darf hier kein back()
+      // eine fremde Navigation ausloesen.
       if (pushedRef.current && !closingRef.current) {
-        pushedRef.current = false;
-        sessionStorage.setItem('hogcare-form-sheet-consume', '1');
-        window.history.back();
+        consumeTimerRef.current = window.setTimeout(() => {
+          consumeTimerRef.current = null;
+          if (!isOwnFormSheetEntry(window.history.state, marker)) {
+            pushedRef.current = false;
+            return;
+          }
+          pushedRef.current = false;
+          sessionStorage.setItem('hogcare-form-sheet-consume', '1');
+          window.history.back();
+        }, 0);
       }
       previouslyFocused?.focus();
     };

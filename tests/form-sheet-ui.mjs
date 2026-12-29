@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { formSheetMarker, isOwnFormSheetEntry } from '../src/form-sheet-history.js';
+import {
+  caseHistoryState, intakeHistoryState,
+  isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
+} from '../src/features/cases/case-navigation.js';
 const sheet = readFileSync('src/FormSheet.tsx', 'utf8');
 const css = readFileSync('src/form-sheet.css', 'utf8');
 const history = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
@@ -19,6 +24,34 @@ assert.match(sheet, /Entwurf verwerfen/);
 assert.match(sheet, /pushState/);
 assert.match(sheet, /popstate/);
 assert.match(sheet, /previouslyFocused\?\.focus\(\)/);
+// History-Eigentum: back() nur bei eigenem Marker (Copilot #190)
+assert.equal(formSheetMarker({ hogcareFormSheet: 'a' }), 'a');
+assert.equal(formSheetMarker({ hogcareFormSheet: '' }), null);
+assert.equal(formSheetMarker(null), null);
+assert.equal(isOwnFormSheetEntry({ hogcareFormSheet: 'a' }, 'a'), true);
+assert.equal(isOwnFormSheetEntry({ hogcareFormSheet: 'b' }, 'a'), false);
+assert.equal(isOwnFormSheetEntry(null, 'a'), false);
+assert.equal(isOwnFormSheetEntry({ hogcareFormSheet: 'a' }, null), false);
+// Parent-Navigation: back() nur bei eigenem Eintrag ohne Overlay oben
+const caseTarget = { tenantId: 3, caseId: 7, returnTo: 'faelle' };
+assert.equal(isCurrentCaseHistoryEntry(caseHistoryState(3, 7, 'faelle'), caseTarget), true);
+assert.equal(isCurrentCaseHistoryEntry(
+  { ...caseHistoryState(3, 7, 'faelle'), hogcareFormSheet: 'a' }, caseTarget), false);
+assert.equal(isCurrentCaseHistoryEntry(caseHistoryState(3, 8, 'faelle'), caseTarget), false);
+assert.equal(isCurrentCaseHistoryEntry(null, caseTarget), false);
+const intakeTarget = { tenantId: 3, returnTo: 'uebersicht' };
+assert.equal(isCurrentIntakeHistoryEntry(intakeHistoryState(3, 'uebersicht'), intakeTarget), true);
+assert.equal(isCurrentIntakeHistoryEntry(
+  { ...intakeHistoryState(3, 'uebersicht'), hogcareFormSheet: 'a' }, intakeTarget), false);
+// StrictMode: Cleanup konsumiert verzögert, Remount bricht ab und
+// verwendet den eigenen Eintrag wieder statt back()+erneutem Push.
+assert.match(sheet, /consumeTimerRef\.current = window\.setTimeout/);
+assert.match(sheet, /window\.clearTimeout\(consumeTimerRef\.current\)/);
+assert.match(sheet, /isOwnFormSheetEntry\(window\.history\.state, markerRef\.current\)/);
+assert.match(sheet, /isOwnFormSheetEntry\(window\.history\.state, marker\)/);
+const app = readFileSync('src/App.tsx', 'utf8');
+assert.match(app, /isCurrentCaseHistoryEntry\(window\.history\.state, caseTargetRef\.current\)/);
+assert.match(app, /isCurrentIntakeHistoryEntry\(window\.history\.state, intakeTargetRef\.current\)/);
 // Verlauf + Klinik umgestellt, Fehler im Formular
 assert.match(history, /<FormSheet open/);
 assert.match(history, /formError/);
