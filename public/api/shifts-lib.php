@@ -551,6 +551,21 @@ function hogcare_shift_reactivate(
             if (hogcare_shift_is_past($slot)) {
                 throw new HogcareShiftException('Vergangene Schichten können nicht reaktiviert werden.', 409, 'shift_past');
             }
+            // Eingetragene Person darf inzwischen nicht anderweitig
+            // ueberschneidend eingetragen sein (Doppelbelegung).
+            $persons = $db->prepare(
+                'SELECT membership_id FROM shift_participations
+                 WHERE tenant_id = ? AND slot_id = ? AND ended_at IS NULL'
+                . hogcare_shift_lock($db)
+            );
+            $persons->execute([$tenantId, $id]);
+            foreach ($persons->fetchAll(PDO::FETCH_COLUMN) as $personId) {
+                hogcare_shift_assert_person_free(
+                    $db, $tenantId, (int)$personId,
+                    (string)$slot['shift_date'], (string)$slot['starts_at'],
+                    (string)$slot['ends_at'], $id
+                );
+            }
             $db->prepare(
                 'UPDATE shift_slots SET is_active = 1, updated_by_membership_id = ? WHERE tenant_id = ? AND id = ?'
             )->execute([$actorMembershipId, $tenantId, $id]);

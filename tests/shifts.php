@@ -373,6 +373,22 @@ assertTrue($reactivated['isActive'] === true
     && (int)$db->query("SELECT is_active FROM shift_slots WHERE id = $inactiveSlot")->fetchColumn() === 1,
     'deactivated slot can be reactivated');
 hogcare_shift_deactivate($db, 1, 11, 1, ['slotId' => $inactiveSlot]);
+// Aktivieren darf keine Doppelbelegung erzeugen: Person ist
+// inzwischen in einer ueberschneidenden aktiven Schicht.
+$inactiveDate = (string)$db->query("SELECT shift_date FROM shift_slots WHERE id = $inactiveSlot")->fetchColumn();
+$db->prepare('INSERT INTO shift_participations (tenant_id, slot_id, membership_id, assigned_by_membership_id) VALUES (1, ?, 12, 11)')
+    ->execute([$inactiveSlot]);
+$overlapActiveSlot = $create(['date' => $inactiveDate, 'capacity' => 1])['slotId'];
+hogcare_shift_assign($db, 1, 11, 1, ['slotId' => $overlapActiveSlot, 'membershipId' => 12]);
+assertShiftError(
+    fn() => hogcare_shift_reactivate($db, 1, 11, 1, ['slotId' => $inactiveSlot]),
+    409,
+    'shift_person_conflict',
+    'reactivate double-booking a participant rejected'
+);
+hogcare_shift_remove($db, 1, 11, 1, ['slotId' => $overlapActiveSlot, 'membershipId' => 12]);
+hogcare_shift_reactivate($db, 1, 11, 1, ['slotId' => $inactiveSlot]);
+hogcare_shift_deactivate($db, 1, 11, 1, ['slotId' => $inactiveSlot]);
 $adminSlot = $create(['capacity' => 1])['slotId'];
 $adminList = hogcare_shift_list($db, 1, 17, ['admin']);
 $adminCard = array_values(array_filter(
