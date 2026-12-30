@@ -658,7 +658,11 @@ beschrieben, dann umgesetzt.
   Umstellungs-Kollision außerhalb seines Zeitraums). Ein Fenster,
   dessen Wochentag im Geltungszeitraum gar nicht vorkommt (z. B.
   Freitag bei Beginn = Ende = Mittwoch), wird mit deutscher
-  Meldung abgelehnt statt nie wirksam gespeichert. Der heutige Tag ist im Kalender eingefärbt (kein
+  Meldung abgelehnt statt nie wirksam gespeichert. Der
+  Jahresbereich 2000–2100 gilt nur für Bedarfs-Daten (Override-Tage
+  und Template-Geltung); der Schichtkalender selbst ist nicht
+  begrenzt, Wochen am Jahresrand und Bestandsschichten außerhalb
+  bleiben lesbar (nur die Override-Abfrage wird geklemmt). Der heutige Tag ist im Kalender eingefärbt (kein
   Heute-Badge mehr). Für einzelne Tage kann die
   Leitung den Bedarf abweichend festlegen – der Tag wird dafür im
   Kalender an der Bedarfszeile des Tages gewählt („Tag anpassen“),

@@ -1314,10 +1314,12 @@ assertTrue(in_array($demandFarDate, array_column($demandFarList['demandOverrideD
     'mit to ferner Marker in Liste');
 hogcare_shift_demand_override_reset($db, 1, 11, 1,
     ['stationId' => 1, 'date' => $demandFarDate]);
-// Datumsbereich 2000-2100: Override-Datum und Listen-Grenzen
-// ausserhalb werden mit date_invalid abgelehnt, die Randdaten
-// selbst sind erlaubt (abgeleitete Bedarfs-Grenzen Vortag/from+62
-// werden an den Bereich geklemmt statt 1999/2101 abzufragen).
+// Datumsbereich 2000-2100 gilt nur fuer Bedarfs-Daten:
+// Override-Datum ausserhalb wird mit date_invalid abgelehnt, die
+// Randdaten selbst sind erlaubt. Listen-Grenzen dagegen nur
+// syntaktisch geprueft (Regression Copilot #227): Wochen am
+// Jahresrand und Bestandsschichten ausserhalb bleiben lesbar,
+// nur die Override-Abfragen werden an den Bereich geklemmt.
 foreach (['1999-12-31', '2101-01-01'] as $demandOutOfRange) {
     assertShiftError(
         fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
@@ -1329,15 +1331,17 @@ foreach (['1999-12-31', '2101-01-01'] as $demandOutOfRange) {
             ['stationId' => 1, 'date' => $demandOutOfRange]),
         422, 'date_invalid', "Reset-Datum $demandOutOfRange abgelehnt"
     );
+}
+foreach (['2026-02-30', 'kein-datum'] as $invalidBound) {
     assertShiftError(
         fn() => hogcare_shift_list($db, 1, 11, $leadRoles, 1,
-            $demandOutOfRange, $demandMonday),
-        422, 'date_invalid', "Listen-From $demandOutOfRange abgelehnt"
+            $invalidBound, $demandMonday),
+        422, 'date_invalid', "Listen-From $invalidBound syntaktisch abgelehnt"
     );
     assertShiftError(
         fn() => hogcare_shift_list($db, 1, 11, $leadRoles, 1,
-            $demandMonday, $demandOutOfRange),
-        422, 'date_invalid', "Listen-To $demandOutOfRange abgelehnt"
+            $demandMonday, $invalidBound),
+        422, 'date_invalid', "Listen-To $invalidBound syntaktisch abgelehnt"
     );
 }
 foreach (['2000-01-01', '2100-12-31'] as $demandBoundary) {
@@ -1354,6 +1358,35 @@ $demandMaxList = hogcare_shift_list($db, 1, 11, $leadRoles, 1,
 assertTrue(in_array('2100-12-31',
     array_column($demandMaxList['demandOverrideDays'], 'date'), true),
     'Randdatum 2100-12-31 in Liste ohne to');
+// Wochen am Jahresrand: Bestandsschichten ausserhalb 2000-2100
+// lesbar, Override-Marker am Rand ueber die Klemmung enthalten.
+$insertPastSlot('1999-12-30');
+$insertPastSlot('2101-01-02');
+$demandLowerEdgeList = hogcare_shift_list($db, 1, 11, $leadRoles, 1,
+    '1999-12-27', '2000-01-02');
+assertTrue(in_array('1999-12-30',
+    array_column($demandLowerEdgeList['slots'], 'date'), true),
+    'Bestandsschicht 1999 in Woche ab 03.01.2000 lesbar');
+assertTrue(in_array('2000-01-01',
+    array_column($demandLowerEdgeList['demandOverrideDays'], 'date'), true),
+    'Override-Marker 2000-01-01 trotz From 1999 enthalten');
+$demandUpperEdgeList = hogcare_shift_list($db, 1, 11, $leadRoles, 1,
+    '2100-12-27', '2101-01-02');
+assertTrue(in_array('2101-01-02',
+    array_column($demandUpperEdgeList['slots'], 'date'), true),
+    'Bestandsschicht 2101 in Randwoche lesbar');
+assertTrue(in_array('2100-12-31',
+    array_column($demandUpperEdgeList['demandOverrideDays'], 'date'), true),
+    'Override-Marker 2100-12-31 trotz To 2101 enthalten');
+// Fenster komplett ausserhalb: Liste ok, aber keine Marker vom
+// geklemmten Randtag.
+foreach ([['1990-01-01', '1990-01-07'], ['2200-01-03', '2200-01-09']] as $outsideWindow) {
+    $demandOutsideList = hogcare_shift_list($db, 1, 11, $leadRoles, 1,
+        $outsideWindow[0], $outsideWindow[1]);
+    assertTrue($demandOutsideList['demandOverrideDays'] === []
+        && $demandOutsideList['demandOverrides'] === [],
+        "Fenster {$outsideWindow[0]} ohne Override-Marker");
+}
 foreach (['2000-01-01', '2100-12-31'] as $demandBoundary) {
     hogcare_shift_demand_override_reset($db, 1, 11, 1,
         ['stationId' => 1, 'date' => $demandBoundary]);

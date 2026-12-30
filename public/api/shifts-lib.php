@@ -1054,9 +1054,11 @@ function hogcare_shift_remove(
  * koennten parallele Saves/Deletes verklemmen.
  */
 const HOGCARE_SHIFT_DEMAND_MAX_WINDOWS = 12;
-// Override-Daten und Listen-Grenzen nur in diesem Jahresbereich:
-// verhindert Marker/Listenabfragen in absurden Jahren (z. B. 9999),
-// die sonst unbegrenzt Zukunft/Historie materialisieren wuerden.
+// Nur Bedarfs-Daten (Override-Tage, Template-Geltung) in diesem
+// Jahresbereich: verhindert Marker in absurden Jahren (z. B. 9999).
+// Die Schichtliste selbst ist nicht begrenzt (Bestandsschichten
+// ausserhalb bleiben lesbar); ihre Override-Abfragen werden auf
+// den Bereich geklemmt (siehe hogcare_shift_list).
 const HOGCARE_SHIFT_DEMAND_MIN_YEAR = 2000;
 const HOGCARE_SHIFT_DEMAND_MAX_YEAR = 2100;
 
@@ -1086,15 +1088,24 @@ function hogcare_shift_demand_station_id(array $data): int {
     return $stationId;
 }
 
-/** Gueltiges Datum (JJJJ-MM-TT) im erlaubten Jahresbereich? */
+/** Syntaktisch gueltiges Datum (JJJJ-MM-TT), ohne Jahresbereich? */
+function hogcare_shift_date_is_valid(string $date): bool {
+    return (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)
+        && checkdate(
+            (int)substr($date, 5, 2),
+            (int)substr($date, 8, 2),
+            (int)substr($date, 0, 4)
+        );
+}
+
+/** Gueltiges Bedarfs-Datum im erlaubten Jahresbereich? */
 function hogcare_shift_demand_date_in_range(string $date): bool {
-    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+    if (!hogcare_shift_date_is_valid($date)) {
         return false;
     }
     $year = (int)substr($date, 0, 4);
     return $year >= HOGCARE_SHIFT_DEMAND_MIN_YEAR
-        && $year <= HOGCARE_SHIFT_DEMAND_MAX_YEAR
-        && checkdate((int)substr($date, 5, 2), (int)substr($date, 8, 2), $year);
+        && $year <= HOGCARE_SHIFT_DEMAND_MAX_YEAR;
 }
 
 function hogcare_shift_demand_date(array $data): string {
@@ -2350,10 +2361,14 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
     // 14 Tage zurueck (Berliner Datum) plus alle kuenftigen Slots.
     // Der Wochenkalender (#178) gibt sein sichtbares Fenster explizit
     // an (validiert in shifts.php), damit auch aeltere Wochen stimmen.
-    // Listen-Grenzen wie das Override-Datum auf den Jahresbereich
-    // begrenzen (auch direkt in der Lib, nicht nur im Endpunkt).
+    // Listen-Grenzen nur syntaktisch pruefen (wie im Endpunkt): der
+    // Jahresbereich 2000-2100 gilt nur fuer Bedarfs-Daten, nicht
+    // fuer den Schichtkalender. Eine Woche am Jahresrand (z. B.
+    // from=1999-12-27 fuer die Woche ab 03.01.2000) und
+    // Bestandsschichten ausserhalb muessen lesbar bleiben; nur die
+    // Override-Abfragen unten werden auf den Bereich geklemmt.
     foreach ([$fromDate, $toDate] as $bound) {
-        if ($bound !== null && !hogcare_shift_demand_date_in_range($bound)) {
+        if ($bound !== null && !hogcare_shift_date_is_valid($bound)) {
             throw new HogcareShiftException('Ungültiger Zeitraum.', 422, 'date_invalid');
         }
     }
@@ -2490,12 +2505,30 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
         'maxPersons' => (int)$row['max_persons'],
         'notes' => ($row['notes'] ?? null) === null ? null : (string)$row['notes'],
     ], $templates->fetchAll(PDO::FETCH_ASSOC));
-    $demandFrom = (new DateTimeImmutable($fromDate))->modify('-1 day')->format('Y-m-d');
-    $demandTo = $toDate ?? (new DateTimeImmutable($fromDate))->modify('+62 days')->format('Y-m-d');
-    // Abgeleitete Bedarfs-Grenzen (Vortag bzw. from+62) an den
-    // Jahresbereich klemmen, statt z. B. 1999/2101 abzufragen.
-    $demandFrom = max($demandFrom, sprintf('%04d-01-01', HOGCARE_SHIFT_DEMAND_MIN_YEAR));
-    $demandTo = min($demandTo, sprintf('%04d-12-31', HOGCARE_SHIFT_DEMAND_MAX_YEAR));
+    $demandFromDate = (new DateTimeImmutable($fromDate))->modify('-1 day');
+    $demandToDate = $toDate !== null
+        ? new DateTimeImmutable($toDate)
+        : (new DateTimeImmutable($fromDate))->modify('+62 days');
+    // Nur die Override-Abfragen an den Bedarfs-Jahresbereich
+    // klemmen (abgeleiteter Vortag bzw. from+62 inklusive), statt
+    // z. B. 1999/2101 abzufragen. Liegt das ganze Fenster
+    // ausserhalb, bleibt die Abfrage leer (From > To), statt auf
+    // einen Randtag zu klemmen und fremde Marker zu liefern.
+    $demandMinDate = new DateTimeImmutable(
+        sprintf('%04d-01-01', HOGCARE_SHIFT_DEMAND_MIN_YEAR)
+    );
+    $demandMaxDate = new DateTimeImmutable(
+        sprintf('%04d-12-31', HOGCARE_SHIFT_DEMAND_MAX_YEAR)
+    );
+    if ($demandToDate < $demandMinDate || $demandFromDate > $demandMaxDate) {
+        $demandFrom = $demandMinDate->format('Y-m-d');
+        $demandTo = $demandMinDate->modify('-1 day')->format('Y-m-d');
+    } else {
+        $demandFrom = ($demandFromDate < $demandMinDate
+            ? $demandMinDate : $demandFromDate)->format('Y-m-d');
+        $demandTo = ($demandToDate > $demandMaxDate
+            ? $demandMaxDate : $demandToDate)->format('Y-m-d');
+    }
     $overrides = $db->prepare(
         'SELECT d.*, st.name AS station_name, st.is_active AS station_is_active
          FROM shift_demand_overrides d
