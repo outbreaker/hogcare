@@ -7,7 +7,9 @@ import {
 } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
 import { MedicationSection } from './MedicationSection';
-import { AssignmentSection, type Assignment, type Candidates } from './AssignmentSection';
+import {
+  AssignmentSection, ASSIGNMENT_OPEN_EVENT, type Assignment, type Candidates,
+} from './AssignmentSection';
 import { CaseMasterDataSection, type CaseMasterData, type ClosureType } from './CaseMasterDataSection';
 import {
   buildCaseListQuery, defaultCaseListFilters, hasActiveCaseFilters,
@@ -149,7 +151,7 @@ export function currentCasePhase(status: string,
   return normalizeCasePhase(assignment.phase);
 }
 export function caseQuickActions(roles: string[], status: string,
-  isAssignedToMe: boolean): string[] {
+  isAssignedToMe: boolean, canAssign = false): string[] {
   const actions: string[] = [];
   if (status === 'aktiv') {
     const carer = roles.some(role => ['admin', 'stationsleitung',
@@ -160,6 +162,13 @@ export function caseQuickActions(roles: string[], status: string,
     if (medication) actions.push('medikation');
   }
   actions.push('etikett', 'druck');
+  // Zuweisung direkt aus dem Kartenkopf (#209): Sichtbarkeit
+  // spiegelt den Zuweisungs-Button in den Stammdaten, also das
+  // serverseitige canAssign (cases.assign: Stationsleitung,
+  // Stationspersonal und Admin) statt einer zweiten Rollenliste,
+  // die von der API abweichen könnte. Abgeschlossen: keine
+  // Zuweisung mehr, wie in der AssignmentSection.
+  if (status === 'aktiv' && canAssign) actions.push('zuweisung');
   return actions;
 }
 export type HistoryQuickActionTarget =
@@ -836,7 +845,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             })}
           </ol>
           <nav className="cases-quick-actions" aria-label="Schnellaktionen">
-            {caseQuickActions(roles, detail.status, detail.isAssignedToMe).map(action => {
+            {caseQuickActions(roles, detail.status, detail.isAssignedToMe,
+              detail.canAssign).map(action => {
               const config: Record<string, { label: string; icon: IconName; run: () => void }> = {
                 gewicht: { label: 'Gewicht erfassen', icon: 'weight',
                   run: () => goToTabSection('pflege', () =>
@@ -854,6 +864,20 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                     setLabelOpen(true)) },
                 druck: { label: 'Fallakte drucken', icon: 'print',
                   run: () => printWithMode('cases-printing-file') },
+                // Zuweisung (#209): in den Stammdaten-Tab wechseln
+                // (FormSheet darf nicht im hidden-Panel öffnen),
+                // Abschnitt zeigen und das bestehende Zuweisungs-
+                // Formular direkt öffnen; ohne Kandidaten bleibt
+                // der Hinweis im Abschnitt sichtbar.
+                zuweisung: {
+                  label: detail.assignment ? 'Zuweisung ändern' : 'Zuweisen',
+                  icon: 'assign',
+                  run: () => goToTabSection('stammdaten', () => {
+                    scrollToCaseSection('fall-zuweisung');
+                    window.dispatchEvent(new CustomEvent(ASSIGNMENT_OPEN_EVENT,
+                      { detail: { tenantId: tenant.id, caseId: detail.id } }));
+                  }),
+                },
               };
               const item = config[action];
               return item && <IconButton key={action} icon={item.icon}

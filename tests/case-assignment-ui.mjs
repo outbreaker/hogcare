@@ -111,6 +111,13 @@ try {
   assert.match(component, /expectedCurrentAssignmentId/);
   assert.match(component, /expectedHandoverNote: assignment\.handoverNote/);
   assert.match(component, /setHandoverNote\(assignment\?\.handoverNote \?\? ''\)/);
+  // Schnellaktion im Kartenkopf (#209) öffnet dasselbe Formular
+  // per Event, aber nur für diesen Fall/Verein und nur, wenn der
+  // Button hier sichtbar wäre (aktiv, canAssign, Kandidaten).
+  assert.match(component, /ASSIGNMENT_OPEN_EVENT = 'hogcare:case-assignment-open'/);
+  assert.match(component, /target\?\.tenantId !== tenantId \|\| target\?\.caseId !== caseId/);
+  assert.match(component, /if \(closed \|\| !canAssign \|\| !candidates \|\| sheet \|\| busy\) return;\s*openAssign\(\);/);
+  assert.match(cases, /ASSIGNMENT_OPEN_EVENT/);
   assert.match(component, /X-CSRF-Token/);
   assert.match(component, /csrf_invalid/);
   assert.doesNotMatch(component, /confirm\(/);

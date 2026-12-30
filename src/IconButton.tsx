@@ -19,7 +19,8 @@ export type IconName =
   | 'plus' | 'reset' | 'open' | 'more' | 'list' | 'previous' | 'next'
   | 'print' | 'retry' | 'weight' | 'feeding' | 'medication' | 'label'
   | 'observation' | 'urine' | 'feces'
-  | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash';
+  | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash'
+  | 'assign';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -56,6 +57,8 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   // Stift (Bearbeiten) und Papierkorb (Entfernen).
   edit: <><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" /><path d="M14.5 6.5l3 3" /></>,
   trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></>,
+  // Person mit Pfeil: Fall einer Person zuweisen (#209).
+  assign: <><circle cx="9" cy="8" r="3.2" /><path d="M3 20c.7-3.5 3-5.2 6-5.2 1.4 0 2.7.4 3.7 1.1" /><path d="M14.5 12h6.5M18 8.5l3.5 3.5L18 15.5" /></>,
 };
 
 export function ButtonIcon({ name }: { name: IconName }) {

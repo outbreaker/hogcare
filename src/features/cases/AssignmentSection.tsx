@@ -68,6 +68,12 @@ export function placeOptionLabel(place: NonNullable<Candidates>['places'][number
 const formatDateTime = (value: string | null) =>
   formatGermanDateTimeMedium(value, value ?? '');
 
+// Schnellaktion „Zuweisung“ im Kartenkopf (#209): CasesView
+// wechselt in den Stammdaten-Tab und meldet das Öffnen per Event
+// mit Fall-/Vereinsreferenz (Muster Verlauf #207), das Formular
+// selbst bleibt hier. Rechte prüft weiter die API beim Speichern.
+export const ASSIGNMENT_OPEN_EVENT = 'hogcare:case-assignment-open';
+
 export function AssignmentSection({ tenantId, caseId, stationId, status, assignment,
   history, candidates, canAssign, isAssignedToMe, csrfToken, onCsrfToken, onChanged }: {
   tenantId: number; caseId: number; stationId: number;
@@ -177,6 +183,22 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     }}>Abbrechen</button>;
 
   const closed = status === 'abgeschlossen';
+  // Öffnen per Schnellaktion (#209): nur für genau diesen Fall in
+  // diesem Verein und nur, wenn der Zuweisungs-Button hier auch
+  // sichtbar wäre (aktiv, canAssign, Kandidaten geladen). Ein
+  // bereits offenes Formular wird nicht überschrieben.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const target = (event as CustomEvent<{ tenantId: number; caseId: number }>).detail;
+      if (target?.tenantId !== tenantId || target?.caseId !== caseId) return;
+      if (closed || !canAssign || !candidates || sheet || busy) return;
+      openAssign();
+    };
+    window.addEventListener(ASSIGNMENT_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(ASSIGNMENT_OPEN_EVENT, onOpen);
+    // openAssign liest die aktuelle Zuweisung: bei deren Wechsel
+    // Listener mit frischem Stand neu registrieren.
+  }, [tenantId, caseId, closed, canAssign, candidates, sheet, busy, assignment]);
   return <section className="cases-assignment" aria-label="Zuweisung">
     <h3>Zuweisung</h3>
     {assignment
