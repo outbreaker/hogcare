@@ -163,12 +163,14 @@ textarea:focus{outline:3px solid var(--lime);outline-offset:2px}
 .purposes{border:1px solid var(--sage);border-radius:12px;padding:12px 14px;margin:0;min-width:0;max-width:100%}
 .purposes legend{font-weight:700;padding:0 6px}
 .purpose-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;min-width:0}
-.purposes label.check{display:flex;align-items:center;gap:9px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.purposes label.check{display:flex;align-items:center;gap:9px;font-weight:600;min-width:0;overflow-wrap:normal;hyphens:none}
 .purposes label.check input{width:20px;height:20px;accent-color:var(--green);flex:none}
 @media(max-width:640px){
   .place-grid,.place-summary{grid-template-columns:1fr}
   .form-grid{grid-template-columns:1fr}
-  .purpose-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* Einspaltig statt zwei schmaler Spalten: lange Zweck-Komposita wie
+     „Auswilderungsplatz“/„Winterschlafplatz“ brechen sonst mitten im Wort. */
+  .purpose-grid{grid-template-columns:1fr}
   .purposes{padding:10px}
   .purposes label.check{gap:7px;font-size:.92rem}
   .place-actions button{flex:1 1 auto;min-width:0}}

@@ -26,5 +26,10 @@ assert.match(app, /placeTeamFilter/);
 assert.match(app, /Voll belegt/);
 assert.match(app, /Keine Plätze für diese Auswahl\./);
 assert.match(css, /\.place-filters\{/);
+// Mobil-Fund #232: Zweck-Checkboxen mobil einspaltig, lange Komposita
+// („Auswilderungsplatz“) nicht mitten im Wort umbrechen.
+assert.match(css, /\.purpose-grid\{grid-template-columns:1fr\}/);
+assert.doesNotMatch(css, /\.purposes label\.check\{[^}]*overflow-wrap:anywhere/);
+assert.match(css, /\.purposes label\.check\{[^}]*hyphens:none/);
 console.log('places ui tests ok');
 assert.match(app, /legacyPurposes = editingId !== null && isCaregiverPlace/);
