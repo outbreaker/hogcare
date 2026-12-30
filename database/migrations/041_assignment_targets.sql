@@ -54,8 +54,36 @@ ALTER TABLE case_assignments MODIFY membership_id BIGINT UNSIGNED NULL;
 -- Zieltyp/eine Phase, ist aber nur Zweck des Aussenplatzes. Vor dem
 -- CHECK normalisieren, sonst scheitert er an solchen Zeilen.
 UPDATE case_assignments SET phase = 'aussen' WHERE phase = 'winterschlaf';
+UPDATE case_assignments SET target_type = 'aussen' WHERE target_type = 'winterschlaf';
+-- Ungueltige Phase (Preview-Altbestand) faellt auf Station zurueck,
+-- ungueltiger/fehlender Zieltyp auf die Phase; gueltiger Zieltyp ist
+-- massgeblich und normalisiert eine abweichende Phase (z. B.
+-- target_type = 'aussen' bei phase = 'innen'), sonst scheitert der
+-- CHECK unten am Altbestand und blockiert den Deploy.
+UPDATE case_assignments SET phase = 'station'
+  WHERE phase NOT IN ('station','innen','aussen','tierarzt');
 UPDATE case_assignments SET target_type = phase
-  WHERE target_type IS NULL OR target_type = 'winterschlaf';
+  WHERE target_type IS NULL
+     OR target_type NOT IN ('station','innen','aussen','tierarzt');
+UPDATE case_assignments SET phase = target_type WHERE phase <> target_type;
+-- Exklusive Ziel-Kombinationen des CHECK herstellen: fremde
+-- Ziel-Spalten leeren, bei Tierarzt mit Person+Kontakt bleibt die
+-- Person (Rechte/Sichtbarkeit), der Kontakt wird geleert.
+UPDATE case_assignments SET station_id = NULL, veterinarian_id = NULL
+  WHERE phase IN ('innen','aussen');
+UPDATE case_assignments SET veterinarian_id = NULL WHERE phase = 'station';
+UPDATE case_assignments SET station_id = NULL WHERE phase = 'tierarzt';
+UPDATE case_assignments SET veterinarian_id = NULL
+  WHERE phase = 'tierarzt' AND membership_id IS NOT NULL
+    AND veterinarian_id IS NOT NULL;
+-- Zeilen ohne zulaessiges Ziel (Innen/Aussen ohne Person, Tierarzt
+-- ohne Person und Kontakt) werden Station-Zuweisungen ohne Person,
+-- statt den Deploy zu blockieren; Platz und Historie bleiben.
+UPDATE case_assignments SET phase = 'station', target_type = 'station',
+    veterinarian_id = NULL
+  WHERE (phase IN ('innen','aussen') AND membership_id IS NULL)
+     OR (phase = 'tierarzt' AND membership_id IS NULL
+         AND veterinarian_id IS NULL);
 -- Zieltyp = Phase, Station aus dem Fall. Eine Legacy-Station-
 -- Zuweisung mit Person behaelt ihre Person (membership_id bleibt).
 UPDATE case_assignments a JOIN cases c ON c.tenant_id = a.tenant_id AND c.id = a.case_id

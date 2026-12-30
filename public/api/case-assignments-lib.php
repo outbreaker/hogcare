@@ -1019,15 +1019,16 @@ function hogcare_case_list(
 
 
 function hogcare_veterinarian_dto(array $row): array {
+    // Nur Auswahl-Felder: Telefon/E-Mail/Adresse stehen im Verzeichnis,
+    // werden in der Zuweisung aber nicht angezeigt und daher nicht
+    // an jeden Zuweisungsberechtigten ausgeliefert (Datensparsamkeit).
     return ['id' => (int)$row['id'], 'name' => (string)$row['name'],
         'contactPerson' => ($row['contact_person'] ?? null) === null ? null : (string)$row['contact_person'],
-        'phone' => ($row['phone'] ?? null) === null ? null : (string)$row['phone'],
-        'email' => ($row['email'] ?? null) === null ? null : (string)$row['email'],
         'city' => ($row['city'] ?? null) === null ? null : (string)$row['city']];
 }
 
 /** Tierarzt-Kontakt anlegen (#204): kein User, keine Einladung/Rechte.
- *  Duplikat-Schutz wie bekannte Kontakte: gleicher Name+Ort, E-Mail
+ *  Duplikat-Schutz wie bekannte Kontakte: gleicher Name, E-Mail
  *  oder Telefon -> 409 mit Kandidaten, Anlage nur mit Bestaetigung. */
 function hogcare_veterinarian_create(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
@@ -1066,13 +1067,13 @@ function hogcare_veterinarian_create(
         $dups = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $sameName = $norm($row['name']) === $norm($v['name']);
-            $sameCity = $sameName && $v['city'] !== null && $norm($row['city']) === $norm($v['city']);
             $sameEmail = $v['email'] !== null && ($row['email'] ?? null) !== null
                 && $norm($row['email']) === $norm($v['email']);
             $samePhone = strlen($digits($v['phone'])) >= 6
                 && $digits($row['phone']) === $digits($v['phone']);
-            if ($sameCity || $sameEmail || $samePhone
-                || ($sameName && $v['city'] === null && $v['email'] === null && $v['phone'] === null)) {
+            // Gleicher Name warnt immer (auch bei anderem Ort): Die
+            // Bestaetigung bleibt moeglich, keine stille Dublette.
+            if ($sameName || $sameEmail || $samePhone) {
                 $dups[] = hogcare_veterinarian_dto($row);
             }
         }
@@ -1221,7 +1222,7 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
     $veterinarians = [];
     if (hogcare_case_assignment_has_target_columns($db)) {
         $vetStmt = $db->prepare(
-            'SELECT id, name, contact_person, phone, email, city FROM veterinarians
+            'SELECT id, name, contact_person, city FROM veterinarians
              WHERE tenant_id = ? ORDER BY name, id LIMIT 500');
         $vetStmt->execute([$tenantId]);
         foreach ($vetStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
@@ -1456,7 +1457,7 @@ function hogcare_case_assign_tx(
                 throw new HogcareCaseAssignmentException('Station nicht gefunden.', 404, 'station_not_found');
             }
         } elseif ($targetType === 'tierarzt' && $veterinarianId !== null) {
-            if ($targetId !== null || $placeId !== null) {
+            if ($targetId !== null || $placeId !== null || $stationId !== null) {
                 throw new HogcareCaseAssignmentException('Tierarzt ist eine Phase ohne Platz.', 422, 'target_invalid');
             }
             if (!hogcare_case_assignment_has_target_columns($db)) {
@@ -1583,7 +1584,14 @@ function hogcare_case_assign_tx(
         // ohne targetType leitet die Phase aus Rolle/Platz ab.
         $phase = $targetType
             ?? hogcare_case_assignment_phase($targetRoles, $place, $data['phase'] ?? null);
-        if ($possibleReplay && (string)$current['phase'] === $phase) {
+        // Replay erst mit dem endgueltig aufgeloesten Platz pruefen
+        // (#204): Hat die Auto-Auswahl einen anderen Platz bestimmt
+        // (alter Platz deaktiviert/unpassend/fehlend), ist das kein
+        // Replay - der neue Platz muss reserviert und die Zuweisung
+        // aktualisiert werden.
+        $replayPlaceOk = !in_array($targetType, ['innen', 'aussen'], true)
+            || $placeId === $currentPlaceId;
+        if ($possibleReplay && $replayPlaceOk && (string)$current['phase'] === $phase) {
             // Gleiche Zuweisung: kein neuer Historien-Eintrag, keine
             // Platz-Reserve/-Freigabe (keine Ueberbuchung moeglich).
             $currentNote = $current['handover_note'] === null

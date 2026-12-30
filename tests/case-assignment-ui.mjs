@@ -172,10 +172,13 @@ try {
   assert.match(component, /3\. Stationsplatz \(optional\)/);
   // Copilot-Funde #210: Notiz nur ans Originalziel, aktueller
   // (voller) Stationsplatz sichtbar, Duplikatbestaetigung erlischt
-  // bei Feldänderung, Enter in Suche speichert nicht, kritische
-  // Aktionen immer mit Text.
+  // bei Feldänderung, Enter in Suche speichert nicht. Button-Modus
+  // gilt auch fuer Speichern/Entziehen/Ablehnen (#204), kein
+  // alwaysText in der Zuweisung; Platzfehler laedt die Liste neu.
+  assert.doesNotMatch(component, /alwaysText/);
   for (const needle of ['function noteFor', 'chooseStation', 'chooseVet',
-    'aktuell zugewiesen', 'Trotzdem anlegen', 'alwaysText',
+    'aktuell zugewiesen', 'Trotzdem anlegen',
+    "code?.startsWith('place_')",
     "event.key === 'Enter'", 'aria-pressed']) {
     assert.ok(component.includes(needle), `assignment copilot fix: ${needle}`);
   }

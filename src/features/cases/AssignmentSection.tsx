@@ -27,7 +27,7 @@ export type Candidates = {
     occupied?: number }[];
   stations?: { id: number; name: string; code: string }[];
   veterinarians?: { id: number; name: string; contactPerson: string | null;
-    phone: string | null; email: string | null; city: string | null }[];
+    city: string | null }[];
 } | null;
 
 export type TargetType = 'innen' | 'aussen' | 'station' | 'tierarzt';
@@ -216,8 +216,9 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       }
       if (!response.ok) {
         const failure = new Error(body.error || 'Die Aktion konnte nicht ausgeführt werden.') as
-          Error & { duplicates?: NonNullable<Candidates>['veterinarians'] };
+          Error & { duplicates?: NonNullable<Candidates>['veterinarians']; code?: string };
         failure.duplicates = body.duplicates;
+        failure.code = body.code;
         throw failure;
       }
       if (success) setNotice(success);
@@ -229,6 +230,11 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       if (duplicates) setVetDuplicates(duplicates);
       if (postError instanceof Error && postError.message.includes('inzwischen geändert')) {
         setSheet(null);
+        onChanged();
+      } else if ((postError as { code?: string })?.code?.startsWith('place_')) {
+        // Platz inzwischen belegt/deaktiviert (#204): Liste mit
+        // frischen freien Plaetzen laden, Entwurf im offenen
+        // Formular bleibt erhalten.
         onChanged();
       }
       return null;
@@ -659,11 +665,11 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       <p aria-live="polite"><strong>Zusammenfassung:</strong> {summary}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="cases-assignment-actions form-sheet-actions">
-        <IconButton icon="save" type="submit" alwaysText mode={buttonDisplayMode}
+        <IconButton icon="save" type="submit" mode={buttonDisplayMode}
           label={assignment ? 'Übergabe speichern' : 'Zuweisen'}
           disabled={busy || vetCreate} />
         {cancelButton}
-        {assignment && <IconButton icon="trash" alwaysText label="Zuweisung entziehen"
+        {assignment && <IconButton icon="trash" label="Zuweisung entziehen"
           className="ghost" mode={buttonDisplayMode} disabled={busy}
           onClick={() => void post({ action: 'unassign',
             expectedCurrentAssignmentId: assignment.id },
@@ -699,7 +705,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
           onChange={event => setDeclineReason(event.target.value)} /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="cases-assignment-actions form-sheet-actions">
-        <IconButton icon="check" type="submit" alwaysText label="Ablehnen" className="ghost"
+        <IconButton icon="check" type="submit" label="Ablehnen" className="ghost"
           mode={buttonDisplayMode} disabled={busy} />
         {cancelButton}
       </div>

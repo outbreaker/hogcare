@@ -51,7 +51,12 @@ foreach (['CREATE TABLE IF NOT EXISTS veterinarians', 'station_id', 'veterinaria
     'information_schema.COLUMNS', 'idx_assignment_tenant_station',
     'fk_assignment_vet_tenant', 'SET target_type = phase',
     'target_type = phase', "phase = 'winterschlaf'",
-    "target_type = 'winterschlaf'"] as $needle) {
+    "target_type = 'winterschlaf'",
+    // Copilot-Fund: Altbestand vor dem CHECK voll normalisieren.
+    'SET phase = target_type',
+    "target_type NOT IN ('station','innen','aussen','tierarzt')",
+    "phase NOT IN ('station','innen','aussen','tierarzt')",
+    'SET station_id = NULL, veterinarian_id = NULL'] as $needle) {
     assertTrue(str_contains($m041, $needle), "041 contains $needle");
 }
 assertTrue(!str_contains($m041, 'DROP TABLE') && !str_contains($m041, 'DROP COLUMN'), '041 additive');
@@ -849,6 +854,10 @@ $vet = hogcare_veterinarian_create($db,1,1,$roles(1),1,
     ['name'=>'Demo Praxis','city'=>'Demo-Ort','phone'=>'0123 456789'])['veterinarian'];
 expectError(fn() => hogcare_veterinarian_create($db,1,1,$roles(1),1,
     ['name'=>'Demo Praxis','city'=>'Demo-Ort']), 409,'veterinarian_duplicate','vet duplicate guard');
+expectError(fn() => hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'demo praxis','city'=>'Anderer Ort']), 409,'veterinarian_duplicate','vet duplicate same name other city');
+assertTrue(!array_key_exists('phone', $vet) && !array_key_exists('email', $vet),
+    'vet DTO without phone/email');
 expectError(fn() => hogcare_veterinarian_create($db,1,5,$roles(5),5,
     ['name'=>'Labor Praxis']), 403,'assign_forbidden','labor cannot create vet');
 // Duplikat auch bei abweichendem Namen ueber E-Mail; bestaetigte
@@ -1014,5 +1023,30 @@ assertTrue(isset($todayAll[6]) && !isset($todayStation[6])
     && $todayAll[6]['phase'] === 'tierarzt'
     && $todayAll[6]['phaseLabel'] === 'Tierarzt',
     'vet target type wins in today list/filter');
+
+// Copilot-Fund: Replay erst mit endgueltigem Platz. Alt-Zuweisung
+// ohne Platz, unveraendertes Speichern belegt einen freien Platz
+// statt als Replay platzlos zu bleiben.
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,created_by_membership_id)
+  VALUES (7,1,1,'2026-12-29 13:00:00',2026,7,'2026-DEMO-0007',2)");
+$db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active)
+  VALUES (24,1,1,4,'Frei Zwei','aussen',1,0,1)");
+$db->exec("INSERT INTO case_assignments
+  (tenant_id,case_id,membership_id,place_id,phase,assigned_by_membership_id,target_type)
+  VALUES (1,7,4,NULL,'aussen',1,'aussen')");
+$placelessId = (int)$db->lastInsertId();
+$placelessSave = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>7,'targetType'=>'aussen','membershipId'=>4,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>$placelessId]);
+assertTrue($placelessSave['replayed'] === false
+    && hogcare_case_detail($db,1,2,$roles(2),7)['assignment']['placeId'] === 24
+    && (int)$db->query('SELECT occupied_count FROM places WHERE id=24')->fetchColumn() === 1,
+    'placeless legacy assignment reserves final place, no early replay');
+// Tierarzt-Kontakt mit stationId wird abgelehnt statt ignoriert.
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>7,'targetType'=>'tierarzt','veterinarianId'=>$vet['id'],
+    'stationId'=>1,'membershipId'=>null,
+    'expectedCurrentAssignmentId'=>$placelessSave['assignmentId']]),
+    422,'target_invalid','vet contact rejects stationId');
 
 echo "case assignment tests ok\n";

@@ -490,6 +490,10 @@ beschrieben, dann umgesetzt.
   mit Duplikat-Schutz); ein Tierarzt-Kontakt ist kein Benutzer und
   erhält keine Einladung/Rechte, ein Tierarzt-Benutzer bleibt
   getrennt wählbar. Finder-PII geht nie an Labor/Tierarzt-Ansichten.
+  Alle Buttons der Zuweisung folgen der persönlichen
+  Button-Darstellung (nur Symbol / Symbol und Text / nur Text),
+  auch Speichern und Abbrechen; Abbrechen ist leicht rot,
+  die Aktionszeile rechtsbündig.
   Sichtbarkeit ist verifiziert (#18, nur Demo e.V.): Zugewiesene
   Päppler sehen den Fall in Liste, Detail und Verlauf inkl.
   Finder-Daten; nicht zugewiesene erhalten ihn nirgends (Detail und
