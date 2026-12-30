@@ -86,7 +86,7 @@ $db->exec("INSERT INTO tenant_memberships VALUES (11,1,1,'member',1,NULL,NULL),(
   (18,1,9,'member',1,NULL,NULL),(21,2,6,'member',1,NULL,NULL)");
 $db->exec("INSERT INTO stations VALUES (1,1,'demo','Demo-Station','DEMO',1),(2,2,'fremd','Fremd-Station','FREMD',1)");
 $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number,animal_name,intake_reason,weight_grams,sex,age_class,status) VALUES
-  (101,1,1,'2026-12-20 09:00:00','2026-DEMO-0001','Demo-Tier','Zufallsfund',420,'weiblich','adult','aktiv'),
+  (101,1,1,'2026-12-20 09:00:00','2026-DEMO-0001','Demo-Tier','Geheim Aufnahmegrund',420,'weiblich','adult','aktiv'),
   (102,1,1,'2026-12-20 09:00:00','2026-DEMO-0002',NULL,NULL,NULL,NULL,NULL,'aktiv'),
   (103,1,1,'2026-12-20 09:00:00','2026-DEMO-0003',NULL,NULL,NULL,NULL,NULL,'abgeschlossen'),
   (201,2,2,'2026-12-20 09:00:00','2026-FREMD-0001',NULL,NULL,NULL,NULL,NULL,'aktiv')");
@@ -97,13 +97,14 @@ $db->exec("INSERT INTO case_finder_details VALUES (1,101,'Geheim Finder','Geheim
 $db->exec("INSERT INTO case_history_entries VALUES
   (1,1,101,'weight','normal','2026-12-23 09:00:00',13,'innen',450,NULL,NULL,NULL,NULL,NULL,NULL),
   (2,1,101,'feeding','normal','2026-12-23 10:00:00',13,'innen',NULL,'Alt Futter',1,'stueck',NULL,NULL,NULL),
-  (3,1,101,'feeding','correction','2026-12-23 10:00:00',13,'innen',NULL,'Demo Futter',1.5,'stueck',NULL,'gut gefressen',2),
+  (3,1,101,'feeding','correction','2026-12-23 10:00:00',13,'innen',NULL,'Geheim Futter',1.5,'stueck',NULL,'Geheim Notiz',2),
   (4,1,101,'observation','normal','2026-12-23 11:00:00',13,'innen',NULL,NULL,NULL,NULL,NULL,'Alt Beobachtung',NULL),
   (5,1,101,'observation','void','2026-12-23 11:00:00',13,'innen',NULL,NULL,NULL,NULL,NULL,NULL,4),
   (6,1,101,'feces','normal','2026-12-24 07:00:00',13,'innen',NULL,NULL,NULL,NULL,'auffaellig','weich',NULL),
-  (7,2,201,'weight','normal','2026-12-23 09:00:00',21,'station',999,NULL,NULL,NULL,NULL,'Fremd Aktivitaet',NULL)");
+  (7,2,201,'weight','normal','2026-12-23 09:00:00',21,'station',999,NULL,NULL,NULL,NULL,'Fremd Aktivitaet',NULL),
+  (8,1,101,'medication','normal','2026-12-24 08:00:00',11,'station',NULL,'Geheim Medikament',NULL,NULL,NULL,'Geheim Notiz',NULL)");
 $db->exec("INSERT INTO case_clinical_entries VALUES
-  (1,1,101,'diagnosis','normal','2026-12-21 09:00:00',11,'Demo Diagnose','fiktiv',NULL),
+  (1,1,101,'diagnosis','normal','2026-12-21 09:00:00',11,'Demo Diagnose','Geheim Freitext',NULL),
   (2,1,101,'treatment','normal','2026-12-21 10:00:00',11,NULL,'Geheim Medikament 5 mg',NULL),
   (3,1,101,'finding','normal','2026-12-21 11:00:00',11,'Alt Befund',NULL,NULL),
   (4,1,101,'finding','void','2026-12-21 11:00:00',11,NULL,NULL,3)");
@@ -247,8 +248,13 @@ assertTrue($innenById[$innenProbe['id']]['visibilityReasons'] === ['eigene_einre
 // Pflegeaktivitaeten wirksam/neueste zuerst, keine Behandlung/Medikation.
 $caseFile = hogcare_lab_case_file($db, 1, $created['sample']['id'], $labor, $now);
 assertTrue(array_keys($caseFile) === ['caseNumber', 'animalName', 'stationName', 'statusLabel',
-    'phaseLabel', 'intakeAt', 'intakeReason', 'intakeWeightGrams', 'sex', 'ageClass',
+    'phaseLabel', 'intakeAt', 'intakeWeightGrams',
     'activities', 'hasMoreActivities', 'clinical', 'hasMoreClinical'], 'fallakte dto snapshot');
+assertTrue(array_keys($caseFile['activities'][0]) === ['id', 'typeLabel', 'occurredAt',
+    'phaseLabel', 'weightGrams', 'amountValue', 'amountUnitLabel', 'excretionLabel'],
+    'fallakte aktivitaet nur strukturierte felder');
+assertTrue(array_keys($caseFile['clinical'][0]) === ['id', 'typeLabel', 'occurredAt', 'label'],
+    'fallakte klinisch nur label');
 assertTrue($caseFile['animalName'] === 'Demo-Tier' && $caseFile['stationName'] === 'Demo-Station'
     && $caseFile['phaseLabel'] === 'Innenpflege' && $caseFile['intakeWeightGrams'] === 420,
     'fallakte basis');
@@ -264,7 +270,8 @@ assertTrue(count($caseFile['clinical']) === 1
     && $caseFile['clinical'][0]['label'] === 'Demo Diagnose', 'fallakte diagnose ohne behandlung');
 $caseFileJson = json_encode($caseFile);
 foreach (['Geheim', 'finder', 'Demo Innen', 'Demo Personal', 'author', 'Medikament',
-    'Alt Futter', 'Alt Beobachtung', 'Alt Befund', 'Fremd Aktivitaet'] as $needle) {
+    'Alt Futter', 'Alt Beobachtung', 'Alt Befund', 'Fremd Aktivitaet',
+    'foodText', 'note', 'intakeReason', 'freeText'] as $needle) {
     assertTrue(!str_contains($caseFileJson, $needle), "fallakte dto ohne $needle");
 }
 assertLabError(fn() => hogcare_lab_case_file($db, 1, $stationProbe['id'], $labor, $now),

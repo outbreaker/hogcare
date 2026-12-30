@@ -19,6 +19,9 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * (#167) ist eine eigene Whitelist (Fallbasis, Pflegeaktivitaeten,
  * Diagnose/Befund) ohne Finder-/Kontakt-/Personen-/Platz- und ohne
  * Medikamentendaten und nur ueber eine sichtbare Probe erreichbar.
+ * Sie enthaelt nur strukturierte Felder: keinerlei Freitexte
+ * (Notizen, Futter, Aufnahmegrund, klinischer Freitext), weil
+ * Freitext Finder-/Kontakt-PII enthalten kann.
  *
  * Rechte aus der Matrix (permissions-lib.php):
  * - samples.manage (Stationsleitung/-personal, Admin ueber '*'):
@@ -353,14 +356,17 @@ const HOGCARE_LAB_PHASE_LABELS = [
 const HOGCARE_LAB_EXCRETION_LABELS = [
     'normal' => 'normal', 'auffaellig' => 'auffällig', 'keine' => 'keine',
 ];
+const HOGCARE_LAB_UNIT_LABELS = ['g' => 'g', 'ml' => 'ml', 'stueck' => 'Stück'];
 
 /**
  * Fallakte zur gewaehlten Probe (#167): dieselbe Sichtbarkeit wie die
  * Probe selbst (Labor nur ausstehend/14-Tage-Fenster, Submit nur eigene
  * Probe bei aktiver Zuweisung, Manage alle) und ein finderfreies
  * Whitelist-DTO. Bewusst ohne Finder-/Kontakt-/Ueberbringer-Daten,
- * ohne Personen-/Platzangaben, ohne Fall-Notizen (Freitext kann
- * Personendaten enthalten) und ohne Medikation/Behandlung. Nur
+ * ohne Personen-/Platzangaben und ohne Medikation/Behandlung.
+ * Keine Freitexte (Fall-/Aktivitaets-Notizen, Futtertext,
+ * Aufnahmegrund, klinischer Freitext): Freitext kann Finder-/
+ * Kontakt-PII enthalten, Labor sieht ihn nie. Nur
  * wirksame (nicht korrigierte/ungueltige) Pflegeaktivitaeten und
  * Diagnose-/Befundeintraege, neueste zuerst, gedeckelt.
  */
@@ -369,8 +375,8 @@ function hogcare_lab_case_file(PDO $db, int $tenantId, int $sampleId, array $act
     $caseId = (int)$row['case_id'];
     $iso = static fn($v): ?string => $v === null ? null : str_replace(' ', 'T', (string)$v);
     $stmt = $db->prepare(
-        'SELECT c.case_number, c.animal_name, c.intake_at, c.intake_reason,
-                c.weight_grams, c.sex, c.age_class, c.status, ca.phase AS phase
+        'SELECT c.case_number, c.animal_name, c.intake_at,
+                c.weight_grams, c.status, ca.phase AS phase
          FROM cases c
          LEFT JOIN case_assignments ca
            ON ca.tenant_id = c.tenant_id AND ca.case_id = c.id AND ca.ended_at IS NULL
@@ -384,10 +390,11 @@ function hogcare_lab_case_file(PDO $db, int $tenantId, int $sampleId, array $act
     $limit = 50;
     $stmt = $db->prepare(
         'SELECT e.id, e.entry_type, e.occurred_at, e.phase_snapshot,
-                e.weight_grams, e.food_text, e.amount_value, e.amount_unit,
-                e.excretion_status, e.note
+                e.weight_grams, e.amount_value, e.amount_unit,
+                e.excretion_status
          FROM case_history_entries e
          WHERE e.tenant_id = ? AND e.case_id = ? AND e.entry_kind <> \'void\'
+           AND e.entry_type IN (\'weight\', \'feeding\', \'observation\', \'urine\', \'feces\')
            AND NOT EXISTS (SELECT 1 FROM case_history_entries x
              WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id)
          ORDER BY e.occurred_at DESC, e.id DESC LIMIT ' . ($limit + 1)
@@ -399,22 +406,18 @@ function hogcare_lab_case_file(PDO $db, int $tenantId, int $sampleId, array $act
         $type = (string)$entry['entry_type'];
         $activities[] = [
             'id' => (int)$entry['id'],
-            'type' => $type,
-            'typeLabel' => HOGCARE_LAB_ACTIVITY_LABELS[$type] ?? 'Pflegeeintrag',
+            'typeLabel' => HOGCARE_LAB_ACTIVITY_LABELS[$type],
             'occurredAt' => $iso($entry['occurred_at']),
             'phaseLabel' => HOGCARE_LAB_PHASE_LABELS[(string)($entry['phase_snapshot'] ?? '')] ?? null,
             'weightGrams' => $entry['weight_grams'] !== null ? (int)$entry['weight_grams'] : null,
-            'foodText' => $entry['food_text'] !== null ? (string)$entry['food_text'] : null,
             'amountValue' => $entry['amount_value'] !== null
                 ? rtrim(rtrim(number_format((float)$entry['amount_value'], 3, '.', ''), '0'), '.') : null,
-            'amountUnitLabel' => $entry['amount_unit'] === 'stueck' ? 'Stück'
-                : ($entry['amount_unit'] !== null ? (string)$entry['amount_unit'] : null),
+            'amountUnitLabel' => HOGCARE_LAB_UNIT_LABELS[(string)($entry['amount_unit'] ?? '')] ?? null,
             'excretionLabel' => HOGCARE_LAB_EXCRETION_LABELS[(string)($entry['excretion_status'] ?? '')] ?? null,
-            'note' => $entry['note'] !== null ? (string)$entry['note'] : null,
         ];
     }
     $stmt = $db->prepare(
-        'SELECT e.id, e.entry_type, e.occurred_at, e.list_label_snapshot, e.free_text
+        'SELECT e.id, e.entry_type, e.occurred_at, e.list_label_snapshot
          FROM case_clinical_entries e
          WHERE e.tenant_id = ? AND e.case_id = ?
            AND e.entry_type IN (\'diagnosis\', \'finding\') AND e.entry_kind <> \'void\'
@@ -429,11 +432,9 @@ function hogcare_lab_case_file(PDO $db, int $tenantId, int $sampleId, array $act
         $type = (string)$entry['entry_type'];
         $clinical[] = [
             'id' => (int)$entry['id'],
-            'type' => $type,
-            'typeLabel' => HOGCARE_LAB_CLINICAL_LABELS[$type] ?? 'Klinikeintrag',
+            'typeLabel' => HOGCARE_LAB_CLINICAL_LABELS[$type],
             'occurredAt' => $iso($entry['occurred_at']),
             'label' => $entry['list_label_snapshot'] !== null ? (string)$entry['list_label_snapshot'] : null,
-            'text' => $entry['free_text'] !== null ? (string)$entry['free_text'] : null,
         ];
     }
     return [
@@ -443,10 +444,7 @@ function hogcare_lab_case_file(PDO $db, int $tenantId, int $sampleId, array $act
         'statusLabel' => ($case['status'] ?? null) === 'abgeschlossen' ? 'Abgeschlossen' : 'Aktiv',
         'phaseLabel' => HOGCARE_LAB_PHASE_LABELS[(string)($case['phase'] ?? '')] ?? null,
         'intakeAt' => $iso($case['intake_at']),
-        'intakeReason' => $case['intake_reason'] !== null ? (string)$case['intake_reason'] : null,
         'intakeWeightGrams' => $case['weight_grams'] !== null ? (int)$case['weight_grams'] : null,
-        'sex' => $case['sex'] !== null ? (string)$case['sex'] : null,
-        'ageClass' => $case['age_class'] !== null ? (string)$case['age_class'] : null,
         'activities' => $activities,
         'hasMoreActivities' => count($activityRows) > $limit,
         'clinical' => $clinical,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { buildSampleQrUrl } from './sample-label-url.js';
 import './lab.css';
@@ -87,18 +87,16 @@ export function labStatusClass(status: string): string {
     ? `lab-status-${status}` : 'lab-status-erstellt';
 }
 
+// Nur strukturierte Felder, keine Freitexte (PII-Schutz, #167).
 export type LabCaseActivity = {
   id: number;
-  type: string;
   typeLabel: string;
   occurredAt: string | null;
   phaseLabel: string | null;
   weightGrams: number | null;
-  foodText: string | null;
   amountValue: string | null;
   amountUnitLabel: string | null;
   excretionLabel: string | null;
-  note: string | null;
 };
 
 export type LabCaseFile = {
@@ -108,15 +106,12 @@ export type LabCaseFile = {
   statusLabel: string;
   phaseLabel: string | null;
   intakeAt: string | null;
-  intakeReason: string | null;
   intakeWeightGrams: number | null;
-  sex: string | null;
-  ageClass: string | null;
   activities: LabCaseActivity[];
   hasMoreActivities: boolean;
   clinical: {
-    id: number; type: string; typeLabel: string;
-    occurredAt: string | null; label: string | null; text: string | null;
+    id: number; typeLabel: string;
+    occurredAt: string | null; label: string | null;
   }[];
   hasMoreClinical: boolean;
 };
@@ -125,12 +120,10 @@ export type LabCaseFile = {
 export function labActivityText(activity: LabCaseActivity): string {
   const parts: string[] = [];
   if (activity.weightGrams !== null) parts.push(`${activity.weightGrams} g`);
-  if (activity.foodText) parts.push(activity.foodText);
   if (activity.amountValue) {
     parts.push(`${activity.amountValue.replace('.', ',')}${activity.amountUnitLabel ? ` ${activity.amountUnitLabel}` : ''}`);
   }
   if (activity.excretionLabel) parts.push(activity.excretionLabel);
-  if (activity.note) parts.push(activity.note);
   return parts.join(' · ');
 }
 
@@ -233,6 +226,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const loadSeqRef = useRef(0);
   const labelSeqRef = useRef(0);
   const caseFileSeqRef = useRef(0);
+  const caseFileForRef = useRef<number | null>(null);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
   async function fetchPage(cursor: string | null): Promise<LabResponse> {
@@ -362,11 +356,16 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     }
   }
 
-  async function loadCaseFile(sampleId: number) {
+  const loadCaseFile = useCallback(async (sampleId: number) => {
     const seq = ++caseFileSeqRef.current;
     const generation = generationRef.current;
-    setCaseFileFor(sampleId);
-    setCaseFile(null);
+    // Nur bei Probenwechsel leeren (fail-closed); Reload derselben
+    // Probe laesst die Akte stehen statt zu flackern.
+    if (caseFileForRef.current !== sampleId) {
+      caseFileForRef.current = sampleId;
+      setCaseFileFor(sampleId);
+      setCaseFile(null);
+    }
     setCaseFileError('');
     setCaseFileLoading(true);
     try {
@@ -389,7 +388,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
         setCaseFileLoading(false);
       }
     }
-  }
+  }, [tenantId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -415,7 +414,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     setCases([]); setCaseId(''); setCaseSearch('');
     setTargetKind(canManage ? 'labor' : 'station');
     setFindingFor(null); setRejectFor(null); setCancelFor(null); setSelectedSampleId(null);
-    caseFileSeqRef.current += 1;
+    caseFileSeqRef.current += 1; caseFileForRef.current = null;
     setCaseFile(null); setCaseFileFor(null); setCaseFileLoading(false); setCaseFileError('');
     labelSeqRef.current += 1;
     setLabelFor(null); setLabel(null); setLabelQr(''); setLabelQrError(''); setLabelError('');
@@ -438,7 +437,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     if (focusSampleId === null || !data) return;
     if (data.samples.some(sample => sample.id === focusSampleId)) {
       setSelectedSampleId(focusSampleId);
-      detailRef.current?.scrollIntoView({ block: 'start' });
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: 'start' }));
       onFocusOpened?.();
     } else if (data.hasMore && !loading) {
       void loadMore();
@@ -522,12 +521,21 @@ if (generation !== generationRef.current) return null;
   const selectedSample = (data?.samples ?? []).find(sample => sample.id === selectedSampleId)
     ?? openSamples[0] ?? otherSamples[0] ?? null;
   const selectedSampleIdForFile = selectedSample?.id ?? null;
+  // data in den Dependencies: Nach Speichern/Listen-Reload wird die
+  // Akte derselben Probe frisch geladen statt veraltet stehen zu
+  // bleiben (loadCaseFile setzt data nicht, also kein Loop).
   useEffect(() => {
     if (selectedSampleIdForFile === null) return;
     void loadCaseFile(selectedSampleIdForFile);
-    // loadCaseFile liest tenantId/generationRef; Auswahlwechsel laedt neu.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSampleIdForFile, tenantId]);
+  }, [selectedSampleIdForFile, data, loadCaseFile]);
+  // Verschwindet die gewaehlte Probe aus der Liste, Auswahl auf den
+  // Fallback synchronisieren statt spaeter ungefragt zurueckzuspringen.
+  useEffect(() => {
+    if (!data || selectedSampleId === null) return;
+    if (!data.samples.some(sample => sample.id === selectedSampleId)) {
+      setSelectedSampleId(null);
+    }
+  }, [data, selectedSampleId]);
 
   const selectSample = (sampleId: number) => {
     setSelectedSampleId(sampleId);
@@ -696,11 +704,11 @@ if (generation !== generationRef.current) return null;
                       <div><dt>Fallstatus</dt><dd>{caseFile.statusLabel}</dd></div>
                       {caseFile.phaseLabel && <div><dt>Phase</dt><dd>{caseFile.phaseLabel}</dd></div>}
                       <div><dt>Aufnahme</dt><dd>{formatDateTime(caseFile.intakeAt)}</dd></div>
-                      {caseFile.intakeReason && <div><dt>Aufnahmegrund</dt><dd>{caseFile.intakeReason}</dd></div>}
                       {caseFile.intakeWeightGrams !== null
                         && <div><dt>Aufnahmegewicht</dt><dd>{caseFile.intakeWeightGrams} g</dd></div>}
                     </dl>
                     <h5>Pflegeaktivitäten</h5>
+                    <p className="muted">Freitext-Notizen werden aus Datenschutzgründen nicht angezeigt.</p>
                     {caseFile.activities.length === 0
                       ? <p className="muted">Keine Pflegeaktivitäten dokumentiert.</p>
                       : <ol className="lab-activities">
@@ -723,8 +731,7 @@ if (generation !== generationRef.current) return null;
                           <li key={entry.id}>
                             <strong>{entry.typeLabel}</strong>
                             {' · '}{formatDateTime(entry.occurredAt)}
-                            {(entry.label || entry.text) && <span style={{ whiteSpace: 'pre-wrap' }}>
-                              <br />{[entry.label, entry.text].filter(Boolean).join(' · ')}</span>}
+                            {entry.label && <span><br />{entry.label}</span>}
                           </li>
                         ))}
                       </ol>

@@ -105,7 +105,10 @@ beschrieben, dann umgesetzt.
   zur Akte. Die Fallakte ist nur über eine für die Rolle sichtbare
   Probe erreichbar (Labor: ausstehend oder 14-Tage-Lesefenster) und
   ein finderfreies Whitelist-DTO ohne Finder-/Kontakt-/Überbringer-,
-  Personen-, Platz- und Medikamentendaten sowie ohne Fall-Notizen.
+  Personen-, Platz- und Medikamentendaten. Es enthält nur
+  strukturierte Felder und keinerlei Freitexte (Notizen, Futtertext,
+  Aufnahmegrund, klinischer Freitext), weil Freitext Finder-/
+  Kontakt-PII enthalten kann; die Ansicht weist darauf hin.
   Sichtbarkeitsgrund und Tierangaben stehen deutsch in der UI,
   keine Roh-Codes; das DTO bleibt finderfrei.
 - Tierarzt: Doku, Medikation, OP-Bericht; direkte Arbeit in der App ist

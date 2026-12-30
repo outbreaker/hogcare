@@ -33,11 +33,11 @@ try {
   assert.equal(labAnimalLabel('female'), 'Weiblich');
   assert.equal(labAnimalLabel(null), null);
   // Fallakte (#167): Aktivitaet deutsch, Dezimalkomma, keine Roh-Codes.
-  assert.equal(labActivityText({ weightGrams: 450, foodText: null, amountValue: null,
-    amountUnitLabel: null, excretionLabel: null, note: null }), '450 g');
-  assert.equal(labActivityText({ weightGrams: null, foodText: 'Demo Futter', amountValue: '1.5',
-    amountUnitLabel: 'Stück', excretionLabel: null, note: 'gut gefressen' }),
-    'Demo Futter · 1,5 Stück · gut gefressen');
+  assert.equal(labActivityText({ weightGrams: 450, amountValue: null,
+    amountUnitLabel: null, excretionLabel: null }), '450 g');
+  assert.equal(labActivityText({ weightGrams: null, amountValue: '1.5',
+    amountUnitLabel: 'Stück', excretionLabel: 'auffällig' }),
+    '1,5 Stück · auffällig');
 
   const view = readFileSync(new URL('../src/features/lab/LabView.tsx', import.meta.url), 'utf8');
   assert.match(view, /visibilityHint\(sample\)/);
@@ -58,6 +58,14 @@ try {
   assert.match(view, /Fallakte wird geladen/);
   assert.match(view, /Fallakte erneut laden/);
   assert.doesNotMatch(view, /authorDisplayName|authorMembershipId|medicationName|dosage/);
+  // PII: keine Freitext-Felder aus der Fallakte in der Labor-UI.
+  assert.doesNotMatch(view, /foodText|intakeReason|entry\.text|activity\.note/);
+  assert.match(view, /Freitext-Notizen werden aus Datenschutzgründen nicht angezeigt/);
+  // Hooks: Akte laedt nach Listen-Reload neu, Auswahl wird synchronisiert.
+  assert.match(view, /\[selectedSampleIdForFile, data, loadCaseFile\]/);
+  assert.match(view, /useCallback\(async \(sampleId/);
+  assert.ok((view.match(/requestAnimationFrame\(\(\) => detailRef/g) ?? []).length >= 2,
+    'fokus- und auswahl-scroll erst nach render');
   assert.match(view, /aria-pressed/);
   assert.doesNotMatch(view, /finderName|findLocation|finderContact|contactPerson/);
   const css = readFileSync(new URL('../src/features/lab/lab.css', import.meta.url), 'utf8');
