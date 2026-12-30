@@ -186,12 +186,12 @@ assert.match(view, /async function openNextCase\(\) \{\s*\n\s*if \(formSheetOpen
 assert.match(view, /const merged = await loadMoreCases\(\);[\s\S]*?if \(formSheetOpen\(\)\) return;[\s\S]*?onNavigateCase\(target\.id\)/);
 assert.match(view, /if \(!formSheetOpen\(\) && neighbors\.previous\)/);
 assert.match(app, /const formSheetOpen = \(\) => document\.querySelector\('\.form-sheet'\) !== null;/);
-assert.match(app, /const openCase = useCallback\(\(caseTenantId: number, caseId: number,[\s\S]*?if \(formSheetOpen\(\)\) return;\s*\n\s*if \(viewRef\.current !== 'fallaufnahme'\)/);
+assert.match(app, /const openCase = useCallback\(\(caseTenantId: number, caseId: number,[\s\S]*?if \(formSheetOpen\(\) && !options\?\.replaceFormSheet\) return;\s*\n\s*if \(viewRef\.current !== 'fallaufnahme'\)/);
 assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{\s*\n\s*if \(formSheetOpen\(\)\) return;/);
 assert.match(app, /const closeCase = useCallback\(\(\) => \{\s*\n\s*if \(formSheetOpen\(\)\) return;/);
 // Hauptmenü, Vereinswechsel (Wert zurücksetzen), Einstellungen,
 // Mobilnavigation: Guard vor jeder Zustandsänderung.
-assert.equal((app.match(/if \(formSheetOpen\(\)\) return;/g) ?? []).length, 6);
+assert.equal((app.match(/if \(formSheetOpen\(\)\) return;/g) ?? []).length, 5);
 assert.match(app, /if \(formSheetOpen\(\)\) \{ e\.target\.value = String\(tenant\.id\); return; \}/);
 // Aktiven Tab mobil sichtbar machen (Aktivierung/Deep-Link),
 // Schnellaktionen scrollen stattdessen zum Abschnitt.

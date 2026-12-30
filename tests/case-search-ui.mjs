@@ -6,7 +6,10 @@ const css = readFileSync(new URL('../src/features/cases/case-search.css', import
 const nav = await import('../src/features/cases/case-navigation.js');
 // Einstieg neben Aufnahme, Rückkehr Übersicht.
 assert.match(app, /Neuen Fall aufnehmen[\s\S]*Fall öffnen/);
-assert.match(app, /openCase\(tenant\.id, caseId, 'uebersicht'\)/);
+assert.match(app, /openCase\(tenant\.id, caseId, 'uebersicht', undefined, \{ replaceFormSheet: true \}\)/);
+// #216: Such-FormSheet ist beim Klick noch im DOM; Guard darf den
+// Vorschlag nicht abbrechen, bleibt aber fuer andere Aufrufer aktiv.
+assert.match(app, /if \(formSheetOpen\(\) && !options\?\.replaceFormSheet\) return;/);
 assert.equal(nav.caseReturnLabel('uebersicht'), 'Zurück zur Übersicht');
 assert.deepEqual(nav.caseListNeighbors([{ id: 1 }, { id: 2 }], 1, 'uebersicht'),
   { index: -1, previous: null, next: null });
