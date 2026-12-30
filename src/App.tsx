@@ -1434,11 +1434,16 @@ export default function App() {
   }, [inviteToken]);
 
   const openCase = useCallback((caseTenantId: number, caseId: number,
-    returnTo: CaseReturnView, deepLinkTabHash?: string) => {
+    returnTo: CaseReturnView, deepLinkTabHash?: string,
+    options?: { replaceFormSheet?: boolean }) => {
     // Wie navigateCase/closeCase: bei offenem FormSheet keine Akte
     // öffnen (Tastatur/Screenreader unter dem Overlay, Etikett-Link),
-    // sonst Entwurf still verworfen (Copilot #200).
-    if (formSheetOpen()) return;
+    // sonst Entwurf still verworfen (Copilot #200). Einzige Ausnahme:
+    // die Fall-öffnen-Suche (#179/#216) ist selbst das FormSheet und
+    // wird durch die Akte ersetzt; sie ist nicht dirty und beim
+    // synchronen Aufruf noch im DOM, der Guard würde sonst jeden
+    // Vorschlag-Klick still abbrechen.
+    if (formSheetOpen() && !options?.replaceFormSheet) return;
     if (viewRef.current !== 'fallaufnahme') {
       caseScrollRef.current = { view: returnTo, y: window.scrollY };
     }
@@ -2354,7 +2359,7 @@ export default function App() {
           || tenant.roles.includes('innenpaeppler')
           || tenant.roles.includes('aussenpaeppler')}
         onClose={() => setCaseSearchOpen(false)}
-        onOpenCase={caseId => { setCaseSearchOpen(false); openCase(tenant.id, caseId, 'uebersicht'); }}
+        onOpenCase={caseId => { setCaseSearchOpen(false); openCase(tenant.id, caseId, 'uebersicht', undefined, { replaceFormSheet: true }); }}
         onOpenLab={sampleId => {
           setCaseSearchOpen(false);
           // FormSheet-Eintrag ersetzen statt toten Eintrag stehen lassen.
