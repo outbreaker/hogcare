@@ -321,7 +321,9 @@ assert.match(css, /\.shifts-block-gap\{border-style:dashed/);
 
 // Doku beschreibt den Wochenkalender.
 for (const text of ['Wochenkalender', 'Montag bis Sonntag', 'Lücken',
-  'Formular-Overlay', 'keine Serien']) {
+  'Formular-Overlay', 'unabhängige',
+  'Einzelschichten', 'tägliche oder wöchentliche',
+  'Geltungsbereich']) {
   assert.ok(docs.includes(text), `Doku fehlt: ${text}`);
 }
 
