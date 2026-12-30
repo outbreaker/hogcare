@@ -948,7 +948,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                       <span>{slot.stationName}</span>
                       <span>{slot.participants.length > 0
                         ? slot.participants.map(p => p.displayName).join(', ')
-                        : 'Noch niemand – Lücke'}</span>
+                        : gap ? 'Noch niemand – Lücke' : 'Noch niemand'}</span>
                       <span>{!slot.isActive ? 'Deaktiviert'
                         : !slot.stationActive ? 'Station deaktiviert'
                         : slot.isPast ? 'Vergangen'
