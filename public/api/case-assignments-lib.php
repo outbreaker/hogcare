@@ -854,9 +854,9 @@ function hogcare_case_list(
             . " WHEN 'rueckgabe_finder' THEN 'Rückgabe an Finder'"
             . " WHEN 'tod' THEN 'Tod' WHEN 'verlegung' THEN 'Verlegung'"
             . " WHEN 'tierarzt' THEN 'Übergabe an Tierarzt' ELSE '' END LIKE ? ESCAPE '!')";
-        array_push($params, $like, $like, $like, $like, $like, $like,
+        $params = [...$params, $like, $like, $like, $like, $like, $like,
             ...($hasTargets ? [$like, $like, $like] : []),
-            $like, $like, $like, $like);
+            $like, $like, $like, $like];
     }
     $limit = max(1, min(200, (int)($filters['limit'] ?? 100)));
     $offset = max(0, (int)($filters['offset'] ?? 0));
