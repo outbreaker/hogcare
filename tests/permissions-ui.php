@@ -46,15 +46,15 @@ $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)'
 $db->exec('INSERT INTO tenants VALUES (1),(2)');
 // 1 Admin, 2 Leitung, 3 Personal, 4 Labor, 5 Innenpäppler (inaktiv),
 // 6 Admin in fremdem Verein, 7 Multi Leitung+Labor.
-$db->exec('INSERT INTO users VALUES (1,1),(2,1),(3,1),(4,1),(5,1),(6,1),(7,1)');
+$db->exec('INSERT INTO users VALUES (1,1),(2,1),(3,1),(4,1),(5,1),(6,1),(7,1),(8,1)');
 $db->exec('INSERT INTO tenant_memberships VALUES
     (1,1,1,1,NULL,NULL),(2,1,2,1,NULL,NULL),(3,1,3,1,NULL,NULL),
     (4,1,4,1,NULL,NULL),(5,1,5,0,NULL,NULL),(6,2,6,1,NULL,NULL),
-    (7,1,7,1,NULL,NULL)');
+    (7,1,7,1,NULL,NULL),(8,1,8,1,NULL,NULL)');
 $db->exec("INSERT INTO membership_roles VALUES
     (1,'admin'),(2,'stationsleitung'),(3,'stationspersonal'),
     (4,'labor'),(5,'innenpaeppler'),(6,'admin'),
-    (7,'stationsleitung'),(7,'labor')");
+    (7,'stationsleitung'),(7,'labor'),(8,'aussenpaeppler')");
 
 $payload = hogcare_permission_matrix_payload($db, 1);
 puAssert(count($payload['roles']) === count(HOGCARE_ROLES), 'alle Rollen in der Payload');
@@ -92,7 +92,8 @@ puAssert(!str_contains($json, '@') && !str_contains($json, 'displayName'), 'kein
 puAssert(hogcare_permissions_actor($db, 1, 1)['roles'] === ['admin'], 'Admin liest Matrix');
 puAssert(hogcare_permissions_actor($db, 3, 1)['roles'] === ['stationspersonal'], 'Personal liest Matrix nur lesend');
 puError(static fn() => hogcare_permissions_actor($db, 4, 1), 403, 'labor 403');
-puError(static fn() => hogcare_permissions_actor($db, 5, 1), 403, 'inaktiver Paeppler 403');
+puError(static fn() => hogcare_permissions_actor($db, 8, 1), 403, 'paeppler 403');
+puError(static fn() => hogcare_permissions_actor($db, 5, 1), 404, 'inaktive Mitgliedschaft 404');
 puError(static fn() => hogcare_permissions_actor($db, 1, 2), 404, 'cross tenant 404');
 puError(static fn() => hogcare_permissions_actor($db, 6, 1), 404, 'fremder Admin 404');
 
