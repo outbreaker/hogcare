@@ -42,6 +42,10 @@ export default function CaregiverHome({ tenantId, roles, onOpenCase }: {
   const rolesKey = roles.join(',');
 
   useEffect(() => {
+    // Ohne Päppler-Rolle rendert die Komponente nichts; dann auch
+    // keine Anfragen auslösen (Labor bekäme sonst bei jedem
+    // Übersichtsbesuch einen 403 von tasks.php, Copilot #231).
+    if (sections.length === 0) { setLoading(false); return; }
     let cancelled = false;
     setLoading(true); setError('');
     const loadJson = async (url: string) => {

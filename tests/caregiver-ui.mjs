@@ -103,6 +103,24 @@ assert.match(app, /if \(detail\.handled\) window\.clearInterval\(timer\)/);
 assert.match(medication, /Keine offene Gabe ist aktuell fällig/);
 assert.match(medication, /Die Gabe ist für Sie nicht freigegeben/);
 assert.match(medication, /open\(\{ kind: 'event', order, due,/);
+// Ablehnung melden öffnet das Ablehnungs-Formular per Event
+// statt nur den Stammdaten-Tab zu zeigen (Copilot #231).
+assert.match(app, /ASSIGNMENT_DECLINE_OPEN_EVENT/);
+assert.doesNotMatch(app, /action === 'history' \|\| action === 'decline'\) return/);
+assert.match(nav,
+  /ASSIGNMENT_DECLINE_OPEN_EVENT = 'hogcare:case-assignment-decline-open'/);
+const assignment = readFileSync(
+  'src/features/cases/AssignmentSection.tsx', 'utf8');
+assert.match(assignment, /addEventListener\(ASSIGNMENT_DECLINE_OPEN_EVENT/);
+assert.match(assignment, /detail\?\.tenantId !== tenantId/);
+assert.match(assignment, /openDecline\(\)/);
+assert.match(assignment, /Eine Ablehnung ist nur für die Ihnen aktuell/);
+// Ohne Päppler-Rolle keine Anfragen: Labor darf keinen 403 von
+// tasks.php bei jedem Übersichtsbesuch auslösen (Copilot #231).
+assert.match(view, /if \(sections\.length === 0\) \{ setLoading\(false\); return; \}/);
+assert.ok(view.indexOf('sections.length === 0')
+  < view.indexOf('api/tasks.php'),
+  'Fetch-Guard steht vor dem Aufgaben-Fetch');
 const docs = readFileSync('docs/funktionen.md', 'utf8');
 assert.match(docs, /Stationsrunde/);
 assert.match(docs, /Meine Pflegefälle/);
