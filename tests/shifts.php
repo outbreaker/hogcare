@@ -49,6 +49,21 @@ foreach (['innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
     }
 }
 
+// Zeitumstellung (DST): Intervall in Epoch-Minuten aus Berliner
+// Wandzeit, gleiche Konvention wie Frontend absMinutes.
+[$dstStart, $dstEnd] = hogcare_shift_interval_minutes('2026-10-25', '00:00', '04:00');
+assertTrue($dstEnd - $dstStart === 5 * 60, 'Herbsttag Fenster 00-04 = 5 Stunden');
+[$dstStart, $dstEnd] = hogcare_shift_interval_minutes('2026-03-29', '00:00', '04:00');
+assertTrue($dstEnd - $dstStart === 3 * 60, 'Fruehjahrstag Fenster 00-04 = 3 Stunden');
+[$dstStart] = hogcare_shift_interval_minutes('2026-10-25', '02:30', '03:30');
+assertTrue($dstStart * 60 === 1792891800, 'doppelte Stunde als Winterzeit');
+[$dstStart, $dstEnd] = hogcare_shift_interval_minutes('2026-03-28', '22:00', '06:00');
+assertTrue($dstEnd - $dstStart === 7 * 60, 'Uebernacht in Sommerzeit 7 Stunden');
+assertTrue(hogcare_shift_is_past(
+    ['shift_date' => '2026-03-29', 'starts_at' => '02:30:00', 'ends_at' => '03:30:00'],
+    new DateTimeImmutable('2026-03-29 04:00', new DateTimeZone('Europe/Berlin'))
+), 'nicht existierender Beginn macht Schicht nicht +1 Tag');
+
 $valid = [
     'stationId' => 1, 'date' => date('Y-m-d', time() + 86400),
     'label' => 'Frühschicht', 'startsAt' => '08:00', 'endsAt' => '12:00', 'capacity' => 1,
@@ -1008,6 +1023,50 @@ assertTrue(in_array($demandFarDate, array_column($demandFarList['demandOverrideD
     'mit to ferner Marker in Liste');
 hogcare_shift_demand_override_reset($db, 1, 11, 1,
     ['stationId' => 1, 'date' => $demandFarDate]);
+// Datumsbereich 2000-2100: Override-Datum und Listen-Grenzen
+// ausserhalb werden mit date_invalid abgelehnt, die Randdaten
+// selbst sind erlaubt (abgeleitete Bedarfs-Grenzen Vortag/from+62
+// werden an den Bereich geklemmt statt 1999/2101 abzufragen).
+foreach (['1999-12-31', '2101-01-01'] as $demandOutOfRange) {
+    assertShiftError(
+        fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
+            ['stationId' => 1, 'date' => $demandOutOfRange, 'windows' => []]),
+        422, 'date_invalid', "Override-Datum $demandOutOfRange abgelehnt"
+    );
+    assertShiftError(
+        fn() => hogcare_shift_demand_override_reset($db, 1, 11, 1,
+            ['stationId' => 1, 'date' => $demandOutOfRange]),
+        422, 'date_invalid', "Reset-Datum $demandOutOfRange abgelehnt"
+    );
+    assertShiftError(
+        fn() => hogcare_shift_list($db, 1, 11, $leadRoles, 1,
+            $demandOutOfRange, $demandMonday),
+        422, 'date_invalid', "Listen-From $demandOutOfRange abgelehnt"
+    );
+    assertShiftError(
+        fn() => hogcare_shift_list($db, 1, 11, $leadRoles, 1,
+            $demandMonday, $demandOutOfRange),
+        422, 'date_invalid', "Listen-To $demandOutOfRange abgelehnt"
+    );
+}
+foreach (['2000-01-01', '2100-12-31'] as $demandBoundary) {
+    hogcare_shift_demand_override_save($db, 1, 11, 1,
+        ['stationId' => 1, 'date' => $demandBoundary, 'windows' => []]);
+}
+$demandMinList = hogcare_shift_list($db, 1, 11, $leadRoles, 1,
+    '2000-01-01', '2000-01-01');
+assertTrue(in_array('2000-01-01',
+    array_column($demandMinList['demandOverrideDays'], 'date'), true),
+    'Randdatum 2000-01-01 in Liste');
+$demandMaxList = hogcare_shift_list($db, 1, 11, $leadRoles, 1,
+    '2100-12-31', null);
+assertTrue(in_array('2100-12-31',
+    array_column($demandMaxList['demandOverrideDays'], 'date'), true),
+    'Randdatum 2100-12-31 in Liste ohne to');
+foreach (['2000-01-01', '2100-12-31'] as $demandBoundary) {
+    hogcare_shift_demand_override_reset($db, 1, 11, 1,
+        ['stationId' => 1, 'date' => $demandBoundary]);
+}
 // Template-Limit: max. 12 Fenster je Station+Wochentag (Donnerstag
 // mit 12 Stundenfenstern fuellen), Update bei 12 bleibt erlaubt,
 // Neu und Wechsel (Wochentag wie Station) in die volle Gruppe nicht.
@@ -1150,6 +1209,9 @@ assertTrue($demandOverrideAudit['action'] === 'shift_demand.override_saved'
     && $demandOverrideAudit['meta']['scope'] === 'override'
     && $demandOverrideAudit['meta']['windows'] === ['w0600-0900-2-2']
     && $demandOverrideAudit['meta']['previous_windows'] === []
+    // Effektiver Altstand ist das ersetzte Montag-Template 08-11.
+    && $demandOverrideAudit['meta']['previous_effective_windows'] === ['w0800-1100-2-3']
+    && $demandOverrideAudit['meta']['effective_windows'] === ['w0600-0900-2-2']
     && $demandOverrideAudit['meta']['min_count'] === 2
     && $demandOverrideAudit['meta']['max_count'] === 2
     && $demandOverrideAudit['meta']['previous_min_count'] === 0
@@ -1159,13 +1221,18 @@ assertTrue($demandOverrideAudit['action'] === 'shift_demand.override_saved'
     'override_saved Audit mit windows/previous_windows: ' . $demandOverrideAudit['metadata']);
 $demandOverrideEmptyAudit = $demandAuditRow($demandOverrideEmptyAuditId);
 assertTrue($demandOverrideEmptyAudit['meta']['windows'] === []
-    && $demandOverrideEmptyAudit['meta']['previous_windows'] === ['w0600-0900-2-2'],
+    && $demandOverrideEmptyAudit['meta']['previous_windows'] === ['w0600-0900-2-2']
+    && $demandOverrideEmptyAudit['meta']['previous_effective_windows'] === ['w0600-0900-2-2']
+    && $demandOverrideEmptyAudit['meta']['effective_windows'] === [],
     'override_saved leer Audit mit previous_windows: ' . $demandOverrideEmptyAudit['metadata']);
 $demandOverrideResetAudit = $demandAuditRow($demandOverrideResetAuditId);
 assertTrue($demandOverrideResetAudit['action'] === 'shift_demand.override_reset'
     && $demandOverrideResetAudit['entity_id'] === '1:' . $demandMonday
     && $demandOverrideResetAudit['meta']['windows'] === []
-    && $demandOverrideResetAudit['meta']['previous_windows'] === ['w2200-0900-1-1'],
+    && $demandOverrideResetAudit['meta']['previous_windows'] === ['w2200-0900-1-1']
+    // Effektiver Neustand ist das wieder wirksame Montag-Template.
+    && $demandOverrideResetAudit['meta']['previous_effective_windows'] === ['w2200-0900-1-1']
+    && $demandOverrideResetAudit['meta']['effective_windows'] === ['w0800-1100-2-3'],
     'override_reset Audit mit windows/previous_windows: ' . $demandOverrideResetAudit['metadata']);
 
 $auditActions = $db->query('SELECT action FROM audit_events ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);

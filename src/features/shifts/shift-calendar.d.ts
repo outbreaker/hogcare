@@ -74,6 +74,7 @@ export function weekDays(monday: string): string[];
 export function minutesOf(time: string): number | null;
 export function slotInterval(date: string, startsAt: string, endsAt: string): ShiftInterval | null;
 export function absMinutes(date: string, time: string): number | null;
+export function berlinWallFromAbsMinutes(abs: number): { date: string; time: string };
 export function intervalsOverlap(a: ShiftInterval | null, b: ShiftInterval | null): boolean;
 export function effectiveDemandWindows(
   demand: DemandInput, dates: readonly string[],

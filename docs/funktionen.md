@@ -568,6 +568,11 @@ beschrieben, dann umgesetzt.
   Tag behält die Zeitachse. In der Tagesansicht ist der gewählte Tag
   oben markiert und wird über der Zeitachse nicht noch einmal als
   Tageskopf wiederholt. Alle Zeiten sind Europe/Berlin, Formate de-DE.
+  Zeitumstellungstage haben 23/25 Stunden: Schicht- und
+  Bedarfsintervalle werden als echte Zeitpunkte gerechnet (doppelte
+  Stunde zählt als Winterzeit, nicht existierende wird eine Stunde
+  vorgeschoben); „nur Lücken“ und die Heute-Markierung aktualisieren
+  sich bei offener Seite laufend.
 - Anlegen und Bearbeiten laufen über das Formular-Overlay bzw. die
   Formularseite auf dem Smartphone (Muster aus #176); Klick auf einen
   Tag oder eine freie Zeit wählt Tag und Beginn vor. Die Zeitachse ist

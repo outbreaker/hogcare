@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  absMinutes, addDays, demandCoverage, demandDaySummary,
+  absMinutes, addDays, berlinWallFromAbsMinutes, demandCoverage,
+  demandDaySummary,
   demandWindowDaySlice, demandWindowHasOpenDayGap,
   effectiveDemandWindows, filterShiftSlots, findShiftConflicts,
   isLoadedDemandDate, layoutShiftDay, layoutShiftEntries,
@@ -30,6 +31,27 @@ assert.equal(addDays('2026-02-28', 1), '2026-03-01');
 assert.equal(slotInterval('2026-12-29', '08:00', '08:00'), null);
 const overnight = slotInterval('2026-12-29', '22:00', '06:00');
 assert.equal(overnight.end - overnight.start, 8 * 60);
+
+// Zeitumstellung (DST): absolute Minuten sind Epoch-Minuten aus
+// Berliner Wandzeit. Fruehjahrstag 23, Herbsttag 25 Stunden;
+// doppelte Stunde = Winterzeit (wie PHP-Backend), nicht
+// existierende Stunde wird vorgeschoben (02:30 -> 03:30).
+assert.equal(absMinutes('2026-03-30', '00:00')
+  - absMinutes('2026-03-29', '00:00'), 23 * 60, 'Fruehjahrstag 23 Std.');
+assert.equal(absMinutes('2026-10-26', '00:00')
+  - absMinutes('2026-10-25', '00:00'), 25 * 60, 'Herbsttag 25 Std.');
+assert.equal(absMinutes('2026-10-25', '02:30') * 60, 1792891800,
+  'doppelte Stunde als Winterzeit wie PHP');
+assert.equal(absMinutes('2026-03-29', '02:30'),
+  absMinutes('2026-03-29', '03:30'), 'nicht existierende Stunde vorgeschoben');
+assert.deepEqual(berlinWallFromAbsMinutes(absMinutes('2026-10-25', '02:30')),
+  { date: '2026-10-25', time: '02:30' });
+const springNight = slotInterval('2026-03-28', '22:00', '06:00');
+assert.equal(springNight.end - springNight.start, 7 * 60,
+  'Uebernacht in die Sommerzeit ist eine Stunde kuerzer');
+const fallNight = slotInterval('2026-10-24', '22:00', '06:00');
+assert.equal(fallNight.end - fallNight.start, 9 * 60,
+  'Uebernacht in die Winterzeit ist eine Stunde laenger');
 
 const slot = (overrides) => ({
   id: 1, stationId: 1, date: '2026-12-29', label: 'Frühschicht',
@@ -312,6 +334,23 @@ assert.deepEqual(demandDaySummary(inactiveStation, '2026-12-28', 1),
   { type: 'inactive', missing: 0 });
 assert.deepEqual(demandDaySummary(inactiveStation, '2026-12-28', 2),
   { type: 'unset', missing: 0 }, 'andere Station ohne Bedarf bleibt unset');
+// Vertrag inaktive Station: Fenster selbst ist keine Luecke
+// (missing/over 0, Status none), auch im Tagesausschnitt.
+assert.equal(inactiveStation[0].status, 'none',
+  'inaktive Station: Coverage-Status none statt gap');
+assert.deepEqual(
+  [inactiveStation[0].hasGap, inactiveStation[0].hasOver,
+    inactiveStation[0].missingMax],
+  [false, false, 0], 'inaktive Station: keine Luecke, kein Ueber-Max');
+assert.ok(inactiveStation[0].segments.every(
+  segment => segment.missing === 0 && segment.over === 0),
+'inaktive Station: Segmente missing/over 0');
+const inactiveSlice = demandWindowDaySlice(inactiveStation[0], '2026-12-28');
+assert.deepEqual(
+  [inactiveSlice.status, inactiveSlice.hasGap, inactiveSlice.hasOver],
+  ['none', false, false], 'inaktive Station: Tagesausschnitt none');
+assert.equal(demandWindowHasOpenDayGap(inactiveStation[0], '2026-12-28'), false,
+  'inaktive Station: keine offene Luecke');
 
 // Uebernacht-Bedarf vom Vortag deckt den Folgetag (Vortag mitgeben).
 const overnightOnly = {
@@ -413,6 +452,25 @@ assert.equal(demandWindowHasOpenDayGap(
 assert.deepEqual(demandDaySummary(gapCoverage, '2026-12-28'),
   { type: 'gap', missing: 1 }, 'Badge zeigt historische Luecke weiter');
 
+// Bedarf am Zeitumstellungstag: Fenster 00-04 Uhr Herbsttag ohne
+// Schicht ist eine Luecke ueber 5 echte Stunden, Tagesausschnitt
+// und Badge clippen auf den 25-Stunden-Tag (nicht +1440).
+const dstDemand = demandCoverage(effectiveDemandWindows({
+  demandTemplates: [{
+    id: 90, stationId: 1, stationName: 'Demo-Station', stationActive: true,
+    weekday: 7, startsAt: '00:00', endsAt: '04:00',
+    minPersons: 1, maxPersons: 1, notes: null,
+  }],
+}, ['2026-10-25']), []);
+assert.equal(dstDemand[0].endAbs - dstDemand[0].startAbs, 5 * 60,
+  'Bedarfsfenster Herbsttag 00-04 = 5 Stunden');
+assert.equal(demandWindowDaySlice(dstDemand[0], '2026-10-25').hasGap, true);
+assert.deepEqual(demandDaySummary(dstDemand, '2026-10-25'),
+  { type: 'gap', missing: 1 });
+assert.equal(demandWindowHasOpenDayGap(
+  dstDemand[0], '2026-10-25', absMinutes('2026-10-25', '03:30')), true,
+  'Luecke in doppelter Stunde bleibt bis Fensterende offen');
+
 // Override-Datum nur im geladenen Bereich Woche-1 bis Woche+7,
 // sonst wuerde ein nicht geladener Override ersetzt (Datenverlust).
 assert.deepEqual(loadedDemandDateRange('2026-12-28'),
@@ -509,9 +567,48 @@ assert.match(calendar, /confirmDeleteDemandTemplate\(\{[\s\S]*?\}, false\)/);
 assert.match(calendar, /data\.canDemand && \(row\.stationActive \|\| row\.marker\)/);
 assert.match(calendar, /case 'inactive': return 'Station deaktiviert';/);
 assert.match(css, /\.shifts-demand-badge--inactive/);
+// Leerer Override-Marker bleibt neben Uebernacht-Spill sichtbar
+// (Reset erreichbar), ausser ein Override-Fenster startet an dem Tag.
+assert.match(calendar, /const overrideStartsToday = windows\.some\(window =>/);
+assert.match(calendar, /window\.source === 'override' && window\.date === date/);
+assert.match(calendar, /!\(marker && !overrideStartsToday\)\) continue;/);
+// Dirty-Entwurf: Loeschen des bearbeiteten Fensters setzt die
+// Ausgangsbasis immer auf den zurueckgesetzten Stand (kein
+// Phantom-Dirty); Reset aus dem Formular nennt den Verlust.
+assert.match(calendar, /const editingDeleted = demandForm\.editingTemplateId === template\.id;/);
+assert.match(calendar, /if \(editingDeleted\) setInitialDemandForm\(JSON\.stringify\(next\)\);/);
+assert.doesNotMatch(calendar, /wasClean/);
+assert.ok(calendar.includes(
+  'Ungespeicherte Eingaben im Bedarfsformular gehen dabei verloren.'),
+'Reset-Bestaetigung nennt Verlust des dirty Entwurfs');
+assert.match(calendar, /const dirtyDraft = fromForm\s*\n\s*&& JSON\.stringify\(demandForm\) !== initialDemandForm;/);
+// Wochentag-Wechsel zieht das Datum auf diesen Wochentag der
+// geladenen Woche, ausser ein Fenster wird bearbeitet.
+assert.match(calendar, /date: form\.editingTemplateId === null\s*\n\s*\? addDays\(loadedWeek \?\? weekStart, weekday - 1\) : form\.date,/);
+// Stationsfilter: Platzhalter-Option, wenn die gefilterte
+// (inaktive) Station nicht mehr in den Optionen steht.
+assert.ok(calendar.includes(
+  '<option value={stationFilter}>Station (Filter aktiv)</option>'),
+'Stationsfilter ohne Fallback-Option');
+assert.match(calendar, /stationFilter !== '' && !stationOptions\.some\(/);
+// Override-Fenster-Felder: eindeutige Accessible Names mit Nummer.
+for (const field of ['Beginn', 'Ende', 'Min. Personen', 'Max. Personen',
+  'Bemerkung (optional)']) {
+  assert.ok(calendar.includes(
+    'aria-label={`Fenster ${index + 1}: ' + field + '`}'),
+  `Override-Feld ohne eindeutiges aria-label: ${field}`);
+}
 // onlyOpen Zukunft + Tagesausschnitt in den Bedarfszeilen.
 assert.match(calendar, /demandWindowHasOpenDayGap\(window, date, nowAbs\)/);
-assert.match(calendar, /const \[nowDate, nowTime\] = berlinDateTimeInput\(\)\.split\('T'\)/);
+// Uhr-Timer: nowAbs/today aktualisieren sich bei offener Seite,
+// nowAbs als Epoch-Minuten (Wandzeit liefe in doppelter Stunde
+// rueckwaerts), Timer wird beim Unmount gestoppt.
+assert.match(calendar, /window\.setInterval\(\(\) => setNowMs\(Date\.now\(\)\), 30000\)/);
+assert.match(calendar, /window\.clearInterval\(timer\)/);
+assert.match(calendar, /const nowAbs = Math\.floor\(nowMs \/ 60000\);/);
+assert.match(calendar, /berlinTodayInput\(new Date\(nowMs\)\)/);
+assert.ok(!calendar.includes('berlinDateTimeInput'),
+  'nowAbs nicht aus Wandzeit ableiten (DST)');
 assert.match(calendar, /demandCoverageLabel\(row\.coverage, row\.slice!\)/);
 assert.match(calendar, /setDemandFormError\(saveError/);
 assert.match(calendar, /setDemandFormOpen\(false\);\s*setDemandForm\(emptyDemandForm\(\)\)/);

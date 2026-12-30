@@ -204,10 +204,12 @@ function hogcare_audit_sanitize_metadata(array $metadata, int $depth = 0): array
             if (in_array($key, $codeKeys, true) || in_array($key, $numericKeys, true) || preg_match('/(^|_)(count|id)$/', $key)) {
                 $clean[$key] = $value;
             }
-        } elseif (is_array($value) && $depth === 0 && in_array($key, ['windows', 'previous_windows'], true)) {
+        } elseif (is_array($value) && $depth === 0 && in_array($key, ['windows', 'previous_windows', 'effective_windows', 'previous_effective_windows'], true)) {
             // Bedarfsfenster nur als Code wHHMM-HHMM-min-max
             // (Uebernacht: Ende kleiner als Start), max. 12; eine
             // leere Liste bleibt erhalten (kein Fenster = Alt/Neu).
+            // effective_* zeigt den effektiven Template-/Override-
+            // Stand alt/neu beim Override-Save/-Reset.
             $codes = array_values(array_filter($value, static fn($v) => is_string($v)
                 && preg_match('/^w[0-9]{4}-[0-9]{4}-[0-9]{1,3}-[0-9]{1,3}$/', $v)));
             $clean[$key] = array_slice($codes, 0, 12);

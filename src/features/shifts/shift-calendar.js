@@ -1,10 +1,12 @@
 // Reine Kalender-Logik des Schicht-Wochenkalenders (Issue #178):
 // Wochenrechnung (Mo-So), Zeitintervalle inkl. Uebernacht, Filter,
 // Bedarf (Template/Override, Deckung, Luecken nur unter Min-Bedarf),
-// Konflikt-/Doppelbelegungs-Pruefung und Block-Layout. Ohne DOM und
-// ohne Zeitzonen-Umrechnung: Daten sind Berliner Kalendertage
-// (JJJJ-MM-TT), Zeiten Berliner Wandzeiten (HH:MM). Anzeige-Formate
-// laufen zentral ueber src/date-time.ts (de-DE, Europe/Berlin).
+// Konflikt-/Doppelbelegungs-Pruefung und Block-Layout. Ohne DOM:
+// Daten sind Berliner Kalendertage (JJJJ-MM-TT), Zeiten Berliner
+// Wandzeiten (HH:MM). Absolute Minuten sind echte Epoch-Minuten
+// (Wandzeit in Europe/Berlin umgerechnet), damit Zeitumstellungs-
+// tage 23/25 Stunden haben und Vergleiche mit dem Jetzt stimmen.
+// Anzeige-Formate laufen zentral ueber src/date-time.ts.
 
 const DAY_MS = 86400000;
 
@@ -54,25 +56,75 @@ export function minutesOf(time) {
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 }
 
-/**
- * Absolutes Intervall in Minuten (Tag * 1440 + Wandzeit), damit
- * Uebernacht-Schichten (Ende <= Beginn endet am Folgetag, wie im
- * Backend) und Vergleiche ueber Tagesgrenzen stimmen. Beginn = Ende
- * ist ungueltig und liefert null.
- */
-export function slotInterval(date, startsAt, endsAt) {
-  const day = parseDate(date);
-  const start = minutesOf(startsAt);
-  const end = minutesOf(endsAt);
-  if (day === null || start === null || end === null || start === end) return null;
-  const base = (day / DAY_MS) * 1440;
-  return { start: base + start, end: base + end + (end < start ? 1440 : 0) };
+const berlinFormat = new Intl.DateTimeFormat('de-DE', {
+  timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit',
+  day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+function berlinParts(utcMs) {
+  const parts = Object.fromEntries(
+    berlinFormat.formatToParts(new Date(utcMs))
+      .map((part) => [part.type, part.value]));
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
 }
 
+/** Berlin-Offset in Minuten zum UTC-Zeitpunkt (60 oder 120). */
+function berlinOffsetMinutes(utcMs) {
+  const { date, time } = berlinParts(utcMs);
+  const wallMs = parseDate(date) + minutesOf(time) * 60000;
+  return Math.round((wallMs - utcMs) / 60000);
+}
+
+/**
+ * Berliner Wandzeit als absolute Epoch-Minuten. Zeitumstellung:
+ * doppelte Stunde (Herbst) zaehlt wie im Backend (PHP) als zweite
+ * Stunde (Winterzeit), nicht existierende Stunde (Fruehjahr) wird
+ * wie in PHP eine Stunde vorgeschoben (02:30 -> 03:30). So haben
+ * Umstellungstage 23/25 Stunden statt stur 1440 Minuten.
+ */
 export function absMinutes(date, time) {
   const day = parseDate(date);
   const minutes = minutesOf(time);
-  return day === null || minutes === null ? null : (day / DAY_MS) * 1440 + minutes;
+  if (day === null || minutes === null) return null;
+  const wallMs = day + minutes * 60000;
+  // Kandidaten aus den Offsets vor/nach einer moeglichen
+  // Umstellung: gueltig ist, wessen Offset am Kandidaten selbst
+  // gilt. Doppelte Stunde: beide gueltig, spaeterer gewinnt
+  // (Winterzeit, wie PHP). Nicht existierende Stunde: keiner
+  // gueltig, spaeterer Kandidat ist die vorgeschobene Zeit.
+  const offsets = new Set([
+    berlinOffsetMinutes(wallMs - 12 * 3600000),
+    berlinOffsetMinutes(wallMs + 12 * 3600000),
+  ]);
+  const candidates = [...offsets].map((offset) => wallMs - offset * 60000);
+  const valid = candidates.filter(
+    (candidate) => berlinOffsetMinutes(candidate) * 60000 === wallMs - candidate);
+  return Math.round(Math.max(...(valid.length ? valid : candidates)) / 60000);
+}
+
+/** Absolute Epoch-Minuten zurueck als Berliner Datum/Wandzeit. */
+export function berlinWallFromAbsMinutes(abs) {
+  return berlinParts(abs * 60000);
+}
+
+/**
+ * Absolutes Intervall in Epoch-Minuten, damit Uebernacht-
+ * Schichten (Ende <= Beginn endet am Folgetag, wie im Backend),
+ * Vergleiche ueber Tagesgrenzen und Zeitumstellungstage stimmen.
+ * Beginn = Ende ist ungueltig und liefert null.
+ */
+export function slotInterval(date, startsAt, endsAt) {
+  const start = minutesOf(startsAt);
+  const end = minutesOf(endsAt);
+  if (parseDate(date) === null || start === null || end === null
+    || start === end) return null;
+  return {
+    start: absMinutes(date, startsAt),
+    end: absMinutes(end < start ? addDays(date, 1) : date, endsAt),
+  };
 }
 
 export function intervalsOverlap(a, b) {
@@ -197,6 +249,8 @@ export function effectiveDemandWindows(demand, dates, stationId = null) {
  * Nur aktive Schichten an aktiver Station mit aktiven Personen
  * zaehlen (isActive !== false), Personen je Segment dedupliziert.
  * 0/0 ist ausdruecklich Kein Bedarf: weder Luecke noch Ueber-Max.
+ * Fenster an inaktiver Station (stationActive === false) sind
+ * ebenfalls keine Luecke: missing/over 0, Status 'none'.
  */
 export function demandCoverage(windows, slots) {
   const countingSlots = (slots ?? []).filter((slot) =>
@@ -213,7 +267,9 @@ export function demandCoverage(windows, slots) {
       boundaries.add(Math.min(window.endAbs, interval.end));
     }
     const sorted = [...boundaries].sort((a, b) => a - b);
-    const noDemand = window.minPersons === 0 && window.maxPersons === 0;
+    const stationInactive = window.stationActive === false;
+    const noDemand = stationInactive
+      || (window.minPersons === 0 && window.maxPersons === 0);
     const segments = [];
     for (let index = 0; index + 1 < sorted.length; index += 1) {
       const startAbs = sorted[index];
@@ -231,7 +287,7 @@ export function demandCoverage(windows, slots) {
         startAbs,
         endAbs,
         occupied,
-        missing: Math.max(0, window.minPersons - occupied),
+        missing: stationInactive ? 0 : Math.max(0, window.minPersons - occupied),
         over: noDemand ? 0 : Math.max(0, occupied - window.maxPersons),
       });
     }
@@ -287,18 +343,23 @@ export function demandWindowDaySlice(window, date) {
     status: 'none',
   };
   if (dayStart === null || !window) return empty;
-  const dayEnd = dayStart + 1440;
+  const dayEnd = absMinutes(addDays(date, 1), '00:00');
+  // Inaktive Station: keine Luecke, auch wenn Segmente von aussen
+  // missing/over tragen (Vertrag wie demandCoverage).
+  const stationInactive = window.stationActive === false;
   const segments = (window.segments ?? [])
     .filter((segment) => segment.startAbs < dayEnd && dayStart < segment.endAbs)
     .map((segment) => ({
       ...segment,
+      ...(stationInactive ? { missing: 0, over: 0 } : {}),
       startAbs: Math.max(segment.startAbs, dayStart),
       endAbs: Math.min(segment.endAbs, dayEnd),
     }));
   if (segments.length === 0) return empty;
   const missingSegments = segments.filter((segment) => segment.missing > 0);
   const overSegments = segments.filter((segment) => segment.over > 0);
-  const noDemand = window.minPersons === 0 && window.maxPersons === 0;
+  const noDemand = stationInactive
+    || (window.minPersons === 0 && window.maxPersons === 0);
   return {
     segments,
     missingSegments,
@@ -340,7 +401,9 @@ export function demandWindowHasOpenDayGap(window, date, nowAbs = null) {
 export function demandDaySummary(coverage, date, stationId = null) {
   const dayStart = absMinutes(date, '00:00');
   if (dayStart === null) return { type: 'unset', missing: 0 };
-  const dayEnd = dayStart + 1440;
+  // Folgetag-Mitternacht statt +1440: Umstellungstage sind
+  // 23/25 Stunden lang.
+  const dayEnd = absMinutes(addDays(date, 1), '00:00');
   const wantedStation = stationId === null || stationId === undefined || stationId === ''
     ? null : Number(stationId);
   const overlapping = (coverage ?? []).filter((window) =>

@@ -3,11 +3,12 @@ import './shifts.css';
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import {
-  berlinDateTimeInput, berlinTodayInput, formatGermanDate, formatGermanDayMonth,
+  berlinTodayInput, formatGermanDate, formatGermanDayMonth,
   formatGermanTime, formatGermanWeekdayDate, formatGermanWeekdayShort,
 } from '../../date-time';
 import {
-  absMinutes, addDays, demandCoverage, demandDaySummary,
+  absMinutes, addDays, berlinWallFromAbsMinutes, demandCoverage,
+  demandDaySummary,
   demandWindowDaySlice, demandWindowHasOpenDayGap, effectiveDemandWindows,
   filterShiftSlots, findShiftConflicts, intervalsOverlap, isLoadedDemandDate,
   isValidShiftDate, layoutShiftEntries, loadedDemandDateRange, minutesOf,
@@ -139,10 +140,13 @@ function demandSummaryLabel(summary: DemandDaySummary): string {
 }
 
 function demandSegmentLabel(segment: { startAbs: number; endAbs: number }): string {
-  const nextDay = Math.floor((segment.endAbs - 1) / 1440)
-    > Math.floor(segment.startAbs / 1440);
-  return `${formatTime(timeFromMinutes(segment.startAbs))}–`
-    + `${formatTime(timeFromMinutes(segment.endAbs))}${nextDay ? ' Folgetag' : ''}`;
+  // Absolute Minuten sind Epoch-Minuten: Berliner Wandzeit erst
+  // zurueckrechnen (Zeitumstellungstage sind 23/25 Stunden).
+  const start = berlinWallFromAbsMinutes(segment.startAbs);
+  const end = berlinWallFromAbsMinutes(segment.endAbs);
+  const nextDay = berlinWallFromAbsMinutes(segment.endAbs - 1).date > start.date;
+  return `${formatTime(start.time)}–`
+    + `${formatTime(end.time)}${nextDay ? ' Folgetag' : ''}`;
 }
 
 // Tagesausschnitt (slice) statt Gesamtfenster: Eine Uebernacht-
@@ -173,7 +177,15 @@ function timeFromMinutes(minutes: number) {
 }
 
 export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }: { tenantId: number; csrfToken: string; buttonDisplayMode?: ButtonDisplayMode }) {
-  const today = localDateString();
+  // Uhr-Timer: nowAbs (onlyOpen) und today (Heute-Markierung,
+  // Vergangenheit) duerfen bei offener Seite nicht veralten,
+  // sonst bleibt eine abgelaufene Luecke als offen stehen.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const today = berlinTodayInput(new Date(nowMs));
   const [data, setData] = useState<ShiftResponse | null>(null);
   const [loadedWeek, setLoadedWeek] = useState<string | null>(null);
   const [loadedTenantId, setLoadedTenantId] = useState<number | null>(null);
@@ -724,7 +736,15 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
 
   function changeDemandWeekday(weekday: number) {
     if (weekday === demandForm.weekday) return;
-    guardDemandChange(form => resetDemandTemplateFields({ ...form, weekday }));
+    // Datum auf diesen Wochentag der geladenen Woche mitziehen,
+    // damit ein Moduswechsel zum Override denselben Tag trifft.
+    // Beim Bearbeiten eines Fensters bleibt das Datum stehen (es
+    // bezeichnet den Ausgangstag des Fensters).
+    guardDemandChange(form => resetDemandTemplateFields({
+      ...form, weekday,
+      date: form.editingTemplateId === null
+        ? addDays(loadedWeek ?? weekStart, weekday - 1) : form.date,
+    }));
   }
 
   // Client-Validierung deutsch; Serverfehler kommen zusaetzlich
@@ -900,11 +920,15 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         setSaving(true);
         try {
           await request({ action: 'demandTemplateDelete', id: template.id });
-          const wasClean = JSON.stringify(demandForm) === initialDemandForm;
-          const next = demandForm.editingTemplateId === template.id
+          const editingDeleted = demandForm.editingTemplateId === template.id;
+          const next = editingDeleted
             ? resetDemandTemplateFields(demandForm) : demandForm;
           setDemandForm(next);
-          if (wasClean) setInitialDemandForm(JSON.stringify(next));
+          // Zurueckgesetztes Formular ist die neue Ausgangsbasis,
+          // auch wenn das geloeschte Fenster dirty bearbeitet war
+          // (sonst Phantom-Dirty). Ein dirty Entwurf fuer ein
+          // anderes Fenster bleibt dagegen dirty.
+          if (editingDeleted) setInitialDemandForm(JSON.stringify(next));
           setDemandFormError('');
           setConfirmation(null);
           await load();
@@ -923,10 +947,17 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   function confirmResetDemand(
     stationId: number, stationName: string, date: string, fromForm: boolean,
   ) {
+    // Reset aus dem Formular schliesst es: ein dirty Entwurf geht
+    // verloren, das muss in der Bestaetigung stehen.
+    const dirtyDraft = fromForm
+      && JSON.stringify(demandForm) !== initialDemandForm;
     openConfirmation({
       title: 'Auf Template zurücksetzen?',
       description: `Die Anpassung für ${stationName} am ${formatDate(date)} wird entfernt. `
-        + 'Für diesen Tag gilt dann wieder das Wochen-Template.',
+        + 'Für diesen Tag gilt dann wieder das Wochen-Template.'
+        + (dirtyDraft
+          ? ' Ungespeicherte Eingaben im Bedarfsformular gehen dabei verloren.'
+          : ''),
       action: async () => {
         if (!fromForm) {
           await mutate(
@@ -960,8 +991,9 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   const filtersActive = stationFilter !== '' || personFilter !== '' || onlyOpen;
   // onlyOpen zeigt nur Luecken mit fehlendem Segment in der
   // Zukunft (Europe/Berlin); das Badge zeigt Historie weiter.
-  const [nowDate, nowTime] = berlinDateTimeInput().split('T');
-  const nowAbs = absMinutes(nowDate, nowTime ?? '');
+  // Echte Epoch-Minuten (wie absMinutes), keine Wandzeit: in der
+  // doppelten Stunde der Zeitumstellung liefe Wandzeit rueckwaerts.
+  const nowAbs = Math.floor(nowMs / 60000);
   const shiftFilters = {
     stationId: stationFilter, personId: personFilter, onlyOpen, nowAbs,
   };
@@ -1037,9 +1069,11 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   };
   const demandDays = visibleDays.map(date => {
     const dayStart = absMinutes(date, '00:00') ?? 0;
+    // Folgetag-Mitternacht statt +1440 (Zeitumstellung 23/25 Std.).
+    const dayEnd = absMinutes(addDays(date, 1), '00:00') ?? dayStart;
     const windows = demandCoverageList.filter(window =>
       (stationFilter === '' || window.stationId === Number(stationFilter))
-      && window.startAbs < dayStart + 1440 && dayStart < window.endAbs);
+      && window.startAbs < dayEnd && dayStart < window.endAbs);
     // onlyOpen: Luecke im Tagesausschnitt (geclippt) und noch in
     // der Zukunft, nicht irgendeine Luecke des Gesamtfensters.
     const rows: DemandRow[] = windows
@@ -1060,12 +1094,22 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           && (windows.some(window => window.stationId === station.id)
             || demandOverrideMarker(station.id, date) !== null))];
       for (const station of universe) {
-        if (windows.some(window => window.stationId === station.id)) continue;
+        const marker = demandOverrideMarker(station.id, date) !== null;
+        // Leerer Override-Marker bleibt als eigene Zeile sichtbar,
+        // auch wenn ein Uebernacht-Fenster des Vortags in den Tag
+        // spillt: sonst waere der Reset nicht erreichbar. Startet
+        // dagegen ein Override-Fenster an dem Tag, traegt dessen
+        // Zeile den Marker schon.
+        const overrideStartsToday = windows.some(window =>
+          window.stationId === station.id
+          && window.source === 'override' && window.date === date);
+        if (windows.some(window => window.stationId === station.id)
+          && !(marker && !overrideStartsToday)) continue;
         rows.push({
           key: `unset-${station.id}-${date}`,
           stationId: station.id, stationName: station.name,
           stationActive: station.isActive !== false,
-          marker: demandOverrideMarker(station.id, date) !== null,
+          marker,
           coverage: null, slice: null,
         });
       }
@@ -1388,6 +1432,9 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
               <option key={station.id} value={station.id}>
                 {station.name}{station.isActive === false ? ' (deaktiviert)' : ''}
               </option>)}
+            {stationFilter !== '' && !stationOptions.some(
+              station => String(station.id) === stationFilter) &&
+              <option value={stationFilter}>Station (Filter aktiv)</option>}
           </select>
         </label>
         <label>Person
@@ -2053,6 +2100,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
             <div className="shifts-demand-window-fields">
               <label>Beginn
                 <input required type="time" lang="de-DE" title="Format HH:MM"
+                  aria-label={`Fenster ${index + 1}: Beginn`}
                   value={window.startsAt}
                   onChange={e => setDemandForm({
                     ...demandForm,
@@ -2062,6 +2110,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
               </label>
               <label>Ende
                 <input required type="time" lang="de-DE" title="Format HH:MM"
+                  aria-label={`Fenster ${index + 1}: Ende`}
                   value={window.endsAt}
                   onChange={e => setDemandForm({
                     ...demandForm,
@@ -2071,6 +2120,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
               </label>
               <label>Min. Personen
                 <input required type="number" min={0} max={100} step={1} inputMode="numeric"
+                  aria-label={`Fenster ${index + 1}: Min. Personen`}
                   value={window.minPersons}
                   onChange={e => setDemandForm({
                     ...demandForm,
@@ -2080,6 +2130,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
               </label>
               <label>Max. Personen
                 <input required type="number" min={0} max={100} step={1} inputMode="numeric"
+                  aria-label={`Fenster ${index + 1}: Max. Personen`}
                   value={window.maxPersons}
                   onChange={e => setDemandForm({
                     ...demandForm,
@@ -2089,6 +2140,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
               </label>
               <label className="shifts-demand-window-notes">Bemerkung (optional)
                 <textarea rows={2} value={window.notes}
+                  aria-label={`Fenster ${index + 1}: Bemerkung (optional)`}
                   onChange={e => setDemandForm({
                     ...demandForm,
                     windows: demandForm.windows.map(item => item.key === window.key

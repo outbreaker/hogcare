@@ -168,17 +168,14 @@ function hogcare_shift_is_past(array $slot, ?DateTimeImmutable $now = null): boo
     // Vergangen ist eine Schicht erst nach ihrem Ende; laufende Schichten
     // (auch ueber Mitternacht) bleiben fuer Person-Wechsel offen.
     $berlin = new DateTimeZone('Europe/Berlin');
-    $start = new DateTimeImmutable(
-        (string)$slot['shift_date'] . ' ' . substr((string)$slot['starts_at'], 0, 8),
-        $berlin
+    // Ende aus dem Intervall (Zeitumstellung: nicht existierender
+    // Beginn 02:30 wird 03:30, Ende 03:30 ist dann nicht +1 Tag).
+    [, $endMinutes] = hogcare_shift_interval_minutes(
+        (string)$slot['shift_date'],
+        substr((string)$slot['starts_at'], 0, 5),
+        substr((string)$slot['ends_at'], 0, 5)
     );
-    $end = new DateTimeImmutable(
-        (string)$slot['shift_date'] . ' ' . substr((string)$slot['ends_at'], 0, 8),
-        $berlin
-    );
-    if ($end <= $start) {
-        $end = $end->modify('+1 day');
-    }
+    $end = (new DateTimeImmutable('@' . ($endMinutes * 60)))->setTimezone($berlin);
     return $end <= ($now ?? new DateTimeImmutable('now', $berlin));
 }
 
@@ -228,15 +225,17 @@ function hogcare_shift_assert_not_past(array $slot): void {
  * Zeiten sind Berliner Wandzeiten; Uebernacht endet am Folgetag.
  */
 function hogcare_shift_interval_minutes(string $date, string $startsAt, string $endsAt): array {
-    $day = intdiv((new DateTimeImmutable($date . ' UTC'))->getTimestamp(), 86400);
-    $minutes = static fn(string $time): int =>
-        (int)substr($time, 0, 2) * 60 + (int)substr($time, 3, 2);
-    $start = $day * 1440 + $minutes($startsAt);
-    $end = $day * 1440 + $minutes($endsAt);
-    if ($end < $start) {
-        $end += 1440;
-    }
-    return [$start, $end];
+    // Echte Epoch-Minuten aus Berliner Wandzeit (wie absMinutes im
+    // Frontend): Zeitumstellungstage haben 23/25 Stunden, doppelte
+    // Stunde zaehlt als Winterzeit, nicht existierende wird eine
+    // Stunde vorgeschoben (PHP-Verhalten von DateTimeImmutable).
+    $berlin = new DateTimeZone('Europe/Berlin');
+    $start = new DateTimeImmutable($date . ' ' . substr($startsAt, 0, 5), $berlin);
+    $endDate = substr($endsAt, 0, 5) < substr($startsAt, 0, 5)
+        ? (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d')
+        : $date;
+    $end = new DateTimeImmutable($endDate . ' ' . substr($endsAt, 0, 5), $berlin);
+    return [intdiv($start->getTimestamp(), 60), intdiv($end->getTimestamp(), 60)];
 }
 
 function hogcare_shift_assert_person_free(
@@ -1037,6 +1036,11 @@ function hogcare_shift_remove(
  * Audit in derselben Transaktion.
  */
 const HOGCARE_SHIFT_DEMAND_MAX_WINDOWS = 12;
+// Override-Daten und Listen-Grenzen nur in diesem Jahresbereich:
+// verhindert Marker/Listenabfragen in absurden Jahren (z. B. 9999),
+// die sonst unbegrenzt Zukunft/Historie materialisieren wuerden.
+const HOGCARE_SHIFT_DEMAND_MIN_YEAR = 2000;
+const HOGCARE_SHIFT_DEMAND_MAX_YEAR = 2100;
 
 function hogcare_shift_demand_actor(
     PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId
@@ -1064,10 +1068,20 @@ function hogcare_shift_demand_station_id(array $data): int {
     return $stationId;
 }
 
+/** Gueltiges Datum (JJJJ-MM-TT) im erlaubten Jahresbereich? */
+function hogcare_shift_demand_date_in_range(string $date): bool {
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return false;
+    }
+    $year = (int)substr($date, 0, 4);
+    return $year >= HOGCARE_SHIFT_DEMAND_MIN_YEAR
+        && $year <= HOGCARE_SHIFT_DEMAND_MAX_YEAR
+        && checkdate((int)substr($date, 5, 2), (int)substr($date, 8, 2), $year);
+}
+
 function hogcare_shift_demand_date(array $data): string {
     $date = $data['date'] ?? $data['demandDate'] ?? null;
-    if (!is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)
-        || !checkdate((int)substr($date, 5, 2), (int)substr($date, 8, 2), (int)substr($date, 0, 4))) {
+    if (!is_string($date) || !hogcare_shift_demand_date_in_range($date)) {
         throw new HogcareShiftException('Bitte ein gültiges Datum angeben.', 422, 'date_invalid');
     }
     return $date;
@@ -1441,13 +1455,36 @@ function hogcare_shift_demand_assert_effective_free(
 }
 
 /**
+ * Effektive Fenster, die an einem Tag starten: Override-Fenster
+ * bei Marker, sonst Template-Fenster des Wochentags. Fuer das
+ * Audit von Override-Save/-Reset, damit der ersetzte bzw. wieder
+ * wirksame Template-Stand sichtbar ist (der Spill des Vortags
+ * bleibt unveraendert und gehoert nicht dazu).
+ */
+function hogcare_shift_demand_effective_windows(
+    array $templates, array $days, array $windowsByDate, string $date
+): array {
+    if (isset($days[$date])) {
+        return array_values($windowsByDate[$date] ?? []);
+    }
+    $weekday = (int)(new DateTimeImmutable($date))->format('N');
+    return array_values(array_filter(
+        $templates,
+        static fn(array $template): bool => (int)$template['weekday'] === $weekday
+    ));
+}
+
+/**
  * Audit-Metadaten, Alt/Neu rekonstruierbar, ohne notes/PII:
  * Summen/Zahlen wie bisher, dazu beim Template Station/Wochentag/
  * Zeiten (Minuten ab Mitternacht) alt und neu (null = kein Fenster,
  * also Anlegen ohne Altstand bzw. Loeschen ohne Neustand) und beim
  * Override die Fenster als Code-Liste wHHMM-HHMM-min-max
- * (Uebernacht: Ende kleiner als Start). Der Sanitizer in
- * bootstrap.php laesst genau diese Schluessel/Codes durch.
+ * (Uebernacht: Ende kleiner als Start), zusaetzlich die effektiven
+ * Fenster alt/neu (previous_effective_windows/effective_windows),
+ * damit ein ersetztes bzw. wieder wirksames Template im Audit
+ * steht. Der Sanitizer in bootstrap.php laesst genau diese
+ * Schluessel/Codes durch.
  */
 function hogcare_shift_demand_audit_metadata(
     ?int $stationId, string $scope, array $windows, array $previousWindows,
@@ -1491,7 +1528,8 @@ function hogcare_shift_demand_template_audit_metadata(?array $window, ?array $pr
 }
 
 function hogcare_shift_demand_override_audit_metadata(
-    int $stationId, array $windows, array $previousWindows
+    int $stationId, array $windows, array $previousWindows,
+    array $effectiveWindows, array $previousEffectiveWindows
 ): array {
     $codes = static fn(array $list): array => array_map(
         static fn(array $window): string => 'w'
@@ -1505,6 +1543,8 @@ function hogcare_shift_demand_override_audit_metadata(
         [
             'windows' => $codes($windows),
             'previous_windows' => $codes($previousWindows),
+            'effective_windows' => $codes($effectiveWindows),
+            'previous_effective_windows' => $codes($previousEffectiveWindows),
         ]
     );
 }
@@ -1680,6 +1720,14 @@ function hogcare_shift_demand_override_save(
             $templates, $days, $windowsByDate, [$demand['date']],
             (string)$station['name']
         );
+        // Effektiver Altstand fuer das Audit: ohne bisherigen Marker
+        // ist das das ersetzte Template des Tages.
+        $previousEffectiveWindows = hogcare_shift_demand_effective_windows(
+            $templates, $state['days'], $state['windowsByDate'], $demand['date']
+        );
+        $effectiveWindows = hogcare_shift_demand_effective_windows(
+            $templates, $days, $windowsByDate, $demand['date']
+        );
         if (isset($state['days'][$demand['date']])) {
             $db->prepare(
                 'UPDATE shift_demand_override_days SET updated_at = CURRENT_TIMESTAMP
@@ -1722,7 +1770,8 @@ function hogcare_shift_demand_override_save(
             $db, $tenantId, $actorUserId, 'shift_demand.override_saved',
             'shift_demand_override', $demand['stationId'] . ':' . $demand['date'],
             hogcare_shift_demand_override_audit_metadata(
-                $demand['stationId'], $demand['windows'], $previousWindows
+                $demand['stationId'], $demand['windows'], $previousWindows,
+                $effectiveWindows, $previousEffectiveWindows
             )
         );
         $db->commit();
@@ -1769,6 +1818,14 @@ function hogcare_shift_demand_override_reset(
                 $templates, $days, $windowsByDate, [$date],
                 (string)$station['name']
             );
+            // Effektiver Neustand fuer das Audit: das wieder
+            // wirksame Template des Tages.
+            $previousEffectiveWindows = hogcare_shift_demand_effective_windows(
+                $templates, $state['days'], $state['windowsByDate'], $date
+            );
+            $effectiveWindows = hogcare_shift_demand_effective_windows(
+                $templates, $days, $windowsByDate, $date
+            );
             $db->prepare(
                 'DELETE FROM shift_demand_overrides
                  WHERE tenant_id = ? AND station_id = ? AND demand_date = ?'
@@ -1781,7 +1838,8 @@ function hogcare_shift_demand_override_reset(
                 $db, $tenantId, $actorUserId, 'shift_demand.override_reset',
                 'shift_demand_override', $stationId . ':' . $date,
                 hogcare_shift_demand_override_audit_metadata(
-                    $stationId, [], $previousWindows
+                    $stationId, [], $previousWindows,
+                    $effectiveWindows, $previousEffectiveWindows
                 )
             );
         }
@@ -1804,6 +1862,13 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
     // 14 Tage zurueck (Berliner Datum) plus alle kuenftigen Slots.
     // Der Wochenkalender (#178) gibt sein sichtbares Fenster explizit
     // an (validiert in shifts.php), damit auch aeltere Wochen stimmen.
+    // Listen-Grenzen wie das Override-Datum auf den Jahresbereich
+    // begrenzen (auch direkt in der Lib, nicht nur im Endpunkt).
+    foreach ([$fromDate, $toDate] as $bound) {
+        if ($bound !== null && !hogcare_shift_demand_date_in_range($bound)) {
+            throw new HogcareShiftException('Ungültiger Zeitraum.', 422, 'date_invalid');
+        }
+    }
     $fromDate ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
         ->modify('-14 days')->format('Y-m-d');
     $sql = 'SELECT s.*, st.name AS station_name, st.is_active AS station_is_active
@@ -1935,6 +2000,10 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
     ], $templates->fetchAll(PDO::FETCH_ASSOC));
     $demandFrom = (new DateTimeImmutable($fromDate))->modify('-1 day')->format('Y-m-d');
     $demandTo = $toDate ?? (new DateTimeImmutable($fromDate))->modify('+62 days')->format('Y-m-d');
+    // Abgeleitete Bedarfs-Grenzen (Vortag bzw. from+62) an den
+    // Jahresbereich klemmen, statt z. B. 1999/2101 abzufragen.
+    $demandFrom = max($demandFrom, sprintf('%04d-01-01', HOGCARE_SHIFT_DEMAND_MIN_YEAR));
+    $demandTo = min($demandTo, sprintf('%04d-12-31', HOGCARE_SHIFT_DEMAND_MAX_YEAR));
     $overrides = $db->prepare(
         'SELECT d.*, st.name AS station_name, st.is_active AS station_is_active
          FROM shift_demand_overrides d
