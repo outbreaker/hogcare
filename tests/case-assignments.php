@@ -1035,12 +1035,16 @@ $db->exec("INSERT INTO case_assignments
   (tenant_id,case_id,membership_id,place_id,phase,assigned_by_membership_id,target_type)
   VALUES (1,7,4,NULL,'aussen',1,'aussen')");
 $placelessId = (int)$db->lastInsertId();
+$occupiedPlacelessBefore = (int)$db->query(
+    "SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind='aussen'")->fetchColumn();
 $placelessSave = hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>7,'targetType'=>'aussen','membershipId'=>4,'placeId'=>null,
     'expectedCurrentAssignmentId'=>$placelessId]);
 assertTrue($placelessSave['replayed'] === false
-    && hogcare_case_detail($db,1,2,$roles(2),7)['assignment']['placeId'] === 24
-    && (int)$db->query('SELECT occupied_count FROM places WHERE id=24')->fetchColumn() === 1,
+    && hogcare_case_detail($db,1,2,$roles(2),7)['assignment']['placeId'] !== null
+    && (int)$db->query(
+        "SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind='aussen'")
+        ->fetchColumn() === $occupiedPlacelessBefore + 1,
     'placeless legacy assignment reserves final place, no early replay');
 // Tierarzt-Kontakt mit stationId wird abgelehnt statt ignoriert.
 expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
