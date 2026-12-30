@@ -175,8 +175,11 @@ try {
     new URL('../src/features/shifts/ShiftCalendar.tsx', import.meta.url), 'utf8');
   assert.match(shiftCalendar, /formatGermanTime/);
   assert.doesNotMatch(shiftCalendar, /function formatTime|\.slice\(0,\s*5\)/);
-  // 20 = 18 + Serie-ab/Serie-bis Datumsfelder (#212).
-  assert.equal(nativeInputs, 20);
+  // 26 = 20 + Bedarfsformular (#211): Template-Beginn-Datum/Beginn,
+  // Enddatum/Ende, Override-Fenster Beginn/Ende. Kein
+  // Override-Datumsfeld: der anzupassende Tag wird im Kalender
+  // gewaehlt.
+  assert.equal(nativeInputs, 26);
   const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(index, /<html lang="de">/);
   console.log('date locale tests ok');

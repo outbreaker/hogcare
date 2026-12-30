@@ -184,7 +184,16 @@ function hogcare_audit_sanitize_metadata(array $metadata, int $depth = 0): array
     // NULL nur unter *_count/*_id oder Allowlist-Schluesseln,
     // verschachtelt nur Rollenlisten aus Codes.
     $codeKeys = ['status', 'reason', 'role', 'source', 'channel', 'result', 'outcome', 'method', 'scope', 'kind', 'type'];
-    $numericKeys = ['retention_years', 'previous_retention_years'];
+    // Schicht-Bedarf (#211): Wochentag/Zeiten als Minuten ab
+    // Mitternacht, damit Alt/Neu im Audit rekonstruierbar ist.
+    $numericKeys = [
+        'retention_years', 'previous_retention_years',
+        'weekday', 'previous_weekday',
+        'start_minute', 'end_minute',
+        'previous_start_minute', 'previous_end_minute',
+        // Geltungszeitraum des Templates als JJJJMMTT-Zahl.
+        'starts_on', 'ends_on', 'previous_starts_on', 'previous_ends_on',
+    ];
     $clean = [];
     foreach ($metadata as $key => $value) {
         if (count($clean) >= 20) { break; }
@@ -197,6 +206,15 @@ function hogcare_audit_sanitize_metadata(array $metadata, int $depth = 0): array
             if (in_array($key, $codeKeys, true) || in_array($key, $numericKeys, true) || preg_match('/(^|_)(count|id)$/', $key)) {
                 $clean[$key] = $value;
             }
+        } elseif (is_array($value) && $depth === 0 && in_array($key, ['windows', 'previous_windows', 'effective_windows', 'previous_effective_windows'], true)) {
+            // Bedarfsfenster nur als Code wHHMM-HHMM-min-max
+            // (Uebernacht: Ende kleiner als Start), max. 12; eine
+            // leere Liste bleibt erhalten (kein Fenster = Alt/Neu).
+            // effective_* zeigt den effektiven Template-/Override-
+            // Stand alt/neu beim Override-Save/-Reset.
+            $codes = array_values(array_filter($value, static fn($v) => is_string($v)
+                && preg_match('/^w[0-9]{4}-[0-9]{4}-[0-9]{1,3}-[0-9]{1,3}$/', $v)));
+            $clean[$key] = array_slice($codes, 0, 12);
         } elseif (is_array($value) && $depth === 0 && in_array($key, ['roles', 'previous_roles', 'changed_fields'], true)) {
             $roles = array_values(array_filter($value, static fn($v) => is_string($v) && preg_match('/^[a-z][a-z0-9_]{0,49}$/', $v)));
             if ($roles !== []) { $clean[$key] = array_slice($roles, 0, 20); }

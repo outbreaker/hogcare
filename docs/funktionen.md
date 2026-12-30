@@ -660,13 +660,12 @@ beschrieben, dann umgesetzt.
   Zeitachse und Schichtblöcken (Person, Zeit, Station).
   Übernacht-Schichten stehen am Folgetag zusätzlich als Fortsetzung
   (00:00 Uhr bis Ende), auch vom Sonntag vor der gezeigten Woche auf
-  den Montag. Lücken sind erkennbar: Tage ohne Schicht und Schichten
-  ohne Person sind markiert; das Lücken-Badge zählt nur die gefiltert
-  sichtbaren Schichten. Mit Zurück/Weiter/Heute geht es wochenweise
+  den Montag. Ob eine Lücke vorliegt, entscheidet allein der Bedarf
+  (siehe unten), nicht eine fehlende Schicht. Mit Zurück/Weiter/Heute geht es wochenweise
   (optional tagesweise in der Tagesansicht) auch in ältere Wochen;
   geladen wird nur das sichtbare Fenster plus beide Randtage für
-  Übernacht-Schichten. Filter nach Station, Person und „nur offene
-  Schichten“ grenzen den Kalender ein. Schichten an einer
+  Übernacht-Schichten. Filter nach Station, Person und „nur Lücken“
+  (Besetzung unter dem Min-Bedarf) grenzen den Kalender ein. Schichten an einer
   deaktivierten Station bleiben sichtbar (Station im Filter als
   „deaktiviert“ gekennzeichnet), sind aber keine offene Lücke und
   kein Anlageziel. Beim Vereinswechsel werden die Daten des alten
@@ -676,6 +675,11 @@ beschrieben, dann umgesetzt.
   Tag behält die Zeitachse. In der Tagesansicht ist der gewählte Tag
   oben markiert und wird über der Zeitachse nicht noch einmal als
   Tageskopf wiederholt. Alle Zeiten sind Europe/Berlin, Formate de-DE.
+  Zeitumstellungstage haben 23/25 Stunden: Schicht- und
+  Bedarfsintervalle werden als echte Zeitpunkte gerechnet (doppelte
+  Stunde zählt als Winterzeit, nicht existierende wird eine Stunde
+  vorgeschoben); „nur Lücken“ und die Heute-Einfärbung aktualisieren
+  sich bei offener Seite laufend.
 - Anlegen und Bearbeiten laufen über das Formular-Overlay bzw. die
   Formularseite auf dem Smartphone (Muster aus #176); Klick auf einen
   Tag oder eine freie Zeit wählt Tag und Beginn vor. Die Zeitachse ist
@@ -698,6 +702,68 @@ beschrieben, dann umgesetzt.
   denselben Filtern. Rollen und aktive Mitgliedschaften werden
   serverseitig geprüft; fremde Vereine und Stationen bleiben
   verborgen.
+
+- Bedarf (#211): Admin und Stationsleitung legen je Station ein
+  Wochen-Template fest (je Wochentag bis zu zwölf Zeitfenster mit
+  Min.- und Max.-Personenzahl, z. B. Mo–Fr 16–19 Uhr min/max 3,
+  Sa–So min/max 2). Ein Fenster kann dabei für beliebig viele
+  Wochentage auf einmal angelegt werden (Wochentage frei wählbar,
+  gespeichert wird je Tag eine Zeile, alle Tage atomar oder keiner).
+  Jedes Fenster hat einen Geltungszeitraum mit Beginn-Datum und
+  Enddatum neben Beginn/Ende (Uhrzeit); das Enddatum ist beim
+  Anlegen standardmäßig heute (Beginn ebenfalls), für längere
+  Geltung wird es weiter gesetzt, ein leeres Datum bedeutet ohne
+  Begrenzung (Bestand ohne Daten gilt weiter für alle Wochen).
+  Wirksam ist ein Fenster nur an Tagen im Zeitraum (der Starttag
+  zählt, ein Übernacht-Fenster gehört zu seinem Starttag);
+  abgelaufene Fenster erzeugen keine Lücke mehr und blockieren
+  keinen Nachfolger (Überlappung und Zwölf-Fenster-Grenze zählen
+  nur echte gemeinsame Starttage bzw. gleichzeitig wirksame
+  Fenster, nicht bloß sich überschneidende Zeiträume; ein
+  Übernacht-Spill über eine Periodengrenze zählt dabei mit, ein
+  nur im Sommer gültiges Fenster scheitert nicht an einer
+  Umstellungs-Kollision außerhalb seines Zeitraums). Ein Fenster,
+  dessen Wochentag im Geltungszeitraum gar nicht vorkommt (z. B.
+  Freitag bei Beginn = Ende = Mittwoch), wird mit deutscher
+  Meldung abgelehnt statt nie wirksam gespeichert. Der
+  Jahresbereich 2000–2100 gilt nur für Bedarfs-Daten (Override-Tage
+  und Template-Geltung); der Schichtkalender selbst ist nicht
+  begrenzt, Wochen am Jahresrand und Bestandsschichten außerhalb
+  bleiben lesbar (nur die Override-Abfrage wird geklemmt). Der heutige Tag ist im Kalender eingefärbt (kein
+  Heute-Badge mehr). Für einzelne Tage kann die
+  Leitung den Bedarf abweichend festlegen – der Tag wird dafür im
+  Kalender an der Bedarfszeile des Tages gewählt („Tag anpassen“),
+  es gibt keinen Override-Modus mit Datumsfeld im Template-Formular
+  (Tages-Override: mehr/weniger Personen, andere Zeiten oder gar
+  kein Fenster); ein Override ersetzt das Template für diesen Tag
+  und diese Station vollständig und ist als „angepasst für diesen
+  Tag“ erkennbar. „Auf Template zurücksetzen“ stellt den Standard
+  wieder her. Kein Fenster heißt neutral „Bedarf nicht festgelegt“
+  und ist keine Lücke; ausdrücklich min 0 / max 0 heißt „Kein
+  Bedarf“ (keiner gebraucht) und zeigt nie Lücken. Eine Lücke gibt
+  es nur, wenn die Besetzung im Zeitfenster unter Min liegt
+  (fehlende Personen und fehlende Zeit werden segmentweise ehrlich
+  angezeigt, auch bei Teilabdeckung); zwischen Min und Max ist der
+  Bedarf gedeckt, über Max wird als „über Max“ gekennzeichnet, aber
+  nicht blockiert. Nur aktive Schichten an aktiver Station mit
+  aktiven Personen zählen zur Besetzung. Überlappende Bedarfsfenster
+  derselben Station lehnt der Server mit deutscher Meldung ab
+  (keine doppelte Zählung, auch nicht über Mitternacht, zwischen
+  Template und Override oder an Zeitumstellungssonntagen, an denen
+  ein Übernacht-Fenster wirksam länger/kürzer läuft als seine
+  Wandzeiten); ein Tages-Override-Fenster ohne wirksame Dauer am
+  Frühjahrs-Umstellungstag (z. B. 02:30–03:00 in der nicht
+  existierenden Stunde) wird abgelehnt statt wirkungslos
+  gespeichert. Min ≤ Max und gültige Zeiten prüft der
+  Server (422). Bedarf pflegen dürfen nur Admin und Stationsleitung
+  (serverseitig, sonst 403), sehen dürfen ihn alle Rollen wie den
+  Schichtplan; Änderungen stehen mit Autor, Zeitpunkt und alt/neu
+  im Audit-Log, fremde Vereine/Stationen bleiben 404. Parallele
+  Demand-Schreibvorgänge sind je Verein über die Vereinszeile
+  serialisiert; ein vereinsübergreifender Deadlock wird begrenzt
+  wiederholt statt als Fehler zu enden. Bestehende
+  Schichten bleiben unverändert; aus ihnen wird kein Bedarf
+  abgeleitet.
 
 ## Geräte, Etiketten, Branding
 
@@ -1025,9 +1091,9 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `permissions.php` | GET | – | – | – | tenant | 401, 405, 422, 500 | members.invite, stations.view | 400, 401, 403, 404, 405, 500 | `tests/permissions-ui.php` |
 | `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/places.php` |
 | `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
-| `shifts.php` | GET, POST | assign, create, deactivate, join, leave, reactivate, remove, update | shifts.assign, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
+| `shifts.php` | GET, POST | assign, create, deactivate, demandOverrideReset, demandOverrideSave, demandTemplateDelete, demandTemplateSave, join, leave, reactivate, remove, update | shifts.assign, shifts.demand, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
 | `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |
 | `statistics-settings.php` | GET, POST | – | statistics.configure | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics-settings.php` |
 | `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
-| `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
+| `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
