@@ -58,6 +58,30 @@ export function visibilityHint(sample: Pick<LabSample, 'visibilityReasons'>): st
 }
 
 /** Statusklasse fuer Badge/Kartenakzent; der Statustext bleibt immer sichtbar. */
+/** Offen = erstellt/angenommen (noch kein Befund/Ablehnung/Storno). */
+export function isOpenLabSample(sample: Pick<LabSample, 'status'>): boolean {
+  return sample.status === 'erstellt' || sample.status === 'angenommen';
+}
+
+/** Split-Listen (#167): offene Proben zuerst, Rest bleibt erreichbar. */
+export function splitLabSamples<T extends Pick<LabSample, 'status'>>(samples: T[]) {
+  return {
+    open: samples.filter(isOpenLabSample),
+    other: samples.filter(sample => !isOpenLabSample(sample)),
+  };
+}
+
+const ANIMAL_VALUE_LABELS: Record<string, string> = {
+  adult: 'Ausgewachsen', juvenile: 'Jungtier', young: 'Jungtier', baby: 'Baby',
+  male: 'Männlich', female: 'Weiblich', maennlich: 'Männlich',
+  weiblich: 'Weiblich', unbekannt: 'Unbekannt',
+};
+/** Keine Roh-Codes (adult/male) in der Labor-UI (#167). */
+export function labAnimalLabel(value: string | null): string | null {
+  if (!value) return value;
+  return ANIMAL_VALUE_LABELS[value.trim().toLowerCase()] ?? value;
+}
+
 export function labStatusClass(status: string): string {
   return ['erstellt', 'angenommen', 'befundet', 'abgelehnt', 'storniert'].includes(status)
     ? `lab-status-${status}` : 'lab-status-erstellt';
@@ -143,6 +167,8 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const [labelCopies, setLabelCopies] = useState('1');
   const [labelSize, setLabelSize] = useState<LabelSize>('gross');
   const [labelQrAttempt, setLabelQrAttempt] = useState(0);
+  const [selectedSampleId, setSelectedSampleId] = useState<number | null>(null);
+  const detailRef = useRef<HTMLElement | null>(null);
   // Idempotency-Key bleibt ueber einen fehlgeschlagenen Versuch hinweg
   // stabil (Retry = Replay statt Doppel-Probe); erst Erfolg oder eine
   // Aenderung der Anlage-Felder erzeugt einen neuen Key.
@@ -307,7 +333,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     setData(null);
     setCases([]); setCaseId(''); setCaseSearch('');
     setTargetKind(canManage ? 'labor' : 'station');
-    setFindingFor(null); setRejectFor(null); setCancelFor(null);
+    setFindingFor(null); setRejectFor(null); setCancelFor(null); setSelectedSampleId(null);
     labelSeqRef.current += 1;
     setLabelFor(null); setLabel(null); setLabelQr(''); setLabelQrError(''); setLabelError('');
     setFinding(''); setRecommendation(''); setRejectReason('');
@@ -326,10 +352,9 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   // Etikett-Vorschau; bei Bedarf weitere Seiten nachladen.
   useEffect(() => {
     if (focusSampleId === null || !data) return;
-    const el = document.getElementById(`lab-sample-${focusSampleId}`);
-    if (el) {
-      el.scrollIntoView({ block: 'center' });
-      el.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+    if (data.samples.some(sample => sample.id === focusSampleId)) {
+      setSelectedSampleId(focusSampleId);
+      detailRef.current?.scrollIntoView({ block: 'start' });
       onFocusOpened?.();
     } else if (data.hasMore && !loading) {
       void loadMore();
@@ -408,6 +433,32 @@ if (generation !== generationRef.current) return null;
       setCollectedAt('');
     }
   }
+
+  const { open: openSamples, other: otherSamples } = splitLabSamples(data?.samples ?? []);
+  const selectedSample = (data?.samples ?? []).find(sample => sample.id === selectedSampleId)
+    ?? openSamples[0] ?? otherSamples[0] ?? null;
+  const selectSample = (sampleId: number) => {
+    setSelectedSampleId(sampleId);
+    // Mobil gestapelt: Auswahl fuehrt zur Akte darunter; Desktop bleibt stehen.
+    if (typeof window !== 'undefined' && window.innerWidth < 900) {
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: 'start' }));
+    }
+  };
+  const sampleListButton = (sample: LabSample) => (
+    <button type="button" key={sample.id}
+      className={`lab-sample-item ${labStatusClass(sample.status)}${selectedSample?.id === sample.id ? ' lab-sample-item--selected' : ''}`}
+      aria-pressed={selectedSample?.id === sample.id}
+      aria-label={`Probe ${sample.labelCode}, Fall ${sample.caseNumber}, Status ${sample.statusLabel} auswählen`}
+      onClick={() => selectSample(sample.id)}>
+      <span className="lab-sample-item-main">
+        <strong>{sample.labelCode}</strong>
+        <span>{sample.caseNumber} · {sample.sampleTypeLabel}</span>
+      </span>
+      <span className={`badge lab-status-badge ${labStatusClass(sample.status)}`}>
+        <span className="lab-status-dot" aria-hidden="true" />{sample.statusLabel}
+      </span>
+    </button>
+  );
 
   if (loading && !data) return <section className="card"><p>Proben werden geladen …</p></section>;
 
@@ -500,12 +551,21 @@ if (generation !== generationRef.current) return null;
         </form>
       )}
 
-      {(data?.samples.length ?? 0) === 0 && (
-        <div className="card empty"><p>Keine Proben sichtbar.</p></div>
-      )}
-      <div className="cards lab-cards">
-        {(data?.samples ?? []).map(sample => (
-          <article id={`lab-sample-${sample.id}`} className={`card lab-sample-card ${labStatusClass(sample.status)}`} key={sample.id}>
+      <div className="lab-split">
+        <nav className="card lab-sample-list" aria-label="Probenauswahl">
+          <h3>Offene Proben ({openSamples.length})</h3>
+          {openSamples.length === 0
+            ? <p className="muted">Keine offenen Proben.</p>
+            : <div className="lab-sample-items">{openSamples.map(sampleListButton)}</div>}
+          {otherSamples.length > 0 && <>
+            <h3>Weitere sichtbare Proben ({otherSamples.length})</h3>
+            <div className="lab-sample-items">{otherSamples.map(sampleListButton)}</div>
+          </>}
+          {(data?.samples.length ?? 0) === 0 && <p className="muted">Keine Proben sichtbar.</p>}
+        </nav>
+        <div className="lab-split-detail">
+        {selectedSample && (() => { const sample = selectedSample; return (
+          <article ref={detailRef} id={`lab-sample-${sample.id}`} className={`card lab-sample-card ${labStatusClass(sample.status)}`} key={sample.id} aria-label={`Akte und Befund zur Probe ${sample.labelCode}`}>
             <div className="lab-sample-head">
               <div>
                 <p className="eyebrow">{sample.caseNumber}</p>
@@ -523,9 +583,17 @@ if (generation !== generationRef.current) return null;
             <dl className="lab-sample-meta">
               <div><dt>Entnommen</dt><dd>{formatDateTime(sample.collectedAt)}</dd></div>
               <div><dt>Angenommen</dt><dd>{formatDateTime(sample.receivedAt)}</dd></div>
-              {sample.sex && <div><dt>Geschlecht</dt><dd>{sample.sex}</dd></div>}
-              {sample.ageClass && <div><dt>Alter</dt><dd>{sample.ageClass}</dd></div>}
+              {sample.sex && <div><dt>Geschlecht</dt><dd>{labAnimalLabel(sample.sex)}</dd></div>}
+              {sample.ageClass && <div><dt>Alter</dt><dd>{labAnimalLabel(sample.ageClass)}</dd></div>}
             </dl>
+            <h4>Laborverlauf</h4>
+            <ol className="lab-timeline">
+              <li>Probe erstellt: {formatDateTime(sample.createdAt)}</li>
+              {sample.collectedAt && <li>Entnommen: {formatDateTime(sample.collectedAt)}</li>}
+              {sample.receivedAt && <li>Angenommen: {formatDateTime(sample.receivedAt)}</li>}
+              {sample.findingAt && <li>Befundet: {formatDateTime(sample.findingAt)}</li>}
+              {sample.rejectedAt && <li>Abgelehnt: {formatDateTime(sample.rejectedAt)}</li>}
+            </ol>
             {sample.finding && (
               <p className="lab-result" style={{ whiteSpace: 'pre-wrap' }}><strong>Befund</strong> ({formatDateTime(sample.findingAt)}): {sample.finding}</p>
             )}
@@ -616,7 +684,9 @@ if (generation !== generationRef.current) return null;
               </form>
             )}
           </article>
-        ))}
+        ); })()}
+        {!selectedSample && <div className="card empty"><p>Keine Probe ausgewählt.</p></div>}
+        </div>
       </div>
       {data?.hasMore && (
         <p>
