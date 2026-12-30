@@ -1,0 +1,94 @@
+/* Organisations-Baum (#208): eingerückte Baumstruktur mit
+   Verbindungslinien, mobil kompakt ohne horizontales Scrollen. */
+.organisation-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+  margin-bottom: 0.75rem;
+}
+.organisation-search {
+  display: grid;
+  gap: 0.25rem;
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.organisation-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.organisation-tree,
+.organisation-group {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.organisation-group {
+  margin-left: 0.85rem;
+  padding-left: 0.85rem;
+  border-left: 1px solid var(--sage);
+}
+.organisation-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0.3rem 0.45rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.organisation-row:hover {
+  background: var(--cream);
+}
+.organisation-item:focus-visible {
+  outline: none;
+}
+.organisation-item:focus-visible > .organisation-row {
+  outline: 3px solid var(--green);
+  outline-offset: 1px;
+}
+.organisation-item[aria-selected="true"] > .organisation-row {
+  background: var(--cream);
+  box-shadow: inset 3px 0 0 var(--green);
+}
+.organisation-toggle {
+  flex: 0 0 1rem;
+  text-align: center;
+}
+.organisation-icon {
+  flex: 0 0 auto;
+}
+.organisation-label {
+  min-width: 0;
+}
+.organisation-meta {
+  color: #52604f;
+}
+.organisation-item--tenant > .organisation-row strong {
+  font-size: 1.1rem;
+}
+.organisation-item--branch > .organisation-row strong {
+  text-transform: none;
+}
+.organisation-item--note > .organisation-row {
+  cursor: default;
+  color: #52604f;
+  font-style: italic;
+}
+.organisation-item--inactive > .organisation-row {
+  /* Keine Transparenz: die Meta-Zeile ("inaktiv", Rollen) fiele sonst
+     unter 4,5:1 Kontrast. Gedaempfte, aber lesbare Farbe. */
+  color: #44503f;
+}
+@media (max-width: 640px) {
+  .organisation-group {
+    margin-left: 0.45rem;
+    padding-left: 0.55rem;
+  }
+  .organisation-row {
+    gap: 0.35rem;
+    padding-inline: 0.3rem;
+  }
+}

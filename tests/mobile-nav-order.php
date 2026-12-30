@@ -14,6 +14,8 @@ assertTrue(hogcare_mobile_nav_order_decode('["unbekannt"]') === null, 'nur unbek
 // Validate: Reset, gueltig, Fehlerfaelle.
 assertTrue(hogcare_mobile_nav_order_validate(null) === null, 'reset');
 assertTrue(hogcare_mobile_nav_order_validate(['labor', 'faelle']) === ['labor', 'faelle'], 'teilmenge ok');
+assertTrue(hogcare_mobile_nav_order_validate(['teams', 'organisation', 'schichten']) === ['teams', 'organisation', 'schichten'], 'organisation speicherbar (#208)');
+assertTrue(hogcare_mobile_nav_order_decode('["organisation","teams"]') === ['organisation', 'teams'], 'organisation wird gelesen (#208)');
 foreach ([[], ['faelle', 'faelle'], ['unbekannt'], [42], 'faelle', ['faelle' => 'x']] as $bad) {
     $threw = false;
     try { hogcare_mobile_nav_order_validate($bad); } catch (InvalidArgumentException) { $threw = true; }
