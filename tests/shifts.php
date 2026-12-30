@@ -17,9 +17,26 @@ function assertShiftError(callable $callback, int $status, string $code, string 
     }
     assertTrue(false, "$message (no exception)");
 }
+function assertShiftErrorContains(callable $callback, int $status, string $code, array $needles, string $message): void {
+    try {
+        $callback();
+    } catch (HogcareShiftException $e) {
+        assertTrue($e->status === $status && $e->errorCode === $code, "$message ({$e->status}/{$e->errorCode})");
+        foreach ($needles as $needle) {
+            assertTrue(str_contains($e->getMessage(), $needle),
+                "$message (Meldung ohne '$needle': {$e->getMessage()})");
+        }
+        return;
+    }
+    assertTrue(false, "$message (no exception)");
+}
 
 assertTrue(hogcare_role_can('stationsleitung', 'shifts.manage'), 'Stationsleitung kann verwalten');
 assertTrue(hogcare_role_can('stationsleitung', 'shifts.assign'), 'Stationsleitung kann zuteilen');
+// Bedarf (#211) nur Stationsleitung (Admin via *), kein Personal.
+assertTrue(hogcare_role_can('stationsleitung', 'shifts.demand'), 'Stationsleitung kann Bedarf festlegen');
+assertTrue(hogcare_role_can('admin', 'shifts.demand'), 'Admin kann Bedarf festlegen');
+assertTrue(!hogcare_role_can('stationspersonal', 'shifts.demand'), 'Stationspersonal ohne shifts.demand');
 // Sichtbar fuer alle Rollen, editierbar nur Admin/Stationsleitung/
 // Stationspersonal (Entscheidung 29.12.).
 foreach (['shifts.manage', 'shifts.assign', 'shifts.participate'] as $permission) {
@@ -27,7 +44,7 @@ foreach (['shifts.manage', 'shifts.assign', 'shifts.participate'] as $permission
 }
 foreach (['innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
     assertTrue(hogcare_role_can($role, 'shifts.view'), "$role sieht Schichten");
-    foreach (['shifts.manage', 'shifts.assign', 'shifts.participate'] as $permission) {
+    foreach (['shifts.manage', 'shifts.assign', 'shifts.participate', 'shifts.demand'] as $permission) {
         assertTrue(!hogcare_role_can($role, $permission), "$role ohne $permission");
     }
 }
@@ -127,6 +144,46 @@ $db->exec("CREATE TABLE shift_participations (
     CHECK ((ended_at IS NULL AND ended_by_membership_id IS NULL AND end_reason IS NULL)
         OR (ended_at IS NOT NULL AND ended_by_membership_id IS NOT NULL
             AND end_reason IN ('self_leave', 'removed', 'substituted')))
+)");
+$db->exec("CREATE TABLE shift_demand_templates (
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
+    weekday INTEGER NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
+    min_persons INTEGER NOT NULL, max_persons INTEGER NOT NULL, notes TEXT NULL,
+    created_by_membership_id INTEGER NOT NULL, updated_by_membership_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+    FOREIGN KEY (tenant_id, station_id) REFERENCES stations(tenant_id, id),
+    FOREIGN KEY (tenant_id, created_by_membership_id) REFERENCES tenant_memberships(tenant_id, id),
+    FOREIGN KEY (tenant_id, updated_by_membership_id) REFERENCES tenant_memberships(tenant_id, id),
+    CHECK (weekday BETWEEN 1 AND 7),
+    CHECK (min_persons >= 0 AND max_persons >= min_persons AND max_persons <= 100),
+    CHECK (starts_at <> ends_at)
+)");
+$db->exec("CREATE TABLE shift_demand_override_days (
+    tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL, demand_date TEXT NOT NULL,
+    created_by_membership_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (tenant_id, station_id, demand_date),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+    FOREIGN KEY (tenant_id, station_id) REFERENCES stations(tenant_id, id),
+    FOREIGN KEY (tenant_id, created_by_membership_id) REFERENCES tenant_memberships(tenant_id, id)
+)");
+$db->exec("CREATE TABLE shift_demand_overrides (
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
+    demand_date TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
+    min_persons INTEGER NOT NULL, max_persons INTEGER NOT NULL, notes TEXT NULL,
+    created_by_membership_id INTEGER NOT NULL, updated_by_membership_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+    FOREIGN KEY (tenant_id, station_id) REFERENCES stations(tenant_id, id),
+    FOREIGN KEY (tenant_id, station_id, demand_date)
+        REFERENCES shift_demand_override_days(tenant_id, station_id, demand_date),
+    FOREIGN KEY (tenant_id, created_by_membership_id) REFERENCES tenant_memberships(tenant_id, id),
+    FOREIGN KEY (tenant_id, updated_by_membership_id) REFERENCES tenant_memberships(tenant_id, id),
+    CHECK (min_persons >= 0 AND max_persons >= min_persons AND max_persons <= 100),
+    CHECK (starts_at <> ends_at)
 )");
 $db->exec('CREATE TABLE audit_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER,
@@ -602,8 +659,517 @@ assertShiftError(
     422, 'scope_invalid', 'invalid scope rejected'
 );
 
+// Bedarf (#211): Template + Tages-Overrides, nur Stationsleitung/
+// Admin, effektiver Bedarf nie ueberlappend.
+$demandCursor = strtotime($future) + 14 * 86400;
+while ((int)date('N', $demandCursor) !== 1) { $demandCursor += 86400; }
+$demandMonday = date('Y-m-d', $demandCursor);
+$demandSunday = date('Y-m-d', $demandCursor - 86400);
+$demandTuesday = date('Y-m-d', $demandCursor + 86400);
+$demandWednesday = date('Y-m-d', $demandCursor + 2 * 86400);
+$demandMondayLabel = date('d.m.Y', $demandCursor);
+$demandSundayLabel = date('d.m.Y', $demandCursor - 86400);
+$demandWindow = ['startsAt' => '08:00', 'endsAt' => '12:00', 'minPersons' => 1, 'maxPersons' => 2];
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 12, 2,
+        ['stationId' => 1, 'weekday' => 1, ...$demandWindow]),
+    403, 'demand_forbidden', 'personal darf keinen Bedarf festlegen (Template)'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_override_save($db, 1, 12, 2,
+        ['stationId' => 1, 'date' => $demandMonday, 'windows' => [$demandWindow]]),
+    403, 'demand_forbidden', 'personal darf keinen Bedarf festlegen (Override)'
+);
+foreach ([
+    [['stationId' => 1, 'weekday' => 1, ...$demandWindow, 'minPersons' => 3, 'maxPersons' => 2], 'persons_invalid', 'min groesser max abgelehnt'],
+    [['stationId' => 1, 'weekday' => 1, ...$demandWindow, 'maxPersons' => 101], 'persons_invalid', 'max ueber 100 abgelehnt'],
+    [['stationId' => 1, 'weekday' => 8, ...$demandWindow], 'weekday_invalid', 'Wochentag 8 abgelehnt'],
+    [['stationId' => 1, 'weekday' => 1, ...$demandWindow, 'endsAt' => '08:00'], 'time_invalid', 'Start gleich Ende abgelehnt'],
+    [['stationId' => 1, 'weekday' => 1, ...$demandWindow, 'notes' => str_repeat('x', 501)], 'notes_invalid', 'notes zu lang abgelehnt'],
+    [['stationId' => 0, 'weekday' => 1, ...$demandWindow], 'station_invalid', 'Station fehlt abgelehnt'],
+] as [$payload, $code, $message]) {
+    assertShiftError(
+        fn() => hogcare_shift_demand_template_save($db, 1, 11, 1, $payload),
+        422, $code, $message
+    );
+}
+assertShiftError(
+    fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
+        ['stationId' => 1, 'date' => $demandMonday,
+         'windows' => array_fill(0, 13, $demandWindow)]),
+    422, 'windows_invalid', 'mehr als 12 Fenster abgelehnt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
+        ['stationId' => 1, 'date' => '2026-02-30', 'windows' => []]),
+    422, 'date_invalid', 'ungueltiges Override-Datum abgelehnt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 2, 'weekday' => 1, ...$demandWindow]),
+    404, 'station_not_found', 'cross-tenant Station beim Template versteckt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
+        ['stationId' => 2, 'date' => $demandMonday, 'windows' => []]),
+    404, 'station_not_found', 'cross-tenant Station beim Override versteckt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_override_reset($db, 1, 11, 1,
+        ['stationId' => 2, 'date' => $demandMonday]),
+    404, 'station_not_found', 'cross-tenant Station beim Reset versteckt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 3, 'weekday' => 1, ...$demandWindow]),
+    409, 'station_inactive', 'Template an inaktiver Station abgelehnt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
+        ['stationId' => 3, 'date' => $demandMonday, 'windows' => []]),
+    409, 'station_inactive', 'Override an inaktiver Station abgelehnt'
+);
+// Template-CRUD inkl. 0/0 und Admin.
+$demandMondayTemplate = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 1, ...$demandWindow, 'notes' => '  Früh  ']);
+assertTrue($demandMondayTemplate['id'] > 0 && $demandMondayTemplate['notes'] === 'Früh',
+    'Template angelegt, notes getrimmt');
+$demandTuesdayTemplate = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 2, 'startsAt' => '08:00', 'endsAt' => '12:00',
+     'minPersons' => 0, 'maxPersons' => 0]);
+assertTrue($demandTuesdayTemplate['minPersons'] === 0 && $demandTuesdayTemplate['maxPersons'] === 0,
+    'Template 0/0 erlaubt');
+$demandAdminTemplate = hogcare_shift_demand_template_save($db, 1, 17, 7,
+    ['stationId' => 1, 'weekday' => 3, ...$demandWindow]);
+hogcare_shift_demand_template_delete($db, 1, 17, 7, ['id' => $demandAdminTemplate['id']]);
+$demandDeleteAuditId = (int)$db->query(
+    "SELECT MAX(id) FROM audit_events WHERE action = 'shift_demand.template_deleted'"
+    . " AND entity_id = '{$demandAdminTemplate['id']}'"
+)->fetchColumn();
+assertTrue((int)$db->query(
+    "SELECT COUNT(*) FROM shift_demand_templates WHERE id = {$demandAdminTemplate['id']}"
+)->fetchColumn() === 0, 'Admin darf Bedarf anlegen und loeschen');
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekday' => 1, 'startsAt' => '11:00', 'endsAt' => '13:00',
+         'minPersons' => 1, 'maxPersons' => 1]),
+    422, 'demand_overlap',
+    ['Bedarfsfenster überschneiden sich', 'Template Montag 11:00–13:00 Uhr',
+     'kollidiert mit Template Montag 08:00–12:00 Uhr', 'Station: Demo-Station'],
+    'Template-Ueberschneidung mit Ortsangabe abgelehnt'
+);
+$demandAdjacent = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 1, 'startsAt' => '12:00', 'endsAt' => '16:00',
+     'minPersons' => 1, 'maxPersons' => 1]);
+hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandAdjacent['id']]);
+assertShiftError(
+    fn() => hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandAdjacent['id']]),
+    404, 'demand_not_found', 'geloeschtes Template nicht erneut loeschbar'
+);
+$demandUpdated = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['id' => $demandMondayTemplate['id'], 'stationId' => 1, 'weekday' => 1,
+     'startsAt' => '08:00', 'endsAt' => '11:00', 'minPersons' => 2, 'maxPersons' => 3,
+     'notes' => 'Früh']);
+assertTrue($demandUpdated['id'] === $demandMondayTemplate['id']
+    && $demandUpdated['endsAt'] === '11:00', 'Template aktualisiert');
+$demandUpdateAuditId = (int)$db->query(
+    "SELECT MAX(id) FROM audit_events WHERE action = 'shift_demand.template_saved'"
+    . " AND entity_id = '{$demandMondayTemplate['id']}'"
+)->fetchColumn();
+// Zirkulare Woche: Sonntag Uebernacht spillt in den Montag.
+$demandSundayTemplate = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 7, 'startsAt' => '22:00', 'endsAt' => '06:00',
+     'minPersons' => 1, 'maxPersons' => 1]);
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekday' => 1, 'startsAt' => '05:00', 'endsAt' => '07:00',
+         'minPersons' => 1, 'maxPersons' => 1]),
+    422, 'demand_overlap',
+    ['Template Montag 05:00–07:00 Uhr', 'kollidiert mit Template Sonntag 22:00–06:00 Uhr',
+     'Station: Demo-Station'],
+    'So->Mo Spill-Ueberschneidung mit Ortsangabe abgelehnt'
+);
+$demandAfterSpill = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 1, 'startsAt' => '06:00', 'endsAt' => '08:00',
+     'minPersons' => 1, 'maxPersons' => 1]);
+hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandAfterSpill['id']]);
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['id' => $demandSundayTemplate['id'], 'stationId' => 1, 'weekday' => 7,
+         'startsAt' => '22:00', 'endsAt' => '09:00', 'minPersons' => 1, 'maxPersons' => 1]),
+    422, 'demand_overlap',
+    ['Template Montag 08:00–11:00 Uhr', 'kollidiert mit Template Sonntag 22:00–09:00 Uhr'],
+    'Spill-Verlaengerung in Montag-Template mit Ortsangabe abgelehnt'
+);
+assertTrue((string)$db->query(
+    "SELECT ends_at FROM shift_demand_templates WHERE id = {$demandSundayTemplate['id']}"
+)->fetchColumn() === '06:00', 'abgelehntes Template-Update unveraendert');
+// Cross-Tenant-Template: weder loeschbar noch aktualisierbar noch sichtbar.
+$db->prepare(
+    'INSERT INTO shift_demand_templates
+        (tenant_id, station_id, weekday, starts_at, ends_at, min_persons, max_persons,
+         created_by_membership_id, updated_by_membership_id)
+     VALUES (2, 2, 3, ?, ?, 1, 1, 21, 21)'
+)->execute(['08:00', '10:00']);
+$demandForeignId = (int)$db->lastInsertId();
+assertShiftError(
+    fn() => hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandForeignId]),
+    404, 'demand_not_found', 'cross-tenant Template beim Loeschen versteckt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['id' => $demandForeignId, 'stationId' => 1, 'weekday' => 3, ...$demandWindow]),
+    404, 'demand_not_found', 'cross-tenant Template beim Update versteckt'
+);
+// Inaktive Station: Liste mit Filter, Loeschen/Reset erlaubt.
+$db->prepare(
+    'INSERT INTO shift_demand_templates
+        (tenant_id, station_id, weekday, starts_at, ends_at, min_persons, max_persons,
+         created_by_membership_id, updated_by_membership_id)
+     VALUES (1, 3, 4, ?, ?, 1, 1, 11, 11)'
+)->execute(['08:00', '10:00']);
+$demandInactiveId = (int)$db->lastInsertId();
+$demandInactiveList = hogcare_shift_list($db, 1, 11, $leadRoles, 3, $demandMonday, $demandMonday);
+assertTrue(count($demandInactiveList['demandTemplates']) === 1
+    && $demandInactiveList['demandTemplates'][0]['stationActive'] === false,
+    'stationId-Filter zeigt nur inaktive Station mit stationActive false');
+hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandInactiveId]);
+$db->prepare(
+    'INSERT INTO shift_demand_override_days (tenant_id, station_id, demand_date, created_by_membership_id)
+     VALUES (1, 3, ?, 11)'
+)->execute([$demandMonday]);
+$db->prepare(
+    'INSERT INTO shift_demand_overrides
+        (tenant_id, station_id, demand_date, starts_at, ends_at, min_persons, max_persons,
+         created_by_membership_id, updated_by_membership_id)
+     VALUES (1, 3, ?, ?, ?, 1, 1, 11, 11)'
+)->execute([$demandMonday, '08:00', '10:00']);
+$demandInactiveReset = hogcare_shift_demand_override_reset($db, 1, 11, 1,
+    ['stationId' => 3, 'date' => $demandMonday]);
+assertTrue($demandInactiveReset['existed'] === true
+    && (int)$db->query('SELECT COUNT(*) FROM shift_demand_override_days WHERE station_id = 3')->fetchColumn() === 0,
+    'Reset an inaktiver Station erlaubt');
+// Liste: canDemand, Felder, Personal sieht Bedarf nur.
+$demandList = hogcare_shift_list($db, 1, 11, $leadRoles, 1, $demandMonday, $demandMonday);
+assertTrue($demandList['canDemand'] === true, 'Stationsleitung canDemand in Liste');
+$demandListedMonday = array_values(array_filter(
+    $demandList['demandTemplates'],
+    static fn(array $row): bool => $row['id'] === $demandMondayTemplate['id']
+))[0];
+assertTrue($demandListedMonday['stationName'] === 'Demo-Station'
+    && $demandListedMonday['stationActive'] === true
+    && $demandListedMonday['weekday'] === 1
+    && $demandListedMonday['startsAt'] === '08:00'
+    && $demandListedMonday['endsAt'] === '11:00'
+    && $demandListedMonday['minPersons'] === 2
+    && $demandListedMonday['maxPersons'] === 3
+    && $demandListedMonday['notes'] === 'Früh',
+    'demandTemplates Felder in Liste');
+assertTrue(!in_array($demandForeignId, array_column($demandList['demandTemplates'], 'id'), true),
+    'cross-tenant Template nicht in Liste');
+$demandStaffList = hogcare_shift_list($db, 1, 12, $staffRoles, 1, $demandMonday, $demandMonday);
+assertTrue($demandStaffList['canDemand'] === false
+    && $demandStaffList['demandTemplates'] !== [],
+    'Personal sieht Bedarf, canDemand false');
+// Override ersetzt Template des Starttags vollstaendig (06-09
+// ueberlappt das Montag-Template 08-11, ist aber ersetzt; Spill
+// Sonntag endet 06:00, Anschluss ist frei).
+$demandOverride = hogcare_shift_demand_override_save($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandMonday, 'windows' => [
+        ['startsAt' => '06:00', 'endsAt' => '09:00', 'minPersons' => 2, 'maxPersons' => 2],
+    ]]);
+assertTrue($demandOverride['windowCount'] === 1
+    && $demandOverride['windows'][0]['date'] === $demandMonday,
+    'Override ersetzt Template des Tages');
+$demandOverrideAuditId = (int)$db->query(
+    "SELECT MAX(id) FROM audit_events WHERE action = 'shift_demand.override_saved'"
+    . " AND entity_id = '1:$demandMonday'"
+)->fetchColumn();
+$demandOverrideList = hogcare_shift_list($db, 1, 11, $leadRoles, 1, $demandMonday, $demandMonday);
+assertTrue(count($demandOverrideList['demandOverrides']) === 1
+    && $demandOverrideList['demandOverrides'][0]['date'] === $demandMonday
+    && $demandOverrideList['demandOverrides'][0]['weekday'] === 1
+    && $demandOverrideList['demandOverrides'][0]['stationName'] === 'Demo-Station'
+    && count($demandOverrideList['demandOverrideDays']) === 1
+    && $demandOverrideList['demandOverrideDays'][0]['date'] === $demandMonday,
+    'demandOverrides und Marker in Liste');
+$demandSpillList = hogcare_shift_list($db, 1, 11, $leadRoles, 1, $demandTuesday, $demandTuesday);
+assertTrue(array_column($demandSpillList['demandOverrides'], 'date') === [$demandMonday],
+    'Override-Fenster des Vortags (from-1) in Liste');
+$demandLaterList = hogcare_shift_list($db, 1, 11, $leadRoles, 1, $demandWednesday, $demandWednesday);
+assertTrue($demandLaterList['demandOverrides'] === []
+    && $demandLaterList['demandOverrideDays'] === [],
+    'Override ausserhalb des Fensters nicht in Liste');
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
+        ['stationId' => 1, 'date' => $demandMonday, 'windows' => [
+            ['startsAt' => '07:00', 'endsAt' => '10:00', 'minPersons' => 1, 'maxPersons' => 1],
+            ['startsAt' => '09:00', 'endsAt' => '11:00', 'minPersons' => 1, 'maxPersons' => 1],
+        ]]),
+    422, 'demand_overlap',
+    ["Override $demandMondayLabel 09:00–11:00 Uhr",
+     "kollidiert mit Override $demandMondayLabel 07:00–10:00 Uhr", 'Station: Demo-Station'],
+    'Override-Fenster untereinander mit Ortsangabe abgelehnt'
+);
+assertTrue((string)$db->query(
+    "SELECT starts_at FROM shift_demand_overrides WHERE station_id = 1 AND demand_date = '$demandMonday'"
+)->fetchColumn() === '06:00', 'abgelehnter Override unveraendert');
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
+        ['stationId' => 1, 'date' => $demandMonday, 'windows' => [
+            ['startsAt' => '05:00', 'endsAt' => '07:00', 'minPersons' => 1, 'maxPersons' => 1],
+        ]]),
+    422, 'demand_overlap',
+    ["Override $demandMondayLabel 05:00–07:00 Uhr",
+     'kollidiert mit Template Sonntag 22:00–06:00 Uhr'],
+    'Override gegen Spill des Vortags mit Ortsangabe abgelehnt'
+);
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
+        ['stationId' => 1, 'date' => $demandMonday, 'windows' => [
+            ['startsAt' => '22:00', 'endsAt' => '09:00', 'minPersons' => 1, 'maxPersons' => 1],
+        ]]),
+    422, 'demand_overlap',
+    ['Template Dienstag 08:00–12:00 Uhr',
+     "kollidiert mit Override $demandMondayLabel 22:00–09:00 Uhr"],
+    'Override-Spill gegen Template des Folgetags mit Ortsangabe abgelehnt'
+);
+// Leerer Override = neutraler Tag, Marker bleibt.
+hogcare_shift_demand_override_save($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandMonday, 'windows' => []]);
+$demandOverrideEmptyAuditId = (int)$db->query(
+    "SELECT MAX(id) FROM audit_events WHERE action = 'shift_demand.override_saved'"
+    . " AND entity_id = '1:$demandMonday'"
+)->fetchColumn();
+$demandNeutralList = hogcare_shift_list($db, 1, 11, $leadRoles, 1, $demandMonday, $demandMonday);
+assertTrue($demandNeutralList['demandOverrides'] === []
+    && count($demandNeutralList['demandOverrideDays']) === 1,
+    'leerer Override ist Marker ohne Fenster');
+// Reset-Guard: Sonntag-Override spillt in den neutralen Montag;
+// Reset wuerde das Montag-Template gegen den Spill stellen.
+hogcare_shift_demand_override_save($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandSunday, 'windows' => [
+        ['startsAt' => '22:00', 'endsAt' => '09:00', 'minPersons' => 1, 'maxPersons' => 1],
+    ]]);
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_override_reset($db, 1, 11, 1,
+        ['stationId' => 1, 'date' => $demandMonday]),
+    422, 'demand_overlap',
+    ['Template Montag 08:00–11:00 Uhr',
+     "kollidiert mit Override $demandSundayLabel 22:00–09:00 Uhr", 'Station: Demo-Station'],
+    'Reset gegen Spill des Vortags mit Ortsangabe abgelehnt'
+);
+assertTrue((int)$db->query(
+    "SELECT COUNT(*) FROM shift_demand_override_days WHERE station_id = 1 AND demand_date = '$demandMonday'"
+)->fetchColumn() === 1, 'abgelehnter Reset behaelt Marker');
+hogcare_shift_demand_override_reset($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandSunday]);
+$demandReset = hogcare_shift_demand_override_reset($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandMonday]);
+assertTrue($demandReset['existed'] === true, 'Reset entfernt Marker');
+$demandResetAgain = hogcare_shift_demand_override_reset($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandMonday]);
+assertTrue($demandResetAgain['existed'] === false, 'Reset ohne Marker idempotent');
+// Template-Save gegen Override-Tage: Montag-Override spillt in
+// den Dienstag; neues Dienstag-Template wuerde effektiv stossen,
+// obwohl die Template-Woche allein frei waere.
+hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandTuesdayTemplate['id']]);
+hogcare_shift_demand_override_save($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandMonday, 'windows' => [
+        ['startsAt' => '22:00', 'endsAt' => '09:00', 'minPersons' => 1, 'maxPersons' => 1],
+    ]]);
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekday' => 2, 'startsAt' => '08:00', 'endsAt' => '12:00',
+         'minPersons' => 0, 'maxPersons' => 0]),
+    422, 'demand_overlap',
+    ['Template Dienstag 08:00–12:00 Uhr',
+     "kollidiert mit Override $demandMondayLabel 22:00–09:00 Uhr"],
+    'Template gegen Override-Spill mit Ortsangabe abgelehnt'
+);
+hogcare_shift_demand_override_reset($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandMonday]);
+$demandOverrideResetAuditId = (int)$db->query(
+    "SELECT MAX(id) FROM audit_events WHERE action = 'shift_demand.override_reset'"
+    . " AND entity_id = '1:$demandMonday'"
+)->fetchColumn();
+hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 2, 'startsAt' => '08:00', 'endsAt' => '12:00',
+     'minPersons' => 0, 'maxPersons' => 0]);
+// Ohne to begrenzt die Liste Overrides auf from+62.
+$demandFarDate = date('Y-m-d', $demandCursor + 70 * 86400);
+hogcare_shift_demand_override_save($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandFarDate, 'windows' => []]);
+$demandNoToList = hogcare_shift_list($db, 1, 11, $leadRoles, 1, $demandMonday, null);
+assertTrue(!in_array($demandFarDate, array_column($demandNoToList['demandOverrideDays'], 'date'), true),
+    'ohne to Overrides nur bis from+62');
+$demandFarList = hogcare_shift_list($db, 1, 11, $leadRoles, 1, $demandMonday, $demandFarDate);
+assertTrue(in_array($demandFarDate, array_column($demandFarList['demandOverrideDays'], 'date'), true),
+    'mit to ferner Marker in Liste');
+hogcare_shift_demand_override_reset($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandFarDate]);
+// Template-Limit: max. 12 Fenster je Station+Wochentag (Donnerstag
+// mit 12 Stundenfenstern fuellen), Update bei 12 bleibt erlaubt,
+// Neu und Wechsel (Wochentag wie Station) in die volle Gruppe nicht.
+$db->exec("INSERT INTO stations VALUES (4,1,'Zweite Demo-Station',1)");
+$demandLimitIds = [];
+for ($hour = 0; $hour < 12; $hour++) {
+    $demandLimitIds[] = hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekday' => 4,
+         'startsAt' => sprintf('%02d:00', $hour), 'endsAt' => sprintf('%02d:00', $hour + 1),
+         'minPersons' => 1, 'maxPersons' => 1])['id'];
+}
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekday' => 4, 'startsAt' => '12:00', 'endsAt' => '13:00',
+         'minPersons' => 1, 'maxPersons' => 1]),
+    422, 'windows_invalid',
+    ['höchstens 12 Bedarfsfenster pro Station und Wochentag'],
+    '13. Template-Fenster an Station+Wochentag abgelehnt'
+);
+$demandLimitUpdated = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['id' => $demandLimitIds[0], 'stationId' => 1, 'weekday' => 4,
+     'startsAt' => '00:00', 'endsAt' => '01:00', 'minPersons' => 2, 'maxPersons' => 2]);
+assertTrue($demandLimitUpdated['minPersons'] === 2,
+    'Update eines vorhandenen Fensters bei 12 erlaubt');
+$demandLimitFriday = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 5, 'startsAt' => '08:00', 'endsAt' => '09:00',
+     'minPersons' => 1, 'maxPersons' => 1]);
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['id' => $demandLimitFriday['id'], 'stationId' => 1, 'weekday' => 4,
+         'startsAt' => '12:00', 'endsAt' => '13:00', 'minPersons' => 1, 'maxPersons' => 1]),
+    422, 'windows_invalid', 'Wechsel auf vollen Wochentag abgelehnt'
+);
+$demandLimitOtherStation = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 4, 'weekday' => 5, 'startsAt' => '08:00', 'endsAt' => '09:00',
+     'minPersons' => 1, 'maxPersons' => 1]);
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['id' => $demandLimitOtherStation['id'], 'stationId' => 1, 'weekday' => 4,
+         'startsAt' => '12:00', 'endsAt' => '13:00', 'minPersons' => 1, 'maxPersons' => 1]),
+    422, 'windows_invalid', 'Wechsel auf volle Station+Wochentag abgelehnt'
+);
+assertTrue((int)$db->query(
+    'SELECT COUNT(*) FROM shift_demand_templates WHERE station_id = 1 AND weekday = 4'
+)->fetchColumn() === 12, 'volle Gruppe bleibt bei 12 Fenstern');
+// Teilnehmer isActive: Mitgliedschaft, Offboarding-Label, User.
+$demandParticipantDate = date('Y-m-d', $demandCursor + 140 * 86400);
+$demandParticipantSlot = $create(['date' => $demandParticipantDate])['slotId'];
+hogcare_shift_assign($db, 1, 11, 1,
+    ['slotId' => $demandParticipantSlot, 'membershipId' => 12]);
+$demandParticipant = static function () use ($db, $leadRoles, $demandParticipantDate, $demandParticipantSlot): array {
+    $listed = hogcare_shift_list($db, 1, 11, $leadRoles, 1, $demandParticipantDate, $demandParticipantDate);
+    $slot = array_values(array_filter(
+        $listed['slots'], static fn(array $row): bool => $row['id'] === $demandParticipantSlot
+    ))[0];
+    return $slot['participants'][0];
+};
+assertTrue($demandParticipant()['isActive'] === true, 'aktiver Teilnehmer isActive true');
+$db->exec("UPDATE tenant_memberships SET offboard_label = 'Z Ehemaliges Mitglied #12' WHERE id = 12");
+assertTrue($demandParticipant()['isActive'] === false, 'Offboarding-Label isActive false');
+$db->exec('UPDATE tenant_memberships SET offboard_label = NULL WHERE id = 12');
+$db->exec('UPDATE users SET is_active = 0 WHERE id = 2');
+assertTrue($demandParticipant()['isActive'] === false, 'inaktiver User isActive false');
+$db->exec('UPDATE users SET is_active = 1 WHERE id = 2');
+$db->exec('UPDATE tenant_memberships SET is_active = 0 WHERE id = 12');
+assertTrue($demandParticipant()['isActive'] === false, 'inaktive Mitgliedschaft isActive false');
+$db->exec('UPDATE tenant_memberships SET is_active = 1 WHERE id = 12');
+// Audit: Aktionen, Entity, sanitizer-taugliche Metadaten ohne notes.
+$demandAudit = $db->query(
+    "SELECT action, entity_type, entity_id, metadata FROM audit_events
+     WHERE action LIKE 'shift_demand.%' ORDER BY id"
+)->fetchAll(PDO::FETCH_ASSOC);
+$demandAuditActions = array_column($demandAudit, 'action');
+foreach (['shift_demand.template_saved', 'shift_demand.template_deleted',
+          'shift_demand.override_saved', 'shift_demand.override_reset'] as $action) {
+    assertTrue(in_array($action, $demandAuditActions, true), "$action im Audit-Log");
+}
+foreach ($demandAudit as $row) {
+    assertTrue(!str_contains((string)$row['metadata'], 'Früh'),
+        'keine notes im Demand-Audit');
+}
+$demandAuditRow = static function (int $id) use ($db): array {
+    $row = $db->query(
+        "SELECT action, entity_type, entity_id, metadata FROM audit_events WHERE id = $id"
+    )->fetch(PDO::FETCH_ASSOC);
+    assertTrue(is_array($row), "Audit-Eintrag $id vorhanden");
+    $row['meta'] = json_decode((string)$row['metadata'], true);
+    return $row;
+};
+// Konkreter Update-Eintrag: Zeitwechsel 08-12 -> 08-11, min/max 1/2 -> 2/3.
+$demandUpdateAudit = $demandAuditRow($demandUpdateAuditId);
+assertTrue($demandUpdateAudit['action'] === 'shift_demand.template_saved'
+    && $demandUpdateAudit['entity_type'] === 'shift_demand_template'
+    && $demandUpdateAudit['entity_id'] === (string)$demandMondayTemplate['id']
+    && $demandUpdateAudit['meta']['station_id'] === 1
+    && $demandUpdateAudit['meta']['previous_station_id'] === 1
+    && $demandUpdateAudit['meta']['scope'] === 'template'
+    && $demandUpdateAudit['meta']['weekday'] === 1
+    && $demandUpdateAudit['meta']['previous_weekday'] === 1
+    && $demandUpdateAudit['meta']['start_minute'] === 480
+    && $demandUpdateAudit['meta']['end_minute'] === 660
+    && $demandUpdateAudit['meta']['previous_start_minute'] === 480
+    && $demandUpdateAudit['meta']['previous_end_minute'] === 720
+    && $demandUpdateAudit['meta']['min_count'] === 2
+    && $demandUpdateAudit['meta']['max_count'] === 3
+    && $demandUpdateAudit['meta']['previous_min_count'] === 1
+    && $demandUpdateAudit['meta']['previous_max_count'] === 2
+    && $demandUpdateAudit['meta']['window_count'] === 1
+    && $demandUpdateAudit['meta']['previous_window_count'] === 1,
+    'template_saved Update-Audit alt/neu rekonstruierbar: ' . $demandUpdateAudit['metadata']);
+// Konkreter Delete-Eintrag: Mittwoch 08-12 (min/max 1/2) entfernt,
+// Neustand null/0.
+$demandDeleteAudit = $demandAuditRow($demandDeleteAuditId);
+assertTrue($demandDeleteAudit['action'] === 'shift_demand.template_deleted'
+    && $demandDeleteAudit['entity_type'] === 'shift_demand_template'
+    && $demandDeleteAudit['entity_id'] === (string)$demandAdminTemplate['id']
+    && array_key_exists('station_id', $demandDeleteAudit['meta'])
+    && $demandDeleteAudit['meta']['station_id'] === null
+    && $demandDeleteAudit['meta']['previous_station_id'] === 1
+    && $demandDeleteAudit['meta']['weekday'] === null
+    && $demandDeleteAudit['meta']['previous_weekday'] === 3
+    && $demandDeleteAudit['meta']['start_minute'] === null
+    && $demandDeleteAudit['meta']['end_minute'] === null
+    && $demandDeleteAudit['meta']['previous_start_minute'] === 480
+    && $demandDeleteAudit['meta']['previous_end_minute'] === 720
+    && $demandDeleteAudit['meta']['min_count'] === 0
+    && $demandDeleteAudit['meta']['max_count'] === 0
+    && $demandDeleteAudit['meta']['previous_min_count'] === 1
+    && $demandDeleteAudit['meta']['previous_max_count'] === 2
+    && $demandDeleteAudit['meta']['window_count'] === 0
+    && $demandDeleteAudit['meta']['previous_window_count'] === 1,
+    'template_deleted Audit mit Wochentag/Zeiten des Altstands: ' . $demandDeleteAudit['metadata']);
+// Konkrete Override-Eintraege: Save mit Fenster-Code, danach leerer
+// Save und Reset mit previous_windows.
+$demandOverrideAudit = $demandAuditRow($demandOverrideAuditId);
+assertTrue($demandOverrideAudit['action'] === 'shift_demand.override_saved'
+    && $demandOverrideAudit['entity_type'] === 'shift_demand_override'
+    && $demandOverrideAudit['entity_id'] === '1:' . $demandMonday
+    && $demandOverrideAudit['meta']['station_id'] === 1
+    && $demandOverrideAudit['meta']['scope'] === 'override'
+    && $demandOverrideAudit['meta']['windows'] === ['w0600-0900-2-2']
+    && $demandOverrideAudit['meta']['previous_windows'] === []
+    && $demandOverrideAudit['meta']['min_count'] === 2
+    && $demandOverrideAudit['meta']['max_count'] === 2
+    && $demandOverrideAudit['meta']['previous_min_count'] === 0
+    && $demandOverrideAudit['meta']['previous_max_count'] === 0
+    && $demandOverrideAudit['meta']['window_count'] === 1
+    && $demandOverrideAudit['meta']['previous_window_count'] === 0,
+    'override_saved Audit mit windows/previous_windows: ' . $demandOverrideAudit['metadata']);
+$demandOverrideEmptyAudit = $demandAuditRow($demandOverrideEmptyAuditId);
+assertTrue($demandOverrideEmptyAudit['meta']['windows'] === []
+    && $demandOverrideEmptyAudit['meta']['previous_windows'] === ['w0600-0900-2-2'],
+    'override_saved leer Audit mit previous_windows: ' . $demandOverrideEmptyAudit['metadata']);
+$demandOverrideResetAudit = $demandAuditRow($demandOverrideResetAuditId);
+assertTrue($demandOverrideResetAudit['action'] === 'shift_demand.override_reset'
+    && $demandOverrideResetAudit['entity_id'] === '1:' . $demandMonday
+    && $demandOverrideResetAudit['meta']['windows'] === []
+    && $demandOverrideResetAudit['meta']['previous_windows'] === ['w2200-0900-1-1'],
+    'override_reset Audit mit windows/previous_windows: ' . $demandOverrideResetAudit['metadata']);
+
 $auditActions = $db->query('SELECT action FROM audit_events ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
-foreach (['shift.created', 'shift.updated', 'shift.assigned', 'shift.removed', 'shift.self_joined', 'shift.self_left', 'shift.deactivated', 'shift.reactivated'] as $action) {
+foreach (['shift.created', 'shift.updated', 'shift.assigned', 'shift.removed', 'shift.self_joined', 'shift.self_left', 'shift.deactivated', 'shift.reactivated', 'shift_demand.template_saved', 'shift_demand.template_deleted', 'shift_demand.override_saved', 'shift_demand.override_reset'] as $action) {
     assertTrue(in_array($action, $auditActions, true), "$action recorded in audit log");
 }
 assertTrue(hogcare_shift_lock($db) === '', 'SQLite tests do not emit MySQL row-lock syntax');
@@ -670,9 +1236,11 @@ assertTrue(
 assertTrue(
     str_contains($shiftCalendar, 'returnFocusRef.current = document.activeElement')
         && str_contains($shiftCalendar, 'opener.focus({ preventScroll: true })')
-        // Nur noch eine Bestaetigungsaktion (Loeschen): Detail ist reine
-        // Ansicht, Person wird nur im Formular geaendert (#178).
-        && substr_count($shiftCalendar, 'openConfirmation({') === 1,
+        // Vier Bestaetigungsaktionen: Schicht loeschen, Bedarfs-
+        // Template-Fenster loeschen, Override zuruecksetzen und
+        // ungespeicherte Bedarfs-Eingaben verwerfen (#211).
+        // Detail ist reine Ansicht, Person nur im Formular (#178).
+        && substr_count($shiftCalendar, 'openConfirmation({') === 4,
     'confirmation dialog returns focus to the opening button'
 );
 assertTrue(

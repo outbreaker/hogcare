@@ -20,6 +20,8 @@ const HOGCARE_ROLES = [
 
 // Schichten (#178): sichtbar fuer alle Rollen (shifts.view), editierbar
 // (manage/assign/participate) nur Admin, Stationsleitung, Stationspersonal.
+// Bedarf (#211, shifts.demand: Template + Tages-Overrides) dagegen nur
+// Stationsleitung (Admin via *), Stationspersonal darf ihn nur sehen.
 // cases.create/finder.view (#22): nur Stationsleitung/-personal (+ Admin
 // via *). ANNAHME, offen: ob Paeppler/Tierarzt Finder-Daten sehen, ist
 // nicht entschieden; Labor sieht sie nie (ausser Zusatzrolle Station).
@@ -44,7 +46,7 @@ const HOGCARE_PERMISSIONS = [
         'medication.order',
         'places.view_own', 'places.manage_own',
         'places.view_all', 'places.manage_all',
-        'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate',
+        'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate', 'shifts.demand',
     ],
     'stationspersonal' => [
         'dashboard.view', 'stations.view', 'cases.view_all', 'cases.assign',

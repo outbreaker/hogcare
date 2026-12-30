@@ -69,7 +69,7 @@ $expectedGrants = [
         'teams.view','teams.manage','members.invite','members.manage','roles.assign','export.run','audit.view','samples.manage', 'privacy.retention',
         'medication.order',
         'places.view_own','places.manage_own','places.view_all','places.manage_all',
-        'shifts.view','shifts.manage','shifts.assign','shifts.participate'],
+        'shifts.view','shifts.manage','shifts.assign','shifts.participate','shifts.demand'],
     'stationspersonal' => ['dashboard.view','stations.view','cases.view_all',
         'cases.assign','cases.close','cases.create','finder.view','teams.view',
         'medication.order','tasks.assign',

@@ -1,5 +1,6 @@
 // Reine Kalender-Logik des Schicht-Wochenkalenders (Issue #178):
 // Wochenrechnung (Mo-So), Zeitintervalle inkl. Uebernacht, Filter,
+// Bedarf (Template/Override, Deckung, Luecken nur unter Min-Bedarf),
 // Konflikt-/Doppelbelegungs-Pruefung und Block-Layout. Ohne DOM und
 // ohne Zeitzonen-Umrechnung: Daten sind Berliner Kalendertage
 // (JJJJ-MM-TT), Zeiten Berliner Wandzeiten (HH:MM). Anzeige-Formate
@@ -78,12 +79,6 @@ export function intervalsOverlap(a, b) {
   return a !== null && b !== null && a.start < b.end && b.start < a.end;
 }
 
-/** Luecke: aktive, nicht beendete Schicht ohne Person. */
-export function isShiftGap(slot) {
-  return Boolean(slot?.isActive && slot?.stationActive && !slot?.isPast
-    && (slot.participants ?? []).length === 0);
-}
-
 /**
  * Eintraege eines Kalendertags: Schichten, die an diesem Tag
  * beginnen, plus die Fortsetzung einer Uebernacht-Schicht vom
@@ -110,40 +105,311 @@ export function shiftDayEntries(slots, date) {
   return entries;
 }
 
-/**
- * Luecken-Badge eines Tages aus den gefilterten Eintraegen: leere
- * Eintraege zaehlen nur fuer sichtbare (gefilterte) Schichten. Ein
- * Tag ohne aktive Schicht ist eine Luecke, ausser ein Personen-
- * Filter blendet sie nur aus oder "nur offene" blendet volle
- * Schichten aus - dann ist Abwesenheit keine Luecke.
- */
-export function shiftGapBadge(allEntries, filteredEntries, filters = {}) {
-  const gapEntries = (filteredEntries ?? []).filter((entry) => isShiftGap(entry.slot));
-  if (gapEntries.length > 0) {
-    return { type: 'free', free: gapEntries.length };
-  }
-  const hasActive = (entries) => (entries ?? []).some(
-    (entry) => entry.slot.isActive && entry.slot.stationActive);
-  if (hasActive(filteredEntries)) return { type: 'none', free: 0 };
-  // Jede sichtbare Schicht (auch deaktiviert oder an deaktivierter
-  // Station) ist vorhanden, aber keine offene Luecke - unabhaengig
-  // davon, ob ein Filter aktiv ist.
-  if ((filteredEntries ?? []).length > 0) {
-    return { type: 'none', free: 0 };
-  }
-  if (filters.personId) return { type: 'none', free: 0 };
-  if (filters.onlyOpen && hasActive(allEntries)) return { type: 'none', free: 0 };
-  return { type: 'empty', free: 0 };
+// --- Bedarf (Issue #211): Wochen-Template + Tages-Override ---
+// Template gilt jede Woche je Station/Wochentag (1 = Mo .. 7 = So).
+// Ein Override-Marker (demandOverrideDays) ersetzt das Template fuer
+// Station+Datum vollstaendig; ein Marker ohne Fenster ist angepasst
+// ohne festgelegten Bedarf (neutral, keine Luecke). Kein Fenster =
+// Bedarf nicht festgelegt (neutral). Min/Max 0/0 = Kein Bedarf, nie
+// eine Luecke. Luecke nur bei Besetzung unter Min; ueber Max wird
+// gekennzeichnet, aber nicht blockiert.
+
+function isoWeekdayOf(date) {
+  const time = parseDate(date);
+  return time === null ? null : ((new Date(time).getUTCDay() + 6) % 7) + 1;
 }
 
-export function filterShiftSlots(slots, { stationId = '', personId = '', onlyOpen = false } = {}) {
+function demandLists(demand) {
+  return {
+    templates: demand?.demandTemplates ?? demand?.templates ?? [],
+    overrides: demand?.demandOverrides ?? demand?.overrides ?? [],
+    overrideDays: demand?.demandOverrideDays ?? demand?.overrideDays ?? [],
+  };
+}
+
+/**
+ * Effektive Bedarfsfenster fuer die angegebenen Tage materialisieren.
+ * Wer eine Uebernacht-Fortsetzung am ersten sichtbaren Tag braucht,
+ * gibt den Vortag mit an (dessen Fenster ueberlappen dann den
+ * Folgetag). stationId filtert optional auf eine Station.
+ */
+export function effectiveDemandWindows(demand, dates, stationId = null) {
+  const { templates, overrides, overrideDays } = demandLists(demand);
+  const wantedStation = stationId === null || stationId === undefined || stationId === ''
+    ? null : Number(stationId);
+  const stationIds = new Set();
+  for (const entry of [...templates, ...overrides, ...overrideDays]) {
+    if (entry && entry.stationId !== null && entry.stationId !== undefined) {
+      stationIds.add(Number(entry.stationId));
+    }
+  }
+  const windows = [];
+  for (const date of dates ?? []) {
+    const weekday = isoWeekdayOf(date);
+    if (weekday === null) continue;
+    for (const currentStationId of stationIds) {
+      if (wantedStation !== null && currentStationId !== wantedStation) continue;
+      const marker = overrideDays.find((entry) =>
+        Number(entry.stationId) === currentStationId && entry.date === date);
+      const dayOverrides = overrides.filter((entry) =>
+        Number(entry.stationId) === currentStationId && entry.date === date);
+      // Marker (oder vorhandene Override-Fenster) ersetzt das
+      // Template dieses Tages vollstaendig, auch ohne Fenster.
+      const isOverride = Boolean(marker) || dayOverrides.length > 0;
+      const sources = isOverride
+        ? dayOverrides.map((entry) => ({ entry, source: 'override' }))
+        : templates
+          .filter((entry) => Number(entry.stationId) === currentStationId
+            && Number(entry.weekday) === weekday)
+          .map((entry) => ({ entry, source: 'template' }));
+      for (const { entry, source } of sources) {
+        const interval = slotInterval(date, entry.startsAt, entry.endsAt);
+        if (!interval) continue;
+        windows.push({
+          id: entry.id ?? null,
+          source,
+          stationId: currentStationId,
+          stationName: entry.stationName ?? marker?.stationName ?? '',
+          stationActive: entry.stationActive !== false,
+          date,
+          weekday,
+          startsAt: entry.startsAt,
+          endsAt: entry.endsAt,
+          minPersons: Number(entry.minPersons) || 0,
+          maxPersons: Number(entry.maxPersons) || 0,
+          notes: entry.notes ?? null,
+          templateId: source === 'template' ? (entry.id ?? null) : null,
+          overrideId: source === 'override' ? (entry.id ?? null) : null,
+          startAbs: interval.start,
+          endAbs: interval.end,
+        });
+      }
+    }
+  }
+  return windows.sort((a, b) => a.startAbs - b.startAbs
+    || String(a.stationName).localeCompare(String(b.stationName), 'de-DE')
+    || a.stationId - b.stationId || a.endAbs - b.endAbs);
+}
+
+/**
+ * Deckung je Bedarfsfenster, zeitsegmentweise ehrlich: Segment-
+ * grenzen sind Fenster- und Schichtintervalle derselben Station.
+ * Nur aktive Schichten an aktiver Station mit aktiven Personen
+ * zaehlen (isActive !== false), Personen je Segment dedupliziert.
+ * 0/0 ist ausdruecklich Kein Bedarf: weder Luecke noch Ueber-Max.
+ */
+export function demandCoverage(windows, slots) {
+  const countingSlots = (slots ?? []).filter((slot) =>
+    slot?.isActive && slot?.stationActive);
+  return (windows ?? []).map((window) => {
+    const relevant = window.stationActive === false ? [] : countingSlots
+      .filter((slot) => Number(slot.stationId) === Number(window.stationId))
+      .map((slot) => ({ slot, interval: slotInterval(slot.date, slot.startsAt, slot.endsAt) }))
+      .filter(({ interval }) => interval
+        && interval.start < window.endAbs && window.startAbs < interval.end);
+    const boundaries = new Set([window.startAbs, window.endAbs]);
+    for (const { interval } of relevant) {
+      boundaries.add(Math.max(window.startAbs, interval.start));
+      boundaries.add(Math.min(window.endAbs, interval.end));
+    }
+    const sorted = [...boundaries].sort((a, b) => a - b);
+    const noDemand = window.minPersons === 0 && window.maxPersons === 0;
+    const segments = [];
+    for (let index = 0; index + 1 < sorted.length; index += 1) {
+      const startAbs = sorted[index];
+      const endAbs = sorted[index + 1];
+      if (endAbs <= startAbs) continue;
+      const persons = new Set();
+      for (const { slot, interval } of relevant) {
+        if (interval.start >= endAbs || startAbs >= interval.end) continue;
+        for (const person of slot.participants ?? []) {
+          if (person.isActive !== false) persons.add(person.membershipId);
+        }
+      }
+      const occupied = persons.size;
+      segments.push({
+        startAbs,
+        endAbs,
+        occupied,
+        missing: Math.max(0, window.minPersons - occupied),
+        over: noDemand ? 0 : Math.max(0, occupied - window.maxPersons),
+      });
+    }
+    const missingSegments = segments.filter((segment) => segment.missing > 0);
+    const overSegments = segments.filter((segment) => segment.over > 0);
+    const hasGap = missingSegments.length > 0;
+    const hasOver = overSegments.length > 0;
+    return {
+      ...window,
+      segments,
+      missingSegments,
+      overSegments,
+      hasGap,
+      hasOver,
+      missingMax: missingSegments.reduce((max, segment) => Math.max(max, segment.missing), 0),
+      occupiedMin: segments.length
+        ? Math.min(...segments.map((segment) => segment.occupied)) : 0,
+      occupiedMax: segments.length
+        ? Math.max(...segments.map((segment) => segment.occupied)) : 0,
+      status: hasGap ? 'gap' : hasOver ? 'over' : noDemand ? 'none' : 'fulfilled',
+    };
+  });
+}
+
+/**
+ * Geladener Datenbereich einer Woche (Woche-1 bis Woche+7, wie der
+ * Kalender laedt): Nur fuer diese Daten sind Overrides geladen.
+ * Ein Override ausserhalb wuerde einen vorhandenen, aber nicht
+ * geladenen Override beim Speichern still ersetzen (Datenverlust),
+ * deshalb begrenzt das Formular das Datum auf diesen Bereich.
+ */
+export function loadedDemandDateRange(weekStart) {
+  return { min: addDays(weekStart, -1), max: addDays(weekStart, 7) };
+}
+
+export function isLoadedDemandDate(date, weekStart) {
+  if (!isValidShiftDate(date) || !isValidShiftDate(weekStart)) return false;
+  const { min, max } = loadedDemandDateRange(weekStart);
+  return date >= min && date <= max;
+}
+
+/**
+ * Tagesausschnitt eines Bedarfsfensters: Segmente auf den
+ * Kalendertag geclippt, damit eine Uebernacht-Luecke nur an dem
+ * Tag zaehlt, an dem das fehlbesetzte Segment liegt (Person
+ * Mo 22-Di 02 bei Fenster Mo 22-Di 06: Luecke nur Dienstag).
+ */
+export function demandWindowDaySlice(window, date) {
+  const dayStart = absMinutes(date, '00:00');
+  const empty = {
+    segments: [], missingSegments: [], overSegments: [],
+    hasGap: false, hasOver: false, occupiedMin: 0, occupiedMax: 0,
+    status: 'none',
+  };
+  if (dayStart === null || !window) return empty;
+  const dayEnd = dayStart + 1440;
+  const segments = (window.segments ?? [])
+    .filter((segment) => segment.startAbs < dayEnd && dayStart < segment.endAbs)
+    .map((segment) => ({
+      ...segment,
+      startAbs: Math.max(segment.startAbs, dayStart),
+      endAbs: Math.min(segment.endAbs, dayEnd),
+    }));
+  if (segments.length === 0) return empty;
+  const missingSegments = segments.filter((segment) => segment.missing > 0);
+  const overSegments = segments.filter((segment) => segment.over > 0);
+  const noDemand = window.minPersons === 0 && window.maxPersons === 0;
+  return {
+    segments,
+    missingSegments,
+    overSegments,
+    hasGap: missingSegments.length > 0,
+    hasOver: overSegments.length > 0,
+    occupiedMin: Math.min(...segments.map((segment) => segment.occupied)),
+    occupiedMax: Math.max(...segments.map((segment) => segment.occupied)),
+    status: missingSegments.length > 0 ? 'gap'
+      : overSegments.length > 0 ? 'over' : noDemand ? 'none' : 'fulfilled',
+  };
+}
+
+/**
+ * onlyOpen fuer eine Bedarfszeile: Luecke im Tagesausschnitt, deren
+ * fehlbesetztes Segment noch nicht vorbei ist (Segmentende >
+ * nowAbs, Berliner Wandzeit als absolute Minuten). Ohne nowAbs
+ * zaehlt jede Luecke des Tages. Das Badge (demandDaySummary)
+ * bleibt davon unberuehrt und zeigt auch historische Luecken.
+ */
+export function demandWindowHasOpenDayGap(window, date, nowAbs = null) {
+  if (!window || window.stationActive === false) return false;
+  return demandWindowDaySlice(window, date).missingSegments
+    .some((segment) => nowAbs === null || nowAbs === undefined
+      || segment.endAbs > nowAbs);
+}
+
+/**
+ * Tages-Zusammenfassung ueber alle Fenster, die den Tag ueberlappen
+ * (inkl. Uebernacht vom Vortag), Segmente auf den Tag geclippt.
+ * Reihenfolge: Luecke vor Ueber-Max vor erfuellt vor Kein Bedarf
+ * vor nicht festgelegt. Fenster an inaktiver Station zaehlen
+ * nicht als Luecke; ist genau diese Station gefiltert und hat sie
+ * Bedarf an dem Tag, ist der Typ 'inactive' statt 'unset'.
+ * missing ist das Maximum der gleichzeitigen Fehlbesetzung am
+ * Tag (Segment-Sweep ueber alle Fenster/Stationen), nicht die
+ * Summe ueber nacheinander liegende Fenster.
+ */
+export function demandDaySummary(coverage, date, stationId = null) {
+  const dayStart = absMinutes(date, '00:00');
+  if (dayStart === null) return { type: 'unset', missing: 0 };
+  const dayEnd = dayStart + 1440;
+  const wantedStation = stationId === null || stationId === undefined || stationId === ''
+    ? null : Number(stationId);
+  const overlapping = (coverage ?? []).filter((window) =>
+    (wantedStation === null || Number(window.stationId) === wantedStation)
+    && window.startAbs < dayEnd && dayStart < window.endAbs);
+  const relevant = overlapping.filter((window) => window.stationActive !== false);
+  if (relevant.length === 0) {
+    return wantedStation !== null && overlapping.length > 0
+      ? { type: 'inactive', missing: 0 } : { type: 'unset', missing: 0 };
+  }
+  const slices = relevant.map((window) => demandWindowDaySlice(window, date));
+  const events = [];
+  for (const slice of slices) {
+    for (const segment of slice.missingSegments) {
+      events.push({ at: segment.startAbs, delta: segment.missing });
+      events.push({ at: segment.endAbs, delta: -segment.missing });
+    }
+  }
+  // Enden vor Beginnen am selben Zeitpunkt: angrenzende Fenster
+  // sind nicht gleichzeitig fehlbesetzt.
+  events.sort((a, b) => a.at - b.at || a.delta - b.delta);
+  let current = 0;
+  let missing = 0;
+  for (const event of events) {
+    current += event.delta;
+    missing = Math.max(missing, current);
+  }
+  if (slices.some((slice) => slice.hasGap)) return { type: 'gap', missing };
+  if (slices.some((slice) => slice.hasOver)) return { type: 'over', missing: 0 };
+  if (slices.some((slice) => slice.status === 'fulfilled')) {
+    return { type: 'fulfilled', missing: 0 };
+  }
+  return { type: 'none', missing: 0 };
+}
+
+/**
+ * Filter Station/Person/Luecken. onlyOpen bedeutet echte Luecken
+ * (#211): nur aktive Schichten an aktiver Station, die ein
+ * fehlbesetztes Segment (missingSegment) derselben Station
+ * ueberlappen. Mit nowAbs (Berliner Jetzt als absolute Minuten)
+ * zaehlt nur der noch zukuenftige Teil eines Segments
+ * (Segmentende > nowAbs): vergangene Luecken zeigt nur noch das
+ * Badge, nicht der Filter. Ohne uebergebene Deckungsliste gibt es
+ * bei onlyOpen keine Schichten: kein festgelegter Bedarf ist
+ * keine Luecke.
+ */
+export function filterShiftSlots(slots, {
+  stationId = '', personId = '', onlyOpen = false, nowAbs = null,
+} = {}, coverage = null) {
   return (slots ?? []).filter((slot) => {
     if (stationId !== '' && slot.stationId !== Number(stationId)) return false;
     if (personId !== ''
       && !(slot.participants ?? []).some((person) => person.membershipId === Number(personId))) {
       return false;
     }
-    if (onlyOpen && !isShiftGap(slot)) return false;
+    if (onlyOpen) {
+      if (!Array.isArray(coverage) || !slot.isActive || !slot.stationActive) return false;
+      const interval = slotInterval(slot.date, slot.startsAt, slot.endsAt);
+      if (!interval) return false;
+      const inGap = coverage.some((window) => window.stationActive !== false
+        && Number(window.stationId) === Number(slot.stationId)
+        && (window.missingSegments ?? []).some((segment) => {
+          const futureStart = nowAbs === null || nowAbs === undefined
+            ? segment.startAbs : Math.max(segment.startAbs, nowAbs);
+          return futureStart < segment.endAbs
+            && interval.start < segment.endAbs && futureStart < interval.end;
+        }));
+      if (!inGap) return false;
+    }
     return true;
   });
 }

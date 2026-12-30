@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  addDays, filterShiftSlots, findShiftConflicts, isShiftGap, layoutShiftDay,
-  layoutShiftEntries, mondayOf, shiftDayEntries, shiftGapBadge,
+  absMinutes, addDays, demandCoverage, demandDaySummary,
+  demandWindowDaySlice, demandWindowHasOpenDayGap,
+  effectiveDemandWindows, filterShiftSlots, findShiftConflicts,
+  isLoadedDemandDate, layoutShiftDay, layoutShiftEntries,
+  loadedDemandDateRange, mondayOf, shiftDayEntries,
   shiftTimeRange, slotInterval, weekDays,
 } from '../src/features/shifts/shift-calendar.js';
 
@@ -34,15 +37,8 @@ const slot = (overrides) => ({
   stationActive: true, isPast: false, participants: [], ...overrides,
 });
 
-// Luecke nur bei aktiv, nicht vergangen, ohne Person.
-assert.equal(isShiftGap(slot({})), true);
-assert.equal(isShiftGap(slot({ participants: [{ membershipId: 7 }] })), false);
-assert.equal(isShiftGap(slot({ isPast: true })), false);
-assert.equal(isShiftGap(slot({ isActive: false })), false);
-assert.equal(isShiftGap(slot({ stationActive: false })), false,
-  'Schicht an deaktivierter Station ist keine offene Luecke');
-
-// Filter Station/Person/offen.
+// Filter Station/Person; onlyOpen ohne Bedarf unten bei den
+// Bedarfs-Tests (kein festgelegter Bedarf = keine Luecke).
 const slots = [
   slot({ id: 1 }),
   slot({ id: 2, stationId: 2, free: 0, participants: [{ membershipId: 8 }] }),
@@ -50,7 +46,7 @@ const slots = [
 ];
 assert.deepEqual(filterShiftSlots(slots, { stationId: '2' }).map(s => s.id), [2]);
 assert.deepEqual(filterShiftSlots(slots, { personId: '8' }).map(s => s.id), [2]);
-assert.deepEqual(filterShiftSlots(slots, { onlyOpen: true }).map(s => s.id), [1]);
+assert.deepEqual(filterShiftSlots(slots, { onlyOpen: true }).map(s => s.id), []);
 assert.deepEqual(filterShiftSlots(slots, {}).map(s => s.id), [1, 2, 3]);
 
 // Doppelbelegung der Person, auch Uebernacht vom Vortag; die
@@ -119,36 +115,314 @@ assert.deepEqual(layoutShiftEntries(shiftDayEntries(
   '2026-12-28')).map(e => [e.slot.id, e.column, e.columns]),
   [[20, 0, 2], [21, 1, 2]], 'Fortsetzung ueberlappt Fruehschicht in Spalten');
 
-// Luecken-Badge aus gefilterten Eintraegen: freie Plaetze nur
-// sichtbar, Personen-/Offen-Filter erzeugen keine falsche Luecke.
-const gapDay = [
-  slot({ id: 30, stationId: 1 }),
-  slot({ id: 31, stationId: 2 }),
-  slot({ id: 33, stationId: 3, stationActive: false }),
-  slot({ id: 35, stationId: 1, participants: [{ membershipId: 7 }] }),
+// --- Bedarf (#211): Template Mo-Fr/Sa/So, Override ersetzt nur den
+// Tag, leerer Override und nicht festgelegt sind neutral, 0/0 ist
+// Kein Bedarf, Luecke nur unter Min, Teilabdeckung segmentweise.
+const tpl = (overrides) => ({
+  id: 1, stationId: 1, stationName: 'Demo-Station', stationActive: true,
+  weekday: 1, startsAt: '08:00', endsAt: '12:00',
+  minPersons: 2, maxPersons: 3, notes: null, ...overrides,
+});
+const demand = {
+  demandTemplates: [
+    ...[1, 2, 3, 4, 5].map(weekday => tpl({ id: weekday, weekday })),
+    tpl({ id: 6, weekday: 6, startsAt: '09:00', endsAt: '13:00', minPersons: 1, maxPersons: 1 }),
+    tpl({ id: 7, weekday: 7, startsAt: '22:00', endsAt: '06:00', minPersons: 1, maxPersons: 1 }),
+    tpl({ id: 8, stationId: 2, stationName: 'Demo-Außenstelle', minPersons: 0, maxPersons: 0 }),
+  ],
+  demandOverrides: [{
+    id: 101, stationId: 1, stationName: 'Demo-Station', stationActive: true,
+    date: '2026-12-29', startsAt: '10:00', endsAt: '14:00',
+    minPersons: 1, maxPersons: 1, notes: null,
+  }],
+  demandOverrideDays: [
+    { stationId: 1, stationName: 'Demo-Station', stationActive: true, date: '2026-12-29' },
+    { stationId: 1, stationName: 'Demo-Station', stationActive: true, date: '2026-12-30' },
+  ],
+};
+const week = weekDays('2026-12-28'); // Mo 28.12.2026 .. So 03.01.2027
+const stationWeek = effectiveDemandWindows(demand, week, 1);
+const byDate = (windows, date) => windows.filter(window => window.date === date);
+assert.deepEqual(byDate(stationWeek, '2026-12-28').map(w => [w.source, w.templateId, w.startsAt]),
+  [['template', 1, '08:00']], 'Montag aus Template');
+assert.deepEqual(byDate(stationWeek, '2026-12-29').map(w => [w.source, w.overrideId, w.startsAt, w.minPersons]),
+  [['override', 101, '10:00', 1]], 'Override ersetzt Template nur an diesem Tag');
+assert.deepEqual(byDate(stationWeek, '2026-12-30'), [],
+  'leerer Override: angepasst ohne Fenster, kein Template');
+assert.deepEqual(byDate(stationWeek, '2026-12-31').map(w => w.source), ['template']);
+assert.deepEqual(byDate(stationWeek, '2027-01-02').map(w => [w.startsAt, w.minPersons]),
+  [['09:00', 1]], 'Samstag eigenes Template-Fenster');
+const sundayNightDemand = byDate(stationWeek, '2027-01-03')[0];
+assert.equal(sundayNightDemand.endAbs - sundayNightDemand.startAbs, 8 * 60,
+  'Bedarf Ende vor Beginn endet am Folgetag');
+// Folgewoche: Override wirkt nicht weiter, Template gilt wieder.
+const nextWeek = effectiveDemandWindows(
+  demand, ['2027-01-04', '2027-01-05', '2027-01-06'], 1);
+assert.deepEqual(nextWeek.map(w => [w.date, w.source]), [
+  ['2027-01-04', 'template'], ['2027-01-05', 'template'], ['2027-01-06', 'template'],
+], 'Folgewoche wieder Template');
+// Station-Filter der Materialisierung.
+assert.ok(effectiveDemandWindows(demand, week, 2)
+  .every(window => window.stationId === 2));
+
+const coverageFor = (dates, daySlots, stationId = 1, input = demand) =>
+  demandCoverage(effectiveDemandWindows(input, dates, stationId), daySlots);
+const personSlot = (overrides) => slot({
+  participants: [{ membershipId: 7, isActive: true }], ...overrides,
+});
+
+// Fehlt 2 / fehlt 1 / erfuellt am Montag (Min 2).
+let monday = coverageFor(['2026-12-28'], []);
+assert.equal(monday[0].status, 'gap');
+assert.equal(monday[0].missingMax, 2);
+assert.deepEqual(demandDaySummary(monday, '2026-12-28'), { type: 'gap', missing: 2 });
+monday = coverageFor(['2026-12-28'], [personSlot({ id: 40, date: '2026-12-28' })]);
+assert.equal(monday[0].missingMax, 1, 'eine Person: fehlt 1');
+assert.deepEqual(demandDaySummary(monday, '2026-12-28'), { type: 'gap', missing: 1 });
+monday = coverageFor(['2026-12-28'], [
+  personSlot({ id: 40, date: '2026-12-28' }),
+  personSlot({ id: 41, date: '2026-12-28', participants: [{ membershipId: 8 }] }),
+]);
+assert.equal(monday[0].status, 'fulfilled');
+assert.deepEqual([monday[0].occupiedMin, monday[0].occupiedMax], [2, 2]);
+assert.deepEqual(demandDaySummary(monday, '2026-12-28'), { type: 'fulfilled', missing: 0 });
+
+// Teilabdeckung ehrlich segmentweise: 08-10 voll, 10-12 fehlt 1.
+const partial = coverageFor(['2026-12-28'], [
+  personSlot({ id: 42, date: '2026-12-28', endsAt: '10:00' }),
+  personSlot({ id: 43, date: '2026-12-28', participants: [{ membershipId: 8 }] }),
+])[0];
+assert.deepEqual(partial.segments.map(s => s.occupied), [2, 1]);
+assert.deepEqual(partial.missingSegments.map(s => [s.startAbs, s.endAbs, s.missing]),
+  [[absMinutes('2026-12-28', '10:00'), absMinutes('2026-12-28', '12:00'), 1]]);
+assert.deepEqual([partial.occupiedMin, partial.occupiedMax], [1, 2]);
+
+// Ueber Max kennzeichnen (Samstag Min/Max 1, zwei Personen).
+const saturday = coverageFor(['2027-01-02'], [
+  personSlot({ id: 44, date: '2027-01-02', startsAt: '09:00', endsAt: '13:00' }),
+  personSlot({
+    id: 45, date: '2027-01-02', startsAt: '09:00', endsAt: '13:00',
+    participants: [{ membershipId: 8 }],
+  }),
+]);
+assert.equal(saturday[0].status, 'over');
+assert.equal(saturday[0].hasGap, false);
+assert.deepEqual(demandDaySummary(saturday, '2027-01-02'), { type: 'over', missing: 0 });
+// Luecke und Ueber-Max in verschiedenen Segmenten: Luecke gewinnt.
+const gapAndOver = demandCoverage(
+  effectiveDemandWindows({
+    demandTemplates: [tpl({ minPersons: 2, maxPersons: 2 })],
+    demandOverrides: [], demandOverrideDays: [],
+  }, ['2026-12-28'], 1),
+  [
+    personSlot({ id: 46, date: '2026-12-28', endsAt: '10:00' }),
+    personSlot({ id: 47, date: '2026-12-28', endsAt: '10:00', participants: [{ membershipId: 8 }] }),
+    personSlot({ id: 48, date: '2026-12-28', endsAt: '10:00', participants: [{ membershipId: 9 }] }),
+    personSlot({ id: 49, date: '2026-12-28' }),
+  ])[0];
+assert.equal(gapAndOver.hasGap, true);
+assert.equal(gapAndOver.hasOver, true);
+assert.equal(gapAndOver.status, 'gap');
+
+// 0/0 = Kein Bedarf (nie Luecke, kein Ueber-Max), nicht festgelegt
+// ist neutral und keine Luecke, leerer Override ebenso.
+const noDemandDay = coverageFor(['2026-12-28'], [
+  personSlot({ id: 50, stationId: 2, date: '2026-12-28' }),
+], 2);
+assert.equal(noDemandDay[0].status, 'none');
+assert.equal(noDemandDay[0].hasGap, false);
+assert.equal(noDemandDay[0].hasOver, false);
+assert.deepEqual(demandDaySummary(noDemandDay, '2026-12-28'), { type: 'none', missing: 0 });
+assert.deepEqual(demandDaySummary(
+  coverageFor(['2026-12-31'], [], 2), '2026-12-31'),
+{ type: 'unset', missing: 0 }, 'kein Fenster: Bedarf nicht festgelegt, keine Luecke');
+assert.deepEqual(demandDaySummary(
+  coverageFor(['2026-12-30'], []), '2026-12-30'),
+{ type: 'unset', missing: 0 }, 'leerer Override neutral');
+// Erfuellt schlaegt Kein Bedarf in der Tages-Zusammenfassung.
+assert.deepEqual(demandDaySummary(
+  demandCoverage(effectiveDemandWindows(demand, ['2026-12-28']), [
+    personSlot({ id: 40, date: '2026-12-28' }),
+    personSlot({ id: 41, date: '2026-12-28', participants: [{ membershipId: 8 }] }),
+  ]), '2026-12-28'),
+{ type: 'fulfilled', missing: 0 });
+// Fehlende Personen: Maximum gleichzeitiger Fehlbesetzung am Tag,
+// nicht Summe ueber Fenster. Gleichzeitig zwei Stationen fehlt je
+// 2 => fehlt 4; zwei Fenster nacheinander fehlt je 2 => fehlt 2.
+const twoStationsGap = demandCoverage(effectiveDemandWindows({
+  demandTemplates: [
+    tpl({ minPersons: 1, maxPersons: 1 }),
+    tpl({ id: 9, stationId: 2, stationName: 'Demo-Außenstelle', minPersons: 1, maxPersons: 1 }),
+  ],
+  demandOverrides: [], demandOverrideDays: [],
+}, ['2026-12-28']), []);
+assert.deepEqual(demandDaySummary(twoStationsGap, '2026-12-28'),
+  { type: 'gap', missing: 2 });
+assert.deepEqual(demandDaySummary(twoStationsGap, '2026-12-28', 2),
+  { type: 'gap', missing: 1 }, 'Station-Filter in der Zusammenfassung');
+const simultaneousGap = demandCoverage(effectiveDemandWindows({
+  demandTemplates: [
+    tpl({ minPersons: 2, maxPersons: 2 }),
+    tpl({
+      id: 9, stationId: 2, stationName: 'Demo-Außenstelle',
+      minPersons: 2, maxPersons: 2,
+    }),
+  ],
+  demandOverrides: [], demandOverrideDays: [],
+}, ['2026-12-28']), []);
+assert.deepEqual(demandDaySummary(simultaneousGap, '2026-12-28'),
+  { type: 'gap', missing: 4 }, 'gleichzeitig fehlt je 2 an zwei Stationen: fehlt 4');
+const sequentialGap = demandCoverage(effectiveDemandWindows({
+  demandTemplates: [
+    tpl({ startsAt: '08:00', endsAt: '10:00', minPersons: 2, maxPersons: 2 }),
+    tpl({ id: 9, startsAt: '10:00', endsAt: '12:00', minPersons: 2, maxPersons: 2 }),
+  ],
+  demandOverrides: [], demandOverrideDays: [],
+}, ['2026-12-28']), []);
+assert.deepEqual(demandDaySummary(sequentialGap, '2026-12-28'),
+  { type: 'gap', missing: 2 }, 'nacheinander fehlt je 2: Badge fehlt 2, nicht 4');
+
+// Nur aktive Schichten an aktiver Station mit aktiven Personen
+// zaehlen, Personen je Segment dedupliziert.
+const counting = coverageFor(['2026-12-28'], [
+  personSlot({ id: 51, date: '2026-12-28' }),
+  personSlot({ id: 52, date: '2026-12-28' }), // dieselbe Person doppelt
+  personSlot({
+    id: 53, date: '2026-12-28',
+    participants: [{ membershipId: 8, isActive: false }],
+  }),
+  personSlot({ id: 54, date: '2026-12-28', isActive: false, participants: [{ membershipId: 9 }] }),
+  personSlot({
+    id: 55, date: '2026-12-28', stationActive: false,
+    participants: [{ membershipId: 10 }],
+  }),
+])[0];
+assert.deepEqual([counting.occupiedMin, counting.occupiedMax, counting.missingMax],
+  [1, 1, 1], 'deaktivierte Schicht/Person zaehlt nicht, keine Doppelzaehlung');
+// Fenster an inaktiver Station ist keine Luecke in der Zusammenfassung.
+const inactiveStation = demandCoverage(effectiveDemandWindows({
+  demandTemplates: [tpl({ stationActive: false })],
+  demandOverrides: [], demandOverrideDays: [],
+}, ['2026-12-28']), []);
+assert.deepEqual(demandDaySummary(inactiveStation, '2026-12-28'),
+  { type: 'unset', missing: 0 }, 'inaktive Station zaehlt nicht als Luecke');
+// Stationsfilter genau auf die inaktive Station mit Bedarf:
+// 'inactive' (Badge Station deaktiviert) statt nicht festgelegt.
+assert.deepEqual(demandDaySummary(inactiveStation, '2026-12-28', 1),
+  { type: 'inactive', missing: 0 });
+assert.deepEqual(demandDaySummary(inactiveStation, '2026-12-28', 2),
+  { type: 'unset', missing: 0 }, 'andere Station ohne Bedarf bleibt unset');
+
+// Uebernacht-Bedarf vom Vortag deckt den Folgetag (Vortag mitgeben).
+const overnightOnly = {
+  demandTemplates: [tpl({
+    weekday: 7, startsAt: '22:00', endsAt: '06:00', minPersons: 1, maxPersons: 1,
+  })],
+  demandOverrides: [], demandOverrideDays: [],
+};
+const overnightCoverage = coverageFor(['2027-01-03', '2027-01-04'], [
+  personSlot({
+    id: 56, date: '2027-01-03', startsAt: '22:00', endsAt: '06:00',
+  }),
+], 1, overnightOnly);
+assert.deepEqual(demandDaySummary(overnightCoverage, '2027-01-04'),
+  { type: 'fulfilled', missing: 0 }, 'Nachtschicht deckt Uebernacht-Bedarf am Folgetag');
+assert.deepEqual(demandDaySummary(
+  coverageFor(['2027-01-03', '2027-01-04'], [], 1, overnightOnly), '2027-01-04'),
+{ type: 'gap', missing: 1 }, 'Uebernacht-Luecke am Folgetag sichtbar');
+
+// Tagesausschnitt geclippt, beide Richtungen: Fenster Mo 22-Di 06
+// Min 1. Person Mo 22-Di 02 => Luecke nur Dienstag, nicht Montag.
+const nightWindowDemand = {
+  demandTemplates: [tpl({
+    weekday: 1, startsAt: '22:00', endsAt: '06:00', minPersons: 1, maxPersons: 1,
+  })],
+  demandOverrides: [], demandOverrideDays: [],
+};
+const nightEarly = coverageFor(['2026-12-28', '2026-12-29'], [
+  personSlot({ id: 57, date: '2026-12-28', startsAt: '22:00', endsAt: '02:00' }),
+], 1, nightWindowDemand);
+assert.deepEqual(demandDaySummary(nightEarly, '2026-12-28'),
+  { type: 'fulfilled', missing: 0 }, 'Mo-Abend gedeckt: keine Luecke am Montag');
+assert.deepEqual(demandDaySummary(nightEarly, '2026-12-29'),
+  { type: 'gap', missing: 1 }, 'Luecke Di 02-06 nur am Dienstag');
+assert.equal(demandWindowDaySlice(nightEarly[0], '2026-12-28').hasGap, false);
+assert.equal(demandWindowDaySlice(nightEarly[0], '2026-12-29').hasGap, true);
+assert.deepEqual(
+  demandWindowDaySlice(nightEarly[0], '2026-12-29').missingSegments
+    .map(s => [s.startAbs, s.endAbs]),
+  [[absMinutes('2026-12-29', '02:00'), absMinutes('2026-12-29', '06:00')]],
+  'fehlendes Segment auf den Kalendertag geclippt');
+// Umgekehrt Person Di 00-06 => Luecke nur Mo-Abend, nicht Dienstag.
+const nightLate = coverageFor(['2026-12-28', '2026-12-29'], [
+  personSlot({ id: 58, date: '2026-12-29', startsAt: '00:00', endsAt: '06:00' }),
+], 1, nightWindowDemand);
+assert.deepEqual(demandDaySummary(nightLate, '2026-12-28'),
+  { type: 'gap', missing: 1 }, 'Luecke Mo 22-24 nur am Montag');
+assert.deepEqual(demandDaySummary(nightLate, '2026-12-29'),
+  { type: 'fulfilled', missing: 0 }, 'Di-Frueh gedeckt: keine Luecke am Dienstag');
+assert.equal(demandWindowHasOpenDayGap(nightLate[0], '2026-12-29'), false,
+  'onlyOpen-Zeile Dienstag ohne Luecke im Tagesausschnitt');
+assert.equal(demandWindowHasOpenDayGap(nightLate[0], '2026-12-28'), true);
+
+// onlyOpen = nur echte Luecken: Schicht im fehlbesetzten Segment
+// bleibt, andere Station/Zeit/deaktiviert nicht; ohne Deckungsliste
+// keine Schichten (kein Bedarf = keine Luecke).
+const gapCoverage = coverageFor(['2026-12-28'], [
+  personSlot({ id: 60, date: '2026-12-28' }),
+]);
+const gapSlots = [
+  personSlot({ id: 60, date: '2026-12-28' }),
+  slot({ id: 61, date: '2026-12-28', startsAt: '12:00', endsAt: '14:00' }),
+  slot({ id: 62, stationId: 2, date: '2026-12-28' }),
+  slot({ id: 63, date: '2026-12-28', isActive: false }),
+  slot({ id: 64, date: '2026-12-28', stationActive: false }),
 ];
-const badgeFor = (filters) => shiftGapBadge(
-  shiftDayEntries(gapDay, '2026-12-29'),
-  shiftDayEntries(filterShiftSlots(gapDay, filters), '2026-12-29'),
-  filters);
-assert.deepEqual(badgeFor({}), { type: 'free', free: 2 });
-assert.deepEqual(badgeFor({ stationId: '1' }), { type: 'free', free: 1 });
-assert.deepEqual(badgeFor({ stationId: '9' }), { type: 'empty', free: 0 });
-assert.deepEqual(badgeFor({ personId: '99' }), { type: 'none', free: 0 });
-assert.deepEqual(shiftGapBadge(
-  shiftDayEntries([slot({ id: 32, participants: [{ membershipId: 7 }] })], '2026-12-29'), [],
-  { onlyOpen: true }), { type: 'none', free: 0 },
-  'besetzte Schicht ist bei nur-offen keine Luecke');
-assert.deepEqual(shiftGapBadge([], [], {}), { type: 'empty', free: 0 });
-// Schicht an deaktivierter Station: vorhanden, aber keine Luecke.
-assert.deepEqual(badgeFor({ stationId: '3' }), { type: 'none', free: 0 },
-  'deaktivierte Station ist keine leere Luecke');
-// Nur deaktivierte Schicht, kein Filter: vorhanden, keine Luecke.
-assert.deepEqual(shiftGapBadge(
-  shiftDayEntries([slot({ id: 34, isActive: false })], '2026-12-29'),
-  shiftDayEntries([slot({ id: 34, isActive: false })], '2026-12-29'),
-  {}), { type: 'none', free: 0 },
-  'nur deaktivierte Schicht ohne Filter ist keine leere Luecke');
+assert.deepEqual(
+  filterShiftSlots(gapSlots, { onlyOpen: true }, gapCoverage).map(s => s.id),
+  [60], 'nur Schicht im fehlbesetzten Segment derselben Station');
+assert.deepEqual(filterShiftSlots(gapSlots, { onlyOpen: true }).map(s => s.id), [],
+  'ohne Bedarf keine Luecke');
+assert.deepEqual(
+  filterShiftSlots(gapSlots, { onlyOpen: true }, []).map(s => s.id), []);
+assert.deepEqual(filterShiftSlots(gapSlots, {}).map(s => s.id),
+  [60, 61, 62, 63, 64]);
+
+// onlyOpen Vergangenheit: nur Luecken mit fehlendem Segment in der
+// Zukunft (Segmentende > nowAbs). Luecke Mo 08-12, jetzt 10 Uhr:
+// Schicht im zukuenftigen Teil bleibt, rein vergangene Schicht und
+// der Filter nach Segmentende nicht. Badge zeigt Historie weiter.
+const gapNow = absMinutes('2026-12-28', '10:00');
+const pastPartSlot = personSlot({
+  id: 65, date: '2026-12-28', startsAt: '08:00', endsAt: '09:00',
+});
+assert.deepEqual(filterShiftSlots(
+  [gapSlots[0], pastPartSlot], { onlyOpen: true, nowAbs: gapNow }, gapCoverage,
+).map(s => s.id), [60], 'nur Schicht im noch zukuenftigen Luecken-Segment');
+assert.deepEqual(filterShiftSlots(
+  gapSlots, { onlyOpen: true, nowAbs: absMinutes('2026-12-28', '12:00') },
+  gapCoverage).map(s => s.id), [], 'Segmentende erreicht: keine offene Luecke');
+assert.deepEqual(filterShiftSlots(
+  gapSlots, { onlyOpen: true, nowAbs: absMinutes('2026-12-28', '07:00') },
+  gapCoverage).map(s => s.id), [60], 'vor der Luecke bleibt sie offen');
+assert.equal(demandWindowHasOpenDayGap(gapCoverage[0], '2026-12-28', gapNow), true,
+  'Bedarfszeile heute mit zukuenftigem Segment bleibt');
+assert.equal(demandWindowHasOpenDayGap(
+  gapCoverage[0], '2026-12-28', absMinutes('2026-12-28', '12:00')), false,
+  'Bedarfszeile nach Segmentende nicht mehr onlyOpen');
+assert.deepEqual(demandDaySummary(gapCoverage, '2026-12-28'),
+  { type: 'gap', missing: 1 }, 'Badge zeigt historische Luecke weiter');
+
+// Override-Datum nur im geladenen Bereich Woche-1 bis Woche+7,
+// sonst wuerde ein nicht geladener Override ersetzt (Datenverlust).
+assert.deepEqual(loadedDemandDateRange('2026-12-28'),
+  { min: '2026-12-27', max: '2027-01-04' });
+assert.equal(isLoadedDemandDate('2026-12-27', '2026-12-28'), true);
+assert.equal(isLoadedDemandDate('2027-01-04', '2026-12-28'), true);
+assert.equal(isLoadedDemandDate('2026-12-26', '2026-12-28'), false);
+assert.equal(isLoadedDemandDate('2027-01-05', '2026-12-28'), false);
+assert.equal(isLoadedDemandDate('', '2026-12-28'), false);
+
 // Mehrtages-Auswahl teilt eine Start-/Endzeit (<24h): Uebernacht
 // Mo 22-06 und Di 22-06 ueberschneiden sich nicht selbst.
 assert.deepEqual(findShiftConflicts({
@@ -160,15 +434,87 @@ assert.deepEqual(findShiftConflicts({
 assert.match(calendar, /useState<'week' \| 'day'>\('week'\)/);
 assert.match(calendar, /mondayOf\(today\)/);
 for (const text of ['Vorherige Woche', 'Nächste Woche', 'Heute', 'Woche', 'Tag',
-  'Alle Stationen', 'Alle Personen', 'Nur offene Schichten',
-  'Lücke: keine Schicht', 'Noch niemand – Lücke', 'Europe/Berlin']) {
+  'Alle Stationen', 'Alle Personen', 'Nur Lücken (Bedarf nicht gedeckt)',
+  'Keine Schicht', 'Noch niemand', 'Europe/Berlin',
+  'Bedarf festlegen', 'Wochen-Template', 'Tages-Override', 'Template',
+  'angepasst für diesen Tag', 'angepasst: kein Bedarf festgelegt',
+  'Auf Template zurücksetzen', 'Bedarf nicht festgelegt', 'Kein Bedarf',
+  'Bedarf erfüllt', 'Über Max', 'Lücke · fehlt']) {
   assert.ok(calendar.includes(text), `Kalender fehlt: ${text}`);
 }
 assert.match(calendar, /layoutShiftEntries\(dayEntries\)/);
-// Deaktivierte/vergangene Schicht ohne Person ist keine Luecke.
-assert.match(calendar, /gap \? 'Noch niemand – Lücke' : 'Noch niemand'/);
+// Keine Luecken-Heuristik mehr: Schicht ohne Person ist neutral
+// frei, Luecke kommt nur aus der Bedarfsdeckung.
+for (const oldText of ['Keine Schicht – Lücke', 'Lücke: keine Schicht',
+  'Noch niemand – Lücke', 'Nur offene Schichten', 'isShiftGap', 'shiftGapBadge']) {
+  assert.ok(!calendar.includes(oldText), `Alter Luecken-Text noch da: ${oldText}`);
+}
 assert.match(calendar, /shiftDayEntries\(filteredAll, date\)/);
-assert.match(calendar, /shiftGapBadge\(dayEntriesAll, dayEntries, shiftFilters\)/);
+assert.match(calendar, /demandDaySummary\(\s*demandCoverageList, date, stationFilter \|\| null\)/);
+assert.match(calendar, /filterShiftSlots\(data\?\.slots \?\? \[\], shiftFilters, demandCoverageList\)/);
+assert.match(calendar, /effectiveDemandWindows\(/);
+assert.match(calendar, /addDays\(visibleDays\[0\], -1\)/);
+for (const action of ["action: 'demandTemplateSave'", "action: 'demandTemplateDelete'",
+  "action: 'demandOverrideSave'", "action: 'demandOverrideReset'", 'data?.canDemand',
+  'canDemand: boolean', 'demandTemplates: DemandTemplate[]',
+  'demandOverrides: DemandOverride[]', 'demandOverrideDays: DemandOverrideDay[]',
+  'isActive?: boolean']) {
+  assert.ok(calendar.includes(action), `Bedarf fehlt: ${action}`);
+}
+// Bedarfs-Formular: Modus, Station, Wochentag/Datum, Fensterliste,
+// Validierung deutsch, Serverfehler im Formular, Dirty-Erkennung.
+for (const text of ['Art des Bedarfs', 'Vorhandene Fenster', 'Fenster hinzufügen',
+  'Fenster entfernen', 'Min. Personen', 'Max. Personen',
+  'Beginn und Ende dürfen nicht gleich sein',
+  'ganze Zahlen von 0 bis 100', 'darf nicht größer als Max. Personen sein',
+  'überschneidet sich mit einem vorhandenen Template-Fenster',
+  'überschneiden sich.', 'höchstens 500 Zeichen',
+  'Template-Fenster speichern', 'Tages-Override speichern',
+  'Besetzung unter Min-Bedarf', '0 = keiner gebraucht']) {
+  assert.ok(calendar.includes(text), `Bedarfs-Formular fehlt: ${text}`);
+}
+assert.match(calendar, /dirty=\{JSON\.stringify\(demandForm\) !== initialDemandForm\}/);
+// Override-Datum auf geladenen Bereich begrenzt (min/max +
+// Validierung + Speicher-Guard), sonst Datenverlust am Override.
+assert.match(calendar, /min=\{demandDateRange\.min\} max=\{demandDateRange\.max\}/);
+assert.match(calendar, /loadedDemandDateRange\(loadedWeek \?\? weekStart\)/);
+assert.ok(calendar.includes(
+  'Bitte zuerst in die Woche dieses Tages wechseln, '),
+'Override-Datum ausserhalb: deutsche Meldung fehlt');
+assert.match(calendar,
+  /demandForm\.mode === 'override' && !demandDateLoaded\(demandForm\.date\)/);
+// Dirty-Guard: Modus-/Station-/Datum-/Wochentag-Wechsel bei
+// ungespeicherten Eingaben erst nach Bestaetigung.
+assert.ok(calendar.includes('Ungespeicherte Eingaben verwerfen?'));
+for (const guardUse of ['guardDemandChange(form => {',
+  'guardDemandChange(form => (form.mode',
+  'guardDemandChange(form => ({',
+  'guardDemandChange(form => resetDemandTemplateFields']) {
+  assert.ok(calendar.includes(guardUse), `Dirty-Guard fehlt: ${guardUse}`);
+}
+assert.match(calendar, /changeDemandWeekday\(Number\(e\.target\.value\)\)/);
+// Limits/Hinweise: Override max 12, Template neu bei 12 deaktiviert
+// (Bearbeiten bleibt), Bemerkung fuer alle Rollen sichtbar.
+assert.match(calendar, /label="Fenster hinzufügen" disabled=\{demandOverrideLimitReached\}/);
+assert.ok(calendar.includes('Höchstens 12 Fenster pro Tag'));
+assert.ok(calendar.includes('Höchstens 12 Fenster pro Wochentag'));
+assert.match(calendar, /disabled=\{saving \|\| loading \|\| demandTemplateLimitReached\}/);
+assert.match(calendar, /label="Neues Fenster" disabled=\{demandTemplateWindowCount >= 12\}/);
+assert.ok((calendar.match(/für alle Rollen sichtbar – keine Personendaten/g) ?? [])
+  .length >= 2, 'Bemerkungs-Hinweis in Template- und Override-Fenstern');
+// Inaktive Station aufraeumbar: Loeschen (Template) bzw.
+// Zuruecksetzen (Override) mit Bestaetigung, kein Bearbeiten.
+assert.match(calendar, /!row\.coverage\.stationActive\s*\n\s*&& row\.coverage\.source === 'template'/);
+assert.match(calendar, /confirmDeleteDemandTemplate\(\{[\s\S]*?\}, false\)/);
+assert.match(calendar, /data\.canDemand && \(row\.stationActive \|\| row\.marker\)/);
+assert.match(calendar, /case 'inactive': return 'Station deaktiviert';/);
+assert.match(css, /\.shifts-demand-badge--inactive/);
+// onlyOpen Zukunft + Tagesausschnitt in den Bedarfszeilen.
+assert.match(calendar, /demandWindowHasOpenDayGap\(window, date, nowAbs\)/);
+assert.match(calendar, /const \[nowDate, nowTime\] = berlinDateTimeInput\(\)\.split\('T'\)/);
+assert.match(calendar, /demandCoverageLabel\(row\.coverage, row\.slice!\)/);
+assert.match(calendar, /setDemandFormError\(saveError/);
+assert.match(calendar, /setDemandFormOpen\(false\);\s*setDemandForm\(emptyDemandForm\(\)\)/);
 assert.match(calendar, /Fortsetzung vom Vortag/);
 assert.match(calendar, /shifts-block-continuation/);
 assert.match(css, /\.shifts-block-continuation\{/);
@@ -295,9 +641,9 @@ assert.match(css, /\.shifts-day-title \.badge\{padding:2px 7px;font-size:\.75rem
 assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-cal-day-head\{[^}]*display:grid;grid-template-columns:minmax\(0,1fr\) auto;grid-template-rows:auto auto[^}]*gap:6px/);
 assert.match(css, /\.shifts-cal-day-head \.shifts-day-title\{grid-column:1;grid-row:1/);
 assert.match(css, /\.shifts-cal-day-head \.shifts-day-add\{grid-column:2;grid-row:1/);
-assert.match(css, /\.shifts-cal-day-head \.shifts-gap-badge\{grid-column:1\/-1;grid-row:2/);
+assert.match(css, /\.shifts-cal-day-head \.shifts-demand-badge\{grid-column:1\/-1;grid-row:2/);
 assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-day-title\{[^}]*flex-wrap:nowrap/);
-assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-gap-badge\{[^}]*min-width:0;max-width:100%;overflow-wrap:anywhere/);
+assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-demand-badge\{[^}]*min-width:0;max-width:100%;overflow-wrap:anywhere/);
 assert.match(css, /\.shifts-day-add\.icon-button--icon\{width:48px;height:48px;padding:0\}/);
 assert.match(api, /'from'/);
 assert.match(api, /date_invalid/);
@@ -317,7 +663,16 @@ assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-block\{positi
 assert.match(css, /min-height:56px/);
 assert.match(css, /\.shifts-cal-nav button[^{]*\{min-height:48px\}/);
 assert.match(css, /\.shifts-block\{[^}]*min-height:48px/);
-assert.match(css, /\.shifts-block-gap\{border-style:dashed/);
+assert.doesNotMatch(css, /\.shifts-block-gap\{/);
+// Bedarf: Badges nicht abgeschnitten, Zeilen mobil gestapelt,
+// Touch-Ziele mindestens 44px (hier 48px).
+assert.match(css, /\.shifts-demand-badge\{[^}]*white-space:normal;min-width:0;max-width:100%/);
+assert.match(css, /\.shifts-demand-badge--gap\{background:#fff3d6/);
+assert.match(css, /\.shifts-demand-badge--over\{background:#f0ecf7/);
+assert.match(css, /\.shifts-demand-row\{[^}]*flex-wrap:wrap[^}]*min-width:0;max-width:100%\}/);
+assert.match(css, /\.shifts-demand-row-actions button[^}]*min-height:48px/);
+assert.match(css, /\.shifts-demand-row\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
+assert.match(css, /\.shifts-demand-window-fields\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 
 // Doku beschreibt den Wochenkalender.
 for (const text of ['Wochenkalender', 'Montag bis Sonntag', 'Lücken',
@@ -428,6 +783,8 @@ assert.match(css, /grid-template-rows:auto auto/);
 // Copilot-Fund: 403-Meldungen nennen alle drei editierenden Rollen.
 assert.match(api, /Nur Admin, Stationsleitung und Stationspersonal dürfen Schichten verwalten/);
 assert.match(api, /Nur Admin, Stationsleitung und Stationspersonal dürfen eine Person eintragen oder entfernen/);
-assert.doesNotMatch(api, /Nur Admin und Stationsleitung dürfen/);
+assert.doesNotMatch(api, /Nur Admin und Stationsleitung dürfen Schichten/);
+// Bedarf (#211) dagegen nur Admin/Stationsleitung (Backend).
+assert.match(api, /Nur Admin und Stationsleitung dürfen den Bedarf festlegen/);
 
 console.log('shifts ui tests ok');

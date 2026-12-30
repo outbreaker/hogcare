@@ -553,13 +553,12 @@ beschrieben, dann umgesetzt.
   Zeitachse und Schichtblöcken (Person, Zeit, Station).
   Übernacht-Schichten stehen am Folgetag zusätzlich als Fortsetzung
   (00:00 Uhr bis Ende), auch vom Sonntag vor der gezeigten Woche auf
-  den Montag. Lücken sind erkennbar: Tage ohne Schicht und Schichten
-  ohne Person sind markiert; das Lücken-Badge zählt nur die gefiltert
-  sichtbaren Schichten. Mit Zurück/Weiter/Heute geht es wochenweise
+  den Montag. Ob eine Lücke vorliegt, entscheidet allein der Bedarf
+  (siehe unten), nicht eine fehlende Schicht. Mit Zurück/Weiter/Heute geht es wochenweise
   (optional tagesweise in der Tagesansicht) auch in ältere Wochen;
   geladen wird nur das sichtbare Fenster plus beide Randtage für
-  Übernacht-Schichten. Filter nach Station, Person und „nur offene
-  Schichten“ grenzen den Kalender ein. Schichten an einer
+  Übernacht-Schichten. Filter nach Station, Person und „nur Lücken“
+  (Besetzung unter dem Min-Bedarf) grenzen den Kalender ein. Schichten an einer
   deaktivierten Station bleiben sichtbar (Station im Filter als
   „deaktiviert“ gekennzeichnet), sind aber keine offene Lücke und
   kein Anlageziel. Beim Vereinswechsel werden die Daten des alten
@@ -591,6 +590,34 @@ beschrieben, dann umgesetzt.
   denselben Filtern. Rollen und aktive Mitgliedschaften werden
   serverseitig geprüft; fremde Vereine und Stationen bleiben
   verborgen.
+
+- Bedarf (#211): Admin und Stationsleitung legen je Station ein
+  Wochen-Template fest (je Wochentag bis zu zwölf Zeitfenster mit
+  Min.- und Max.-Personenzahl, z. B. Mo–Fr 16–19 Uhr min/max 3,
+  Sa–So min/max 2). Das Template gilt für alle Wochen. Für einzelne
+  Tage kann die Leitung den Bedarf abweichend festlegen
+  (Tages-Override: mehr/weniger Personen, andere Zeiten oder gar
+  kein Fenster); ein Override ersetzt das Template für diesen Tag
+  und diese Station vollständig und ist als „angepasst für diesen
+  Tag“ erkennbar. „Auf Template zurücksetzen“ stellt den Standard
+  wieder her. Kein Fenster heißt neutral „Bedarf nicht festgelegt“
+  und ist keine Lücke; ausdrücklich min 0 / max 0 heißt „Kein
+  Bedarf“ (keiner gebraucht) und zeigt nie Lücken. Eine Lücke gibt
+  es nur, wenn die Besetzung im Zeitfenster unter Min liegt
+  (fehlende Personen und fehlende Zeit werden segmentweise ehrlich
+  angezeigt, auch bei Teilabdeckung); zwischen Min und Max ist der
+  Bedarf gedeckt, über Max wird als „über Max“ gekennzeichnet, aber
+  nicht blockiert. Nur aktive Schichten an aktiver Station mit
+  aktiven Personen zählen zur Besetzung. Überlappende Bedarfsfenster
+  derselben Station lehnt der Server mit deutscher Meldung ab
+  (keine doppelte Zählung, auch nicht über Mitternacht oder zwischen
+  Template und Override); Min ≤ Max und gültige Zeiten prüft der
+  Server (422). Bedarf pflegen dürfen nur Admin und Stationsleitung
+  (serverseitig, sonst 403), sehen dürfen ihn alle Rollen wie den
+  Schichtplan; Änderungen stehen mit Autor, Zeitpunkt und alt/neu
+  im Audit-Log, fremde Vereine/Stationen bleiben 404. Bestehende
+  Schichten bleiben unverändert; aus ihnen wird kein Bedarf
+  abgeleitet.
 
 ## Geräte, Etiketten, Branding
 
@@ -907,9 +934,9 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/password-reset.php` |
 | `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/places.php` |
 | `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
-| `shifts.php` | GET, POST | assign, create, deactivate, join, leave, reactivate, remove, update | shifts.assign, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
+| `shifts.php` | GET, POST | assign, create, deactivate, demandOverrideReset, demandOverrideSave, demandTemplateDelete, demandTemplateSave, join, leave, reactivate, remove, update | shifts.assign, shifts.demand, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
 | `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |
 | `statistics-settings.php` | GET, POST | – | statistics.configure | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics-settings.php` |
 | `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
-| `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
+| `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |

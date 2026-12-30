@@ -41,7 +41,8 @@ $roles = hogcare_membership_roles($db, $membershipId);
 if (!hogcare_shift_roles_can($roles, 'shifts.view')
     && !hogcare_shift_roles_can($roles, 'shifts.manage')
     && !hogcare_shift_roles_can($roles, 'shifts.assign')
-    && !hogcare_shift_roles_can($roles, 'shifts.participate')) {
+    && !hogcare_shift_roles_can($roles, 'shifts.participate')
+    && !hogcare_shift_roles_can($roles, 'shifts.demand')) {
     hogcare_respond(['error' => 'Der Schichtkalender ist für Ihre Rolle nicht verfügbar.', 'code' => 'shifts_forbidden'], 403);
 }
 
@@ -108,6 +109,13 @@ try {
         && !hogcare_shift_roles_can($roles, 'shifts.participate')) {
         throw new HogcareShiftException('Nur Stationsleitung und Stationspersonal können sich eintragen.', 403, 'participate_forbidden');
     }
+    // Bedarf (#211) nur Admin/Stationsleitung; die Lib prueft die
+    // Permission in der Schreibtransaktion erneut (Rollen-Snapshot
+    // des Requests allein autorisiert nie).
+    if (in_array($action, ['demandTemplateSave', 'demandTemplateDelete', 'demandOverrideSave', 'demandOverrideReset'], true)
+        && !hogcare_shift_roles_can($roles, 'shifts.demand')) {
+        throw new HogcareShiftException('Nur Admin und Stationsleitung dürfen den Bedarf festlegen.', 403, 'demand_forbidden');
+    }
     if ($action === 'join' && (!is_int($data['slotId'] ?? null) || $data['slotId'] < 1)) {
         throw new HogcareShiftException('Schicht nicht gefunden.', 404, 'shift_not_found');
     }
@@ -120,6 +128,10 @@ try {
         'leave' => hogcare_shift_leave($db, $tenantId, $membershipId, $userId, $data),
         'assign' => hogcare_shift_assign($db, $tenantId, $membershipId, $userId, $data),
         'remove' => hogcare_shift_remove($db, $tenantId, $membershipId, $userId, $data),
+        'demandTemplateSave' => hogcare_shift_demand_template_save($db, $tenantId, $membershipId, $userId, $data),
+        'demandTemplateDelete' => hogcare_shift_demand_template_delete($db, $tenantId, $membershipId, $userId, $data),
+        'demandOverrideSave' => hogcare_shift_demand_override_save($db, $tenantId, $membershipId, $userId, $data),
+        'demandOverrideReset' => hogcare_shift_demand_override_reset($db, $tenantId, $membershipId, $userId, $data),
         default => throw new HogcareShiftException('Ungültige Aktion.', 422, 'action_invalid'),
     };
     hogcare_respond(['result' => $result]);
