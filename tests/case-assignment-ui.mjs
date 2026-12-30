@@ -6,13 +6,14 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { AssignmentSection, phaseGroups, eligiblePlaces, placeOptionLabel } =
+  const { AssignmentSection, TARGET_LABELS, phaseGroups, eligiblePlaces, placeOptionLabel, targetPersons, targetPlaces } =
     await server.ssrLoadModule('/src/features/cases/AssignmentSection.tsx');
   assert.deepEqual(phaseGroups(['stationspersonal']), ['station']);
   assert.deepEqual(phaseGroups(['innenpaeppler', 'tierarzt']), ['innen', 'tierarzt']);
   assert.deepEqual(phaseGroups(['labor']), []);
   const candidates = {
-    members: [{ membershipId: 3, displayName: 'Demo Innen', roles: ['innenpaeppler'] }],
+    members: [{ membershipId: 3, displayName: 'Demo Innen', roles: ['innenpaeppler'] },
+      { membershipId: 4, displayName: 'Demo Außen', roles: ['aussenpaeppler'] }],
     places: [
       { id: 1, name: 'Box', stationId: 1, ownerMembershipId: null, locationKind: 'innen', capacity: 2, occupied: 1, free: 1 },
       { id: 2, name: 'Fremd', stationId: 1, ownerMembershipId: 4, locationKind: 'innen', capacity: 1, occupied: 0, free: 1 },
@@ -20,6 +21,7 @@ try {
       { id: 4, name: 'Eigen Innen', stationId: 1, ownerMembershipId: 3, locationKind: 'innen', locationLabel: 'Innenplatz', purposes: ['box'], purposeLabels: ['Box'], capacity: 1, occupied: 0, free: 1 },
       { id: 6, name: 'Eigen Innen', stationId: 1, ownerMembershipId: 3, locationKind: 'innen', locationLabel: 'Innenplatz', purposes: ['gehege'], purposeLabels: ['Gehege'], capacity: 2, occupied: 1, free: 1 },
       { id: 5, name: 'Eigen Außen', stationId: 1, ownerMembershipId: 3, locationKind: 'aussen', capacity: 1, occupied: 0, free: 1 },
+      { id: 7, name: 'Wintergehege', stationId: 1, ownerMembershipId: 4, locationKind: 'aussen', locationLabel: 'Außenplatz', purposes: ['gehege', 'winterschlaf'], purposeLabels: ['Gehege', 'Winterschlafplatz'], capacity: 2, occupied: 1, free: 1 },
     ],
   };
   // Eigene Plätze nur bei passender Innen-/Außen-Rolle (Copilot-Fund
@@ -42,6 +44,40 @@ try {
   assert.equal(placeOptionLabel(candidates.places[4]),
     'Eigen Innen · Innenplatz · Gehege (#6) (1 frei von 2, 1 belegt)');
 
+  candidates.placeTotals = [
+    { ownerMembershipId: 3, stationId: 1, locationKind: 'innen', purpose: null, free: 2, total: 4 },
+    { ownerMembershipId: 4, stationId: 1, locationKind: 'aussen', purpose: null, free: 1, total: 2 },
+  ];
+  candidates.stations = [{ id: 1, name: 'Demo-Station', code: 'DEMO' }];
+  candidates.veterinarians = [{ id: 7, name: 'Demo Praxis', contactPerson: null, phone: null, email: null, city: 'Demo-Ort' }];
+  // Zieltyp-Listen (#204): Rolle + frei/gesamt und Suche. Winterschlaf
+  // ist kein Zieltyp, sondern Zweck eines Aussenplatzes.
+  assert.deepEqual(Object.keys(TARGET_LABELS), ['innen', 'aussen', 'station', 'tierarzt']);
+  assert.deepEqual(targetPersons(candidates, 'innen', 1, 'demo').map(p => [p.membershipId, p.free, p.total]), [[3, 2, 4]]);
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '').map(p => [p.membershipId, p.free, p.total]), [[4, 1, 2]]);
+  // Kompakte Liste (#204): Team-Filter, volle default ausgeblendet,
+  // aktuell zugewiesene Person bleibt sichtbar, Sortierung frei absteigend.
+  candidates.members.push(
+    { membershipId: 5, displayName: 'Demo Voll', roles: ['aussenpaeppler'],
+      teams: [{ id: 1, name: 'Demo Team Nord' }] },
+    { membershipId: 6, displayName: 'Demo Viel', roles: ['aussenpaeppler'],
+      teams: [{ id: 2, name: 'Demo Team Süd' }] });
+  candidates.members[1].teams = [{ id: 1, name: 'Demo Team Nord' }];
+  candidates.teams = [{ id: 1, name: 'Demo Team Nord' }, { id: 2, name: 'Demo Team Süd' }];
+  candidates.placeTotals.push(
+    { ownerMembershipId: 5, stationId: 1, locationKind: 'aussen', purpose: null, free: 0, total: 2, occupied: 2 },
+    { ownerMembershipId: 6, stationId: 1, locationKind: 'aussen', purpose: null, free: 3, total: 3, occupied: 0 });
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '').map(p => p.membershipId), [6, 4],
+    'full hidden by default, most free first');
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '', { showFull: true }).map(p => p.membershipId), [6, 4, 5]);
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '', { currentMembershipId: 5 }).map(p => p.membershipId), [6, 4, 5],
+    'current assignee stays visible when full');
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '', { teamId: 1 }).map(p => p.membershipId), [4]);
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, 'süd').map(p => p.membershipId), [6],
+    'search matches team name');
+  assert.deepEqual(targetPlaces(candidates, 'innen', 1, 3).map(p => p.id), [4, 6]);
+  assert.deepEqual(targetPlaces(candidates, 'aussen', 1, 4).map(p => p.id), [7]);
+  assert.match(placeOptionLabel(candidates.places.at(-1)), /Winterschlafplatz/);
   const base = { tenantId: 1, caseId: 2, stationId: 1, status: 'aktiv',
     candidates, csrfToken: 'test', onCsrfToken: () => {}, onChanged: () => {} };
   const assignment = { id: 9, membershipId: 3, memberName: 'Demo Innen', placeId: 1,
@@ -56,7 +92,7 @@ try {
   assert.match(station, /Übergabe-Info: Demo Info/);
   // #185: Bearbeiten nur noch per FormSheet-Overlay, kein dauerhaftes
   // Inline-Formular; in der Akte steht nur der Ausloeser.
-  assert.match(station, />Zuweisung ändern<\/button>/);
+  assert.match(station, /aria-label="Zuweisung ändern"/);
   assert.doesNotMatch(station, /Übergabe speichern/);
   assert.doesNotMatch(station, /<textarea/);
   assert.doesNotMatch(station, /Zuweisung entziehen/);
@@ -77,13 +113,13 @@ try {
   }));
   assert.match(unassigned, /Nicht zugewiesen/);
   assert.match(unassigned, /Ablehnungsgrund: Demo Grund/);
-  assert.match(unassigned, />Zuweisen</);
+  assert.match(unassigned, /aria-label="Zuweisen"/);
 
   const closed = renderToStaticMarkup(React.createElement(AssignmentSection, {
     ...base, status: 'abgeschlossen', assignment: null, history: [],
     canAssign: true, isAssignedToMe: false,
   }));
-  assert.doesNotMatch(closed, />Zuweisen</);
+  assert.doesNotMatch(closed, /aria-label="Zuweisen"/);
 
   const component = readFileSync('src/features/cases/AssignmentSection.tsx', 'utf8');
   const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
@@ -100,10 +136,10 @@ try {
   // Erfolg schliesst, Fehler bleibt im Formular.
   assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
   assert.match(component, /<FormSheet open title=\{assignment \? 'Zuweisung ändern' : 'Fall zuweisen'\}/);
-  assert.match(component, /dirty=\{JSON\.stringify\(\[memberId, placeId, phase, handoverNote\]\) !== initialAssign\}/);
+  assert.match(component, /dirty=\{stateKey !== initialAssign\}/);
   assert.match(component, /dirty=\{declineReason !== ''\} busy=\{busy\}/);
   assert.match(component, /querySelector<HTMLButtonElement>\('\.form-sheet-close'\)\?\.click\(\)/);
-  assert.match(component, /\.then\(saved => \{ if \(saved\) setSheet\(null\); \}\)/);
+  assert.match(component, /\.then\(saved => \{ if \(saved\) \{ setSheet\(null\); onChanged\(\); \} \}\)/);
   // Gespeicherte Übergabe-Info wird beim Oeffnen vorbelegt, damit
   // Speichern bei gleicher Zuweisung sie editiert/leert statt sie
   // still zu verwerfen oder ungewollt zu löschen (Copilot-Fund #135).
@@ -115,6 +151,48 @@ try {
   assert.match(component, /csrf_invalid/);
   assert.doesNotMatch(component, /confirm\(/);
   assert.doesNotMatch(component, /finder/i);
+  // Zieltyp zuerst (#204) inkl. Station ohne Person, Tierarzt-Anlage,
+  // Zusammenfassung, Button-Modus und hellrotem Abbrechen.
+  for (const needle of ['1. Zieltyp', 'Innenpäppler', 'Außenpäppler',
+    'kein freier Platz', 'frei von', 'Ohne bestimmte Person',
+    'Alle Teams', 'Volle anzeigen', 'Infos ▾', 'aria-expanded',
+    'role="combobox"', 'role="listbox"', 'aria-activedescendant',
+    'Person wählen – Name oder Team filtern', 'personKeyDown',
+    'Ein freier Platz wird belegt',
+    'Neuen Tierarzt anlegen', 'createVeterinarian', 'confirmDuplicate',
+    'Zusammenfassung:', 'targetType: target', 'buttonDisplayMode',
+    'cases-assignment-cancel']) {
+    assert.ok(component.includes(needle), `assignment target UI: ${needle}`);
+  }
+  assert.doesNotMatch(component, /winterschlaf: 'Winterschlaf'/);
+  // Kein Platzwahl-Schritt bei Paepplern (#204): nur Anzahl, Server
+  // belegt einen freien Platz; Stationsplatz bleibt optional.
+  assert.doesNotMatch(component, /3\. Platz/);
+  assert.match(component, /placeId: target === 'station' && placeId/);
+  assert.match(component, /3\. Stationsplatz \(optional\)/);
+  // Copilot-Funde #210: Notiz nur ans Originalziel, aktueller
+  // (voller) Stationsplatz sichtbar, Duplikatbestaetigung erlischt
+  // bei Feldänderung, Enter in Suche speichert nicht. Button-Modus
+  // gilt auch fuer Speichern/Entziehen/Ablehnen (#204), kein
+  // alwaysText in der Zuweisung; Platzfehler laedt die Liste neu.
+  assert.doesNotMatch(component, /alwaysText/);
+  for (const needle of ['function noteFor', 'chooseStation', 'chooseVet',
+    'aktuell zugewiesen', 'Trotzdem anlegen',
+    "code?.startsWith('place_')",
+    "event.key === 'Enter'", 'aria-pressed']) {
+    assert.ok(component.includes(needle), `assignment copilot fix: ${needle}`);
+  }
+  // Personen-Dropdown (#210): Combobox mit Filter, Pfeiltasten,
+  // Escape schliesst nur das Dropdown; Checkbox-Text in einer
+  // Zeile (spezifischer als .form-sheet-body label{display:grid}).
+  assert.match(component, /event\.key === 'ArrowDown'/);
+  assert.match(component, /event\.key === 'Escape' && personOpen/);
+  assert.match(component, /<span>Volle anzeigen/);
+  const casesCss = readFileSync('src/features/cases/cases.css', 'utf8');
+  assert.match(casesCss, /\.cases-assignment-targets input\[type=radio\]:focus\{outline:none\}/);
+  assert.match(casesCss, /input\[type=radio\]:focus-visible\{outline:2px solid var\(--green\)/);
+  assert.match(casesCss, /\.cases-assignment-form label\.cases-assignment-showfull\{display:flex/);
+  assert.match(casesCss, /\.cases-assignment-dropdown\{position:absolute/);
 } finally {
   await server.close();
 }

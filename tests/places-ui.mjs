@@ -4,6 +4,8 @@ const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 const placesEndpoint = readFileSync(new URL('../public/api/places.php', import.meta.url), 'utf8');
 assert.match(app, /Auch für Auswilderung geeignet/);
+assert.match(app, /Auch für Winterschlaf geeignet/);
+assert.match(app, /\['gehege', 'auswilderung', 'winterschlaf'\]/);
 assert.match(app, /Persönlicher Name \(optional\)/);
 assert.match(app, /Päppler-Plätze im Überblick/);
 assert.match(app, /value\.places\} \$\{value\.places === 1 \? 'Platz' : 'Plätze'\} · Kapazität \$\{value\.capacity\} gesamt · \$\{value\.free\} frei · \$\{value\.occupied\} belegt/);

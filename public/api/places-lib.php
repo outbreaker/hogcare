@@ -152,7 +152,7 @@ function hogcare_place_validate(array $data): array {
  * Rollenabhaengige Art/Zweck-Regeln (#184). Stationsplaetze (ohne
  * Person) und persoenliche Plaetze ohne Paeppler-Rolle behalten alle
  * Zwecke. Persoenliche Paeppler-Plaetze: Innen nur Box/Gehege,
- * Aussen Gehege plus optional Auswilderung. Legacy-Bestand wird in
+ * Aussen Gehege plus optional Auswilderung/Winterschlaf. Legacy-Bestand wird in
  * hogcare_place_update unveraendert toleriert.
  */
 function hogcare_place_assert_role_combination(array $ownerRoles, ?int $ownerMembershipId, string $locationKind, array $purposes): void {
@@ -167,8 +167,8 @@ function hogcare_place_assert_role_combination(array $ownerRoles, ?int $ownerMem
         }
     } else {
         if (!$aussen) throw new HogcarePlaceException('Für diese Person ist nur ein Innenplatz möglich.', 422, 'place_kind_forbidden');
-        if (!in_array('gehege', $purposes, true) || array_diff($purposes, ['gehege', 'auswilderung']) !== []) {
-            throw new HogcarePlaceException('Bei einem Außenplatz ist Gehege Standard, optional mit Auswilderung.', 422, 'place_purpose_forbidden');
+        if (!in_array('gehege', $purposes, true) || array_diff($purposes, ['gehege', 'auswilderung', 'winterschlaf']) !== []) {
+            throw new HogcarePlaceException('Bei einem Außenplatz ist Gehege Standard, optional mit Auswilderung oder Winterschlaf.', 422, 'place_purpose_forbidden');
         }
     }
 }

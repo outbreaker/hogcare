@@ -45,6 +45,21 @@ foreach (['change_kind', 'previous_values', 'new_values', 'result_version',
 }
 assertTrue(!str_contains($m032, 'DROP TABLE') && !str_contains($m032, 'DROP COLUMN')
     && !str_contains($m032, 'finder'), '032 additive, no finder columns');
+$m041 = (string)file_get_contents(__DIR__ . '/../database/migrations/041_assignment_targets.sql');
+foreach (['CREATE TABLE IF NOT EXISTS veterinarians', 'station_id', 'veterinarian_id',
+    'target_type', 'MODIFY membership_id BIGINT UNSIGNED NULL', 'chk_assignment_target',
+    'information_schema.COLUMNS', 'idx_assignment_tenant_station',
+    'fk_assignment_vet_tenant', 'SET target_type = phase',
+    'target_type = phase', "phase = 'winterschlaf'",
+    "target_type = 'winterschlaf'",
+    // Copilot-Fund: Altbestand vor dem CHECK voll normalisieren.
+    'SET phase = target_type',
+    "target_type NOT IN ('station','innen','aussen','tierarzt')",
+    "phase NOT IN ('station','innen','aussen','tierarzt')",
+    'SET station_id = NULL, veterinarian_id = NULL'] as $needle) {
+    assertTrue(str_contains($m041, $needle), "041 contains $needle");
+}
+assertTrue(!str_contains($m041, 'DROP TABLE') && !str_contains($m041, 'DROP COLUMN'), '041 additive');
 // Recovery im Migrations-Runner muss die 028-Tabelle kennen, sonst
 // meldet er Erfolg, waehrend die Historie veraenderbar bleibt.
 $migrate = (string)file_get_contents(__DIR__ . '/../database/migrate.php');
@@ -81,18 +96,23 @@ $db->exec("CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NU
   UNIQUE(tenant_id, id), CHECK (occupied_count <= capacity))");
 $db->exec('CREATE TABLE place_purposes (tenant_id INTEGER, place_id INTEGER, purpose TEXT, PRIMARY KEY (place_id, purpose))');
 $db->exec("CREATE TABLE case_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
-  case_id INTEGER NOT NULL, membership_id INTEGER NOT NULL, place_id INTEGER, phase TEXT NOT NULL,
+  case_id INTEGER NOT NULL, membership_id INTEGER, place_id INTEGER, phase TEXT NOT NULL, station_id INTEGER, veterinarian_id INTEGER, target_type TEXT,
   assigned_by_membership_id INTEGER NOT NULL, assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   handover_note TEXT, ended_at TEXT, ended_by_membership_id INTEGER, end_reason TEXT, decline_reason TEXT,
   FOREIGN KEY (tenant_id, case_id) REFERENCES cases(tenant_id, id),
   FOREIGN KEY (tenant_id, membership_id) REFERENCES tenant_memberships(tenant_id, id),
   FOREIGN KEY (tenant_id, place_id) REFERENCES places(tenant_id, id))");
+$db->exec('CREATE TABLE veterinarians (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
+  name TEXT NOT NULL, contact_person TEXT, phone TEXT, email TEXT, street TEXT, postal_code TEXT,
+  city TEXT, note TEXT, UNIQUE(tenant_id, id))');
 $db->exec('CREATE UNIQUE INDEX uq_assignment_active_case ON case_assignments (tenant_id, case_id) WHERE ended_at IS NULL');
 $db->exec('CREATE TABLE case_master_data_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
   case_id INTEGER NOT NULL, actor_membership_id INTEGER NOT NULL, reason TEXT NOT NULL,
   changed_fields TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   change_kind TEXT NOT NULL DEFAULT \'update\', previous_values TEXT, new_values TEXT,
   result_version INTEGER, rolled_back_change_id INTEGER)');
+$db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, is_active INTEGER NOT NULL DEFAULT 1)');
+$db->exec('CREATE TABLE team_members (tenant_id INTEGER, team_id INTEGER, membership_id INTEGER, team_role TEXT)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
@@ -784,4 +804,253 @@ foreach (['case.assigned','case.assignment_declined','case.closed','case.release
     assertTrue(in_array($action, $actions, true), "audit $action");
 }
 assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text');
+
+// Zieltyp zuerst (#204): Station ohne Person, Tierarzt-Verzeichnis,
+// Innen/Aussen nur mit passendem freien eigenen Platz; Winterschlaf
+// ist ein Zweck des Aussenplatzes, kein eigener Zieltyp.
+// Personal-Rolle wurde oben fuer den Rollenentzug-Test geloescht.
+$db->exec("INSERT INTO membership_roles VALUES (2,'stationspersonal')");
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,created_by_membership_id)
+  VALUES (4,1,1,'2026-12-29 10:00:00',2026,4,'2026-DEMO-0004',2)");
+$db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active)
+  VALUES (20,1,1,4,'Wintergehege','aussen',1,0,1),(21,1,3,NULL,'Zweite Box','innen',2,0,1)");
+$db->exec("INSERT INTO place_purposes (tenant_id,place_id,purpose) VALUES (1,20,'gehege'),(1,20,'winterschlaf')");
+// phase-Feld widerspricht dem Zieltyp: Phase folgt targetType.
+$stationAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'station','stationId'=>3,'placeId'=>21,'phase'=>'innen',
+    'membershipId'=>null,'expectedCurrentAssignmentId'=>null]);
+$stationDetail = hogcare_case_detail($db,1,2,$roles(2),4);
+// Fallstation (Aufnahme/Fallnummer) bleibt Station 1, Zielstation
+// steht nur in der Zuweisung.
+assertTrue($stationDetail['assignment']['membershipId'] === null
+    && $stationDetail['assignment']['stationId'] === 3
+    && $stationDetail['assignment']['stationName'] === 'Zweite'
+    && $stationDetail['assignment']['targetType'] === 'station'
+    && $stationDetail['assignment']['phase'] === 'station'
+    && $stationDetail['stationId'] === 1
+    && $stationDetail['stationName'] === 'Demo-Station'
+    && (int)$db->query('SELECT station_id FROM cases WHERE id=4')->fetchColumn() === 1,
+    'station assignment without person, case station unchanged');
+assertTrue(hogcare_case_list($db,1,1,$roles(1),['phase'=>'station'])['cases'] !== []
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'station'])['cases'],
+        static fn(array $row): bool => $row['id'] === 4 && $row['memberName'] === 'Zweite'
+            && $row['stationId'] === 1 && $row['phase'] === 'station') !== [],
+    'station assignment in list/filter, target station as responsible');
+assertTrue(array_filter(hogcare_case_list($db,1,1,$roles(1),['stationId'=>1])['cases'],
+        static fn(array $row): bool => $row['id'] === 4) !== []
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),['stationId'=>3])['cases'],
+        static fn(array $row): bool => $row['id'] === 4) === []
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),['search'=>'Zweite'])['cases'],
+        static fn(array $row): bool => $row['id'] === 4) !== [],
+    'station filter is case station, target station searchable');
+$todayCases = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'station');
+assertTrue(isset($todayCases[4]) && $todayCases[4]['assigneeId'] === null
+    && $todayCases[4]['handoverToStationLead'] === false, 'station assignment in today list');
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'station','stationId'=>2,'membershipId'=>null,
+    'expectedCurrentAssignmentId'=>$stationAssign['assignmentId']]), 404,'station_not_found','foreign station hidden');
+// Tierarzt anlegen, Duplikat-Schutz, danach zuweisen (kein User).
+$vet = hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'Demo Praxis','city'=>'Demo-Ort','phone'=>'0123 456789'])['veterinarian'];
+expectError(fn() => hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'Demo Praxis','city'=>'Demo-Ort']), 409,'veterinarian_duplicate','vet duplicate guard');
+expectError(fn() => hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'demo praxis','city'=>'Anderer Ort']), 409,'veterinarian_duplicate','vet duplicate same name other city');
+assertTrue(!array_key_exists('phone', $vet) && !array_key_exists('email', $vet),
+    'vet DTO without phone/email');
+expectError(fn() => hogcare_veterinarian_create($db,1,5,$roles(5),5,
+    ['name'=>'Labor Praxis']), 403,'assign_forbidden','labor cannot create vet');
+// Duplikat auch bei abweichendem Namen ueber E-Mail; bestaetigte
+// Anlage danach moeglich. Audit zeigt auf den Tierarzt, nicht Fall.
+$vetMail = hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'Demo Tierklinik','email'=>'demo@example.org'])['veterinarian'];
+expectError(fn() => hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'Andere Praxis','email'=>'DEMO@example.org']),
+    409,'veterinarian_duplicate','vet duplicate by email');
+$vetConfirmed = hogcare_veterinarian_create($db,1,1,$roles(1),1,
+    ['name'=>'Andere Praxis','email'=>'demo@example.org','confirmDuplicate'=>true])['veterinarian'];
+assertTrue($vetConfirmed['id'] !== $vetMail['id'], 'vet duplicate confirmed creates');
+$auditVet = $db->query("SELECT entity_type, entity_id FROM audit_events
+  WHERE action = 'veterinarian.created' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+assertTrue($auditVet['entity_type'] === 'veterinarian'
+    && (int)$auditVet['entity_id'] === $vetConfirmed['id'], 'vet audit entity');
+$db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active)
+  VALUES (23,1,1,4,'Frei','aussen',1,0,1)");
+$candidates204 = hogcare_case_assignment_candidates($db,1,$roles(2));
+assertTrue(array_column($candidates204['veterinarians'], 'id') === [$vetConfirmed['id'], $vet['id'], $vetMail['id']]
+    && array_filter($candidates204['placeTotals'], static fn(array $t): bool =>
+        $t['ownerMembershipId'] === 4 && $t['stationId'] === 1
+        && $t['locationKind'] === 'aussen' && $t['free'] >= 2) !== []
+    && array_column($candidates204['stations'], 'id') === [1, 3]
+    && $candidates204['placeTotals'] !== [], 'candidates stations/vets/totals');
+$vetAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'tierarzt','veterinarianId'=>$vet['id'],'membershipId'=>null,
+    'phase'=>'station',
+    'expectedCurrentAssignmentId'=>$stationAssign['assignmentId']]);
+$vetDetail = hogcare_case_detail($db,1,2,$roles(2),4);
+assertTrue($vetDetail['assignment']['veterinarianName'] === 'Demo Praxis'
+    && $vetDetail['assignment']['membershipId'] === null
+    && $vetDetail['assignment']['phase'] === 'tierarzt'
+    && $vetDetail['stationId'] === 1
+    && !isset($vetDetail['finder']), 'vet contact assignment, phase from target type, no finder for case 4');
+assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=21')->fetchColumn() === 0,
+    'station place released on vet handover');
+// Gegenart serverseitig; Winterschlaf nur als Aussenplatz-Zweck.
+// Fallstation ist unveraendert Station 1, die Plaetze unten auch.
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'innen','membershipId'=>3,'placeId'=>6,
+    'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'phase_invalid','innen rejects aussen place');
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'winterschlaf','membershipId'=>4,'placeId'=>20,
+    'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'assign_invalid','winter is no target type');
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'aussen','membershipId'=>4,'placeId'=>7,
+    'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'phase_invalid','aussen rejects innen place');
+$winterAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'aussen','membershipId'=>4,'placeId'=>20,'phase'=>'innen',
+    'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]);
+$winterDetail = hogcare_case_detail($db,1,4,$roles(4),4);
+assertTrue($winterDetail['assignment']['targetType'] === 'aussen'
+    && $winterDetail['assignment']['phase'] === 'aussen', 'winter place assignment is aussen');
+assertTrue(array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'winterschlaf'])['cases'],
+    static fn(array $row): bool => $row['id'] === 4) !== [], 'winter filter');
+// Kompakte Personenliste + keine Platzwahl bei Paepplern (#204):
+// Teams in den Kandidaten, Server belegt ohne placeId einen freien
+// eigenen Platz (Anzahl), voller Paeppler wird abgelehnt.
+$db->exec("INSERT INTO teams VALUES (1,1,'Demo Team Nord',1),(2,1,'Demo Team Aus',0)");
+$db->exec("INSERT INTO team_members VALUES (1,1,4,'member'),(1,2,4,'member')");
+$candidatesTeam = hogcare_case_assignment_candidates($db,1,$roles(2));
+$member4 = array_values(array_filter($candidatesTeam['members'],
+    static fn(array $m): bool => $m['membershipId'] === 4))[0];
+assertTrue($member4['teams'] === [['id'=>1,'name'=>'Demo Team Nord']]
+    && array_column($candidatesTeam['teams'], 'id') === [1],
+    'candidates teams, inactive team hidden');
+$occupiedBefore = (int)$db->query('SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind=\'aussen\'')->fetchColumn();
+$autoAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'aussen','membershipId'=>4,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>$winterAssign['assignmentId']]);
+$autoDetail = hogcare_case_detail($db,1,2,$roles(2),4);
+assertTrue($autoDetail['assignment']['membershipId'] === 4
+    && $autoDetail['assignment']['placeId'] === 20
+    && (int)$db->query('SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind=\'aussen\'')->fetchColumn() === $occupiedBefore,
+    'auto place keeps current place, occupancy count unchanged');
+// Neuer Fall ohne placeId: ein freier Platz wird belegt (Anzahl +1).
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,created_by_membership_id)
+  VALUES (5,1,1,'2026-12-29 11:00:00',2026,5,'2026-DEMO-0005',2)");
+$autoAssign2 = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>5,'targetType'=>'aussen','membershipId'=>4,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>null]);
+assertTrue(hogcare_case_detail($db,1,2,$roles(2),5)['assignment']['placeId'] !== null
+    && (int)$db->query('SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind=\'aussen\'')->fetchColumn() === $occupiedBefore + 1,
+    'auto place reserves one free place');
+// Replay ohne placeId ist kein neuer Historien-Eintrag.
+$replayAuto = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>5,'targetType'=>'aussen','membershipId'=>4,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>null]);
+assertTrue($replayAuto['replayed'] === true
+    && $replayAuto['assignmentId'] === $autoAssign2['assignmentId'], 'auto place replay');
+// Voller Paeppler ohne freien Platz: 422 statt Ueberbuchung.
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,created_by_membership_id)
+  VALUES (6,1,1,'2026-12-29 12:00:00',2026,6,'2026-DEMO-0006',2)");
+$db->exec('UPDATE places SET occupied_count = capacity WHERE owner_membership_id = 3 AND location_kind = \'innen\' AND station_id = 1');
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>6,'targetType'=>'innen','membershipId'=>3,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>null]), 422,'place_unavailable','full carer rejected');
+
+// Phase aus target_type, auch wenn die gespeicherte Phase aus
+// der Vorschau abweicht (Detail, Liste und Phasenfilter).
+$db->exec("UPDATE case_assignments SET target_type='aussen', phase='innen'
+  WHERE id = " . (int)$autoAssign2['assignmentId']);
+$legacyPhase = hogcare_case_detail($db,1,2,$roles(2),5);
+assertTrue($legacyPhase['assignment']['targetType'] === 'aussen'
+    && $legacyPhase['assignment']['phase'] === 'aussen'
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'aussen'])['cases'],
+        static fn(array $row): bool => $row['id'] === 5
+            && $row['targetType'] === 'aussen' && $row['phase'] === 'aussen') !== []
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'innen'])['cases'],
+        static fn(array $row): bool => $row['id'] === 5) === [],
+    'phase derived from target type in detail/list/filter');
+$todayAussen = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'aussen');
+$todayInnen = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'innen');
+assertTrue(isset($todayAussen[5]) && !isset($todayInnen[5])
+    && $todayAussen[5]['targetType'] === 'aussen'
+    && $todayAussen[5]['phase'] === 'aussen'
+    && $todayAussen[5]['phaseLabel'] === 'Außenpflege',
+    'phase derived from target type in today list/filter');
+// Altbestand Vorschau: target_type/phase 'winterschlaf' wird in
+// Detail und Liste auf 'aussen' normalisiert (kein Zieltyp).
+$db->exec("UPDATE case_assignments SET target_type='winterschlaf', phase='winterschlaf'
+  WHERE id = " . (int)$autoAssign2['assignmentId']);
+$legacyWinter = hogcare_case_detail($db,1,2,$roles(2),5);
+assertTrue($legacyWinter['assignment']['targetType'] === 'aussen'
+    && $legacyWinter['assignment']['phase'] === 'aussen'
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),[])['cases'],
+        static fn(array $row): bool => $row['id'] === 5
+            && $row['targetType'] === 'aussen' && $row['phase'] === 'aussen') !== [],
+    'legacy winterschlaf normalized to aussen');
+$todayWinter = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'aussen');
+assertTrue(isset($todayWinter[5]) && $todayWinter[5]['targetType'] === 'aussen'
+    && $todayWinter[5]['phaseLabel'] === 'Außenpflege',
+    'legacy winterschlaf normalized in today list');
+// Legacy-Station-Zuweisung mit Person: unveraendertes Speichern als
+// Station behaelt die Person (Replay, kein neuer Eintrag).
+$db->exec("INSERT INTO case_assignments
+  (tenant_id,case_id,membership_id,place_id,phase,assigned_by_membership_id,station_id,target_type)
+  VALUES (1,6,2,NULL,'station',1,NULL,'station')");
+$legacyStationId = (int)$db->lastInsertId();
+$legacyReplay = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>6,'targetType'=>'station','stationId'=>1,'membershipId'=>null,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>$legacyStationId]);
+assertTrue($legacyReplay['replayed'] === true
+    && $legacyReplay['assignmentId'] === $legacyStationId
+    && hogcare_case_detail($db,1,2,$roles(2),6)['assignment']['membershipId'] === 2,
+    'legacy station person preserved on unchanged save');
+// Tagesliste: Auch Station/Tierarzt folgen target_type, nicht einer
+// abweichenden gespeicherten Phase (Filter und Label).
+$db->exec("UPDATE case_assignments SET phase='innen' WHERE id = $legacyStationId");
+$todayStation = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'station');
+$todayInnen = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'innen');
+assertTrue(isset($todayStation[6]) && !isset($todayInnen[6])
+    && $todayStation[6]['targetType'] === 'station'
+    && $todayStation[6]['phaseLabel'] === 'Station',
+    'station target type wins in today list/filter');
+$db->exec("UPDATE case_assignments SET target_type='tierarzt', phase='station'
+  WHERE id = $legacyStationId");
+$todayAll = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'alle');
+$todayStation = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'station');
+assertTrue(isset($todayAll[6]) && !isset($todayStation[6])
+    && $todayAll[6]['targetType'] === 'tierarzt'
+    && $todayAll[6]['phase'] === 'tierarzt'
+    && $todayAll[6]['phaseLabel'] === 'Tierarzt',
+    'vet target type wins in today list/filter');
+
+// Copilot-Fund: Replay erst mit endgueltigem Platz. Alt-Zuweisung
+// ohne Platz, unveraendertes Speichern belegt einen freien Platz
+// statt als Replay platzlos zu bleiben.
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,created_by_membership_id)
+  VALUES (7,1,1,'2026-12-29 13:00:00',2026,7,'2026-DEMO-0007',2)");
+$db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active)
+  VALUES (24,1,1,4,'Frei Zwei','aussen',1,0,1)");
+$db->exec("INSERT INTO case_assignments
+  (tenant_id,case_id,membership_id,place_id,phase,assigned_by_membership_id,target_type)
+  VALUES (1,7,4,NULL,'aussen',1,'aussen')");
+$placelessId = (int)$db->lastInsertId();
+$occupiedPlacelessBefore = (int)$db->query(
+    "SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind='aussen'")->fetchColumn();
+$placelessSave = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>7,'targetType'=>'aussen','membershipId'=>4,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>$placelessId]);
+assertTrue($placelessSave['replayed'] === false
+    && hogcare_case_detail($db,1,2,$roles(2),7)['assignment']['placeId'] !== null
+    && (int)$db->query(
+        "SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind='aussen'")
+        ->fetchColumn() === $occupiedPlacelessBefore + 1,
+    'placeless legacy assignment reserves final place, no early replay');
+// Tierarzt-Kontakt mit stationId wird abgelehnt statt ignoriert.
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>7,'targetType'=>'tierarzt','veterinarianId'=>$vet['id'],
+    'stationId'=>1,'membershipId'=>null,
+    'expectedCurrentAssignmentId'=>$placelessSave['assignmentId']]),
+    422,'target_invalid','vet contact rejects stationId');
+
 echo "case assignment tests ok\n";

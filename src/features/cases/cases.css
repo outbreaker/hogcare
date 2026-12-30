@@ -210,7 +210,43 @@
 .cases-assignment-history{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .cases-assignment-history li{border:1px solid var(--sage);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}
 .cases-decline-note{color:#8a3b12!important;font-weight:600}
-@media(max-width:640px){.cases-assignment-actions button{width:100%}}
+.cases-assignment-targets{display:flex;flex-wrap:wrap;gap:8px 16px;border:1px solid var(--sage);border-radius:10px;padding:10px 12px}
+.cases-assignment-targets label{display:flex;align-items:center;gap:6px;min-height:44px;overflow-wrap:normal}
+.cases-assignment-targets input[type=radio]{width:20px;height:20px;margin:0;padding:0;accent-color:var(--green);flex:none}
+.cases-assignment-targets input[type=radio]:focus{outline:none}
+.cases-assignment-targets input[type=radio]:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.cases-assignment-list{display:grid;gap:4px;max-height:320px;overflow:auto}
+.cases-assignment-list button{min-height:44px;text-align:left;overflow-wrap:anywhere}
+.cases-assignment-list button.selected{outline:2px solid var(--forest,#2f5233);font-weight:700}
+.cases-assignment-filters{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+.cases-assignment-filters label{display:grid;gap:4px;min-width:0}
+.cases-assignment-filters select{min-height:44px;max-width:180px}
+/* Checkbox + Text in einer Zeile: spezifischer als
+   .form-sheet-body label{display:grid}, sonst steht die
+   Checkbox allein und der Text daneben (#210). */
+.cases-assignment-form label.cases-assignment-showfull{display:flex;align-items:center;gap:8px;min-height:44px;overflow-wrap:normal}
+.cases-assignment-showfull input{width:20px;height:20px;margin:0;accent-color:var(--green);flex:none}
+.cases-assignment-showfull span{min-width:0}
+/* Personen-Dropdown mit Filter (#210). */
+.cases-assignment-combobox{position:relative;display:block;min-width:0}
+.cases-assignment-combobox input{width:100%;min-width:0;min-height:44px;padding-right:36px}
+.cases-assignment-combobox-chevron{position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted,#526052)}
+.cases-assignment-dropdown{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;list-style:none;margin:0;padding:4px;display:grid;gap:2px;max-height:320px;overflow:auto;background:var(--surface,#fff);border:1px solid var(--sage);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.18)}
+.cases-assignment-dropdown li{min-width:0}
+.cases-assignment-dropdown li.muted{padding:8px 10px;overflow-wrap:anywhere}
+.cases-assignment-dropdown button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 10px;text-align:left;background:none;border:0;border-radius:8px;color:inherit;overflow-wrap:anywhere}
+.cases-assignment-dropdown button span{min-width:0}
+.cases-assignment-dropdown button .muted{flex:none;overflow-wrap:normal}
+.cases-assignment-dropdown button.active,.cases-assignment-dropdown button:hover:not(:disabled){background:color-mix(in srgb,var(--sage,#b9c8b4) 25%,white)}
+.cases-assignment-dropdown button:disabled{opacity:.55}
+.cases-assignment-info-row{justify-content:flex-start}
+.cases-assignment-info-toggle{padding:6px 10px;white-space:nowrap;min-height:44px}
+.cases-assignment-info{display:grid;gap:2px;padding:8px 12px;border:1px solid var(--sage);border-radius:8px;overflow-wrap:anywhere}
+@media(max-width:640px){.cases-assignment-filters{grid-template-columns:1fr}.cases-assignment-filters select{max-width:none}}
+.cases-assignment-actions{justify-content:flex-end}
+.cases-assignment-actions .cases-assignment-cancel{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0}
+.cases-assignment-form input[type=search],.cases-assignment-fields input{width:100%;min-width:0;min-height:44px}
+@media(max-width:640px){.cases-assignment-actions{flex-wrap:wrap}.cases-assignment-actions button{flex:1 1 auto;min-width:0}}
 
 /* Stammdaten, Finder und Fallabschluss (Issue #24). */
 .cases-master-data{border-top:1px solid var(--sage);padding-top:16px;display:grid;gap:12px;min-width:0}
