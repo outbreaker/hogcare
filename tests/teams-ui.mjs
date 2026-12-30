@@ -32,7 +32,14 @@ try {
   assert.match(view, /Ohne Team \(/);
   assert.match(view, /Keine Teamleitung/);
   assert.match(css, /\.capacity-bar\{/);
-  assert.match(css, /\.team-card-meta\{[^}]*overflow-wrap:normal/);
+  assert.match(css, /\.team-card-meta\{[^}]*overflow-wrap:anywhere/);
+  assert.match(css, /\.team-card-title h2\{[^}]*overflow-wrap:anywhere/);
+  assert.doesNotMatch(css, /\.team-card-(title h2|meta)\{[^}]*overflow-wrap:normal/);
+  // Suche: Reset bei Vereinswechsel und Filter auch fuer Ohne-Team.
+  assert.match(view, /setSearch\(''\);/);
+  assert.match(view, /const visibleWithoutTeam = \(data\.withoutTeam \?\? \[\]\)\.filter/);
+  assert.match(view, /visibleWithoutTeam\.map/);
+  assert.doesNotMatch(view, /data\.withoutTeam!\.map/);
   console.log('team UI tests ok');
 } finally {
   await server.close();

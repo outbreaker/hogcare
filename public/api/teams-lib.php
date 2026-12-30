@@ -136,9 +136,10 @@ function hogcare_teams_list(PDO $db, array $actor): array {
          ORDER BY CASE tm.team_role WHEN \'leader\' THEN 0 WHEN \'deputy\' THEN 1 ELSE 2 END, display_name, tm.membership_id'
     );
     // Platz-Zahlen je Mitglied (#166): nur mit places.view_all oder
-    // fuer die eigene Person; Labor/Tierarzt haben kein Platz-Recht
-    // und erhalten null statt Zahlen.
+    // fuer die eigene Person mit places.view_own; Labor/Tierarzt
+    // haben kein Platz-Recht und erhalten null statt Zahlen.
     $canViewAllPlaces = hogcare_teams_actor_can($actor, 'places.view_all');
+    $canViewOwnPlaces = hogcare_teams_actor_can($actor, 'places.view_own');
     $placeCounts = [];
     if (hogcare_teams_table_exists($db, 'places')) {
         $placeStmt = $db->prepare(
@@ -170,7 +171,7 @@ function hogcare_teams_list(PDO $db, array $actor): array {
         foreach ($memberStmt->fetchAll() as $m) {
             $membershipId = (int)$m['membership_id'];
             $places = null;
-            if ($canViewAllPlaces || $membershipId === $actor['membershipId']) {
+            if ($canViewAllPlaces || ($canViewOwnPlaces && $membershipId === $actor['membershipId'])) {
                 $places = [
                     'innen' => $placeCounts[$membershipId]['innen'] ?? $emptyCounts,
                     'aussen' => $placeCounts[$membershipId]['aussen'] ?? $emptyCounts,

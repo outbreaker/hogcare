@@ -280,8 +280,8 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .team-card-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .team-avatar{width:48px;height:48px;border-radius:50%;background:var(--sage);color:var(--dark);display:grid;place-items:center;font-weight:800;font-size:1.05rem;flex:none}
 .team-card-title{flex:1 1 220px;min-width:0}
-.team-card-title h2{margin:0;overflow-wrap:normal}
-.team-card-meta{margin:4px 0 0;overflow-wrap:normal}
+.team-card-title h2{margin:0;overflow-wrap:anywhere}
+.team-card-meta{margin:4px 0 0;overflow-wrap:anywhere}
 .team-capacity{display:grid;gap:8px;margin:14px 0}
 .capacity-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .capacity-label{font-weight:700;min-width:104px;overflow-wrap:normal}

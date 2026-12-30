@@ -107,6 +107,8 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
     setData(null);
     setError('');
     setBusy(false);
+    setSearch('');
+    setNewName('');
     setAddSelection({});
     void load(generation);
     return () => {
@@ -144,6 +146,13 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
       {error ? <p className="error" role="alert">{error}</p> : <p>Teams werden geladen …</p>}</section>;
   }
 
+  const query = search.trim().toLowerCase();
+  const visibleWithoutTeam = (data.withoutTeam ?? []).filter(person =>
+    query === '' || person.displayName.toLowerCase().includes(query));
+  const visibleTeams = data.teams.filter(team =>
+    query === '' || team.name.toLowerCase().includes(query)
+      || team.members.some(m => m.displayName.toLowerCase().includes(query)));
+
   return <>
     <section className="card"><h2>Teams</h2>
       <p>Teams sind unabhängig von Rollen und können stationsübergreifend sein.
@@ -160,21 +169,17 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
         <button type="submit" disabled={busy}>Team anlegen</button>
       </form>}
       {data.teams.length === 0 && <p>Noch keinem Team zugeordnet.</p>}
-      {data.teams.length > 1 && <label>Team oder Person suchen
+      {(data.teams.length > 1 || (data.withoutTeam?.length ?? 0) > 0) && <label>Team oder Person suchen
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Name" /></label>}
     </section>
-    {(data.withoutTeam?.length ?? 0) > 0 && <section className="card">
-      <h2>Ohne Team ({data.withoutTeam!.length})</h2>
+    {visibleWithoutTeam.length > 0 && <section className="card">
+      <h2>Ohne Team ({visibleWithoutTeam.length})</h2>
       <p className="muted">Diese Personen sind keinem aktiven Team zugeordnet.
         Nur für Stationsleitung und Admin sichtbar.</p>
-      <ul className="rows">{data.withoutTeam!.map(person =>
+      <ul className="rows">{visibleWithoutTeam.map(person =>
         <li key={person.membershipId}><strong>{person.displayName}</strong></li>)}</ul>
     </section>}
-    {data.teams.filter(team => {
-      const query = search.trim().toLowerCase();
-      return query === '' || team.name.toLowerCase().includes(query)
-        || team.members.some(m => m.displayName.toLowerCase().includes(query));
-    }).map(team => {
+    {visibleTeams.map(team => {
       const selection = addSelection[team.id] ?? { membershipId: '', teamRole: 'member' as TeamRole };
       const available = data.candidates.filter(c => !team.members.some(m => m.membershipId === c.membershipId));
       const leaders = team.members.filter(m => m.teamRole === 'leader' && m.isRoleActive);

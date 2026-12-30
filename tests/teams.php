@@ -96,6 +96,14 @@ foreach ($memberList['teams'][0]['members'] as $member) {
         assertTrue($member['places'] === null, 'member sees no foreign place counts');
     }
 }
+// Labor/Tierarzt ohne places.view_own erhalten auch eigene Zahlen nicht.
+$db->exec("UPDATE membership_roles SET role_key = 'labor' WHERE membership_id = 4");
+$laborList = hogcare_teams_list($db, hogcare_teams_actor($db, 4, 1));
+assertTrue($laborList['teams'][0]['capacity'] === null, 'labor sees no team capacity');
+foreach ($laborList['teams'][0]['members'] as $member) {
+    assertTrue($member['places'] === null, 'labor sees no place counts, not even own');
+}
+$db->exec("UPDATE membership_roles SET role_key = 'aussenpaeppler' WHERE membership_id = 4");
 $db->exec("UPDATE tenant_memberships SET is_active = 0 WHERE id = 4");
 $inactiveList = hogcare_teams_list($db, $leitung);
 assertTrue(end($inactiveList['teams'][0]['members'])['displayName'] === 'Person 4', 'deactivated team member retains name');
