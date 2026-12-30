@@ -12,6 +12,7 @@ import ExportView from './features/admin/ExportView';
 import BrandingView from './features/admin/BrandingView';
 import StatisticsSettingsView from './features/admin/StatisticsSettingsView';
 import CasesView from './features/cases/CasesView';
+import CaregiverHome, { type CaregiverAction } from './features/caregiver/CaregiverHome';
 import CaseSearch from './features/cases/CaseSearch';
 import {
   loadClinicalLists, newClinicalKey, postJson,
@@ -28,7 +29,7 @@ import {
   caseHistoryState, intakeHistoryState, intakeReturnLabel, resolveCasePopState,
   isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
   parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
-  caseTabHashSuffix, deepLinkCaseTabHashSuffix,
+  caseTabHashSuffix, deepLinkCaseTabHashSuffix, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
 import { isDeadFormSheetEntry } from './form-sheet-history.js';
@@ -1487,6 +1488,30 @@ export default function App() {
     casePushedRef.current = true;
     window.scrollTo(0, 0);
   }, []);
+  // Schnellaktionen der Päppler-Startansicht (#168): Akte im
+  // Ziel-Tab öffnen und das bestehende Formular per Event öffnen.
+  // Die Akte lädt asynchron, daher bis zum Erscheinen des
+  // Formulars kurz wiederholen statt ins Leere zu senden.
+  const openCaseQuick = useCallback((caseId: number, tab: string,
+    action: CaregiverAction) => {
+    const targetTenantId = tenantIdRef.current;
+    if (!targetTenantId) return;
+    openCase(targetTenantId, caseId, 'uebersicht', `#tab=${tab}`);
+    if (action === 'open' || action === 'history' || action === 'decline'
+      || action === 'medication') return;
+    const eventName = action === 'contact'
+      ? ALERT_REPORT_OPEN_EVENT : HISTORY_OPEN_EVENT;
+    const detail = action === 'contact'
+      ? { tenantId: targetTenantId, caseId }
+      : { tenantId: targetTenantId, caseId, type: action };
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      if (document.querySelector('form.history-form, form.alerts-form')
+        || tries > 20) { window.clearInterval(timer); return; }
+      window.dispatchEvent(new CustomEvent(eventName, { detail }));
+    }, 300);
+  }, [openCase]);
   // Vorherige/nächste Akte aus der offenen Akte: gleicher Verein,
   // gleiches Rückkehrziel, gesicherte Listenposition bleibt. Der
   // History-Eintrag wird ersetzt statt gestapelt, damit
@@ -2363,6 +2388,8 @@ export default function App() {
             <p>{health ? `${health.app} für ${health.tenant} (${health.status})` : healthError || 'Verbindung wird geprüft.'}</p></section>
         </div>
       </>}
+      {activeView === 'uebersicht' && <CaregiverHome key={tenant.id}
+        tenantId={tenant.id} roles={tenant.roles} onOpenCase={openCaseQuick} />}
       <CaseSearch open={caseSearchOpen} tenantId={tenant.id}
         csrfToken={csrfToken} onCsrfToken={setCsrfToken}
         canFinder={can(tenant, 'finder.view')
