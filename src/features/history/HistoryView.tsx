@@ -44,6 +44,16 @@ export function historyEntryTypes(roles: string[]): EntryType[] {
 function berlinNow() {
   return berlinDateTimeInput();
 }
+
+// Zeitraum nach dem Speichern: nur erweitern, wenn der aktive
+// Zeitraum den Eintrag nicht abdeckt. „Alle Einträge“ ('') deckt
+// alles ab und wird nie auf einen kleineren Zeitraum zurückgesetzt;
+// ein größerer aktiver Zeitraum wird ebenfalls nicht verengt.
+export function periodAfterSave(periodDays: string, covering: string): string {
+  if (periodDays === '') return '';
+  if (covering === '') return '';
+  return Number(covering) > Number(periodDays) ? covering : periodDays;
+}
 const formatTime = (value: string) => formatGermanDateTime(value, { fallback: value });
 function newKey() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
@@ -360,14 +370,13 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
         .replace('T', ' ').slice(0, 16);
       const covering = ['5', '14', '30', ''].find(days =>
         !days || savedAt >= cutoffFor(days)) ?? '';
-      const expanded = covering !== periodDays
-        && (periodDays === '' || covering === ''
-          || Number(covering) > Number(periodDays));
-      if (expanded) setPeriodDays(covering);
+      const nextPeriod = periodAfterSave(periodDays, covering);
+      const expanded = nextPeriod !== periodDays;
+      if (expanded) setPeriodDays(nextPeriod);
       setNotice(expanded
         ? 'Eintrag gespeichert. Der Zeitraum wurde erweitert, damit der Eintrag sichtbar ist.'
         : 'Eintrag gespeichert.');
-      await load(null, expanded ? covering : periodDays);
+      await load(null, nextPeriod);
       notifyHistoryChanged(tenantId, caseId);
     } catch (e) {
       if (alive.current) {

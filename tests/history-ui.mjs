@@ -6,8 +6,19 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { default: HistoryView, WeightCurveOverview, historyEntryTypes } =
+  const { default: HistoryView, WeightCurveOverview, historyEntryTypes,
+    periodAfterSave } =
     await server.ssrLoadModule('/src/features/history/HistoryView.tsx');
+  // „Alle Einträge“ ('') wird nach dem Speichern nie auf einen
+  // kleineren Zeitraum zurückgesetzt, auch nicht bei einem
+  // aktuellen Eintrag (Copilot #213); nur echte Erweiterung.
+  assert.equal(periodAfterSave('', '5'), '');
+  assert.equal(periodAfterSave('', '14'), '');
+  assert.equal(periodAfterSave('', ''), '');
+  assert.equal(periodAfterSave('5', '14'), '14');
+  assert.equal(periodAfterSave('5', ''), '');
+  assert.equal(periodAfterSave('14', '5'), '14');
+  assert.equal(periodAfterSave('30', '30'), '30');
   const { careEntryActions } =
     await server.ssrLoadModule('/src/features/cases/CasesView.tsx');
   // Rechte-Matrix ausführbar statt nur Regex (#209): Station und
