@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { formatGermanDateTimeMedium } from '../../date-time';
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
+import { ASSIGNMENT_DECLINE_OPEN_EVENT } from './case-navigation.js';
 
 export type Assignment = {
   id: number; membershipId: number | null; memberName: string | null;
@@ -428,6 +429,30 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     // openAssign liest die aktuelle Zuweisung: bei deren Wechsel
     // Listener mit frischem Stand neu registrieren.
   }, [tenantId, caseId, closed, canAssign, candidates, sheet, busy, assignment]);
+  // Ablehnung per Schnellaktion (#168, Copilot #231): öffnet das
+  // Ablehnungs-Formular direkt statt nur den Stammdaten-Tab zu
+  // zeigen. Nur eigener Fall/Verein und nur, wenn der
+  // Ablehnungs-Button hier auch sichtbar wäre (aktiv, mir
+  // zugewiesen); ein offenes Formular wird nicht ersetzt. Der
+  // Sender bekommt handled, sobald die Anfrage hier angekommen
+  // ist, damit ein schnelles Abbrechen nicht erneut öffnet.
+  useEffect(() => {
+    const onDecline = (event: Event) => {
+      const detail = (event as CustomEvent<{ tenantId: number; caseId: number;
+        handled?: boolean }>).detail;
+      if (detail?.tenantId !== tenantId || detail?.caseId !== caseId) return;
+      detail.handled = true;
+      if (sheet === 'decline' || busy) return;
+      if (closed || !isAssignedToMe || !assignment || sheet) {
+        setNotice('Eine Ablehnung ist nur für die Ihnen aktuell '
+          + 'zugewiesene aktive Zuweisung möglich.');
+        return;
+      }
+      openDecline();
+    };
+    window.addEventListener(ASSIGNMENT_DECLINE_OPEN_EVENT, onDecline);
+    return () => window.removeEventListener(ASSIGNMENT_DECLINE_OPEN_EVENT, onDecline);
+  }, [tenantId, caseId, closed, isAssignedToMe, assignment, sheet, busy]);
   return <section className="cases-assignment" aria-label="Zuweisung">
     <h3>Zuweisung</h3>
     {assignment

@@ -1,0 +1,15 @@
+.caregiver-home{overflow-wrap:normal}
+.caregiver-hint{color:var(--muted,#5a665e)}
+.caregiver-cards{list-style:none;margin:0;padding:0;display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
+.caregiver-card{border:1px solid var(--border,#d8ded8);border-radius:14px;padding:1rem;display:grid;gap:.6rem;min-width:0}
+.caregiver-card-head{display:grid;gap:.25rem;overflow-wrap:anywhere}
+.caregiver-card-head strong{font-size:1.25rem}
+.caregiver-badge{justify-self:start;background:#e3f0e4;border-radius:999px;padding:.2rem .6rem;font-size:.85rem}
+.caregiver-badge-alert{background:#f7e8c3}
+.caregiver-next{margin:0}
+.caregiver-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.caregiver-actions button{min-height:48px;flex:1 1 42%;overflow-wrap:normal}
+.caregiver-decline{color:#8a2b2b}
+@media (max-width:640px){.caregiver-actions button{flex-basis:100%}}
+
+/* preview retry */

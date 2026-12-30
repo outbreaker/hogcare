@@ -13,6 +13,14 @@ export const HISTORY_OPEN_EVENT = 'hogcare:case-history-open';
 // Schnellaktion im Kartenkopf (CasesView) öffnet das Meldeformular
 // (CaseAlerts in der Übersicht) per Event, gleiche Referenzlogik.
 export const ALERT_REPORT_OPEN_EVENT = 'hogcare:case-alert-report-open';
+// Schnellaktion „Gabe dokumentieren“ (Päppler-Startansicht #168)
+// öffnet das Gabe-Formular (MedicationSection, Medikation-Tab)
+// per Event, gleiche Referenzlogik (Copilot #231).
+export const MEDICATION_EVENT_OPEN_EVENT = 'hogcare:case-medication-event-open';
+// Schnellaktion „Ablehnung melden“ (Päppler-Startansicht #168)
+// öffnet das Ablehnungs-Formular (AssignmentSection,
+// Stammdaten-Tab) per Event, gleiche Referenzlogik (Copilot #231).
+export const ASSIGNMENT_DECLINE_OPEN_EVENT = 'hogcare:case-assignment-decline-open';
 export const INTAKE_RETURN_VIEWS = ['faelle', 'uebersicht'];
 
 export function caseReturnLabel(returnTo) {

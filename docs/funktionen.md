@@ -488,6 +488,31 @@ beschrieben, dann umgesetzt.
   keine Säubern-/Probe-Aufgaben und keine Erinnerungen in dieser
   Umsetzung. Beispielverein: Demo e.V.
 
+- Päppler-Startansichten (#168) auf der Übersicht: Innenpäppler
+  sehen die „Stationsrunde“, Außenpäppler „Meine Pflegefälle“ –
+  jeweils nur die eigenen, aktiv zugeteilten Fälle der Pflegeart
+  (serverseitig `assignment=mine` plus Phase, Aufgaben
+  `scope=eigene`; alle Seiten werden per Cursor nachgeladen,
+  auch über 200 Fälle hinaus), als Karten mit
+  Tiername/Fallnummer, Box bzw.
+  Platz mit Belegung/Kapazität, nächster Aufgabe heute und
+  sichtbarem „Übergabe bestätigt · Ihnen zugewiesen“. Große
+  Schnellaktionen (mind. 48 px) öffnen die bestehenden Formulare
+  in der Fallakte: Gewicht, Fütterung, Beobachtung (Pflege-Tab),
+  Gabe dokumentieren (öffnet im Medikation-Tab direkt das
+  Gabe-Formular für die früheste offene Fälligkeit, nur nach
+  Anordnung und Freigabe, keine Anordnung/Korrektur durch
+  Päppler; ohne offene Gabe oder Freigabe erscheint ein
+  Hinweis), Station
+  kontaktieren (Meldungsformular, Entscheidung anfordern möglich),
+  Vorgeschichte lesen (Verlauf, append-only, alte Einträge nicht
+  änderbar) und Ablehnung melden (mit Grund, geht an die Station
+  zurück). Keine stationsweiten Aggregate in diesen Karten, keine
+  fremden Fälle, Labor sieht diese Ansicht nicht und erhält keine
+  Finder-PII. Foto-Upload bleibt aus, bis der Storage (#29)
+  geklärt ist; die Ansicht vermerkt das statt einer Attrappe.
+  Beispielverein: Demo e.V.
+
 ## Medikation und Behandlung
 
 - Stationspersonal ordnet an, ändert, setzt ab, verabreicht und dokumentiert.
