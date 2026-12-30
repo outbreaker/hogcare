@@ -1506,7 +1506,8 @@ export default function App() {
     const eventName = action === 'contact' ? ALERT_REPORT_OPEN_EVENT
       : action === 'medication' ? MEDICATION_EVENT_OPEN_EVENT
       : HISTORY_OPEN_EVENT;
-    const detail = action === 'contact' || action === 'medication'
+    const detail: { tenantId: number; caseId: number; type?: string;
+      handled?: boolean } = action === 'contact' || action === 'medication'
       ? { tenantId: targetTenantId, caseId }
       : { tenantId: targetTenantId, caseId, type: action };
     let tries = 0;
@@ -1516,6 +1517,10 @@ export default function App() {
         'form.history-form, form.alerts-form, form.cases-medication-form')
         || tries > 20) { window.clearInterval(timer); return; }
       window.dispatchEvent(new CustomEvent(eventName, { detail }));
+      // Empfänger bestätigt die Übernahme (Formular geöffnet,
+      // vorgemerkt oder Hinweis gesetzt): nicht weiter senden,
+      // sonst öffnete ein schnelles Abbrechen das Formular erneut.
+      if (detail.handled) window.clearInterval(timer);
     }, 300);
   }, [openCase]);
   // Vorherige/nächste Akte aus der offenen Akte: gleicher Verein,

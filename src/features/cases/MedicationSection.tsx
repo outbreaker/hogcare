@@ -284,8 +284,10 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
   };
   useEffect(() => {
     const onOpen = (event: Event) => {
-      const detail = (event as CustomEvent<{ tenantId: number; caseId: number }>).detail;
+      const detail = (event as CustomEvent<{ tenantId: number; caseId: number;
+        handled?: boolean }>).detail;
       if (detail?.tenantId === tenantId && detail?.caseId === caseId) {
+        detail.handled = true;
         openGabeRef.current();
       }
     };

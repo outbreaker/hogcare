@@ -98,6 +98,8 @@ const medication = readFileSync('src/features/cases/MedicationSection.tsx', 'utf
 assert.match(medication, /addEventListener\(MEDICATION_EVENT_OPEN_EVENT/);
 assert.match(medication, /detail\?\.tenantId === tenantId && detail\?\.caseId === caseId/);
 assert.match(medication, /pendingGabeOpenRef/);
+assert.match(medication, /detail\.handled = true/);
+assert.match(app, /if \(detail\.handled\) window\.clearInterval\(timer\)/);
 assert.match(medication, /Keine offene Gabe ist aktuell fällig/);
 assert.match(medication, /Die Gabe ist für Sie nicht freigegeben/);
 assert.match(medication, /open\(\{ kind: 'event', order, due,/);
