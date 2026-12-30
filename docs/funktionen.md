@@ -52,13 +52,16 @@ beschrieben, dann umgesetzt.
   Beispielverein: Demo e.V.
 
 - Organisations-Baum (#208): eigene Leseansicht „Organisation“ mit
-  dem Verein als Wurzel und den parallelen Zweigen Stationen, Teams
-  und „Nicht zugeordnet“ (Personen ohne Team). Teams hängen nie unter
+  dem Verein als Wurzel und den parallelen Zweigen Stationen, Teams,
+  Rollen und „Nicht zugeordnet“ (Personen ohne Team). Jede Rolle
+  lässt sich aufklappen und zeigt ihre Personen (Mehrfachrollen
+  unter jeder Rolle, Personen ohne Rolle unter „Ohne Rolle“). Teams hängen nie unter
   einer Station (stationsübergreifend), und unter Stationen stehen
   keine Personen, weil Personen keiner Station fest zugeordnet sind
   (Stationsleitung/-personal wirken vereinsweit) – keine erfundene
   Hierarchie. Personen erscheinen mit Name und allen Rollen in jedem
-  ihrer Teams, Teamleitung/Stellvertretung sind gekennzeichnet,
+  ihrer Teams, Teamleitung (fett hervorgehoben) und Stellvertretung
+  sind gekennzeichnet,
   leere Stationen/Teams bleiben sichtbar und sind als leer gekennzeichnet (Stationen: keine Personen/Teams zugeordnet). Suche zeigt Treffer mit
   ihren übergeordneten Knoten, Knoten lassen sich einzeln sowie alle
   auf-/zuklappen (Zustand bleibt je Verein in der Sitzung erhalten),

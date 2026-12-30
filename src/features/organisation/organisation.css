@@ -92,3 +92,12 @@
     padding-inline: 0.3rem;
   }
 }
+
+/* Personennamen normal, Teamleitung fett hervorgehoben (Meta-Zeile
+   nennt die Teamleitung zusaetzlich, nicht nur Farbe/Gewicht). */
+.organisation-item--person > .organisation-row strong {
+  font-weight: 400;
+}
+.organisation-item--leader > .organisation-row strong {
+  font-weight: 800;
+}

@@ -9,20 +9,20 @@ import './organisation.css';
 
 /**
  * Organisations-Baum (Issue #208), reine Leseansicht auf
- * GET api/organisation.php. Stationen und Teams sind parallele
- * Zweige unter dem Verein: Teams sind stationsübergreifend und
- * Personen keiner Station fest zugeordnet, deshalb hängt nichts
+ * GET api/organisation.php. Stationen, Teams und Rollen sind
+ * parallele Zweige unter dem Verein: Teams sind stationsübergreifend
+ * und Personen keiner Station fest zugeordnet, deshalb hängt nichts
  * davon unter einer Station. Sichtbarkeit entscheidet das Backend
  * (Scope in der Antwort); hier wird nichts zusätzlich versteckt
  * oder erfunden. Keine Kontakt-/Finder-PII, keine Schreibaktionen.
  */
 
 const KIND_ICON: Record<OrganisationNode['kind'], string> = {
-  tenant: '⌂', branch: '▦', station: '▣', team: '👥', person: '👤', note: 'ℹ',
+  tenant: '⌂', branch: '▦', station: '▣', team: '👥', role: '🎭', person: '👤', note: 'ℹ',
 };
 const KIND_LABEL: Record<OrganisationNode['kind'], string> = {
   tenant: 'Verein', branch: 'Bereich', station: 'Station',
-  team: 'Team', person: 'Person', note: 'Hinweis',
+  team: 'Team', role: 'Rolle', person: 'Person', note: 'Hinweis',
 };
 
 // Je Verein UND Nutzer: auf geteilten Geraeten darf der naechste
@@ -191,7 +191,7 @@ export default function OrganisationView({ tenantId, userId, buttonDisplayMode }
       }}
       aria-expanded={hasChildren ? isExpanded : undefined}
       aria-selected={effectiveFocusedId === node.id}
-      className={`organisation-item organisation-item--${node.kind}${node.isActive ? '' : ' organisation-item--inactive'}`}>
+      className={`organisation-item organisation-item--${node.kind}${node.isTeamLeader ? ' organisation-item--leader' : ''}${node.isActive ? '' : ' organisation-item--inactive'}`}>
       <div className="organisation-row"
         data-membership-id={node.membershipId ?? undefined}
         onClick={() => {
@@ -223,15 +223,16 @@ export default function OrganisationView({ tenantId, userId, buttonDisplayMode }
 
   return <section className="card organisation">
     <h2>Organisation</h2>
-    <p>Stationen und Teams stehen nebeneinander: Teams sind
+    <p>Stationen, Teams und Rollen stehen nebeneinander: Teams sind
       stationsübergreifend, und Personen sind keiner Station fest
       zugeordnet (Stationsleitung und Stationspersonal wirken
       vereinsweit). Eine Person kann in mehreren Teams stehen und
-      erscheint dann in jedem davon.</p>
+      mehrere Rollen haben; sie erscheint dann in jedem davon.
+      Teamleitungen sind fett hervorgehoben.</p>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="organisation-tools">
       <label className="organisation-search">Suche
-        <input type="search" value={search} placeholder="Station, Team oder Person"
+        <input type="search" value={search} placeholder="Station, Team, Rolle oder Person"
           onChange={event => setSearch(event.target.value)} />
       </label>
       <span className="organisation-actions">

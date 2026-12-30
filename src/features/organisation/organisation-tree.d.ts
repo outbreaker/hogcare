@@ -26,10 +26,11 @@ export type OrganisationData = {
 };
 export type OrganisationNode = {
   id: string;
-  kind: 'tenant' | 'branch' | 'station' | 'team' | 'person' | 'note';
+  kind: 'tenant' | 'branch' | 'station' | 'team' | 'role' | 'person' | 'note';
   label: string;
   meta: string;
   searchText: string;
+  isTeamLeader: boolean;
   membershipId: number | null;
   isActive: boolean;
   children: OrganisationNode[];

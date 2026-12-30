@@ -1,12 +1,13 @@
 // Organisations-Baum (Issue #208): reine Baum-Logik ohne DOM, damit
 // Aufbau, Suche und Tastatur-Navigation ausführbar getestet werden.
 //
-// Ehrliche Struktur: Stationen und Teams sind parallele Zweige unter
-// dem Verein. Teams sind stationsübergreifend und werden nie unter
-// eine Station gehängt; Personen sind keiner Station fest zugeordnet,
-// deshalb stehen unter Stationen keine Personen. Personen erscheinen
-// in jedem ihrer Teams und ggf. unter „Nicht zugeordnet“ (ohne Team),
-// immer mit derselben membershipId.
+// Ehrliche Struktur: Stationen, Teams und Rollen sind parallele
+// Zweige unter dem Verein. Teams sind stationsübergreifend und
+// werden nie unter eine Station gehängt; Personen sind keiner
+// Station fest zugeordnet, deshalb stehen unter Stationen keine
+// Personen. Personen erscheinen in jedem ihrer Teams, unter jeder
+// ihrer Rollen und ggf. unter „Nicht zugeordnet“ (ohne Team), immer
+// mit derselben membershipId.
 
 export const TEAM_ROLE_LABELS = {
   leader: 'Teamleitung',
@@ -28,6 +29,9 @@ function personNode(person, contextId, teamRole) {
     searchText: [person.displayName, ...(person.roleLabels ?? []),
       ...(teamRole ? [TEAM_ROLE_LABELS[teamRole] ?? teamRole] : [])].join(' '),
     meta: meta.join(' · '),
+    // Teamleitung wird in der Ansicht fett hervorgehoben; ausserhalb
+    // eines Teams (Rollen-/Nicht-zugeordnet-Zweig) gibt es keine.
+    isTeamLeader: teamRole === 'leader',
     membershipId: person.membershipId,
     isActive: person.isActive,
     children: [],
@@ -37,7 +41,7 @@ function personNode(person, contextId, teamRole) {
 function noteNode(contextId, label) {
   return {
     id: `${contextId}:note`, kind: 'note', label, meta: '', searchText: '',
-    membershipId: null, isActive: true, children: [],
+    isTeamLeader: false, isTeamLeader: false, membershipId: null, isActive: true, children: [],
   };
 }
 
@@ -52,7 +56,7 @@ export function buildOrganisationTree(data) {
     branches.push({
       id: 'stationen', kind: 'branch', label: 'Stationen', searchText: 'Stationen',
       meta: `${data.stations.length} ${data.stations.length === 1 ? 'Station' : 'Stationen'}`,
-      membershipId: null, isActive: true,
+      isTeamLeader: false, membershipId: null, isActive: true,
       children: data.stations.length === 0
         ? [noteNode('stationen', 'Noch keine Station angelegt.')]
         : data.stations.map(station => ({
@@ -63,7 +67,7 @@ export function buildOrganisationTree(data) {
           // Kinder, mit Hinweis als einzigem Kind.
           meta: `Kürzel ${station.code}${station.isActive ? '' : ' · inaktiv'}`
             + ' · leer (keine Personen/Teams zugeordnet)',
-          membershipId: null, isActive: station.isActive,
+          isTeamLeader: false, membershipId: null, isActive: station.isActive,
           children: [noteNode(`station:${station.id}`,
             'Keine Personen oder Teams zugeordnet.')],
         })),
@@ -74,7 +78,7 @@ export function buildOrganisationTree(data) {
     id: 'teams', kind: 'branch', label: ownOnly ? 'Meine Teams' : 'Teams',
     searchText: ownOnly ? 'Meine Teams' : 'Teams',
     meta: `${data.teams.length} ${data.teams.length === 1 ? 'Team' : 'Teams'}`,
-    membershipId: null, isActive: true,
+    isTeamLeader: false, membershipId: null, isActive: true,
     children: data.teams.length === 0
       ? [noteNode('teams', ownOnly
         ? 'Noch keinem Team zugeordnet.'
@@ -87,19 +91,74 @@ export function buildOrganisationTree(data) {
             : `${team.members.length} ${team.members.length === 1 ? 'Mitglied' : 'Mitglieder'}`,
           ...(team.isActive ? [] : ['inaktiv']),
         ].join(' · '),
-        membershipId: null, isActive: team.isActive,
+        isTeamLeader: false, membershipId: null, isActive: team.isActive,
         children: team.members.length === 0
           ? [noteNode(`team:${team.id}`, 'Noch keine Mitglieder.')]
           : team.members.map(member => personNode(member, `team:${team.id}`, member.teamRole)),
       })),
   });
+
+  if (data.scope?.canViewAllPersons) {
+    // Rollen-Zweig zwischen Teams und „Nicht zugeordnet“: jede Rolle
+    // laesst sich aufklappen und zeigt ihre Personen. Mehrfachrollen
+    // erscheinen unter jeder Rolle; Personen ohne Rolle ehrlich unter
+    // „Ohne Rolle“ statt zu verschwinden. Reihenfolge wie
+    // HOGCARE_ROLES im Backend, unbekannte Rollen danach.
+    const ROLE_ORDER = ['admin', 'stationsleitung', 'stationspersonal',
+      'innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'];
+    const byRole = new Map();
+    const withoutRole = [];
+    for (const person of data.persons) {
+      const entries = (person.roles?.length ? person.roles : person.roleLabels ?? [])
+        .map((role, index) => ({
+          key: role, label: person.roleLabels?.[index] ?? role,
+        }));
+      if (entries.length === 0) { withoutRole.push(person); continue; }
+      for (const entry of entries) {
+        if (!byRole.has(entry.key)) byRole.set(entry.key, { ...entry, persons: [] });
+        byRole.get(entry.key).persons.push(person);
+      }
+    }
+    const roleNodes = [...byRole.values()]
+      .sort((a, b) => {
+        const rank = key => {
+          const index = ROLE_ORDER.indexOf(key);
+          return index === -1 ? ROLE_ORDER.length : index;
+        };
+        return rank(a.key) - rank(b.key) || a.label.localeCompare(b.label, 'de-DE');
+      })
+      .map(role => ({
+        id: `rolle:${role.key}`, kind: 'role', label: role.label,
+        searchText: role.label,
+        meta: `${role.persons.length} ${role.persons.length === 1 ? 'Person' : 'Personen'}`,
+        isTeamLeader: false, membershipId: null, isActive: true,
+        children: role.persons.map(person => personNode(person, `rolle:${role.key}`, null)),
+      }));
+    if (withoutRole.length) {
+      roleNodes.push({
+        id: 'rolle:ohne', kind: 'role', label: 'Ohne Rolle',
+        searchText: 'Ohne Rolle',
+        meta: `${withoutRole.length} ${withoutRole.length === 1 ? 'Person' : 'Personen'}`,
+        isTeamLeader: false, membershipId: null, isActive: true,
+        children: withoutRole.map(person => personNode(person, 'rolle:ohne', null)),
+      });
+    }
+    branches.push({
+      id: 'rollen', kind: 'branch', label: 'Rollen', searchText: 'Rollen',
+      meta: `${roleNodes.length} ${roleNodes.length === 1 ? 'Rolle' : 'Rollen'}`,
+      isTeamLeader: false, membershipId: null, isActive: true,
+      children: roleNodes.length === 0
+        ? [noteNode('rollen', 'Noch keine Personen angelegt.')]
+        : roleNodes,
+    });
+  }
   if (data.scope?.canViewAllPersons) {
     const unassigned = data.persons.filter(person => !person.teamCount);
     branches.push({
       id: 'nicht-zugeordnet', kind: 'branch', label: 'Nicht zugeordnet',
       searchText: 'Nicht zugeordnet',
       meta: `${unassigned.length} ${unassigned.length === 1 ? 'Person' : 'Personen'} ohne Team`,
-      membershipId: null, isActive: true,
+      isTeamLeader: false, membershipId: null, isActive: true,
       children: unassigned.length === 0
         ? [noteNode('nicht-zugeordnet', 'Alle Personen sind einem Team zugeordnet.')]
         : unassigned.map(person => personNode(person, 'nicht-zugeordnet', null)),
@@ -108,7 +167,7 @@ export function buildOrganisationTree(data) {
   return {
     id: 'verein', kind: 'tenant', label: data.tenant.name, meta: 'Verein',
     searchText: `${data.tenant.name} Verein`,
-    membershipId: null, isActive: true, children: branches,
+    isTeamLeader: false, membershipId: null, isActive: true, children: branches,
   };
 }
 
@@ -128,6 +187,9 @@ function filteredMeta(node, children) {
   const hits = children.filter(child => child.kind !== 'note').length;
   if (node.kind === 'team') {
     return `${hits} ${hits === 1 ? 'Mitglied' : 'Mitglieder'} (Treffer)`;
+  }
+  if (node.kind === 'role') {
+    return `${hits} ${hits === 1 ? 'Person' : 'Personen'} (Treffer)`;
   }
   if (node.kind === 'branch') return `${hits} Treffer`;
   return node.meta;
@@ -166,7 +228,7 @@ export function expandableIds(root) {
   return ids;
 }
 
-/** Standard-Aufklappzustand: Verein und Zweige offen, Teams zu. */
+/** Standard-Aufklappzustand: Verein und Zweige offen, Teams/Rollen zu. */
 export function defaultExpandedIds(root) {
   return [root.id, ...root.children.map(branch => branch.id)];
 }

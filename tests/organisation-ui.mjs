@@ -5,9 +5,14 @@ import {
   filterOrganisationTree, flattenVisible,
 } from '../src/features/organisation/organisation-tree.js';
 
+const ROLE_KEYS = {
+  Admin: 'admin', Stationsleitung: 'stationsleitung',
+  Stationspersonal: 'stationspersonal', 'Innenpäppler': 'innenpaeppler',
+  'Außenpäppler': 'aussenpaeppler', Labor: 'labor', Tierarzt: 'tierarzt',
+};
 const person = (membershipId, displayName, roleLabels, extra = {}) => ({
   membershipId, displayName, isActive: true,
-  roles: [], roleLabels, ...extra,
+  roles: roleLabels.map(label => ROLE_KEYS[label]), roleLabels, ...extra,
 });
 const data = {
   tenant: { id: 1, name: 'Demo e.V.' },
@@ -45,7 +50,7 @@ const data = {
 const root = buildOrganisationTree(data);
 assert.equal(root.label, 'Demo e.V.');
 assert.deepEqual(root.children.map(branch => branch.label),
-  ['Stationen', 'Teams', 'Nicht zugeordnet']);
+  ['Stationen', 'Teams', 'Rollen', 'Nicht zugeordnet']);
 // Keine erfundene Hierarchie: Unter Stationen stehen keine
 // Personen/Teams, nur der Leer-Hinweis; Teams haengen nie unter
 // einer Station. Leere Stationen sind als leer gekennzeichnet.
@@ -66,8 +71,31 @@ const suedDeputy = teams.children[1].children[0];
 assert.equal(nordLeader.membershipId, suedDeputy.membershipId);
 assert.match(nordLeader.meta, /Teamleitung · Innenpäppler, Außenpäppler/);
 assert.match(suedDeputy.meta, /Stellvertretung/);
+// Teamleitung fett: nur der Leader im Team-Kontext ist markiert.
+assert.equal(nordLeader.isTeamLeader, true);
+assert.equal(suedDeputy.isTeamLeader, false);
+// Rollen-Zweig zwischen Teams und Nicht zugeordnet: jede Rolle
+// aufklappbar mit ihren Personen, Mehrfachrollen in jeder Rolle,
+// Reihenfolge wie HOGCARE_ROLES.
+const rollen = root.children[2];
+assert.deepEqual(rollen.children.map(node => node.label),
+  ['Innenpäppler', 'Außenpäppler', 'Labor']);
+assert.deepEqual(rollen.children[0].children.map(node => node.label),
+  ['Multi Demo', 'Ohne Team Demo']);
+assert.deepEqual(rollen.children[1].children.map(node => node.label), ['Multi Demo']);
+assert.match(rollen.children[0].meta, /2 Personen/);
+assert.equal(rollen.children[0].children[0].membershipId, 3);
+assert.equal(rollen.children[0].children[0].isTeamLeader, false,
+  'keine Teamleitung ausserhalb des Team-Kontexts');
+// Person ohne Rolle verschwindet nicht, sondern steht unter
+// „Ohne Rolle“.
+const ohneRolle = buildOrganisationTree({
+  ...data, persons: [{ ...person(7, 'Rollenlos Demo', []), teamCount: 0 }],
+});
+assert.deepEqual(ohneRolle.children[2].children.map(node => node.label),
+  ['Ohne Rolle']);
 // Nicht zugeordnet: nur Personen ohne Team.
-const unassigned = root.children[2];
+const unassigned = root.children[3];
 assert.deepEqual(unassigned.children.map(node => node.label), ['Ohne Team Demo']);
 
 // Eigene Sicht (Paeppler/Labor): keine Stationen, kein
@@ -82,10 +110,11 @@ assert.deepEqual(ownRoot.children.map(branch => branch.label), ['Meine Teams']);
 // Suche: Treffer mit uebergeordneten Knoten, Geschwister weg;
 // Team-Treffer behaelt den Teilbaum; ohne Treffer null.
 const hit = filterOrganisationTree(root, 'ohne team');
-assert.deepEqual(hit.children.map(branch => branch.label), ['Nicht zugeordnet']);
-assert.equal(hit.children[0].children[0].label, 'Ohne Team Demo');
+assert.deepEqual(hit.children.map(branch => branch.label),
+  ['Rollen', 'Nicht zugeordnet']);
+assert.equal(hit.children[1].children[0].label, 'Ohne Team Demo');
 const personHit = filterOrganisationTree(root, 'multi');
-assert.deepEqual(personHit.children.map(branch => branch.label), ['Teams']);
+assert.deepEqual(personHit.children.map(branch => branch.label), ['Teams', 'Rollen']);
 assert.deepEqual(personHit.children[0].children.map(team => team.label),
   ['Team Nord', 'Team Süd']);
 assert.equal(personHit.children[0].children[0].children.length, 1);
@@ -100,8 +129,9 @@ assert.ok(filterOrganisationTree(root, 'sued'));
 // aber nicht den ganzen Nicht-zugeordnet-Zweig ueber dessen Meta;
 // "1" findet nichts, Vereinsname findet die Wurzel.
 const teamHitAll = filterOrganisationTree(root, 'team');
-assert.deepEqual(teamHitAll.children.map(b => b.label), ['Teams', 'Nicht zugeordnet']);
-assert.deepEqual(teamHitAll.children[1].children.map(n => n.label), ['Ohne Team Demo']);
+assert.deepEqual(teamHitAll.children.map(b => b.label),
+  ['Teams', 'Rollen', 'Nicht zugeordnet']);
+assert.deepEqual(teamHitAll.children[2].children.map(n => n.label), ['Ohne Team Demo']);
 assert.equal(filterOrganisationTree(root, '1'), null);
 assert.equal(filterOrganisationTree(root, 'Demo e.V.'), root);
 assert.ok(filterOrganisationTree(root, 'labor'));
@@ -114,14 +144,17 @@ assert.match(multiHit.children[0].children[0].meta, /1 Mitglied \(Treffer\)/);
 // Aufklappen: Standard Verein+Zweige, alle IDs fuer Alle-aufklappen,
 // Flatten fuer Tastatur (zugeklappte Teams verstecken Mitglieder).
 assert.deepEqual(defaultExpandedIds(root),
-  ['verein', 'stationen', 'teams', 'nicht-zugeordnet']);
+  ['verein', 'stationen', 'teams', 'rollen', 'nicht-zugeordnet']);
 assert.ok(expandableIds(root).includes('team:1'));
+assert.ok(expandableIds(root).includes('rolle:labor'),
+  'Rollen einzeln aufklappbar');
 assert.ok(expandableIds(root).includes('station:1'));
 const rows = flattenVisible(root, new Set(defaultExpandedIds(root)));
 assert.ok(rows.some(row => row.node.id === 'team:1' && !row.expanded));
 assert.ok(!rows.some(row => row.node.membershipId === 3));
 const allRows = flattenVisible(root, null);
-assert.equal(allRows.filter(row => row.node.membershipId === 3).length, 2);
+assert.equal(allRows.filter(row => row.node.membershipId === 3).length, 4,
+  'Multi Demo: 2 Teams + 2 Rollen');
 assert.equal(allRows.find(row => row.node.id === 'team:1:person:3').parentId, 'team:1');
 
 // Verdrahtung: echte Tree-Semantik, Tastatur, Button-Modus, Suche,
@@ -136,6 +169,7 @@ for (const needle of [
   'api/organisation.php?tenantId=', 'data-membership-id',
   // Aufklappzustand je Verein+Nutzer, [] bleibt erhalten.
   'expanded:${tenantId}:${userId}', 'stored === null',
+  'organisation-item--leader',
 ]) assert.ok(view.includes(needle), `OrganisationView ohne ${needle}`);
 // Klick zieht den DOM-Fokus auf den Knoten (nicht nur den
 // Roving-Tabindex), sonst ist die Tastatursteuerung nach einem
@@ -157,5 +191,8 @@ assert.match(css, /min-height: 44px/);
 assert.match(css, /@media \(max-width: 640px\)/);
 assert.ok(!/overflow-x:\s*(auto|scroll)/.test(css), 'kein horizontales Scrollen');
 assert.ok(!/opacity\s*:/.test(css), 'inaktive Zeilen ohne opacity (Kontrast Meta-Zeile)');
+// Teamleitung fett, uebrige Personennamen normal.
+assert.match(css, /\.organisation-item--leader > \.organisation-row strong \{[^}]*font-weight: 800/);
+assert.match(css, /\.organisation-item--person > \.organisation-row strong \{[^}]*font-weight: 400/);
 
 console.log('organisation ui tests ok');
