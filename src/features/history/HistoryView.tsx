@@ -219,6 +219,15 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   // Ziel einer angeklickten Referenz (#215, z. B. „ersetzt durch
   // #…"): wird angesprungen, sobald der Eintrag sichtbar ist.
   const [jumpTargetId, setJumpTargetId] = useState<number | null>(null);
+  // Spiegel als Ref: Der Filter-Effekt unten muss das Sprungziel
+  // synchron kennen, wenn jumpToEntry den Art-Filter aufhebt,
+  // damit sein Reload ebenfalls nur bis zum Ziel lädt
+  // (stopAtEntryId) statt den ganzen Verlauf zu holen.
+  const jumpTargetRef = useRef<number | null>(null);
+  const setJumpTarget = (id: number | null) => {
+    jumpTargetRef.current = id;
+    setJumpTargetId(id);
+  };
   const alive = useRef(true);
   const request = useRef(0);
   const savingRef = useRef(false);
@@ -250,6 +259,10 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     existing: Entry[] = [], typeFilter = filter,
     stopAtEntryId: number | null = null) {
     const generation = ++request.current;
+    // Jeder Load ohne Sprungziel (Speichern-/Konflikt-Reload,
+    // Retry, manueller Filterwechsel) verwirft ein ausstehendes
+    // Sprungziel, statt es haengen oder spaet feuern zu lassen.
+    if (stopAtEntryId === null) setJumpTarget(null);
     setLoading(true);
     setError('');
     let list = next ? existing : [];
@@ -284,8 +297,28 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       setEntries(list);
       setCursor(pageCursor);
       setPeriodIncomplete(!periodComplete(list, pageCursor, days));
+      // Sprungziel trotz Nachladen nicht gefunden (kein Cursor
+      // mehr oder 100-Seiten-Deckel erreicht): Sprung verwerfen
+      // und melden, statt ihn ausstehend zu lassen, bis ein
+      // späteres Laden unerwartet scrollt.
+      if (stopAtEntryId !== null
+        && jumpTargetRef.current === stopAtEntryId
+        && !list.some(entry => entry.id === stopAtEntryId)) {
+        setJumpTarget(null);
+        setNotice(pageCursor
+          ? 'Der referenzierte Eintrag ist in den bisher geladenen Einträgen nicht enthalten. Bitte weitere Einträge laden und die Referenz erneut anklicken.'
+          : 'Der referenzierte Eintrag wurde nicht gefunden.');
+      }
     } catch (e) {
       if (alive.current && generation === request.current) {
+        // Ladefehler beim Sprung-Nachladen: Sprung verwerfen,
+        // der Fehler wird unten gemeldet; die Referenz kann
+        // danach erneut angeklickt werden.
+        if (stopAtEntryId !== null
+          && jumpTargetRef.current === stopAtEntryId
+          && !list.some(entry => entry.id === stopAtEntryId)) {
+          setJumpTarget(null);
+        }
         setError(e instanceof Error ? e.message : 'Verlauf konnte nicht geladen werden.');
         if (!next) { setEntries([]); setCursor(null); }
         else if (list.length > existing.length) {
@@ -297,7 +330,17 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       if (alive.current && generation === request.current) setLoading(false);
     }
   }
-  useEffect(() => { setEntries([]); setCursor(null); void load(); }, [tenantId, caseId, filter]);
+  // Filterwechsel lädt neu. Hebt ein Referenz-Sprung den
+  // Art-Filter auf, trägt dieser Reload das Sprungziel als
+  // stopAtEntryId und lädt nur Seiten bis zum Zieleintrag;
+  // manueller Filterwechsel verwirft das Ziel vorher (Ref null).
+  useEffect(() => {
+    setEntries([]); setCursor(null);
+    void load(null, periodDays, [], filter, jumpTargetRef.current);
+    // periodDays nur als Ladeparameter des Filterwechsels;
+    // Zeitraumwechsel lädt gesondert im Select-Handler.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId, caseId, filter]);
 
   // Öffnen aus der Pflege-Aktionsleiste (#207), nur eigene
   // Fall-/Vereinsreferenz und erlaubte Art.
@@ -438,17 +481,27 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   // (Scrollen + Fokus) läuft im Effekt unten, sobald das Ziel
   // sichtbar gerendert ist.
   function jumpToEntry(id: number) {
-    setJumpTargetId(id);
+    setJumpTarget(id);
+    setNotice('');
     if (visibleEntries.some(entry => entry.id === id)) return;
-    setPeriodDays('');
     const loadedTarget = entryById.get(id);
+    if (loadedTarget) {
+      // Nur auf den kleinsten abdeckenden Zeitraum erweitern
+      // statt immer auf „Alle“; „Alle“ bleibt „Alle“.
+      const covering = ['5', '14', '30', ''].find(days =>
+        !days || entryTime(loadedTarget) >= cutoffFor(days)) ?? '';
+      if (periodDays !== '') setPeriodDays(periodAfterSave(periodDays, covering));
+    } else {
+      setPeriodDays('');
+    }
     if (filter && (!loadedTarget || loadedTarget.entryType !== filter)) {
       // Ziel kann eine andere Eintragsart haben: Art-Filter
-      // aufheben und ohne Filter neu laden (Effekt auf filter
-      // lädt ebenfalls; die Generationsprüfung in load()
-      // verwirft die ältere Antwort).
+      // aufheben. Den Reload macht allein der Filter-Effekt,
+      // der das Sprungziel per Ref als stopAtEntryId kennt und
+      // nur Seiten bis zum Zieleintrag lädt; ein zweiter Load
+      // hier würde per Generation verworfen bzw. den ganzen
+      // Verlauf holen.
       setFilter('');
-      void load(null, '', [], '', id);
     } else if (!loadedTarget && cursor) {
       void load(cursor, '', entries, filter, id);
     }
@@ -460,29 +513,54 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       // Ziel existiert nicht (mehr) in diesem Verlauf: Sprung
       // verwerfen, statt später unerwartet auszulösen.
       if (!loading && !cursor && periodDays === '' && filter === '') {
-        setJumpTargetId(null);
+        setJumpTarget(null);
+        setNotice('Der referenzierte Eintrag wurde nicht gefunden.');
       }
+      return;
+    }
+    if (form !== null) {
+      // Formular waehrend des Nachladens geoeffnet: nicht hinter
+      // dem Overlay scrollen oder Fokus aus dem Formular stehlen.
+      setJumpTarget(null);
+      setNotice('Der Sprung zum referenzierten Eintrag wurde abgebrochen, weil ein Formular geöffnet wurde. Bitte die Referenz erneut anklicken.');
       return;
     }
     if (isInvalidHistoryEntry(target)
       && !expandedInvalid.includes(target.id)) {
-      setExpandedInvalid(previous => [...previous, target.id]);
+      setExpandedInvalid(previous => previous.includes(target.id)
+        ? previous : [...previous, target.id]);
       return;
     }
     const element = document.getElementById(`history-entry-${target.id}`);
+    if (element && !element.checkVisibility()) {
+      // Tab waehrend des Nachladens gewechselt: Sprung nicht
+      // unsichtbar verbrauchen oder Fokus stehlen, sondern
+      // abbrechen und melden; Referenz erneut anklickbar.
+      setJumpTarget(null);
+      setNotice('Der Sprung zum referenzierten Eintrag wurde abgebrochen, weil der Pflege-Tab verlassen wurde. Bitte die Referenz erneut anklicken.');
+      return;
+    }
     if (element) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const reducedMotion = window.matchMedia(
+        '(prefers-reduced-motion: reduce)').matches;
+      element.scrollIntoView({
+        behavior: reducedMotion ? 'auto' : 'smooth', block: 'center',
+      });
       element.focus({ preventScroll: true });
     }
-    setJumpTargetId(null);
+    setJumpTarget(null);
     // visibleEntries wird je Render neu abgeleitet; die
     // Abhängigkeiten decken alle Änderungen ab, die ein Ziel
     // sichtbar machen oder aufklappen können.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpTargetId, entries, periodDays, filter, expandedInvalid,
-    loading, cursor]);
+    loading, cursor, form]);
+  // Waehrend Laden/Speichern/offenem Formular keine Spruenge:
+  // verhindert Doppelklick-Pagination und Spruenge gegen einen
+  // laufenden Zeitraum-Load mit veraltetem Abschlusszustand.
   const entryReference = (id: number) => <button type="button"
     className="history-entry-reference"
+    disabled={loading || saving || uncertain || form !== null}
     aria-label={`Zu Eintrag #${id} springen`}
     onClick={() => jumpToEntry(id)}>#{id}</button>;
 
@@ -544,7 +622,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       <select value={periodDays} disabled={loading || saving || uncertain}
         onChange={e => {
           const days = e.target.value;
-          setJumpTargetId(null);
+          setJumpTarget(null);
           setPeriodDays(days);
           if (!periodComplete(entries, cursor, days)) {
             void load(cursor, days, entries);
@@ -559,7 +637,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       ? `letzte ${periodDays} Tage` : 'alle Einträge'}.
       {periodIncomplete && ' Weitere Einträge sind noch nicht geladen.'}</p>
     <label>Eintragsart filtern
-      <select value={filter} disabled={loading || saving || uncertain} onChange={e => { setJumpTargetId(null); setFilter(e.target.value); }}>
+      <select value={filter} disabled={loading || saving || uncertain} onChange={e => { setJumpTarget(null); setFilter(e.target.value); }}>
         <option value="">Alle Einträge</option>
         {(Object.keys(labels) as EntryType[]).map(type => <option value={type} key={type}>{labels[type]}</option>)}
       </select></label>

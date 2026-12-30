@@ -148,12 +148,32 @@ try {
   // ausstehenden Sprung statt spaeter unerwartet zu springen.
   assert.match(component, /stopAtEntryId: number \| null = null/);
   assert.match(component, /list\.some\(entry => entry\.id === stopAtEntryId\)/);
-  assert.match(component, /void load\(null, '', \[\], '', id\)/);
   assert.match(component, /void load\(cursor, '', entries, filter, id\)/);
-  assert.match(component, /setJumpTargetId\(null\);\s+setPeriodDays\(days\)/);
-  assert.match(component, /setJumpTargetId\(null\); setFilter\(e\.target\.value\)/);
+  // Art-Filter-Aufhebung beim Sprung: nur der Filter-Effekt lädt
+  // neu und kennt das Ziel per Ref als stopAtEntryId; kein
+  // zweiter Load in jumpToEntry, der per Generation verworfen
+  // wuerde bzw. den ganzen Verlauf holen wuerde (#226-Review).
+  assert.doesNotMatch(component, /void load\(null, '', \[\], '', id\)/);
+  assert.match(component, /const jumpTargetRef = useRef<number \| null>\(null\)/);
+  assert.match(component, /void load\(null, periodDays, \[\], filter, jumpTargetRef\.current\)/);
+  // Ziel trotz Nachladen nicht gefunden (kein Cursor oder
+  // 100-Seiten-Deckel) bzw. Ladefehler: Sprung verwerfen und
+  // melden statt ausstehend zu bleiben.
+  assert.match(component, /jumpTargetRef\.current === stopAtEntryId/);
+  assert.match(component, /Der referenzierte Eintrag ist in den bisher geladenen Einträgen nicht enthalten/);
+  assert.match(component, /Der referenzierte Eintrag wurde nicht gefunden/);
+  assert.match(component, /setJumpTarget\(null\);\s+setPeriodDays\(days\)/);
+  assert.match(component, /setJumpTarget\(null\); setFilter\(e\.target\.value\)/);
   assert.match(component, /id=\{`history-entry-\$\{entry\.id\}`\}/);
-  assert.match(component, /scrollIntoView\(\{ behavior: 'smooth', block: 'center' \}\)/);
+  assert.match(component, /prefers-reduced-motion: reduce/);
+  assert.match(component, /behavior: reducedMotion \? 'auto' : 'smooth'/);
+  // Kein Sprung waehrend Laden/Speichern/Formular, kein
+  // unsichtbarer Verbrauch bei Tabwechsel, Nicht-Sprung-Loads
+  // verwerfen das Ziel, geladenes Ziel nur kleinster Zeitraum.
+  assert.match(component, /disabled=\{loading \|\| saving \|\| uncertain \|\| form !== null\}/);
+  assert.match(component, /element\.checkVisibility\(\)/);
+  assert.match(component, /if \(stopAtEntryId === null\) setJumpTarget\(null\);/);
+  assert.match(component, /periodAfterSave\(periodDays, covering\)/);
   assert.match(component, /element\.focus\(\{ preventScroll: true \}\)/);
   assert.match(component, /Details anzeigen/);
   assert.match(component, /'Ungültig'/);

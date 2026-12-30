@@ -380,8 +380,10 @@ beschrieben, dann umgesetzt.
   von #…“, „Ungültig-Markierung von #…“ und „ersetzt durch #…“
   sind klickbar und springen zum Zieleintrag, der bei Bedarf
   durch Filter-/Zeitraumerweiterung und seitenweises Nachladen
-  (bis 100 Seiten) sichtbar und, falls ungültig, aufgeklappt
-  wird). Klinik- und Fütterungsplan-Listen
+  (bis 100 Seiten, nur bis zum Zieleintrag) sichtbar und, falls
+  ungültig, aufgeklappt wird; ist er auch nach dem Nachladen
+  nicht enthalten, meldet die Ansicht das, statt später
+  unerwartet zu springen. Klinik- und Fütterungsplan-Listen
   sortieren bereits neueste oben; die Medikation bleibt
   chronologisch (Versions-/Zustandsableitung).
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
