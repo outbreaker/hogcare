@@ -323,13 +323,13 @@ function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCance
   </form></FormSheet>;
 }
 
-function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantId, saving, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode }: {
+function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantId, saving, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
   alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean;
   viewerMembershipId: number | null; tenantId: number; saving: boolean;
   formError: string; setFormError: (message: string) => void;
   post: (payload: Record<string, unknown>, inForm?: boolean) => Promise<boolean>;
   onOpenCase?: (caseId: number) => void; ownOnly?: boolean;
-  buttonDisplayMode?: ButtonDisplayMode;
+  buttonDisplayMode?: ButtonDisplayMode; emptyText?: string;
 }) {
   // Snapshot der Meldung im Entscheidungs-Sheet: Verschwindet sie
   // beim 409-Reload aus der Liste (Übersicht: inzwischen
@@ -348,8 +348,8 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
     && (currentDeciding === null || currentDeciding.status !== 'offen');
   return <>
   {alerts.length === 0
-    ? <p>{ownOnly ? 'Keine eigenen Meldungen.'
-      : 'Keine offenen entscheidungsbedürftigen Meldungen.'}</p>
+    ? <p>{emptyText ?? (ownOnly ? 'Keine eigenen Meldungen.'
+      : 'Keine offenen entscheidungsbedürftigen Meldungen.')}</p>
     : <ul className="alerts-list">
     {alerts.map(alert => <li key={alert.id}
       className={alert.decisionNeeded ? 'alerts-item alerts-item--decision'
@@ -371,7 +371,10 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
           <IconButton icon="check" label={`Entscheiden zu ${alert.caseNumber}`} visibleLabel="Entscheiden" alwaysText
             mode={buttonDisplayMode} disabled={saving}
             onClick={() => { setFormError(''); setDecidingAlert(alert); }} />}
-        {canWithdraw && (alert.status === 'offen' || alert.status === 'dokumentiert')
+        {canWithdraw && ((alert.caseStatus === 'aktiv'
+            && (alert.status === 'offen' || alert.status === 'dokumentiert'))
+          // Offene Altmeldung an abgeschlossenem Fall: bereinigbar.
+          || (alert.caseStatus !== 'aktiv' && alert.status === 'offen'))
           && alert.reporterMembershipId === viewerMembershipId &&
           <IconButton icon="reset" label={`Meldung zu ${alert.caseNumber} zurückziehen`} visibleLabel="Meldung zurückziehen" alwaysText
             mode={buttonDisplayMode} className="ghost" disabled={saving}
@@ -432,6 +435,7 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
       tenantId={props.tenantId} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
+      emptyText={state.canDecide ? 'Keine Meldungen.' : undefined}
       ownOnly={!state.canDecide} />}
     {state.canReport && !props.closed && !showForm &&
       <div className="alerts-actions">

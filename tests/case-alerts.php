@@ -41,6 +41,17 @@ assertTrue(!preg_match('/(FROM|JOIN)\\s+case_finder_details/i', $lib), 'kein Fin
 assertTrue(str_contains($lib,
     "'SELECT id FROM tenant_memberships WHERE tenant_id = ? AND id = ?'"),
     'meldung sperrt mitgliedschaftszeile');
+// Zurueckziehen sperrt Fall vor Meldung (wie Abschluss/
+// Entscheiden), damit Statuspruefung und Update nicht gegen
+// einen parallelen Fallabschluss laufen (SQLite fuehrt den
+// MySQL-Lock nicht aus, daher Reihenfolge im Quelltext pruefen).
+$withdrawFn = substr($lib, (int)strpos($lib, 'function hogcare_case_alert_withdraw'));
+$withdrawFn = substr($withdrawFn, 0, (int)strpos($withdrawFn, "\n/**\n * Entscheiden"));
+$caseLockPos = strpos($withdrawFn, 'hogcare_case_find($db, $tenantId, (int)$caseId, true)');
+$alertLockPos = strpos($withdrawFn, "hogcare_case_assignment_lock(\$db)\n        );\n        \$stmt->execute([\$tenantId, \$alertId]);");
+assertTrue($caseLockPos !== false && $alertLockPos !== false
+    && $caseLockPos < $alertLockPos,
+    'zurueckziehen sperrt fall vor meldung');
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     echo "case alerts tests ok (sqlite skipped)\n"; exit(0);
@@ -306,7 +317,8 @@ hogcare_case_alert_withdraw($db, 1, $member(3), $a5c['id'], 1);
 // Beobachtung ohne Anfrage = dokumentiert, kein Entscheiden, keine
 // Stations-Arbeitsliste, kein Falllisten-Alarm; neueste oben.
 $doc = hogcare_case_alert_create($db, 1, $member(3), 1,
-    $mk(['category' => 'sonstige', 'note' => 'Demo Beobachtung']))['alert'];
+    $mk(['category' => 'sonstige', 'note' => 'Demo Beobachtung',
+        'decisionRequested' => false]))['alert'];
 assertTrue($doc['status'] === 'dokumentiert' && $doc['decisionRequested'] === false
     && $doc['decisionNeeded'] === false, 'beobachtung dokumentiert ohne entscheidung');
 expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $doc['id'],
@@ -357,6 +369,20 @@ assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 2, ['stationspersonal'])
 $docWithdrawn = hogcare_case_alert_withdraw($db, 1, $member(3), $doc['id'], 1);
 assertTrue($docWithdrawn['alert']['status'] === 'zurueckgezogen',
     'dokumentiert zurueckziehbar');
+// Fehlendes decisionRequested (alter Client vor #215) darf nicht
+// still dokumentiert werden: wie bisher offen/entscheidungs-
+// beduerftig inkl. Badge; nur ausdrueckliches false dokumentiert.
+$legacy = hogcare_case_alert_create($db, 1, $member(3), 1,
+    $mk(['category' => 'sonstige', 'note' => 'Demo Alt-Client']))['alert'];
+assertTrue($legacy['status'] === 'offen' && $legacy['decisionRequested'] === true
+    && $legacy['decisionNeeded'] === true,
+    'decisionRequested fehlt = entscheidungsbeduerftig');
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 2, ['stationspersonal'])[1] ?? 0) === 1,
+    'decisionRequested fehlt falllisten-badge');
+hogcare_case_alert_withdraw($db, 1, $member(3), $legacy['id'], 1);
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(3), 1,
+    $mk(['category' => 'sonstige', 'decisionRequested' => null])),
+    422, 'decision_requested_invalid', 'decisionRequested null 422');
 
 // Abgeschlossener Fall: keine neue Meldung 409, Entscheidung 409.
 expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(2), 4, $mk()),
@@ -396,14 +422,23 @@ assertTrue(hogcare_case_alerts_overview($db, 1, $member(2))['alerts'] === [],
 assertTrue((hogcare_case_open_alert_counts($db, 1, [4], 2, ['stationspersonal'])[4] ?? 0) === 0,
     'badge nicht an abgeschlossenem fall');
 $legacyId = (int)$db->lastInsertId();
-expectAlertError(fn() => hogcare_case_alert_withdraw($db, 1, $member(2), $legacyId, 1),
-    409, 'case_closed', 'zurueckziehen abgeschlossen 409');
+// Offene Altmeldung an abgeschlossenem Fall: Melder kann sie
+// zurueckziehen (sonst blockiert sie das Team-Entfernen dauerhaft).
+$legacyWithdrawn = hogcare_case_alert_withdraw($db, 1, $member(2), $legacyId, 1);
+assertTrue($legacyWithdrawn['alert']['status'] === 'zurueckgezogen',
+    'offene altmeldung abgeschlossen zurueckziehbar');
+// Dokumentierte Beobachtung an abgeschlossenem Fall bleibt.
+$db->exec("INSERT INTO case_alerts (tenant_id, case_id, reporter_membership_id, category, status, decision_requested, idempotency_key)
+  VALUES (1, 4, 2, 'sonstige', 'dokumentiert', 0, 'alert-test-doc-closed')");
+$docClosedId = (int)$db->lastInsertId();
+expectAlertError(fn() => hogcare_case_alert_withdraw($db, 1, $member(2), $docClosedId, 1),
+    409, 'case_closed', 'dokumentiert abgeschlossen 409');
 // Abschluss ohne offene Meldung unveraendert, kein zusaetzliches Audit.
 hogcare_case_close($db, 1, 1, $member(1)['roles'], 1,
     ['caseId' => 2, 'closureType' => 'verlegung']);
 assertTrue((int)$db->query(
     "SELECT COUNT(*) FROM audit_events WHERE action = 'case.alert_withdrawn'"
-)->fetchColumn() === $withdrawnBefore + 1, 'abschluss ohne meldung kein alert-audit');
+)->fetchColumn() === $withdrawnBefore + 2, 'abschluss ohne meldung kein alert-audit');
 
 // Audit: Aktionen vorhanden, keine Notiz-/Begruendungs-Freitexte.
 $meta = implode(' ', $db->query('SELECT metadata FROM audit_events')->fetchAll(PDO::FETCH_COLUMN));

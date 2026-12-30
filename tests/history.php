@@ -208,6 +208,14 @@ $all = hogcare_history_list($db, 1, $station, 1, ['sort' => 'asc', 'limit' => 10
 $original = array_values(array_filter($all, static fn($e) => $e['id'] === $first['entry']['id']))[0];
 assertTrue($original['weightGrams'] === 440 && $original['supersededById'] === $correction['entry']['id']
     && !$original['isEffective'], 'original unchanged and marked');
+// #215: Ersetzungsdetails auch in der Liste (nicht nur Einzelabruf),
+// damit Badge/Autor/Grund stimmen, wenn der Nachfolger ausserhalb
+// von Zeitraum/Seite liegt.
+assertTrue($original['supersededByKind'] === 'correction'
+    && $original['supersededByAuthor'] !== null
+    && $original['supersededByRecordedAt'] !== null
+    && $original['supersededByReason'] === 'Waage falsch abgelesen',
+    'liste liefert ersetzungsdetails');
 // Tupel-Cursor bei gleicher occurred_at verliert keine Zeile.
 $page1 = hogcare_history_list($db, 1, $station, 1, ['limit' => 2], $predicate);
 $page2 = hogcare_history_list($db, 1, $station, 1, [

@@ -74,11 +74,19 @@ try {
   // Checkbox-Zeile muss gegen .form-sheet-body label{display:grid}
   // gewinnen (Spezifität), sonst steht die Checkbox allein (#210).
   assert.match(alertsCss, /\.alerts-form label\.alerts-decision-request\{display:flex/);
+  // Kartenregeln muessen .alerts-list li (0,1,1) schlagen.
+  assert.match(alertsCss, /\.alerts-list li\.alerts-item\{/);
+  assert.match(alertsCss, /\.alerts-list li\.alerts-item--decision\{/);
   assert.match(component, /post\(payload, true\)/);
   assert.match(component, /X-CSRF-Token/);
   assert.doesNotMatch(component, /confirm\(/);
   assert.doesNotMatch(component, /finder/i);
   assert.match(component, /canWithdraw/);
+  // Abgeschlossener Fall: nur offene Altmeldung zurueckziehbar,
+  // dokumentierte nicht (Server 409).
+  assert.match(component, /alert\.caseStatus === 'aktiv'/);
+  assert.match(component, /alert\.caseStatus !== 'aktiv' && alert\.status === 'offen'/);
+  assert.match(component, /emptyText=\{state\.canDecide \? 'Keine Meldungen\.'/);
   assert.match(component, /reporterMembershipId === viewerMembershipId/);
   assert.match(component, /phaseOptions\.length > 1[\s\S]*?required/);
   // 409 in der Übersicht: Reload lässt die Liste gemountet (kein

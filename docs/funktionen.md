@@ -341,7 +341,8 @@ beschrieben, dann umgesetzt.
   dem aufgeklappten Zustand; die Referenz-Nummern „Korrektur
   von #…“, „Ungültig-Markierung von #…“ und „ersetzt durch #…“
   sind klickbar und springen zum Zieleintrag, der bei Bedarf
-  durch Filter-/Zeitraumerweiterung sichtbar und aufgeklappt
+  durch Filter-/Zeitraumerweiterung und seitenweises Nachladen
+  bis zum Zieleintrag sichtbar und aufgeklappt
   wird). Klinik- und Fütterungsplan-Listen
   sortieren bereits neueste oben; die Medikation bleibt
   chronologisch (Versions-/Zustandsableitung).
@@ -377,8 +378,10 @@ beschrieben, dann umgesetzt.
   hervorgehoben; nach Entscheidung/Zurückziehen verschwindet
   das Badge (nur aktive Fälle; Station/Admin alle Meldungen,
   Päppler nur eigene, Tierarzt/Labor keine). Zurückziehen ist
-  nach Fallabschluss nicht mehr möglich. Altbestand bleibt entscheidungsbedürftig
-  (Spalten-Default), nichts wird still geschlossen.
+  nach Fallabschluss nicht mehr möglich. Altbestand und Meldungen
+  alter Clients ohne Entscheidungs-Anfragefeld bleiben
+  entscheidungsbedürftig (Spalten-Default), nichts wird still
+  geschlossen oder dokumentiert.
   Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
   Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe.
   Labor hat keinen Zugriff auf Meldungen. Beispielverein:

@@ -140,6 +140,18 @@ try {
   assert.match(component, /Ungültig-Markierung von \{entryReference\(entry\.correctsEntryId\)\}/);
   assert.match(component, /ersetzt durch \{entryReference\(entry\.supersededById\)\}/);
   assert.match(component, /function jumpToEntry\(id: number\)/);
+  // Geladenes Ziel mit anderer Eintragsart: Art-Filter trotzdem
+  // aufheben, sonst bleibt der Sprung haengen.
+  assert.match(component, /loadedTarget\.entryType !== filter/);
+  // Seiten nur bis zum Zieleintrag laden, nicht den ganzen
+  // Verlauf; manueller Filter-/Zeitraumwechsel verwirft einen
+  // ausstehenden Sprung statt spaeter unerwartet zu springen.
+  assert.match(component, /stopAtEntryId: number \| null = null/);
+  assert.match(component, /list\.some\(entry => entry\.id === stopAtEntryId\)/);
+  assert.match(component, /void load\(null, '', \[\], '', id\)/);
+  assert.match(component, /void load\(cursor, '', entries, filter, id\)/);
+  assert.match(component, /setJumpTargetId\(null\);\s+setPeriodDays\(days\)/);
+  assert.match(component, /setJumpTargetId\(null\); setFilter\(e\.target\.value\)/);
   assert.match(component, /id=\{`history-entry-\$\{entry\.id\}`\}/);
   assert.match(component, /scrollIntoView\(\{ behavior: 'smooth', block: 'center' \}\)/);
   assert.match(component, /element\.focus\(\{ preventScroll: true \}\)/);
@@ -152,7 +164,7 @@ try {
   assert.match(historyCss, /\.history-entry--invalid\{background:#eef0ea/);
   assert.match(historyCss, /justify-content:flex-end/);
   assert.match(historyCss, /\.history-actions button\{min-height:44px\}/);
-  assert.match(historyCss, /\.history-entry-reference\{[^}]*min-height:44px/);
+  assert.match(historyCss, /\.history-entry-reference\{[^}]*min-height:44px;min-width:44px/);
   assert.match(historyCss, /\.history-entry:focus\{outline:/);
   console.log('history UI tests ok');
 } finally {

@@ -191,7 +191,10 @@ function hogcare_case_alerts_for_case(
         'canDecide' => !$closed && $staff,
         // Eigene offene Meldungen darf jede Rolle zurueckziehen,
         // auch Station/Admin als Melder.
-        'canWithdraw' => !$closed,
+        // Zurueckziehen bleibt auch an abgeschlossenem Fall fuer
+        // offene Altmeldungen moeglich (sonst blockieren sie das
+        // Team-Entfernen dauerhaft); dokumentierte nicht.
+        'canWithdraw' => true,
         'viewerMembershipId' => (int)$membership['id'],
         'closed' => $closed,
     ];
@@ -268,7 +271,13 @@ function hogcare_case_alert_create(
         );
     }
     $note = hogcare_case_alert_text($data['note'] ?? null, 2000, 'Notiz', false);
-    $requestedRaw = $data['decisionRequested'] ?? false;
+    // Fehlt das Feld (alter Client vor #215), bleibt die Meldung
+    // wie bisher entscheidungsbeduerftig und wird nicht still zu
+    // einer dokumentierten Beobachtung herabgestuft. Nur ein
+    // ausdrueckliches false bedeutet „keine Entscheidung noetig“;
+    // null ist dagegen eine ungueltige Angabe.
+    $requestedRaw = array_key_exists('decisionRequested', $data)
+        ? $data['decisionRequested'] : true;
     if (!is_bool($requestedRaw) && $requestedRaw !== 0 && $requestedRaw !== 1) {
         throw new HogcareCaseAlertException(
             'Bitte angeben, ob eine Entscheidung angefordert wird.',
@@ -435,18 +444,37 @@ function hogcare_case_alert_withdraw(
         if ($actor === null) {
             throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
         }
+        // Fall-ID erst ungesperrt lesen, dann Sperrreihenfolge
+        // Fall -> Meldung wie beim Fallabschluss/Entscheiden.
+        // Sonst koennte ein paralleler Abschluss zwischen
+        // Statuspruefung und Update eine dokumentierte Meldung
+        // in der bereits geschlossenen Akte veraendern bzw. die
+        // umgekehrte Reihenfolge einen Deadlock erzeugen.
+        $stmt = $db->prepare(
+            'SELECT case_id FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1'
+        );
+        $stmt->execute([$tenantId, $alertId]);
+        $caseId = $stmt->fetchColumn();
+        if ($caseId === false) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        $case = hogcare_case_find($db, $tenantId, (int)$caseId, true);
         $stmt = $db->prepare(
             'SELECT * FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1'
             . hogcare_case_assignment_lock($db)
         );
         $stmt->execute([$tenantId, $alertId]);
         $alert = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$alert || (int)$alert['reporter_membership_id'] !== (int)$membership['id']) {
+        if (!$alert || $case === null
+            || (int)$alert['reporter_membership_id'] !== (int)$membership['id']) {
             throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
         }
-        $caseStmt = $db->prepare('SELECT status FROM cases WHERE tenant_id = ? AND id = ?');
-        $caseStmt->execute([$tenantId, (int)$alert['case_id']]);
-        if ($caseStmt->fetchColumn() !== 'aktiv') {
+        if (($case['status'] ?? 'aktiv') !== 'aktiv'
+            && (string)$alert['status'] !== 'offen') {
+            // Offene Altmeldung an abgeschlossenem Fall darf der
+            // Melder zurueckziehen (Bereinigung, sonst blockiert sie
+            // das Team-Entfernen dauerhaft); dokumentierte
+            // Beobachtungen bleiben in der geschlossenen Akte.
             throw new HogcareCaseAlertException(
                 'Der Fall ist abgeschlossen. Die Meldung kann nicht mehr zurückgezogen werden.',
                 409, 'case_closed'

@@ -247,7 +247,8 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       && entryTime(list[list.length - 1]) < cutoffFor(days));
 
   async function load(next: Cursor | null = null, days = periodDays,
-    existing: Entry[] = [], typeFilter = filter) {
+    existing: Entry[] = [], typeFilter = filter,
+    stopAtEntryId: number | null = null) {
     const generation = ++request.current;
     setLoading(true);
     setError('');
@@ -275,7 +276,11 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
         list = [...list, ...data.entries];
         pageCursor = data.nextCursor;
         pages += 1;
-      } while (!periodComplete(list, pageCursor, days) && pages < 100);
+      // Beim Referenz-Sprung nur Seiten laden, bis der
+      // Zieleintrag da ist, statt den gesamten Verlauf zu holen.
+      } while (!periodComplete(list, pageCursor, days) && pages < 100
+        && !(stopAtEntryId !== null
+          && list.some(entry => entry.id === stopAtEntryId)));
       setEntries(list);
       setCursor(pageCursor);
       setPeriodIncomplete(!periodComplete(list, pageCursor, days));
@@ -436,15 +441,16 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     setJumpTargetId(id);
     if (visibleEntries.some(entry => entry.id === id)) return;
     setPeriodDays('');
-    if (!entryById.has(id) && filter) {
+    const loadedTarget = entryById.get(id);
+    if (filter && (!loadedTarget || loadedTarget.entryType !== filter)) {
       // Ziel kann eine andere Eintragsart haben: Art-Filter
       // aufheben und ohne Filter neu laden (Effekt auf filter
       // lädt ebenfalls; die Generationsprüfung in load()
       // verwirft die ältere Antwort).
       setFilter('');
-      void load(null, '', [], '');
-    } else if (cursor) {
-      void load(cursor, '', entries);
+      void load(null, '', [], '', id);
+    } else if (!loadedTarget && cursor) {
+      void load(cursor, '', entries, filter, id);
     }
   }
   useEffect(() => {
@@ -538,6 +544,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       <select value={periodDays} disabled={loading || saving || uncertain}
         onChange={e => {
           const days = e.target.value;
+          setJumpTargetId(null);
           setPeriodDays(days);
           if (!periodComplete(entries, cursor, days)) {
             void load(cursor, days, entries);
@@ -552,7 +559,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       ? `letzte ${periodDays} Tage` : 'alle Einträge'}.
       {periodIncomplete && ' Weitere Einträge sind noch nicht geladen.'}</p>
     <label>Eintragsart filtern
-      <select value={filter} disabled={loading || saving || uncertain} onChange={e => setFilter(e.target.value)}>
+      <select value={filter} disabled={loading || saving || uncertain} onChange={e => { setJumpTargetId(null); setFilter(e.target.value); }}>
         <option value="">Alle Einträge</option>
         {(Object.keys(labels) as EntryType[]).map(type => <option value={type} key={type}>{labels[type]}</option>)}
       </select></label>
