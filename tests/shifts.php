@@ -92,6 +92,60 @@ hogcare_shift_demand_assert_template_week_free([
 ]);
 assertTrue(true, 'DST-Anschlusszeiten als Template erlaubt');
 
+// Nur echte gemeinsame Starttage kollidieren: Sommer-Fenster ohne
+// Umstellungssonntag und Zeitraum-Ueberschneidung nur an einem
+// anderen Wochentag sind frei, Spill ueber die Periodengrenze
+// (Sa nur Samstag, So nur Sonntag) kollidiert dagegen.
+$datedTemplate = static fn(int $weekday, string $startsAt, string $endsAt,
+    ?string $startsOn, ?string $endsOn): array => [
+    'weekday' => $weekday, 'startsAt' => $startsAt, 'endsAt' => $endsAt,
+    'startsOn' => $startsOn, 'endsOn' => $endsOn,
+];
+hogcare_shift_demand_assert_template_week_free([
+    $datedTemplate(6, '23:00', '02:30', '2026-06-01', '2026-08-31'),
+    $datedTemplate(7, '03:00', '04:00', '2026-06-01', '2026-08-31'),
+]);
+hogcare_shift_demand_assert_template_week_free([
+    $datedTemplate(1, '08:00', '12:00', '2026-01-05', '2026-01-06'),
+    $datedTemplate(1, '08:00', '12:00', '2026-01-06', '2026-01-12'),
+]);
+hogcare_shift_demand_assert_template_week_free([
+    $datedTemplate(7, '02:30', '03:00', '2026-03-29', '2026-03-29'),
+    $datedTemplate(7, '02:45', '04:00', '2026-03-29', '2026-03-29'),
+]);
+assertTrue(true, 'Sommer/kein gemeinsamer Wochentag/leeres DST-Fenster frei');
+assertShiftError(
+    fn() => hogcare_shift_demand_assert_template_week_free([
+        $datedTemplate(6, '23:00', '02:30', '2026-03-28', '2026-03-28'),
+        $datedTemplate(7, '03:00', '04:00', '2026-03-29', '2026-03-29'),
+    ]),
+    422, 'demand_overlap',
+    'Spill ueber Periodengrenze am Umstellungssonntag abgelehnt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_assert_template_week_free([
+        $datedTemplate(6, '22:00', '02:00', '2026-06-06', '2026-06-06'),
+        $datedTemplate(7, '01:00', '03:00', '2026-06-07', '2026-06-07'),
+    ]),
+    422, 'demand_overlap', 'Spill ueber Periodengrenze ohne DST abgelehnt'
+);
+// Nie wirksame Fenster und Limit nur gleichzeitig wirksam.
+assertTrue(!hogcare_shift_demand_template_has_occurrence(
+    $datedTemplate(5, '08:00', '12:00', '2026-12-30', '2026-12-30')),
+    'Freitag-Fenster nur Mittwoch nie wirksam');
+assertTrue(!hogcare_shift_demand_template_has_occurrence(
+    $datedTemplate(7, '02:30', '03:00', '2026-03-29', '2026-03-29')),
+    'leeres Fenster nur am Umstellungssonntag nie wirksam');
+$sequentialWednesdays = [];
+for ($index = 0; $index < 12; $index++) {
+    $date = date('Y-m-d', strtotime('2026-01-07') + $index * 7 * 86400);
+    $sequentialWednesdays[] = $datedTemplate(3, '08:00', '12:00', $date, $date);
+}
+assertTrue(hogcare_shift_demand_template_max_simultaneous(
+    $datedTemplate(3, '13:00', '14:00', '2026-01-01', '2026-12-31'),
+    $sequentialWednesdays) === 2,
+    'nacheinander abgelaufene Fenster zaehlen nicht gleichzeitig');
+
 $valid = [
     'stationId' => 1, 'date' => date('Y-m-d', time() + 86400),
     'label' => 'Frühschicht', 'startsAt' => '08:00', 'endsAt' => '12:00', 'capacity' => 1,
@@ -916,6 +970,54 @@ assertTrue($demandUnbounded['startsOn'] === null && $demandUnbounded['endsOn'] =
 foreach ([$demandDated['id'], $demandSuccessor['id'], $demandUnbounded['id']] as $demandDatedId) {
     hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandDatedId]);
 }
+// Nie wirksame Fenster werden nicht still gespeichert (auch nicht
+// als tote Zusatzzeile eines Mehrtage-Saves).
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekday' => 5, ...$demandWindow,
+         'startsOn' => $demandWednesday, 'endsOn' => $demandWednesday]),
+    422, 'date_invalid', 'Freitag-Fenster nur Mittwoch abgelehnt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekdays' => [3, 5], ...$demandWindow,
+         'startsOn' => $demandWednesday, 'endsOn' => $demandWednesday]),
+    422, 'date_invalid', 'Mehrtage-Save mit totem Wochentag abgelehnt'
+);
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekday' => 7, 'startsAt' => '02:30',
+         'endsAt' => '03:00', 'minPersons' => 1, 'maxPersons' => 1,
+         'startsOn' => '2026-03-29', 'endsOn' => '2026-03-29']),
+    422, 'date_invalid', 'leeres Fenster nur am Umstellungssonntag abgelehnt'
+);
+// Sommer-Fenster ohne Umstellungssonntag duerfen sich in Wandzeit
+// beruehren, Spill ueber die Periodengrenze wird abgelehnt.
+$demandSummerSaturday = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 6, 'startsAt' => '23:00',
+     'endsAt' => '02:30', 'minPersons' => 1, 'maxPersons' => 1,
+     'startsOn' => '2026-06-01', 'endsOn' => '2026-08-31']);
+$demandSummerSunday = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 7, 'startsAt' => '03:00',
+     'endsAt' => '04:00', 'minPersons' => 1, 'maxPersons' => 1,
+     'startsOn' => '2026-06-01', 'endsOn' => '2026-08-31']);
+assertTrue($demandSummerSunday['id'] !== $demandSummerSaturday['id'],
+    'Sommer-Fenster ohne Umstellungssonntag erlaubt');
+hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandSummerSunday['id']]);
+hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandSummerSaturday['id']]);
+$demandBoundarySaturday = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 6, 'startsAt' => '23:00',
+     'endsAt' => '02:30', 'minPersons' => 1, 'maxPersons' => 1,
+     'startsOn' => '2026-03-28', 'endsOn' => '2026-03-28']);
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekday' => 7, 'startsAt' => '03:00',
+         'endsAt' => '04:00', 'minPersons' => 1, 'maxPersons' => 1,
+         'startsOn' => '2026-03-29', 'endsOn' => '2026-03-29']),
+    422, 'demand_overlap',
+    'Spill ueber Periodengrenze beim Speichern abgelehnt'
+);
+hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandBoundarySaturday['id']]);
 // Mehrere Wochentage in einem Fenster: je Tag eine Zeile, atomar.
 $demandMulti = hogcare_shift_demand_template_save($db, 1, 11, 1,
     ['stationId' => 1, 'weekdays' => [5, 4, 4], 'startsAt' => '18:00',

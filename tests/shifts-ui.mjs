@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   absMinutes, addDays, berlinWallFromAbsMinutes, demandCoverage,
-  demandDaySummary, demandTemplateActiveOn, demandTemplateDatesOverlap,
-  demandTemplateOverlap,
+  demandDaySummary, demandTemplateActiveOn, demandTemplateHasOccurrence,
+  demandTemplateMaxSimultaneous, demandTemplateOverlap,
   demandWindowDaySlice, demandWindowHasOpenDayGap,
   effectiveDemandWindows, filterShiftSlots, findShiftConflicts,
   intervalsOverlap, isLoadedDemandDate, layoutShiftDay, layoutShiftEntries,
@@ -79,9 +79,57 @@ assert.ok(demandTemplateOverlap(
   { ...dstTemplate(3, '08:00', '12:00'), startsOn: '2026-12-30', endsOn: null },
   [{ ...dstTemplate(3, '08:00', '12:00'), startsOn: null, endsOn: '2026-12-30' }]),
 'ueberschneidender Zeitraum kollidiert');
-assert.equal(demandTemplateDatesOverlap(
-  { startsOn: '', endsOn: '' }, { startsOn: '2026-12-30', endsOn: '2026-12-30' }),
-true, 'leerer Zeitraum ist unbegrenzt');
+// Nur echte gemeinsame Starttage kollidieren: Zeitraum-
+// Ueberschneidung nur an einem anderen Wochentag (Mo-Fenster
+// 05.-06.01. gegen 06.-12.01., gemeinsamer Tag ist Dienstag)
+// und Sommer-Fenster ohne Umstellungssonntag sind frei, der
+// Uebernacht-Spill ueber eine Periodengrenze kollidiert dagegen.
+assert.equal(demandTemplateOverlap(
+  { ...dstTemplate(1, '08:00', '12:00'), startsOn: '2026-01-05', endsOn: '2026-01-06' },
+  [{ ...dstTemplate(1, '08:00', '12:00'), startsOn: '2026-01-06', endsOn: '2026-01-12' }]),
+null, 'Zeitraum-Ueberschneidung ohne gemeinsamen Wochentag frei');
+assert.equal(demandTemplateOverlap(
+  { ...dstTemplate(7, '03:00', '04:00'), startsOn: '2026-06-01', endsOn: '2026-08-31' },
+  [{ ...dstTemplate(6, '23:00', '02:30'), startsOn: '2026-06-01', endsOn: '2026-08-31' }]),
+null, 'Sommer-Fenster ohne Umstellungssonntag frei');
+assert.ok(demandTemplateOverlap(
+  { ...dstTemplate(7, '03:00', '04:00'), startsOn: '2026-03-29', endsOn: '2026-03-29' },
+  [{ ...dstTemplate(6, '23:00', '02:30'), startsOn: '2026-03-28', endsOn: '2026-03-28' }]),
+'Spill ueber Periodengrenze am Umstellungssonntag kollidiert');
+assert.ok(demandTemplateOverlap(
+  { ...dstTemplate(7, '01:00', '03:00'), startsOn: '2026-06-07', endsOn: '2026-06-07' },
+  [{ ...dstTemplate(6, '22:00', '02:00'), startsOn: '2026-06-06', endsOn: '2026-06-06' }]),
+'Spill ueber Periodengrenze kollidiert auch ohne DST');
+assert.equal(demandTemplateOverlap(
+  { ...dstTemplate(7, '02:45', '04:00'), startsOn: '2026-03-29', endsOn: '2026-03-29' },
+  [{ ...dstTemplate(7, '02:30', '03:00'), startsOn: '2026-03-29', endsOn: '2026-03-29' }]),
+null, 'leeres Fenster nur am Umstellungssonntag kollidiert nicht');
+// Nie wirksame Fenster: Wochentag kommt im Zeitraum nicht vor
+// oder einziges Vorkommen ist leer (Umstellungssonntag).
+assert.equal(demandTemplateHasOccurrence(
+  { ...dstTemplate(5, '08:00', '12:00'), startsOn: '2026-12-30', endsOn: '2026-12-30' }),
+false, 'Freitag-Fenster nur Mittwoch nie wirksam');
+assert.equal(demandTemplateHasOccurrence(
+  { ...dstTemplate(7, '02:30', '03:00'), startsOn: '2026-03-29', endsOn: '2026-03-29' }),
+false, 'leeres Fenster nur am Umstellungssonntag nie wirksam');
+assert.equal(demandTemplateHasOccurrence(
+  { ...dstTemplate(7, '02:30', '03:00'), startsOn: '2026-03-29', endsOn: '2026-04-05' }),
+true, 'Fenster ab Umstellungssonntag in Folgewoche wirksam');
+// Limit zaehlt gleichzeitig wirksame Fenster, nicht paarweise:
+// 12 einzelne Mittwoche nacheinander plus langer Nachfolger = 2.
+const sequentialWednesdays = Array.from({ length: 12 }, (_, index) => {
+  const date = addDays('2026-01-07', index * 7);
+  return { ...dstTemplate(3, '08:00', '12:00'), startsOn: date, endsOn: date };
+});
+assert.equal(demandTemplateMaxSimultaneous(
+  { ...dstTemplate(3, '13:00', '14:00'), startsOn: '2026-01-01', endsOn: '2026-12-31' },
+  sequentialWednesdays), 2,
+'nacheinander abgelaufene Fenster zaehlen nicht gleichzeitig');
+assert.equal(demandTemplateMaxSimultaneous(
+  { ...dstTemplate(3, '13:00', '14:00'), startsOn: '2026-01-07', endsOn: '2026-01-07' },
+  Array.from({ length: 12 }, () => (
+    { ...dstTemplate(3, '08:00', '12:00'), startsOn: '2026-01-07', endsOn: '2026-01-07' }))),
+13, '13 gleichzeitig wirksame Fenster erkannt');
 assert.equal(demandTemplateActiveOn(
   { startsOn: '2026-12-30', endsOn: '2026-12-30' }, '2026-12-30'), true);
 assert.equal(demandTemplateActiveOn(
@@ -615,7 +663,8 @@ for (const text of ['Wochentage (mehrere möglich)',
   'startsOn: demandForm.startsOn || null', 'endsOn: demandForm.endsOn || null',
   'startsOn: today, endsOn: today',
   'Das Enddatum darf nicht vor dem Beginn-Datum liegen.',
-  'demandTemplateDatesOverlap(entry, demandForm)',
+  'demandTemplateMaxSimultaneous(', 'demandTemplateHasOccurrence({ ...demandForm, weekday })',
+  'nie wirksam', 'min="2000-01-01" max="2100-12-31"',
   'demandTemplateActiveOn(entry, date)',
   'Besetzung unter Min-Bedarf', '0 = keiner gebraucht']) {
   assert.ok(calendar.includes(text), `Bedarfs-Formular fehlt: ${text}`);

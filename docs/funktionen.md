@@ -650,9 +650,15 @@ beschrieben, dann umgesetzt.
   Wirksam ist ein Fenster nur an Tagen im Zeitraum (der Starttag
   zählt, ein Übernacht-Fenster gehört zu seinem Starttag);
   abgelaufene Fenster erzeugen keine Lücke mehr und blockieren
-  keinen Nachfolger mit getrenntem Zeitraum (Überlappung und
-  Zwölf-Fenster-Grenze zählen nur sich überschneidende
-  Zeiträume). Der heutige Tag ist im Kalender eingefärbt (kein
+  keinen Nachfolger (Überlappung und Zwölf-Fenster-Grenze zählen
+  nur echte gemeinsame Starttage bzw. gleichzeitig wirksame
+  Fenster, nicht bloß sich überschneidende Zeiträume; ein
+  Übernacht-Spill über eine Periodengrenze zählt dabei mit, ein
+  nur im Sommer gültiges Fenster scheitert nicht an einer
+  Umstellungs-Kollision außerhalb seines Zeitraums). Ein Fenster,
+  dessen Wochentag im Geltungszeitraum gar nicht vorkommt (z. B.
+  Freitag bei Beginn = Ende = Mittwoch), wird mit deutscher
+  Meldung abgelehnt statt nie wirksam gespeichert. Der heutige Tag ist im Kalender eingefärbt (kein
   Heute-Badge mehr). Für einzelne Tage kann die
   Leitung den Bedarf abweichend festlegen – der Tag wird dafür im
   Kalender an der Bedarfszeile des Tages gewählt („Tag anpassen“),

@@ -82,9 +82,25 @@ export function intervalsOverlap(a: ShiftInterval | null, b: ShiftInterval | nul
 export function effectiveDemandWindows(
   demand: DemandInput, dates: readonly string[],
   stationId?: number | string | null): EffectiveDemandWindow[];
-export function demandTemplateDatesOverlap(
-  a: { startsOn?: string | null; endsOn?: string | null },
-  b: { startsOn?: string | null; endsOn?: string | null }): boolean;
+export function demandTemplateOccurrenceRange(
+  template: {
+    weekday: number;
+    startsOn?: string | null; endsOn?: string | null;
+  }): { first: string | null; last: string | null } | null;
+export function demandTemplateHasOccurrence(
+  template: {
+    weekday: number; startsAt: string; endsAt: string;
+    startsOn?: string | null; endsOn?: string | null;
+  }): boolean;
+export function demandTemplateMaxSimultaneous(
+  candidate: {
+    weekday: number; startsAt: string; endsAt: string;
+    startsOn?: string | null; endsOn?: string | null;
+  },
+  templates: readonly {
+    weekday: number; startsAt: string; endsAt: string;
+    startsOn?: string | null; endsOn?: string | null;
+  }[]): number;
 export function demandTemplateActiveOn(
   template: { startsOn?: string | null; endsOn?: string | null },
   date: string): boolean;

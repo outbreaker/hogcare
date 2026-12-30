@@ -177,22 +177,117 @@ function isoWeekdayOf(date) {
   return time === null ? null : ((new Date(time).getUTCDay() + 6) % 7) + 1;
 }
 
-// Geltungszeitraeume zweier Template-Fenster ueberschneiden sich?
-// Leerer Wert (''/null/undefined) = ohne Begrenzung, wie serverseitig.
-export function demandTemplateDatesOverlap(a, b) {
-  const aFrom = a?.startsOn || null;
-  const aUntil = a?.endsOn || null;
-  const bFrom = b?.startsOn || null;
-  const bUntil = b?.endsOn || null;
-  return (aUntil === null || bFrom === null || bFrom <= aUntil)
-    && (bUntil === null || aFrom === null || aFrom <= bUntil);
-}
-
 // Template-Fenster an diesem Starttag wirksam (Geltungszeitraum)?
 export function demandTemplateActiveOn(template, date) {
   const from = template?.startsOn || null;
   const until = template?.endsOn || null;
   return (from === null || date >= from) && (until === null || date <= until);
+}
+
+function firstWeekdayOnOrAfter(date, weekday) {
+  const current = isoWeekdayOf(date);
+  return current === null ? null
+    : addDays(date, (weekday - current + 7) % 7);
+}
+
+function lastWeekdayOnOrBefore(date, weekday) {
+  const current = isoWeekdayOf(date);
+  return current === null ? null
+    : addDays(date, -((current - weekday + 7) % 7));
+}
+
+/**
+ * Erster/letzter tatsaechlicher Starttag eines Template-Fensters
+ * im Geltungszeitraum (null-Grenze = unbegrenzt), oder null, wenn
+ * der gewaehlte Wochentag im Zeitraum gar nicht vorkommt: Ein
+ * Fenster Di mit Zeitraum nur Mittwoch waere nie wirksam und darf
+ * nicht still gespeichert werden.
+ */
+export function demandTemplateOccurrenceRange(template) {
+  const weekday = Number(template?.weekday);
+  if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) return null;
+  const from = template?.startsOn || null;
+  const until = template?.endsOn || null;
+  if ((from !== null && parseDate(from) === null)
+    || (until !== null && parseDate(until) === null)) return null;
+  const first = from === null ? null : firstWeekdayOnOrAfter(from, weekday);
+  const last = until === null ? null : lastWeekdayOnOrBefore(until, weekday);
+  if (first !== null && last !== null && first > last) return null;
+  return { first, last };
+}
+
+export function demandTemplateHasOccurrence(template) {
+  const range = demandTemplateOccurrenceRange(template);
+  if (range === null) return false;
+  // Auch das einzige Vorkommen darf nicht leer sein: So 02:30-03:00
+  // nur am Fruehjahrs-Umstellungssonntag hat keine wirksame Dauer.
+  // Geprueft werden erstes/letztes Vorkommen und je eine Woche
+  // daneben (hoechstens eines davon ist der Umstellungssonntag);
+  // unbegrenzt gibt es immer eine Normalwoche.
+  const weekday = Number(template.weekday);
+  const candidates = new Set();
+  if (range.first !== null) {
+    candidates.add(range.first);
+    candidates.add(addDays(range.first, 7));
+  }
+  if (range.last !== null) {
+    candidates.add(range.last);
+    candidates.add(addDays(range.last, -7));
+  }
+  if (range.first === null && range.last === null) {
+    candidates.add(addDays('2026-01-05', weekday - 1));
+  }
+  return [...candidates]
+    .filter((date) => (range.first === null || date >= range.first)
+      && (range.last === null || date <= range.last))
+    .some((date) => {
+      const interval = slotInterval(date, template.startsAt, template.endsAt);
+      // Ungueltige Zeiten meldet die Formular-Validierung getrennt.
+      return interval === null || interval.end > interval.start;
+    });
+}
+
+/**
+ * Hoechste Zahl gleichzeitig wirksamer Fenster desselben
+ * Wochentags an einem Starttag des Kandidaten (Kandidat
+ * mitgezaehlt). Nur echte gemeinsame Starttage zaehlen: Zwoelf
+ * nacheinander abgelaufene Fenster plus ein langer Nachfolger
+ * sind an keinem Tag mehr als zwei, obwohl sich alle
+ * Geltungszeitraeume mit dem Nachfolger ueberschneiden.
+ */
+export function demandTemplateMaxSimultaneous(candidate, templates) {
+  const candidateRange = demandTemplateOccurrenceRange(candidate);
+  if (candidateRange === null || !demandTemplateHasOccurrence(candidate)) return 0;
+  const events = [];
+  const addRange = (range) => {
+    const first = range.first === null ? candidateRange.first
+      : candidateRange.first === null ? range.first
+        : (range.first > candidateRange.first ? range.first : candidateRange.first);
+    const last = range.last === null ? candidateRange.last
+      : candidateRange.last === null ? range.last
+        : (range.last < candidateRange.last ? range.last : candidateRange.last);
+    if (first !== null && last !== null && first > last) return;
+    events.push({ at: first, delta: 1 });
+    if (last !== null) events.push({ at: addDays(last, 1), delta: -1 });
+  };
+  addRange(candidateRange);
+  for (const entry of templates ?? []) {
+    if (Number(entry.weekday) !== Number(candidate.weekday)) continue;
+    const range = demandTemplateOccurrenceRange(entry);
+    // Nie wirksame (tote) Fenster zaehlen nicht mit.
+    if (range !== null && demandTemplateHasOccurrence(entry)) addRange(range);
+  }
+  // Unbegrenzter Beginn (-unendlich) zuerst, Enden vor Beginnen
+  // am selben Tag (abgelaufen am Vortag zaehlt nicht mehr mit).
+  events.sort((a, b) => (a.at === null ? -1 : b.at === null ? 1
+    : a.at < b.at ? -1 : a.at > b.at ? 1 : a.delta - b.delta));
+  let current = 0;
+  let maximum = 0;
+  for (const event of events) {
+    current += event.delta;
+    maximum = Math.max(maximum, current);
+  }
+  return maximum;
 }
 
 function demandLists(demand) {
@@ -274,49 +369,128 @@ export function effectiveDemandWindows(demand, dates, stationId = null) {
     || a.stationId - b.stationId || a.endAbs - b.endAbs);
 }
 
+// Letzter Sonntag im Maerz/Oktober (Europe/Berlin-Umstellung).
+function transitionSunday(year, month) {
+  const lastDay = month === 3 ? `${year}-03-31` : `${year}-10-31`;
+  return lastWeekdayOnOrBefore(lastDay, 7);
+}
+
+/**
+ * Repraesentative gemeinsame Starttage zweier Template-Fenster:
+ * Starttage des Kandidaten, an denen auch das andere Fenster
+ * (gleicher oder Nachbar-Wochentag, Uebernacht-Spill) wirksam
+ * ist. Geprueft werden die ersten/letzten gemeinsamen Starttage
+ * (enthalten eine Normalwoche, sobald es eine gibt) plus je ein
+ * Fruehjahrs-/Herbst-Umstellungs-Starttag, falls ein solcher im
+ * gemeinsamen Geltungszeitraum liegt. So kollidiert ein nur im
+ * Sommer gueltiges Fenster nicht mit einer Umstellungs-Kollision
+ * im Maerz/Oktober, und Zeitraeume, die sich nur an einem
+ * anderen Wochentag ueberschneiden, erzeugen keine Kollision.
+ * Rueckgabe: Liste von {date, otherDate} oder leer.
+ */
+function demandTemplatePairSampleDates(candidate, entry) {
+  const weekday = Number(candidate.weekday);
+  const otherWeekday = Number(entry.weekday);
+  if (!Number.isInteger(otherWeekday) || otherWeekday < 1 || otherWeekday > 7) {
+    return [];
+  }
+  // Abstand Kandidat-Starttag -> anderer Starttag (-1/0/+1, sonst
+  // koennen sich Fenster unter 24 Stunden nie erreichen).
+  let delta = (otherWeekday - weekday + 7) % 7;
+  if (delta > 3) delta -= 7;
+  if (Math.abs(delta) > 1) return [];
+  const bounds = (template) => ({
+    from: template?.startsOn || null,
+    until: template?.endsOn || null,
+  });
+  const candidateBounds = bounds(candidate);
+  const entryBounds = bounds(entry);
+  for (const bound of [candidateBounds.from, candidateBounds.until,
+    entryBounds.from, entryBounds.until]) {
+    if (bound !== null && parseDate(bound) === null) return [];
+  }
+  // Gemeinsame Starttage: Kandidat im eigenen Zeitraum und
+  // date+delta im Zeitraum des anderen Fensters.
+  const loCandidates = [candidateBounds.from,
+    entryBounds.from === null ? null : addDays(entryBounds.from, -delta)]
+    .filter((date) => date !== null);
+  const hiCandidates = [candidateBounds.until,
+    entryBounds.until === null ? null : addDays(entryBounds.until, -delta)]
+    .filter((date) => date !== null);
+  const lo = loCandidates.length ? loCandidates.sort().at(-1) : null;
+  const hi = hiCandidates.length ? hiCandidates.sort()[0] : null;
+  if (lo !== null && hi !== null && lo > hi) return [];
+  const samples = new Set();
+  const addSample = (date) => {
+    if (date !== null && isoWeekdayOf(date) === weekday
+      && (lo === null || date >= lo) && (hi === null || date <= hi)) {
+      samples.add(date);
+    }
+  };
+  if (lo !== null) {
+    const first = firstWeekdayOnOrAfter(lo, weekday);
+    addSample(first);
+    addSample(addDays(first, 7));
+  }
+  if (hi !== null) {
+    const last = lastWeekdayOnOrBefore(hi, weekday);
+    addSample(last);
+    addSample(addDays(last, -7));
+  }
+  if (lo === null && hi === null) {
+    addSample(addDays('2026-01-05', weekday - 1));
+  }
+  // Umstellungs-Starttage: Kandidat-Starttag am Umstellungs-
+  // wochenende (Sa/So/Mo danach). Bei langem/unbegrenztem
+  // Zeitraum genuegt ein Jahr (Geometrie jedes Jahr gleich),
+  // bei kurzem werden alle Jahre des Zeitraums geprueft.
+  const spanDays = lo !== null && hi !== null
+    ? (parseDate(hi) - parseDate(lo)) / DAY_MS : null;
+  let years;
+  if (spanDays !== null && spanDays <= 800) {
+    years = [];
+    for (let year = Number(lo.slice(0, 4)) - 1;
+      year <= Number(hi.slice(0, 4)) + 1; year += 1) years.push(year);
+  } else if (lo !== null) {
+    const year = Number(lo.slice(0, 4));
+    years = [year, year + 1];
+  } else if (hi !== null) {
+    const year = Number(hi.slice(0, 4));
+    years = [year - 1, year];
+  } else {
+    years = [2026];
+  }
+  // Abstand Umstellungs-Sonntag -> Kandidat-Wochentag (Mo danach).
+  const sundayDelta = weekday === 7 ? 0 : weekday === 1 ? 1 : weekday - 7;
+  for (const year of years) {
+    for (const month of [3, 10]) {
+      addSample(addDays(transitionSunday(year, month), sundayDelta));
+    }
+  }
+  return [...samples].sort()
+    .map((date) => ({ date, otherDate: addDays(date, delta) }));
+}
+
 /**
  * Kollidiert ein Template-Kandidat mit einem vorhandenen Fenster
- * derselben Station? Wie serverseitig als echte Epoch-Intervalle
- * in einer Normalwoche und je einer Fruehjahrs-/Herbst-
- * Umstellungswoche geprueft (Sonntag davor bis Montag danach):
- * Eine reine Wandzeit-Pruefung am selben Wochentag uebersieht
- * z. B. Sa 23:00-So 02:30 gegen So 03:00-04:00, weil das
- * Uebernacht-Ende im Fruehjahr wirksam 03:30 ist. Rueckgabe ist
- * das kollidierende Fenster oder null; templates enthaelt nur
- * die anderen Fenster der Station (ohne den bearbeiteten Eintrag).
+ * derselben Station? Als echte Epoch-Intervalle an tatsaechlich
+ * gemeinsamen Starttagen geprueft (Normal- und, falls im
+ * Geltungszeitraum, Umstellungswochen): Eine reine Wandzeit-
+ * Pruefung uebersieht z. B. Sa 23:00-So 02:30 gegen So 03:00-04:00,
+ * weil das Uebernacht-Ende im Fruehjahr wirksam 03:30 ist; eine
+ * reine Zeitraum-Pruefung wuerde umgekehrt Fenster ablehnen, die
+ * nie am selben Tag wirksam sind. Rueckgabe ist das kollidierende
+ * Fenster oder null; templates enthaelt nur die anderen Fenster
+ * der Station (ohne den bearbeiteten Eintrag).
  */
 export function demandTemplateOverlap(candidate, templates) {
   const weekday = Number(candidate?.weekday);
   if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) return null;
-  // Montage: Normalwoche, Fruehjahrs-Umstellung So 29.03.2026,
-  // Herbst-Umstellung So 25.10.2026 (Europe/Berlin).
-  for (const monday of ['2026-01-05', '2026-03-23', '2026-10-19']) {
-    const candidateIntervals = [];
-    const otherIntervals = [];
-    for (let offset = -1; offset <= 7; offset += 1) {
-      const date = addDays(monday, offset);
-      const dayWeekday = isoWeekdayOf(date);
-      if (dayWeekday === weekday) {
-        const interval = slotInterval(date, candidate.startsAt, candidate.endsAt);
-        if (interval && interval.end > interval.start) {
-          candidateIntervals.push(interval);
-        }
-      }
-      for (const entry of templates ?? []) {
-        if (Number(entry.weekday) !== dayWeekday) continue;
-        // Getrennte Geltungszeitraeume duerfen dieselbe Zeit
-        // belegen (abgelaufen + Nachfolger), wie serverseitig.
-        if (!demandTemplateDatesOverlap(candidate, entry)) continue;
-        const interval = slotInterval(date, entry.startsAt, entry.endsAt);
-        if (interval && interval.end > interval.start) {
-          otherIntervals.push({ entry, interval });
-        }
-      }
-    }
-    for (const interval of candidateIntervals) {
-      const hit = otherIntervals.find(
-        (other) => intervalsOverlap(interval, other.interval));
-      if (hit) return hit.entry;
+  for (const entry of templates ?? []) {
+    for (const { date, otherDate } of demandTemplatePairSampleDates(candidate, entry)) {
+      const interval = slotInterval(date, candidate.startsAt, candidate.endsAt);
+      const other = slotInterval(otherDate, entry.startsAt, entry.endsAt);
+      if (intervalsOverlap(interval, other)) return entry;
     }
   }
   return null;

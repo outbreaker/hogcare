@@ -8,8 +8,8 @@ import {
 } from '../../date-time';
 import {
   absMinutes, addDays, berlinWallFromAbsMinutes, demandCoverage,
-  demandDaySummary, demandTemplateActiveOn, demandTemplateDatesOverlap,
-  demandTemplateOverlap,
+  demandDaySummary, demandTemplateActiveOn, demandTemplateHasOccurrence,
+  demandTemplateMaxSimultaneous, demandTemplateOverlap,
   demandWindowDaySlice, demandWindowHasOpenDayGap, effectiveDemandWindows,
   filterShiftSlots, findShiftConflicts, intervalsOverlap, isLoadedDemandDate,
   isValidShiftDate, layoutShiftEntries, minutesOf,
@@ -791,12 +791,14 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   // Wochentag die vorhandenen Fenster (ohne das bearbeitete) plus
   // das neue; Bearbeiten in derselben vollen Gruppe bleibt moeglich.
   const demandFullWeekdays = demandForm.weekdays.filter(weekday =>
-    demandTemplates.filter(entry =>
-      entry.stationId === demandForm.stationId
-      && entry.weekday === weekday
-      && entry.id !== demandForm.editingTemplateId
-      // Abgelaufene Fenster mit getrenntem Zeitraum zaehlen nicht.
-      && demandTemplateDatesOverlap(entry, demandForm)).length + 1 > 12);
+    // Nur gleichzeitig wirksame Fenster zaehlen (echte gemeinsame
+    // Starttage): nacheinander abgelaufene Fenster blockieren
+    // keinen langen Nachfolger, wie serverseitig.
+    demandTemplateMaxSimultaneous(
+      { ...demandForm, weekday },
+      demandTemplates.filter(entry =>
+        entry.stationId === demandForm.stationId
+        && entry.id !== demandForm.editingTemplateId)) > 12);
   const demandTemplateLimitReached = demandForm.mode === 'template'
     && demandFullWeekdays.length > 0;
   const demandOverrideLimitReached = demandForm.mode === 'override'
@@ -816,13 +818,30 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           + 'Bitte ein vorhandenes Fenster bearbeiten oder löschen, statt ein neues anzulegen.');
       }
       demandValidation.push(...validateDemandWindow(demandForm, ''));
-      if ((demandForm.startsOn !== '' && !isValidShiftDate(demandForm.startsOn))
-        || (demandForm.endsOn !== '' && !isValidShiftDate(demandForm.endsOn))) {
+      const demandDateInRange = (value: string) => value === ''
+        || (isValidShiftDate(value)
+          && Number(value.slice(0, 4)) >= 2000
+          && Number(value.slice(0, 4)) <= 2100);
+      if (!demandDateInRange(demandForm.startsOn)
+        || !demandDateInRange(demandForm.endsOn)) {
         demandValidation.push('Bitte gültige Daten für Beginn und Ende angeben '
-          + '(leer bedeutet ohne Begrenzung).');
+          + '(Jahr 2000 bis 2100, leer bedeutet ohne Begrenzung).');
       } else if (demandForm.startsOn !== '' && demandForm.endsOn !== ''
         && demandForm.endsOn < demandForm.startsOn) {
         demandValidation.push('Das Enddatum darf nicht vor dem Beginn-Datum liegen.');
+      } else {
+        // Nie wirksame Fenster nicht still speichern (Wochentag
+        // kommt im Geltungszeitraum nicht vor, z. B. Freitag bei
+        // Beginn=Ende=Mittwoch), wie serverseitig.
+        for (const weekday of demandForm.weekdays) {
+          if (!demandTemplateHasOccurrence({ ...demandForm, weekday })) {
+            demandValidation.push(
+              `Das Fenster wäre am ${WEEKDAY_NAMES[weekday - 1]} nie wirksam: `
+              + 'Dieser Wochentag kommt im Geltungszeitraum nicht vor oder '
+              + 'hat dort keine wirksame Dauer (Zeitumstellung). Bitte '
+              + 'Enddatum verlängern oder Wochentag abwählen.');
+          }
+        }
       }
       if (demandForm.stationId !== '') {
         // Wie serverseitig als echte Zeitpunkte inkl.
@@ -2099,6 +2118,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           </div>}
           <label>Beginn-Datum
             <input type="date" lang="de-DE" title="Format TT.MM.JJJJ"
+              min="2000-01-01" max="2100-12-31"
               value={demandForm.startsOn}
               onChange={e => setDemandForm({ ...demandForm, startsOn: e.target.value })} />
           </label>
@@ -2109,6 +2129,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           </label>
           <label>Enddatum
             <input type="date" lang="de-DE" title="Format TT.MM.JJJJ"
+              min="2000-01-01" max="2100-12-31"
               value={demandForm.endsOn}
               onChange={e => setDemandForm({ ...demandForm, endsOn: e.target.value })} />
           </label>
