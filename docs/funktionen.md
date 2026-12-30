@@ -222,9 +222,10 @@ beschrieben, dann umgesetzt.
   (und Admin, serverseitiges `canAssign`) bei aktivem Fall und
   geladenen Kandidaten – wie der Button in den Stammdaten:
   wechselt in den Stammdaten-Tab und öffnet dort direkt das
-  Zuweisungs-Formular, Auffälligkeit melden für Station und
-  zugewiesene Päppler bei aktivem Fall: wechselt in die
-  Übersicht und öffnet dort direkt das Meldeformular).
+  Zuweisungs-Formular, Auffälligkeit melden für Admin/Stationsleitung/
+  Stationspersonal sowie zugewiesene Innen-/Außenpäppler bei
+  aktivem Fall: wechselt in die Übersicht und öffnet dort das
+  Meldeformular, sofern nicht schon ein Entwurf offen ist).
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
   Schnellaktion „Probe“ und keinen Labor-Schritt in der
   Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
@@ -338,15 +339,19 @@ beschrieben, dann umgesetzt.
   filter). Korrekturen und Ungültig-Markierungen erfordern einen
   Grund und erhalten die ursprünglichen Einträge sichtbar:
   gültige Einträge stehen auf normalem Kartenhintergrund,
-  ungültige/ersetzte sind gedämpft, mit „Ungültig“-/„Ersetzt“-
-  Kennzeichnung und durchgestrichenem Wert eingeklappt
-  (Anzahl sichtbar, Details mit Grund, Markierung und
-  „ersetzt durch“ per Button aufklappbar, Wiederherstellen aus
-  dem aufgeklappten Zustand; die Referenz-Nummern „Korrektur
+  ersetzte/ungültig markierte Originale sind gedämpft, mit
+  „Ungültig“-/„Ersetzt“-Kennzeichnung und durchgestrichenem
+  Wert; Kopf, Wert und Kennzeichnung bleiben sichtbar, nur die
+  Details (Grund, Markierung, „ersetzt durch“) sind eingeklappt
+  und per Button aufklappbar. Die Anzahl nennt die im gewählten
+  Zeitraum/Art-Filter sichtbaren ungültigen Einträge.
+  Wiederherstellen gibt es nur an der aufgeklappten
+  Ungültig-Markierung (Kettenkopf) bei aktivem Fall und
+  erlaubter Eintragsart/Rolle. Die Referenz-Nummern „Korrektur
   von #…“, „Ungültig-Markierung von #…“ und „ersetzt durch #…“
   sind klickbar und springen zum Zieleintrag, der bei Bedarf
   durch Filter-/Zeitraumerweiterung und seitenweises Nachladen
-  bis zum Zieleintrag sichtbar und aufgeklappt
+  (bis 100 Seiten) sichtbar und, falls ungültig, aufgeklappt
   wird). Klinik- und Fütterungsplan-Listen
   sortieren bereits neueste oben; die Medikation bleibt
   chronologisch (Versions-/Zustandsableitung).
@@ -362,33 +367,41 @@ beschrieben, dann umgesetzt.
   zugeordneten Fällen und können ihn nicht ändern, Labor hat keinen
   Zugriff. Beispielverein: Demo e.V.
 - Auffälligkeitsmeldungen (Migration 027, Entscheidungsbedarf
-  Migration 042, #215): Zugewiesene Innen-/Außenpäppler und
-  Stationspersonal melden in der Fallakte eine Auffälligkeit mit
+  Migration 042, #215): Admin/Stationsleitung/Stationspersonal
+  sowie zugewiesene Innen-/Außenpäppler melden in der Fallakte
+  eine Auffälligkeit mit
   fester Kategorie und optionaler Notiz, neueste Meldung oben.
   Eine Entscheidung der Station ist nur nötig, wenn sie beim
   Anlegen ausdrücklich angefordert wird („Entscheidung der
-  Station anfordern“, Standard aus) oder es eine
+  Station anfordern“, bei anderen Kategorien standardmäßig
+  aus; das Formular startet mit Verschlechterung, dann ist die
+  Anforderung angehakt und gesperrt) oder es eine
   Verschlechterung ist (immer entscheidungsbedürftig, nicht
-  abwählbar). Normale Beobachtungen werden als „Dokumentiert ·
-  Keine Entscheidung nötig“ gespeichert, ohne Entscheiden-Button
-  und ohne Hervorhebung; eigene Meldungen bleiben
-  zurückziehbar, solange sie nicht entschieden sind. Offene
+  abwählbar). Normale Beobachtungen werden nach Migration 042
+  als „Dokumentiert · Keine Entscheidung nötig“ gespeichert,
+  ohne Entscheiden-Button und ohne Hervorhebung. Eigene
+  offene/dokumentierte Meldungen sind bei aktivem Fall
+  zurückziehbar; nach Fallabschluss nur noch offene
+  Altmeldungen, dokumentierte nicht mehr. Offene
   entscheidungsbedürftige Meldungen sieht die Station in der
   Tagesliste (älteste zuerst, Arbeitsliste) und entscheidet:
   Rückkehr auf Station, Tierarzt (Phase, Fall bleibt aktiv),
   Weiterleitung oder begründet keine Änderung. Akten mit
   offener entscheidungsbedürftiger Auffälligkeit sind in der
   Fallliste per Badge „Auffälligkeit offen“ (ggf. mit Anzahl)
-  hervorgehoben; nach Entscheidung/Zurückziehen verschwindet
-  das Badge (nur aktive Fälle; Station/Admin alle Meldungen,
-  Päppler nur eigene, Tierarzt/Labor keine). Zurückziehen ist
-  nach Fallabschluss nicht mehr möglich. Altbestand und Meldungen
-  alter Clients ohne Entscheidungs-Anfragefeld bleiben
-  entscheidungsbedürftig (Spalten-Default), nichts wird still
-  geschlossen oder dokumentiert.
+  hervorgehoben; nach Entscheidung/Zurückziehen sinkt die
+  Anzahl und das Badge verschwindet bei 0 (nur aktive Fälle;
+  Admin/Stationsleitung/Stationspersonal alle Meldungen,
+  Päppler nur eigene, reine Tierarzt-/Labor-Rollen keine;
+  Zusatzrollen wirken über ihre Sicht). Altbestand bleibt über
+  den Spalten-Default, Meldungen alter Clients ohne
+  Entscheidungs-Anfragefeld über den API-Default
+  entscheidungsbedürftig, nichts wird still geschlossen oder
+  dokumentiert.
   Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
   Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe.
-  Labor hat keinen Zugriff auf Meldungen. Beispielverein:
+  Reines Labor hat keinen Zugriff auf Meldungen (Zusatzrollen
+  wirken über ihre Sicht). Beispielverein:
   Demo e.V.
 - Die Tagesliste ist eine Heute-Ansicht (#163) mit Karten je Aufgabe
   und Aufgabenart-Chips (Medikation, Fütterung, Wiegen), deutscher
@@ -723,8 +736,12 @@ beschrieben, dann umgesetzt.
   die Pfeile deaktiviert, weil deren Bereiche keine gemeinsame
   Aktenreihenfolge haben –, Fall erneut laden,
   Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck,
-  Zuweisung (nur Stationsleitung/Stationspersonal/Admin) und
-  Auffälligkeit melden (Station und zugewiesene Päppler);
+  Zuweisung (nur Stationsleitung/Stationspersonal/Admin),
+  Auffälligkeit melden (Admin/Stationsleitung/Stationspersonal
+  sowie zugewiesene Innen-/Außenpäppler), Fallakte öffnen,
+  Entscheiden und Meldung zurückziehen in den Meldungen sowie
+  Details anzeigen/ausblenden, Korrigieren, Wiederherstellen
+  und Ungültig markieren im Verlauf;
   Drucken nur dort, nicht doppelt über dem Titel, Auffälligkeit
   melden zusätzlich oben im Meldungs-Abschnitt der Übersicht
   statt unter der Meldungsliste)
@@ -733,7 +750,9 @@ beschrieben, dann umgesetzt.
   `aria-label` und Tooltip tragen immer die volle deutsche
   Bezeichnung, Touch-Ziele mindestens 44×44 px, sichtbarer Fokus.
   Ausnahme: Primäre Aktionen (Neuen Fall aufnehmen, Etiketten
-  drucken) und kritische Aktionen (Entwurf behalten/verwerfen)
+  drucken, Auffälligkeit melden) und kritische Aktionen
+  (Entwurf behalten/verwerfen, Entscheiden, Meldung
+  zurückziehen, Wiederherstellen, Ungültig markieren)
   zeigen immer Text, damit Hauptweg und Folgen nie nur an einem
   Symbol hängen. In der Fallaufnahme stehen „Fall aufnehmen“ und
   „Abbrechen“ nebeneinander rechts und folgen der Einstellung. Weitere Bereiche folgen erst nach Auswertung der

@@ -103,6 +103,13 @@ try {
   assert.match(component, /alert\.caseStatus === 'aktiv'/);
   assert.match(component, /alert\.caseStatus !== 'aktiv' && alert\.status === 'offen'/);
   assert.match(component, /emptyText=\{state\.canDecide \? 'Keine Meldungen\.'/);
+  // Doku muss das tatsächliche Zurückziehen/Rollenverhalten
+  // beschreiben (offene Altmeldung nach Abschluss bereinigbar).
+  const docs = readFileSync('docs/funktionen.md', 'utf8');
+  assert.match(docs, /nach Fallabschluss nur noch offene\s+Altmeldungen, dokumentierte nicht mehr/);
+  assert.doesNotMatch(docs, /Zurückziehen ist\s+nach Fallabschluss nicht mehr möglich/);
+  assert.match(docs, /Admin\/Stationsleitung\/Stationspersonal\s+sowie zugewiesene Innen-\/Außenpäppler melden/);
+  assert.match(docs, /reine Tierarzt-\/Labor-Rollen keine;\s+Zusatzrollen wirken über ihre Sicht/);
   assert.match(component, /reporterMembershipId === viewerMembershipId/);
   assert.match(component, /phaseOptions\.length > 1[\s\S]*?required/);
   // 409 in der Übersicht: Reload lässt die Liste gemountet (kein
