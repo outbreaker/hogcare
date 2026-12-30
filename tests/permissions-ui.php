@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 require_once __DIR__ . '/../public/api/permissions-view-lib.php';
 function puAssert(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
-function puError(callable $fn, int $status, string $m): void {
+function expectError(callable $fn, int $status, string $m): void {
     try { $fn(); } catch (HogcarePermissionsException $e) {
         puAssert($e->status === $status, "$m (Status {$e->status} statt $status)");
         return;
@@ -91,10 +91,10 @@ puAssert(!str_contains($json, '@') && !str_contains($json, 'displayName'), 'kein
 // Actor: Admin/Leitung/Personal duerfen lesen, Labor/Päppler nicht.
 puAssert(hogcare_permissions_actor($db, 1, 1)['roles'] === ['admin'], 'Admin liest Matrix');
 puAssert(hogcare_permissions_actor($db, 3, 1)['roles'] === ['stationspersonal'], 'Personal liest Matrix nur lesend');
-puError(static fn() => hogcare_permissions_actor($db, 4, 1), 403, 'labor 403');
-puError(static fn() => hogcare_permissions_actor($db, 8, 1), 403, 'paeppler 403');
-puError(static fn() => hogcare_permissions_actor($db, 5, 1), 404, 'inaktive Mitgliedschaft 404');
-puError(static fn() => hogcare_permissions_actor($db, 1, 2), 404, 'cross tenant 404');
-puError(static fn() => hogcare_permissions_actor($db, 6, 1), 404, 'fremder Admin 404');
+expectError(static fn() => hogcare_permissions_actor($db, 4, 1), 403, 'labor 403');
+expectError(static fn() => hogcare_permissions_actor($db, 8, 1), 403, 'paeppler 403');
+expectError(static fn() => hogcare_permissions_actor($db, 5, 1), 404, 'inaktive Mitgliedschaft 404');
+expectError(static fn() => hogcare_permissions_actor($db, 1, 2), 404, 'cross tenant 404');
+expectError(static fn() => hogcare_permissions_actor($db, 6, 1), 404, 'fremder Admin 404');
 
 echo "permissions ui tests ok\n";
