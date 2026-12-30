@@ -16,7 +16,7 @@ type ResponseData = { orders: Order[]; events: DoseEvent[]; grants: { personId: 
   due: Due[]; dueWindow: { truncated: boolean; nextCursor: { dueAt: string; orderId: number; versionId: number } | null } };
 type Props = { tenantId: number; caseId: number; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void; status: string; isAssignedToMe: boolean;
-  assignment: { membershipId: number; memberName: string | null } | null;
+  assignment: { membershipId: number | null; memberName: string | null } | null;
   initialData?: ResponseData };
 type Mode = { kind: 'order' | 'revise' | 'stop' | 'grant' | 'revoke' | 'event' | 'correction' | 'void';
   order?: Order; due?: Due; event?: DoseEvent; version?: RecordRow };

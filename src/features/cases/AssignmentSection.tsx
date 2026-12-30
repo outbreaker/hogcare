@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import { formatGermanDateTimeMedium } from '../../date-time';
 import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 
 export type Assignment = {
-  id: number; membershipId: number; memberName: string | null;
+  id: number; membershipId: number | null; memberName: string | null;
+  stationId?: number | null; stationName?: string | null;
+  veterinarianId?: number | null; veterinarianName?: string | null;
+  targetType?: string | null;
   placeId: number | null; placeName: string | null;
   phase: string; phaseLabel: string;
   assignedByName: string | null; assignedAt: string;
@@ -11,22 +15,31 @@ export type Assignment = {
   endReason: string | null; declineReason: string | null; isActive: boolean;
 };
 export type Candidates = {
-  members: { membershipId: number; displayName: string; roles: string[] }[];
+  members: { membershipId: number; displayName: string; roles: string[];
+    teams?: { id: number; name: string }[] }[];
+  teams?: { id: number; name: string }[];
   places: { id: number; name: string; stationId: number;
     ownerMembershipId: number | null; locationKind: string;
     locationLabel?: string; purposes?: string[]; purposeLabels?: string[];
     capacity: number; occupied: number; free: number }[];
+  placeTotals?: { ownerMembershipId: number; stationId: number;
+    locationKind: string; purpose: string | null; free: number; total: number;
+    occupied?: number }[];
+  stations?: { id: number; name: string; code: string }[];
+  veterinarians?: { id: number; name: string; contactPerson: string | null;
+    phone: string | null; email: string | null; city: string | null }[];
 } | null;
 
-const PHASE_LABELS: Record<string, string> = {
-  station: 'Station', innen: 'Innenpflege', aussen: 'Außenpflege', tierarzt: 'Tierarzt',
+export type TargetType = 'innen' | 'aussen' | 'station' | 'tierarzt';
+export const TARGET_LABELS: Record<TargetType, string> = {
+  innen: 'Innenpäppler', aussen: 'Außenpäppler', station: 'Station',
+  tierarzt: 'Tierarzt',
 };
 const END_LABELS: Record<string, string> = {
   uebergabe: 'Übergabe', ablehnung: 'Abgelehnt', entzug: 'Zuweisung entzogen',
   abschluss: 'Fall abgeschlossen',
 };
 
-// Phasen, die zu den Rollen einer Person passen (wie Backend).
 export function phaseGroups(roles: string[]): string[] {
   const groups: string[] = [];
   if (roles.includes('stationsleitung') || roles.includes('stationspersonal')) groups.push('station');
@@ -36,9 +49,6 @@ export function phaseGroups(roles: string[]): string[] {
   return groups;
 }
 
-// Nur Plätze der Fall-Station: Stationsplätze oder eigene Plätze,
-// deren Innen-/Außen-Art zur Rolle der Zielperson passt (Backend
-// erzwingt dieselbe Regel); Tierarzt-Phase ist ohne Platz.
 export function eligiblePlaces(candidates: Candidates, stationId: number,
   membershipId: number | null, roles: string[]) {
   if (!candidates || membershipId === null) return [];
@@ -54,10 +64,6 @@ export function eligiblePlaces(candidates: Candidates, stationId: number,
 const LOCATION_LABELS: Record<string, string> = {
   innen: 'Innenplatz', aussen: 'Außenplatz',
 };
-
-// Auswahltext mit Art/Zweck und interner Kennung (#184): Der
-// persoenliche Name ist optional und nicht eindeutig, gleiche Namen
-// derselben Person bleiben so sicher unterscheidbar.
 export function placeOptionLabel(place: NonNullable<Candidates>['places'][number]): string {
   const kind = place.locationLabel ?? LOCATION_LABELS[place.locationKind] ?? place.locationKind;
   const purposes = (place.purposeLabels ?? []).join(', ');
@@ -65,57 +71,128 @@ export function placeOptionLabel(place: NonNullable<Candidates>['places'][number
     + ` (${place.free} frei von ${place.capacity}, ${place.occupied} belegt)`;
 }
 
+/** Personen zum Zieltyp (#204): passende Rolle, frei/gesamt aus den
+ *  Platzsummen der Fall-Station. Kompakt fuer 50-100 Personen:
+ *  Team-Filter, volle Personen standardmaessig ausgeblendet
+ *  (aktuell zugewiesene Person bleibt sichtbar), Sortierung
+ *  meiste freie Plaetze zuerst, dann Name. */
+export function targetPersons(candidates: Candidates, target: TargetType,
+  stationId: number, query: string,
+  options: { teamId?: number | null; showFull?: boolean;
+    currentMembershipId?: number | null } = {}) {
+  if (!candidates) return [];
+  const role = target === 'innen' ? 'innenpaeppler'
+    : target === 'aussen' ? 'aussenpaeppler' : null;
+  const q = query.trim().toLocaleLowerCase('de-DE');
+  return candidates.members
+    .filter(member => role !== null && member.roles.includes(role))
+    .filter(member => !options.teamId
+      || (member.teams ?? []).some(team => team.id === options.teamId))
+    .filter(member => q === ''
+      || member.displayName.toLocaleLowerCase('de-DE').includes(q)
+      || (member.teams ?? []).some(team =>
+        team.name.toLocaleLowerCase('de-DE').includes(q)))
+    .map(member => {
+      const totals = (candidates.placeTotals ?? []).filter(total =>
+        total.ownerMembershipId === member.membershipId
+        && total.stationId === stationId
+        && total.purpose === null && total.locationKind === target);
+      const total = totals.reduce((sum, item) => sum + item.total, 0);
+      const free = totals.reduce((sum, item) => sum + item.free, 0);
+      return { ...member, free, total,
+        occupied: totals.reduce((sum, item) => sum + (item.occupied ?? 0), 0) };
+    })
+    .filter(person => options.showFull || person.free > 0
+      || person.membershipId === options.currentMembershipId)
+    .sort((a, b) => b.free - a.free
+      || a.displayName.localeCompare(b.displayName, 'de-DE'));
+}
+
+export const ROLE_LABELS: Record<string, string> = {
+  admin: 'Admin', stationsleitung: 'Stationsleitung',
+  stationspersonal: 'Stationspersonal', innenpaeppler: 'Innenpäppler',
+  aussenpaeppler: 'Außenpäppler', labor: 'Labor', tierarzt: 'Tierarzt',
+};
+
+/** Freie eigene Plätze der Person zum Zieltyp. */
+export function targetPlaces(candidates: Candidates, target: TargetType,
+  stationId: number, membershipId: number | null) {
+  if (!candidates || membershipId === null) return [];
+  return candidates.places.filter(place => place.stationId === stationId
+    && place.ownerMembershipId === membershipId && place.free > 0
+    && place.locationKind === target);
+}
+
 const formatDateTime = (value: string | null) =>
   formatGermanDateTimeMedium(value, value ?? '');
 
+function assignmentTarget(assignment: Assignment | null): TargetType {
+  const target = assignment?.targetType;
+  if (target === 'innen' || target === 'aussen' || target === 'station'
+    || target === 'tierarzt') return target;
+  // Altbestand aus der Vorschau: Winterschlaf war kurz ein Zieltyp,
+  // ist aber nur ein Zweck des Aussenplatzes (Phase bleibt massgeblich).
+  if (target === 'winterschlaf') return assignment?.phase === 'innen' ? 'innen' : 'aussen';
+  if (assignment?.phase === 'innen') return 'innen';
+  if (assignment?.phase === 'aussen') return 'aussen';
+  if (assignment?.phase === 'tierarzt') return 'tierarzt';
+  return 'station';
+}
+function assignmentName(assignment: Assignment): string {
+  return assignment.memberName ?? assignment.veterinarianName
+    ?? assignment.stationName ?? 'Station';
+}
+
 export function AssignmentSection({ tenantId, caseId, stationId, status, assignment,
-  history, candidates, canAssign, isAssignedToMe, csrfToken, onCsrfToken, onChanged }: {
+  history, candidates, canAssign, isAssignedToMe, csrfToken, onCsrfToken, onChanged,
+  buttonDisplayMode }: {
   tenantId: number; caseId: number; stationId: number;
   status: 'aktiv' | 'abgeschlossen'; assignment: Assignment | null;
   history: Assignment[]; candidates: Candidates; canAssign: boolean;
   isAssignedToMe: boolean; csrfToken: string;
   onCsrfToken: (token: string) => void; onChanged: () => void;
+  buttonDisplayMode?: ButtonDisplayMode;
 }) {
-  // Direkt aus der Zuweisung initialisieren (kein leerer Zwischenstand
-  // vor dem Effekt unten, der spaetere Aenderungen nachzieht).
-  const [memberId, setMemberId] = useState(assignment ? String(assignment.membershipId) : '');
+  const [target, setTarget] = useState<TargetType>(assignmentTarget(assignment));
+  const [search, setSearch] = useState('');
+  const [teamId, setTeamId] = useState('');
+  const [showFull, setShowFull] = useState(false);
+  const [infoId, setInfoId] = useState<number | null>(null);
+  const [personOpen, setPersonOpen] = useState(false);
+  const [personActive, setPersonActive] = useState(-1);
+  const [memberId, setMemberId] = useState(
+    assignment?.membershipId ? String(assignment.membershipId) : '');
   const [placeId, setPlaceId] = useState(assignment?.placeId ? String(assignment.placeId) : '');
-  const [phase, setPhase] = useState(assignment && !assignment.placeId ? assignment.phase : '');
+  const [stationSel, setStationSel] = useState(
+    String(assignment?.stationId ?? stationId));
+  const [vetId, setVetId] = useState(
+    assignment?.veterinarianId ? String(assignment.veterinarianId) : '');
+  const [vetCreate, setVetCreate] = useState(false);
+  const [vetFields, setVetFields] = useState({ name: '', contactPerson: '',
+    phone: '', email: '', street: '', postalCode: '', city: '', note: '' });
+  const [vetDuplicates, setVetDuplicates] = useState<NonNullable<Candidates>['veterinarians']>([]);
+  const [extraVets, setExtraVets] = useState<NonNullable<Candidates>['veterinarians']>([]);
   const [handoverNote, setHandoverNote] = useState(assignment?.handoverNote ?? '');
   const [declineReason, setDeclineReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  // Bearbeiten/Erfassen im FormSheet-Overlay (#185, Muster #176)
-  // statt dauerhafter Inline-Formulare.
   const [sheet, setSheet] = useState<'assign' | 'decline' | null>(null);
   const [initialAssign, setInitialAssign] = useState('');
 
-  // Formular auf aktuelle Zuweisung vorbelegen, wenn sie sich ändert.
-  // Die Übergabe-Info wird mit dem gespeicherten Stand vorbelegt:
-  // Speichern ohne Änderung darf sie nicht löschen, Editieren/Leeren
-  // bei gleicher Person/Platz aktualisiert sie (Backend), statt sie
-  // als Replay still zu verwerfen.
+  const stateKey = JSON.stringify([target, memberId, placeId, stationSel, vetId,
+    vetCreate, vetFields, handoverNote]);
+
   useEffect(() => {
-    // Offenes Formular nicht durch einen Reload mit dem neuen Stand
-    // ueberschreiben (Entwurf erhalten); nach Schliessen/erneutem
-    // Oeffnen steht der frische Stand im Formular.
     if (sheet) return;
-    setMemberId(assignment ? String(assignment.membershipId) : '');
+    setTarget(assignmentTarget(assignment));
+    setMemberId(assignment?.membershipId ? String(assignment.membershipId) : '');
     setPlaceId(assignment?.placeId ? String(assignment.placeId) : '');
-    setPhase(assignment && !assignment.placeId ? assignment.phase : '');
+    setStationSel(String(assignment?.stationId ?? stationId));
+    setVetId(assignment?.veterinarianId ? String(assignment.veterinarianId) : '');
     setHandoverNote(assignment?.handoverNote ?? '');
     setDeclineReason('');
-  }, [assignment?.id, assignment?.handoverNote, sheet]);
-
-  const member = candidates?.members.find(item => String(item.membershipId) === memberId);
-  const groups = member ? phaseGroups(member.roles) : [];
-  const places = eligiblePlaces(candidates, stationId,
-    memberId ? Number(memberId) : null, member?.roles ?? []);
-  // Aktueller Platz kann voll sein und fehlt dann in den Kandidaten.
-  const currentPlaceMissing = assignment?.placeId
-    && !places.some(place => place.id === assignment.placeId)
-    && String(assignment.membershipId) === memberId;
+  }, [assignment?.id, assignment?.handoverNote, sheet, stationId]);
 
   async function post(payload: Record<string, unknown>, success: string) {
     setBusy(true); setError(''); setNotice('');
@@ -138,49 +215,195 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
         }
       }
       if (!response.ok) {
-        throw new Error(body.error || 'Die Aktion konnte nicht ausgeführt werden.');
+        const failure = new Error(body.error || 'Die Aktion konnte nicht ausgeführt werden.') as
+          Error & { duplicates?: NonNullable<Candidates>['veterinarians'] };
+        failure.duplicates = body.duplicates;
+        throw failure;
       }
-      setNotice(success);
-      onChanged();
-      return true;
+      if (success) setNotice(success);
+      return body;
     } catch (postError) {
       setError(postError instanceof Error ? postError.message
         : 'Die Aktion konnte nicht ausgeführt werden.');
-      // Bei Konflikt (409) frischen Stand laden, nichts still
-      // überschreiben und Formular schließen (wie Rollback/Fütterung):
-      // Kein Weitersenden des Entwurfs gegen die neue Zuweisung.
+      const duplicates = (postError as { duplicates?: NonNullable<Candidates>['veterinarians'] })?.duplicates;
+      if (duplicates) setVetDuplicates(duplicates);
       if (postError instanceof Error && postError.message.includes('inzwischen geändert')) {
         setSheet(null);
         onChanged();
       }
-      return false;
+      return null;
     } finally { setBusy(false); }
   }
 
   function openAssign() {
-    const member = assignment ? String(assignment.membershipId) : '';
-    const place = assignment?.placeId ? String(assignment.placeId) : '';
-    const initialPhase = assignment && !assignment.placeId ? assignment.phase : '';
+    const nextTarget = assignmentTarget(assignment);
+    const member = assignment?.membershipId ? String(assignment.membershipId) : '';
+    const place = nextTarget === 'station' && assignment?.placeId
+      ? String(assignment.placeId) : '';
+    const station = String(assignment?.stationId ?? stationId);
+    const vet = assignment?.veterinarianId ? String(assignment.veterinarianId) : '';
     const note = assignment?.handoverNote ?? '';
-    setMemberId(member); setPlaceId(place); setPhase(initialPhase);
+    setTarget(nextTarget); setMemberId(member); setPlaceId(place);
+    setStationSel(station); setVetId(vet); setSearch('');
+    setTeamId(''); setShowFull(false); setInfoId(null);
+    setPersonOpen(false); setPersonActive(-1);
+    setVetCreate(false); setVetDuplicates([]);
+    setVetFields({ name: '', contactPerson: '', phone: '', email: '',
+      street: '', postalCode: '', city: '', note: '' });
     setHandoverNote(note);
-    setInitialAssign(JSON.stringify([member, place, initialPhase, note]));
+    setInitialAssign(JSON.stringify([nextTarget, member, place, station, vet,
+      false, { name: '', contactPerson: '', phone: '', email: '', street: '',
+        postalCode: '', city: '', note: '' }, note]));
     setError(''); setNotice(''); setSheet('assign');
   }
   function openDecline() {
     setDeclineReason(''); setError(''); setNotice(''); setSheet('decline');
   }
-  const cancelButton = <button type="button" className="ghost" disabled={busy}
-    onClick={event => {
+  const cancelButton = <IconButton icon="close" label="Abbrechen"
+    className="ghost cases-assignment-cancel" mode={buttonDisplayMode}
+    disabled={busy} onClick={event => {
       event.currentTarget.closest('.form-sheet')
         ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-    }}>Abbrechen</button>;
+    }} />;
+
+  const personOptions = { teamId: teamId ? Number(teamId) : null,
+    currentMembershipId: assignment?.membershipId ?? null };
+  const persons = targetPersons(candidates, target, stationId, search,
+    { ...personOptions, showFull });
+  const fullCount = targetPersons(candidates, target, stationId, search,
+    { ...personOptions, showFull: true })
+    .filter(person => person.free === 0
+      && person.membershipId !== assignment?.membershipId).length;
+  const teamOptions = (candidates?.teams ?? []).filter(team =>
+    targetPersons(candidates, target, stationId, '',
+      { teamId: team.id, showFull: true }).length > 0);
+  const stationPlaces = (candidates?.places ?? []).filter(place =>
+    place.stationId === Number(stationSel) && place.ownerMembershipId === null
+    && place.free > 0);
+  const allVets = [...(candidates?.veterinarians ?? []), ...(extraVets ?? [])]
+    .filter((vet, index, list) => list.findIndex(item => item.id === vet.id) === index);
+  const vetQuery = search.trim().toLocaleLowerCase('de-DE');
+  const vets = allVets.filter(vet => vetQuery === ''
+    || [vet.name, vet.contactPerson, vet.city].some(value =>
+      (value ?? '').toLocaleLowerCase('de-DE').includes(vetQuery)));
+  const vetMembers = (candidates?.members ?? []).filter(member =>
+    member.roles.includes('tierarzt')
+    && (vetQuery === '' || member.displayName.toLocaleLowerCase('de-DE').includes(vetQuery)));
+  const selectedPersonInfo = targetPersons(candidates, target, stationId, '',
+      { showFull: true })
+      .find(person => String(person.membershipId) === memberId);
+  const selectedPerson = selectedPersonInfo
+    ?? candidates?.members.find(member => String(member.membershipId) === memberId);
+  const selectedPlace = stationPlaces
+    .find(place => String(place.id) === placeId)
+    ?? (assignment?.placeId && String(assignment.placeId) === placeId
+      ? { id: assignment.placeId, name: assignment.placeName ?? 'Aktueller Platz' } as
+        NonNullable<Candidates>['places'][number]
+      : undefined);
+  const selectedStation = (candidates?.stations ?? [])
+    .find(station => String(station.id) === stationSel);
+  const selectedVet = allVets.find(vet => String(vet.id) === vetId);
+  const summary = target === 'station'
+    ? `Station: ${selectedStation?.name ?? '—'}${selectedPlace ? ` · ${selectedPlace.name}` : ''}`
+    : target === 'tierarzt'
+      ? `Tierarzt: ${selectedVet?.name ?? selectedPerson?.displayName ?? '—'}`
+      : `${TARGET_LABELS[target]}: ${selectedPerson?.displayName ?? '—'}`
+        + `${selectedPerson && 'free' in selectedPerson && 'total' in selectedPerson
+          ? ` · ${selectedPerson.free} frei von ${selectedPerson.total} Plätzen, 1 wird belegt`
+          : ''}`;
+
+  // Uebergabe-Info gehoert zum urspruenglichen Ziel: nur bei exakt
+  // diesem Ziel (Typ + ID) wiederherstellen, sonst leeren, damit
+  // sie nicht ans falsche Ziel geht oder still geloescht wird.
+  function noteFor(nextTarget: TargetType, nextMember: string,
+    nextStation: string, nextVet: string) {
+    const original = assignmentTarget(assignment);
+    const isOriginal = nextTarget === original && (
+      (nextTarget === 'station'
+        && nextStation === String(assignment?.stationId ?? stationId))
+      || (nextTarget === 'tierarzt' && assignment?.veterinarianId
+        ? nextVet === String(assignment.veterinarianId)
+        : nextMember !== '' && nextMember === String(assignment?.membershipId ?? '')));
+    setHandoverNote(isOriginal ? assignment?.handoverNote ?? '' : '');
+  }
+  function chooseTarget(next: TargetType) {
+    setTarget(next); setSearch(''); setTeamId(''); setShowFull(false);
+    setInfoId(null); setPersonOpen(false); setPersonActive(-1); setError('');
+    setMemberId(''); setPlaceId(''); setVetId(''); setVetCreate(false);
+    setVetDuplicates([]);
+    noteFor(next, '', stationSel, '');
+  }
+  function choosePerson(id: string) {
+    // Kein Platzwahl-Schritt bei Paepplern (#204): nur die Anzahl
+    // zaehlt, der Server belegt einen freien Platz.
+    setMemberId(id); setVetId(''); setPlaceId('');
+    setPersonOpen(false); setPersonActive(-1); setSearch('');
+    noteFor(target, id, stationSel, '');
+  }
+  // Personen-Dropdown mit Filter (#210): Eingabe filtert nach
+  // Name/Team, Pfeiltasten + Eingabe waehlen, Escape schliesst
+  // nur das Dropdown (nicht das FormSheet).
+  function personKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    const selectable = persons.map((person, index) => ({ person, index }))
+      .filter(({ person }) => person.free > 0
+        || person.membershipId === assignment?.membershipId);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!personOpen) { setPersonOpen(true); setSearch(''); }
+      if (selectable.length === 0) return;
+      const at = selectable.findIndex(({ index }) => index === personActive);
+      const next = event.key === 'ArrowDown'
+        ? selectable[(at + 1) % selectable.length]
+        : selectable[at <= 0 ? selectable.length - 1 : at - 1];
+      setPersonActive(next.index);
+      document.getElementById(`assignment-person-${next.index}`)
+        ?.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const person = persons[personActive];
+      if (personOpen && person && (person.free > 0
+        || person.membershipId === assignment?.membershipId)) {
+        choosePerson(String(person.membershipId));
+      }
+    } else if (event.key === 'Escape' && personOpen) {
+      event.preventDefault(); event.stopPropagation();
+      setPersonOpen(false); setPersonActive(-1); setSearch('');
+    }
+  }
+  function chooseStation(id: string) {
+    setStationSel(id);
+    setPlaceId(assignment?.stationId && String(assignment.stationId) === id
+      && assignment.placeId ? String(assignment.placeId) : '');
+    noteFor('station', '', id, '');
+  }
+  function chooseVet(id: string) {
+    setVetId(id); setMemberId('');
+    noteFor('tierarzt', '', stationSel, id);
+  }
+  function chooseVetMember(id: string) {
+    setMemberId(id); setVetId('');
+    noteFor('tierarzt', id, stationSel, '');
+  }
+
+  async function createVet(confirmDuplicate: boolean) {
+    const body = await post({ action: 'createVeterinarian', ...vetFields,
+      ...(confirmDuplicate ? { confirmDuplicate: true } : {}) }, '');
+    if (body?.veterinarian) {
+      setExtraVets(current => [...(current ?? []), body.veterinarian]);
+      setVetId(String(body.veterinarian.id)); setMemberId('');
+      setVetCreate(false); setVetDuplicates([]);
+      setVetFields({ name: '', contactPerson: '', phone: '', email: '',
+        street: '', postalCode: '', city: '', note: '' });
+      noteFor('tierarzt', '', stationSel, String(body.veterinarian.id));
+      setNotice('Tierarzt angelegt und ausgewählt.');
+    }
+  }
 
   const closed = status === 'abgeschlossen';
   return <section className="cases-assignment" aria-label="Zuweisung">
     <h3>Zuweisung</h3>
     {assignment
-      ? <p><strong>{assignment.memberName ?? 'Verantwortliche Person'}</strong>
+      ? <p><strong>{assignmentName(assignment)}</strong>
           {' · '}{assignment.phaseLabel}
           {assignment.placeName ? ` · ${assignment.placeName}` : ''}
           {isAssignedToMe ? ' · Ihnen zugewiesen' : ''}
@@ -193,91 +416,267 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     {notice && <p role="status">{notice}</p>}
 
     {!closed && canAssign && candidates && <div className="cases-assignment-actions">
-      <button type="button" disabled={busy} onClick={openAssign}>
-        {assignment ? 'Zuweisung ändern' : 'Zuweisen'}</button>
+      <IconButton icon="edit" label={assignment ? 'Zuweisung ändern' : 'Zuweisen'}
+        mode={buttonDisplayMode} disabled={busy} onClick={openAssign} />
     </div>}
     {!closed && canAssign && candidates && sheet === 'assign' &&
     <FormSheet open title={assignment ? 'Zuweisung ändern' : 'Fall zuweisen'}
-      subtitle="Die Zuweisung gilt sofort; eine Ablehnung geht an die zuweisende Gruppe zurück."
-      dirty={JSON.stringify([memberId, placeId, phase, handoverNote]) !== initialAssign}
+      subtitle="Zuerst Zieltyp wählen, dann Ziel. Die Zuweisung gilt sofort."
+      dirty={stateKey !== initialAssign}
       busy={busy} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-assignment-form"
       onSubmit={event => {
         event.preventDefault();
-        if (!memberId) { setError('Bitte eine Person auswählen.'); return; }
-        if (!placeId && groups.length > 1 && !phase) {
-          setError('Bitte die Phase auswählen (die Person hat mehrere Rollen).'); return;
+        if ((target === 'innen' || target === 'aussen') && !memberId) {
+          setError('Bitte eine Person mit freiem Platz auswählen.'); return;
+        }
+        if (target === 'tierarzt' && !vetId && !memberId) {
+          setError('Bitte einen Tierarzt auswählen oder neu anlegen.'); return;
         }
         void post({
-          action: 'assign', membershipId: Number(memberId),
-          placeId: placeId ? Number(placeId) : null,
-          ...(!placeId && phase ? { phase } : {}),
+          action: 'assign', targetType: target,
+          membershipId: target === 'station' || (target === 'tierarzt' && vetId)
+            ? null : Number(memberId),
+          stationId: target === 'station' ? Number(stationSel) : null,
+          veterinarianId: target === 'tierarzt' && vetId ? Number(vetId) : null,
+          // Paeppler: kein konkreter Platz, Server belegt einen
+          // freien Platz (Anzahl). Nur Station optional konkret.
+          placeId: target === 'station' && placeId ? Number(placeId) : null,
           expectedCurrentAssignmentId: assignment?.id ?? null,
           handoverNote: handoverNote.trim() || null,
-          // Stand beim Laden: Backend meldet 409 statt eine inzwischen
-          // geänderte Notiz still zu überschreiben.
           ...(assignment ? { expectedHandoverNote: assignment.handoverNote } : {}),
         }, 'Zuweisung gespeichert und sofort wirksam.')
-          .then(saved => { if (saved) setSheet(null); });
+          .then(saved => { if (saved) { setSheet(null); onChanged(); } });
       }}>
-      <div className="cases-assignment-fields">
-        <label>Verantwortliche Person
-          <select required value={memberId} disabled={busy}
-            onChange={event => { setMemberId(event.target.value); setPlaceId(''); setPhase('');
-              // Notiz gehört zur aktuellen Zuweisung: bei Personenwechsel
-              // nicht still zur neuen Person mitnehmen, bei Rückwechsel
-              // den gespeicherten Stand wieder zeigen.
-              setHandoverNote(assignment
-                && Number(event.target.value) === assignment.membershipId
-                ? assignment.handoverNote ?? '' : ''); }}>
-            <option value="">Bitte auswählen</option>
-            {candidates.members.map(item =>
-              <option key={item.membershipId} value={item.membershipId}>{item.displayName}</option>)}
+      <fieldset className="cases-assignment-targets">
+        <legend>1. Zieltyp</legend>
+        {(Object.keys(TARGET_LABELS) as TargetType[]).map(key =>
+          <label key={key}>
+            <input type="radio" name="assignment-target" value={key}
+              checked={target === key} disabled={busy}
+              onChange={() => chooseTarget(key)} /> {TARGET_LABELS[key]}
+          </label>)}
+      </fieldset>
+
+      {(target === 'innen' || target === 'aussen') && <>
+        <div className="cases-assignment-filters">
+          <label>2. Person
+            <span className="cases-assignment-combobox"
+              onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                  setPersonOpen(false); setPersonActive(-1); setSearch('');
+                }
+              }}>
+              <input type="text" disabled={busy} autoComplete="off"
+                value={personOpen ? search : selectedPerson?.displayName ?? ''}
+                placeholder="Person wählen – Name oder Team filtern"
+                aria-label="Person wählen" role="combobox"
+                aria-expanded={personOpen} aria-autocomplete="list"
+                aria-controls={personOpen ? 'assignment-persons' : undefined}
+                aria-activedescendant={personOpen && personActive >= 0
+                  ? `assignment-person-${personActive}` : undefined}
+                onFocus={() => { if (!personOpen) {
+                  setPersonOpen(true); setSearch(''); setPersonActive(-1); } }}
+                onClick={() => { if (!personOpen) {
+                  setPersonOpen(true); setSearch(''); setPersonActive(-1); } }}
+                onKeyDown={personKeyDown}
+                onChange={event => { setSearch(event.target.value);
+                  setPersonOpen(true); setPersonActive(-1); }} />
+              <span className="cases-assignment-combobox-chevron"
+                aria-hidden="true">▾</span>
+              {personOpen && <ul id="assignment-persons" role="listbox"
+                aria-label="Personen" className="cases-assignment-dropdown">
+                {persons.map((person, index) => {
+                  const isCurrent = person.membershipId === assignment?.membershipId;
+                  const disabled = busy || (person.free === 0 && !isCurrent);
+                  return <li key={person.membershipId}
+                    id={`assignment-person-${index}`} role="option"
+                    aria-selected={String(person.membershipId) === memberId}
+                    aria-disabled={disabled || undefined}>
+                    <button type="button" tabIndex={-1} disabled={disabled}
+                      className={index === personActive ? 'active' : undefined}
+                      onMouseEnter={() => setPersonActive(index)}
+                      onClick={() => choosePerson(String(person.membershipId))}>
+                      <span>{person.displayName}</span>
+                      <span className="muted">{person.free > 0
+                        ? `${person.free} frei von ${person.total}`
+                        : isCurrent ? 'aktuell zugewiesen' : 'kein freier Platz'}</span>
+                    </button>
+                  </li>;
+                })}
+                {persons.length === 0 && <li className="muted">
+                  Keine passende Person gefunden.
+                  {fullCount > 0 && !showFull
+                    ? ' Volle Personen sind ausgeblendet.' : ''}</li>}
+              </ul>}
+            </span></label>
+          {teamOptions.length > 0 && <label>Team
+            <select value={teamId} disabled={busy} aria-label="Team filtern"
+              onChange={event => { setTeamId(event.target.value);
+                setPersonActive(-1); }}>
+              <option value="">Alle Teams</option>
+              {teamOptions.map(team =>
+                <option key={team.id} value={team.id}>{team.name}</option>)}
+            </select></label>}
+        </div>
+        {fullCount > 0 && <label className="cases-assignment-showfull">
+          <input type="checkbox" checked={showFull} disabled={busy}
+            onChange={event => { setShowFull(event.target.checked);
+              setPersonActive(-1); }} />
+          <span>Volle anzeigen ({fullCount} ohne freien Platz)</span>
+        </label>}
+        {selectedPersonInfo && <>
+          <div className="cases-assignment-actions cases-assignment-info-row">
+            <button type="button" className="ghost cases-assignment-info-toggle"
+              aria-expanded={infoId === selectedPersonInfo.membershipId} disabled={busy}
+              aria-label={`Infos zu ${selectedPersonInfo.displayName}`}
+              onClick={() => setInfoId(infoId === selectedPersonInfo.membershipId
+                ? null : selectedPersonInfo.membershipId)}>
+              {infoId === selectedPersonInfo.membershipId ? 'Infos ▴' : 'Infos ▾'}
+            </button>
+          </div>
+          {infoId === selectedPersonInfo.membershipId &&
+            <div className="cases-assignment-info">
+              <span>Teams: {(selectedPersonInfo.teams ?? []).length > 0
+                ? (selectedPersonInfo.teams ?? []).map(team => team.name).join(', ')
+                : 'kein Team'}</span>
+              <span>Rollen: {selectedPersonInfo.roles
+                .map(role => ROLE_LABELS[role] ?? role).join(', ')}</span>
+              <span>Plätze: {selectedPersonInfo.free} frei, {selectedPersonInfo.occupied} belegt
+                von {selectedPersonInfo.total}
+                {(() => { const purposes = [...new Set(targetPlaces(candidates,
+                  target, stationId, selectedPersonInfo.membershipId)
+                  .flatMap(place => place.purposeLabels ?? []))];
+                  return purposes.length > 0 ? ` · ${purposes.join(', ')}` : ''; })()}</span>
+            </div>}
+        </>}
+        <p className="muted">Ein freier Platz wird belegt; welcher konkrete
+          Platz ist bei der Zuweisung egal – nur die Anzahl zählt.</p>
+      </>}
+
+      {target === 'station' && <>
+        <label>2. Station
+          <select required value={stationSel} disabled={busy}
+            onChange={event => chooseStation(event.target.value)}>
+            {(candidates.stations ?? []).map(station =>
+              <option key={station.id} value={station.id}>
+                {station.name}{station.code ? ` (${station.code})` : ''}</option>)}
           </select></label>
-        <label>Platz (optional)
-          <select value={placeId} disabled={busy || !memberId}
+        <p className="muted">Ohne bestimmte Person – der Fall wird nur der Station zugeteilt.</p>
+        <label>3. Stationsplatz (optional)
+          <select value={placeId} disabled={busy}
             onChange={event => setPlaceId(event.target.value)}>
             <option value="">Kein Platz</option>
-            {currentPlaceMissing && assignment?.placeId &&
+            {assignment?.placeId && String(assignment.stationId ?? stationId) === stationSel
+              && !stationPlaces.some(place => place.id === assignment.placeId) &&
               <option value={assignment.placeId}>
                 {assignment.placeName} (#{assignment.placeId}, aktuell)</option>}
-            {places.map(place =>
-              <option key={place.id} value={place.id}>
-                {placeOptionLabel(place)}</option>)}
+            {stationPlaces.map(place =>
+              <option key={place.id} value={place.id}>{placeOptionLabel(place)}</option>)}
           </select></label>
-        {!placeId && groups.length > 1 && <label>Phase
-          <select required value={phase} disabled={busy}
-            onChange={event => setPhase(event.target.value)}>
-            <option value="">Bitte auswählen</option>
-            {groups.map(group =>
-              <option key={group} value={group}>{PHASE_LABELS[group]}</option>)}
-          </select></label>}
-        <label className="wide">Übergabe-Info (optional)
-          <textarea rows={2} maxLength={2000} value={handoverNote} disabled={busy}
-            onChange={event => setHandoverNote(event.target.value)}
-            placeholder="Wichtige Infos für die verantwortliche Person" /></label>
-      </div>
-      {candidates.members.length === 0 &&
-        <p className="muted">Keine zuweisbaren Personen vorhanden.</p>}
+      </>}
+
+      {target === 'tierarzt' && !vetCreate && <>
+        <label>2. Tierarzt suchen
+          <input type="search" value={search} disabled={busy}
+            placeholder="Name, Praxis oder Ort" aria-label="Tierarzt suchen"
+            onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
+            onChange={event => setSearch(event.target.value)} /></label>
+        <div className="cases-assignment-list" role="group" aria-label="Tierärzte">
+          {vets.map(vet =>
+            <button key={`vet-${vet.id}`} type="button" aria-pressed={String(vet.id) === vetId}
+              className={String(vet.id) === vetId ? 'selected' : 'ghost'}
+              disabled={busy}
+              onClick={() => chooseVet(String(vet.id))}>
+              {vet.name}{vet.city ? ` · ${vet.city}` : ''}
+              {vet.contactPerson ? ` · ${vet.contactPerson}` : ''}
+            </button>)}
+          {vetMembers.map(member =>
+            <button key={`member-${member.membershipId}`} type="button" aria-pressed={String(member.membershipId) === memberId}
+              className={String(member.membershipId) === memberId ? 'selected' : 'ghost'}
+              disabled={busy}
+              onClick={() => chooseVetMember(String(member.membershipId))}>
+              {member.displayName} · Tierarzt (Benutzer)
+            </button>)}
+          {vets.length === 0 && vetMembers.length === 0 &&
+            <p className="muted">Kein Tierarzt gefunden.</p>}
+        </div>
+        <div className="cases-assignment-actions">
+          <IconButton icon="plus" label="Neuen Tierarzt anlegen" className="ghost"
+            mode={buttonDisplayMode} disabled={busy}
+            onClick={() => { setVetCreate(true); setVetDuplicates([]);
+              setVetFields({ name: search.trim(), contactPerson: '', phone: '',
+                email: '', street: '', postalCode: '', city: '', note: '' }); }} />
+        </div>
+      </>}
+
+      {target === 'tierarzt' && vetCreate && <>
+        <p><strong>Neuen Tierarzt anlegen</strong> (Kontakt, kein Benutzerkonto)</p>
+        <div className="cases-assignment-fields">
+          {([['name', 'Name/Praxis *'], ['contactPerson', 'Ansprechperson'],
+            ['phone', 'Telefon'], ['email', 'E-Mail'], ['street', 'Adresse'],
+            ['postalCode', 'PLZ'], ['city', 'Ort'], ['note', 'Notiz']] as const)
+            .map(([key, label]) =>
+              <label key={key}>{label}
+                <input value={vetFields[key]} disabled={busy}
+                  required={key === 'name'}
+                  type="text" inputMode={key === 'email' ? 'email' : undefined}
+                  onChange={event => { setVetDuplicates([]);
+                    setVetFields(fields =>
+                      ({ ...fields, [key]: event.target.value })); }} /></label>)}
+        </div>
+        {(vetDuplicates ?? []).length > 0 && <div>
+          <p className="error" role="alert">Möglicher vorhandener Tierarzt:</p>
+          <div className="cases-assignment-list">
+            {(vetDuplicates ?? []).map(vet =>
+              <button key={vet.id} type="button" className="ghost" disabled={busy}
+                onClick={() => { setExtraVets(current => [...(current ?? []), vet]);
+                  setVetCreate(false); setVetDuplicates([]);
+                  setVetFields({ name: '', contactPerson: '', phone: '', email: '',
+                    street: '', postalCode: '', city: '', note: '' });
+                  chooseVet(String(vet.id)); }}>
+                {vet.name}{vet.city ? ` · ${vet.city}` : ''} auswählen
+              </button>)}
+          </div>
+        </div>}
+        <div className="cases-assignment-actions">
+          <IconButton icon="save" label={(vetDuplicates ?? []).length > 0 ? 'Trotzdem anlegen' : 'Tierarzt anlegen'} mode={buttonDisplayMode}
+            disabled={busy || !vetFields.name.trim()}
+            onClick={() => void createVet((vetDuplicates ?? []).length > 0)
+              .catch(() => undefined)} />
+          <IconButton icon="close" label="Zurück zur Suche"
+            className="ghost cases-assignment-cancel" mode={buttonDisplayMode}
+            disabled={busy} onClick={() => { setVetCreate(false); setVetDuplicates([]);
+              setVetFields({ name: '', contactPerson: '', phone: '', email: '',
+                street: '', postalCode: '', city: '', note: '' }); }} />
+        </div>
+      </>}
+
+      <label className="wide">Übergabe-Info (optional)
+        <textarea rows={2} maxLength={2000} value={handoverNote} disabled={busy}
+          onChange={event => setHandoverNote(event.target.value)}
+          placeholder="Wichtige Infos für das Zuweisungsziel" /></label>
+      <p aria-live="polite"><strong>Zusammenfassung:</strong> {summary}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="cases-assignment-actions form-sheet-actions">
-        <button type="submit" disabled={busy || !memberId}>
-          {assignment ? 'Übergabe speichern' : 'Zuweisen'}</button>
+        <IconButton icon="save" type="submit" alwaysText mode={buttonDisplayMode}
+          label={assignment ? 'Übergabe speichern' : 'Zuweisen'}
+          disabled={busy || vetCreate} />
         {cancelButton}
-        {assignment && <button type="button" className="ghost" disabled={busy}
+        {assignment && <IconButton icon="trash" alwaysText label="Zuweisung entziehen"
+          className="ghost" mode={buttonDisplayMode} disabled={busy}
           onClick={() => void post({ action: 'unassign',
             expectedCurrentAssignmentId: assignment.id },
             'Zuweisung entzogen. Der Fall ist wieder unzugeordnet.')
-            .then(saved => { if (saved) setSheet(null); })}>
-          Zuweisung entziehen</button>}
+            .then(saved => { if (saved) { setSheet(null); onChanged(); } })} />}
       </div>
     </form></FormSheet>}
     {!closed && canAssign && !candidates &&
       <p className="muted">Zuweisungs-Kandidaten konnten nicht geladen werden.</p>}
 
     {!closed && isAssignedToMe && assignment && <div className="cases-assignment-actions">
-      <button type="button" className="ghost" disabled={busy} onClick={openDecline}>
-        Zuweisung ablehnen</button>
+      <IconButton icon="close" label="Zuweisung ablehnen" className="ghost"
+        mode={buttonDisplayMode} disabled={busy} onClick={openDecline} />
     </div>}
     {!closed && isAssignedToMe && assignment && sheet === 'decline' &&
     <FormSheet open title="Zuweisung ablehnen"
@@ -293,14 +692,15 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
         void post({ action: 'decline', expectedCurrentAssignmentId: assignment.id,
           reason: declineReason.trim() },
           'Ablehnung an die Station gemeldet. Der Fall bleibt erhalten und ist wieder unzugeordnet.')
-          .then(saved => { if (saved) setSheet(null); });
+          .then(saved => { if (saved) { setSheet(null); onChanged(); } });
       }}>
       <label>Zuweisung ablehnen – Grund (Pflichtfeld, geht an die Station)
         <textarea required rows={2} maxLength={1000} value={declineReason} disabled={busy}
           onChange={event => setDeclineReason(event.target.value)} /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="cases-assignment-actions form-sheet-actions">
-        <button type="submit" className="ghost" disabled={busy}>Ablehnen</button>
+        <IconButton icon="check" type="submit" alwaysText label="Ablehnen" className="ghost"
+          mode={buttonDisplayMode} disabled={busy} />
         {cancelButton}
       </div>
     </form></FormSheet>}
@@ -309,7 +709,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       <h4>Zuweisungs-Historie</h4>
       <ul className="cases-assignment-history">
         {[...history].reverse().map(entry => <li key={entry.id}>
-          <strong>{entry.memberName ?? 'Verantwortliche Person'}</strong>
+          <strong>{assignmentName(entry)}</strong>
           {' · '}{entry.phaseLabel}
           {entry.placeName ? ` · ${entry.placeName}` : ''}
           {' · '}{formatDateTime(entry.assignedAt)}

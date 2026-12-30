@@ -431,8 +431,8 @@ beschrieben, dann umgesetzt.
   Kapazität minus Belegung; Belegung wird transaktionssicher gezählt
   (keine Überbuchung, auch nicht parallel), Deaktivieren statt Löschen.
   Platzanlage vereinfacht (#184): Außenpäppler nur Außenplatz mit
-  Gehege (Standard) plus optional Auswilderung, Innenpäppler nur
-  Innenplatz mit Box/Gehege, Mehrfachrollen wählen die Art;
+  Gehege (Standard) plus optional Auswilderung/Winterschlaf,
+  Innenpäppler nur Innenplatz mit Box/Gehege, Mehrfachrollen wählen die Art;
   Stationsplätze behalten alle Zwecke. Name ist persönlich und
   optional, unzulässige Kombinationen lehnt die API mit 422 ab,
   Legacy-Zwecke bleiben unverändert erhalten. Station/Leitung sehen
@@ -458,6 +458,34 @@ beschrieben, dann umgesetzt.
   Formular vorbelegt und kann bei gleicher Zuweisung geändert oder
   geleert werden; das aktualisiert dieselbe Zuweisung ohne neuen
   Historien-Eintrag und ohne Platzwechsel.
+  Zieltyp zuerst (#204): Innenpäppler, Außenpäppler, Station oder
+  Tierarzt wählen, darunter nur passende Ziele. Winterschlaf ist
+  kein Zieltyp, sondern ein Zweck eines Außenplatzes.
+  Die Person wird über ein Dropdown mit Filter gewählt
+  (auch bei 50–100 Personen): Eingabe filtert nach Name/Team,
+  optional zusätzlich nach Team, Einträge zeigen frei/gesamt,
+  meiste freie Plätze zuerst, Pfeiltasten + Eingabe wählen,
+  Escape schließt nur das Dropdown. Personen ohne
+  freien passenden Platz sind standardmäßig ausgeblendet
+  („Volle anzeigen“ blendet sie deaktiviert ein; die aktuell
+  zugewiesene Person bleibt sichtbar). Infos zur gewählten Person
+  (Teams, Rollen, Plätze frei/belegt/gesamt, Zwecke) sind
+  aufklappbar; eine Adresse wird für Mitglieder nicht geführt.
+  Welcher konkrete Platz belegt wird, ist bei der Zuweisung
+  egal: Es gibt keinen Platzwahl-Schritt, nur die Anzahl zählt –
+  der Server belegt transaktionssicher einen freien eigenen
+  Platz der passenden Art (keine Überbuchung), bei gleicher
+  Person bleibt ihr Platz. Welcher Platz es ist, ist eine
+  optionale Einstellung der Person, nicht der Zuweisung. Innen-/Außenplätze sind
+  strikt getrennt; ein Winterschlafplatz zählt wie jeder
+  andere Außenplatz beim Außenpäppler. Station-Zuweisung erfolgt ohne
+  Einzelperson (kein Platzhalter-User), optional mit Stationsplatz,
+  und erscheint so in Akte, Liste, Tagesliste, Filter und Verlauf.
+  Tierärzte stehen in einem vereinsbezogenen Verzeichnis
+  (durchsuchbar nach Name/Praxis/Ort, Neuanlage direkt im Dialog
+  mit Duplikat-Schutz); ein Tierarzt-Kontakt ist kein Benutzer und
+  erhält keine Einladung/Rechte, ein Tierarzt-Benutzer bleibt
+  getrennt wählbar. Finder-PII geht nie an Labor/Tierarzt-Ansichten.
   Sichtbarkeit ist verifiziert (#18, nur Demo e.V.): Zugewiesene
   Päppler sehen den Fall in Liste, Detail und Verlauf inkl.
   Finder-Daten; nicht zugewiesene erhalten ihn nirgends (Detail und
@@ -832,7 +860,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `audit.php` | GET | – | audit.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/audit-read.php` |
 | `branding.php` | GET, POST | – | branding.manage | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/branding-admin.php` |
 | `case-alerts.php` | GET, POST | create, decide, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
-| `case-assignments.php` | GET, POST | assign, close, decline, markRelease, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
+| `case-assignments.php` | GET, POST | assign, close, createVeterinarian, decline, markRelease, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
 | `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
 | `case-contacts.php` | DELETE, PUT | – | finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |
 | `case-history.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/history-access.php` |

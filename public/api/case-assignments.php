@@ -7,7 +7,7 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * Fallliste/Detail und Zuweisung (Issues #18/#33, Grundlage #23/#24).
  * GET ?tenantId=[&caseId=|&status=&stationId=&assignment=&phase=&search=
  *      &limit=&offset=|&cursorIntakeAt=&cursorCaseId=]
- * POST {tenantId, action: assign|unassign|decline|close|markRelease|updateMasterData|rollbackMasterData, ...}
+ * POST {tenantId, action: assign|unassign|decline|close|markRelease|updateMasterData|rollbackMasterData|createVeterinarian, ...}
  * POST {tenantId, action: searchCases, q} Live-Suche (#179): Suchbegriff
  * nur im Body, nie als GET-Parameter (Findername in Logs/Verlauf).
  * Fremder Verein und nicht sichtbarer Fall: 404. Mitglied ohne
@@ -110,6 +110,9 @@ try {
         && hogcare_case_access($db, $tenantId, $membershipId, $roles, (int)$data['caseId']) === null) {
         hogcare_respond(['error' => 'Fall nicht gefunden.', 'code' => 'case_not_found'], 404);
     }
+    if ($action === 'createVeterinarian') {
+        hogcare_respond(hogcare_veterinarian_create($db, $tenantId, $membershipId, $roles, $userId, $data));
+    }
     $result = match ($action) {
         'assign' => hogcare_case_assign($db, $tenantId, $membershipId, $roles, $userId, $data),
         'unassign' => hogcare_case_unassign($db, $tenantId, $membershipId, $roles, $userId, $data),
@@ -125,7 +128,7 @@ try {
         : null;
     hogcare_respond(['result' => $result, 'case' => $detail]);
 } catch (HogcareCaseAssignmentException $e) {
-    hogcare_respond(['error' => $e->getMessage(), 'code' => $e->errorCode], $e->status);
+    hogcare_respond(['error' => $e->getMessage(), 'code' => $e->errorCode] + $e->extra, $e->status);
 } catch (PDOException $e) {
     error_log('hogcare case assignments failed: ' . $e->getCode());
     hogcare_respond(['error' => 'Die Aktion konnte nicht ausgeführt werden. Bitte erneut versuchen.'], 500);
