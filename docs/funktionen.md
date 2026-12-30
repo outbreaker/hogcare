@@ -523,9 +523,13 @@ beschrieben, dann umgesetzt.
   Pfeil auf/ab wählen (sichtbarer Cursor), Eingabe legt dort eine
   Schicht an; der Wochenbereich ist als Scrollregion fokussierbar.
   Beim Anlegen sind mehrere Tage der gezeigten Woche und optional
-  eine Person wählbar – das erzeugt unabhängige Einzelschichten,
-  keine Serien und keine Wiederholung; Schichttausch und iCal gibt
-  es nicht. Validierung ist im Formular sichtbar: Ende gleich
+  eine Person wählbar – ohne Wiederholung erzeugt das unabhängige
+  Einzelschichten. Zusätzlich ist eine tägliche oder wöchentliche
+  Serie (Wochentage wählbar) ab Startdatum bis Enddatum möglich;
+  Bearbeiten und Löschen fragen dann nach dem Geltungsbereich (nur
+  dieser Termin, alle Termine oder dieser und alle folgenden ab dem
+  angeklickten Tag), vergangene und deaktivierte Termine bleiben
+  Historie. Schichttausch und iCal gibt es nicht. Validierung ist im Formular sichtbar: Ende gleich
   Beginn, bereits beendete Schicht und Doppelbelegung der gewählten
   Person (auch Übernacht vom Vortag) werden vor dem Speichern
   gezeigt und serverseitig in der Schreibtransaktion erzwungen,

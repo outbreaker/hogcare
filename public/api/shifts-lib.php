@@ -805,7 +805,16 @@ function hogcare_shift_reactivate(
                 . hogcare_shift_lock($db)
             );
             $persons->execute([$tenantId, $id]);
-            foreach ($persons->fetchAll(PDO::FETCH_COLUMN) as $personId) {
+            $personIds = $persons->fetchAll(PDO::FETCH_COLUMN);
+            // Altbestand mit mehr als einer Person darf nicht wieder
+            // als Ein-Personen-Schicht veroeffentlicht werden.
+            if (count($personIds) > HOGCARE_SHIFT_CAPACITY) {
+                throw new HogcareShiftException(
+                    'Diese Schicht hat noch mehr als eine Person und kann nicht aktiviert werden. Bitte für jede Person einen eigenen Eintrag anlegen.',
+                    409, 'capacity_below_occupancy'
+                );
+            }
+            foreach ($personIds as $personId) {
                 hogcare_shift_assert_person_free(
                     $db, $tenantId, (int)$personId,
                     (string)$slot['shift_date'], (string)$slot['starts_at'],

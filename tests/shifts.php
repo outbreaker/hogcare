@@ -398,6 +398,19 @@ assertShiftError(
 hogcare_shift_remove($db, 1, 11, 1, ['slotId' => $overlapActiveSlot, 'membershipId' => 12]);
 hogcare_shift_reactivate($db, 1, 11, 1, ['slotId' => $inactiveSlot]);
 hogcare_shift_deactivate($db, 1, 11, 1, ['slotId' => $inactiveSlot]);
+// Altbestand mit zwei Personen darf nicht als Ein-Personen-Schicht
+// reaktiviert werden (Copilot-Fund auf 151c9fc).
+$db->prepare('INSERT INTO shift_participations (tenant_id, slot_id, membership_id, assigned_by_membership_id) VALUES (1, ?, 13, 11)')
+    ->execute([$inactiveSlot]);
+assertShiftError(
+    fn() => hogcare_shift_reactivate($db, 1, 11, 1, ['slotId' => $inactiveSlot]),
+    409,
+    'capacity_below_occupancy',
+    'reactivate legacy slot with two persons rejected'
+);
+assertTrue((int)$db->query("SELECT is_active FROM shift_slots WHERE id = $inactiveSlot")->fetchColumn() === 0,
+    'legacy slot with two persons stays inactive');
+$db->exec("UPDATE shift_participations SET ended_at = CURRENT_TIMESTAMP, ended_by_membership_id = 11, end_reason = 'removed' WHERE tenant_id = 1 AND slot_id = $inactiveSlot AND membership_id = 13");
 $adminSlot = $create(['capacity' => 1])['slotId'];
 $adminList = hogcare_shift_list($db, 1, 17, ['admin']);
 $adminCard = array_values(array_filter(
