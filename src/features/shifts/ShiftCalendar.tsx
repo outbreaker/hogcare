@@ -8,7 +8,7 @@ import {
 } from '../../date-time';
 import {
   absMinutes, addDays, berlinWallFromAbsMinutes, demandCoverage,
-  demandDaySummary,
+  demandDaySummary, demandTemplateOverlap,
   demandWindowDaySlice, demandWindowHasOpenDayGap, effectiveDemandWindows,
   filterShiftSlots, findShiftConflicts, intervalsOverlap, isLoadedDemandDate,
   isValidShiftDate, layoutShiftEntries, loadedDemandDateRange, minutesOf,
@@ -798,17 +798,17 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           + 'Bitte ein vorhandenes Fenster bearbeiten oder löschen, statt ein neues anzulegen.');
       }
       demandValidation.push(...validateDemandWindow(demandForm, ''));
-      const interval = slotInterval('2026-01-05', demandForm.startsAt, demandForm.endsAt);
-      if (interval && demandForm.stationId !== '') {
-        for (const entry of demandTemplates.filter(template =>
-          template.stationId === demandForm.stationId
-          && template.weekday === demandForm.weekday
-          && template.id !== demandForm.editingTemplateId)) {
-          const other = slotInterval('2026-01-05', entry.startsAt, entry.endsAt);
-          if (intervalsOverlap(interval, other)) {
-            demandValidation.push(
-              `Das Fenster überschneidet sich mit einem vorhandenen Template-Fenster an diesem Wochentag (${formatTime(entry.startsAt)}–${formatTime(entry.endsAt)} Uhr).`);
-          }
+      if (demandForm.stationId !== '') {
+        // Wie serverseitig als echte Zeitpunkte inkl.
+        // Umstellungswochen und Uebernacht-Spill der Nachbartage,
+        // nicht nur Wandzeiten am selben Wochentag.
+        const entry = demandTemplateOverlap(demandForm,
+          demandTemplates.filter(template =>
+            template.stationId === demandForm.stationId
+            && template.id !== demandForm.editingTemplateId));
+        if (entry) {
+          demandValidation.push(
+            `Das Fenster überschneidet sich mit einem vorhandenen Template-Fenster (${WEEKDAY_NAMES[entry.weekday - 1]} ${formatTime(entry.startsAt)}–${formatTime(entry.endsAt)} Uhr).`);
         }
       }
     } else {

@@ -1024,9 +1024,10 @@ function hogcare_shift_remove(
  * endet am Folgetag; der Spill des Vortags bleibt wirksam, weil
  * der Marker nur den Starttag ersetzt. Effektiver Bedarf darf
  * sich nie ueberschneiden (Anschlusszeiten sind erlaubt):
- * - Template-Save: zirkulare Woche (10080 Minuten, So->Mo-Spill
- *   wird gesplittet) plus effektive Fenster um jeden Override-Tag
- *   der Station mit dem Vorschlag.
+ * - Template-Save: Normalwoche plus Fruehjahrs-/Herbst-
+ *   Umstellungswoche als echte Epoch-Intervalle materialisieren
+ *   (inkl. Spill Sa->So und So->Mo) plus effektive Fenster um
+ *   jeden Override-Tag der Station mit dem Vorschlag.
  * - Override-Save/-Reset: effektive Fenster Vortag/Tag/Folgetag
  *   (Reset kann das Template wieder wirksam machen und damit
  *   gegen einen Spill stossen, deshalb prueft er ebenfalls).
@@ -1349,6 +1350,14 @@ function hogcare_shift_demand_overlap(
  * (und Station, falls bekannt) benennen.
  */
 function hogcare_shift_demand_assert_intervals_free(array $intervals, ?string $stationName = null): void {
+    // Fenster, die an einem Fruehjahrs-Umstellungstag durch die
+    // vorgeschobene nicht existierende Stunde leer/negativ werden
+    // (z. B. So 02:30-03:00), haben an diesem Tag keine wirksame
+    // Zeit und koennen nichts ueberschneiden.
+    $intervals = array_values(array_filter(
+        $intervals,
+        static fn(array $interval): bool => $interval[1] > $interval[0]
+    ));
     usort($intervals, static fn(array $a, array $b): int => $a[0] <=> $b[0] ?: $a[1] <=> $b[1]);
     $blocking = null;
     foreach ($intervals as $interval) {
@@ -1367,31 +1376,44 @@ function hogcare_shift_demand_assert_intervals_free(array $intervals, ?string $s
 }
 
 /**
- * Template-Woche zirkular pruefen: Fenster auf 10080 Minuten
- * abbilden, Uebernacht-Spill ueber Sonntag/Montag splitten.
- * Beide Teilintervalle tragen das Label des ganzen Fensters.
+ * Template-Woche als echte Zeitpunkte pruefen. Eine reine
+ * Wandzeit-Woche (10080 Minuten) uebersieht Kollisionen an den
+ * Umstellungssonntagen: Sa 23:00-So 02:30 endet im Fruehjahr
+ * wirksam 03:30 und stoesst damit gegen So 03:00-04:00, obwohl
+ * die Wandzeiten frei aussehen. Deshalb eine
+ * Normalwoche und je eine Fruehjahrs-/Herbst-Umstellungswoche
+ * materialisieren, jeweils vom Sonntag davor bis zum Montag
+ * danach, damit beide Spill-Richtungen (Sa->So, So->Mo) als
+ * Epoch-Intervalle geprueft werden.
  */
 function hogcare_shift_demand_assert_template_week_free(array $templates, ?string $stationName = null): void {
-    $intervals = [];
-    foreach ($templates as $template) {
-        $startMinute = hogcare_shift_demand_minute($template['startsAt']);
-        $endMinute = hogcare_shift_demand_minute($template['endsAt']);
-        $duration = $endMinute - $startMinute;
-        if ($duration < 0) { $duration += 1440; }
-        $start = ((int)$template['weekday'] - 1) * 1440 + $startMinute;
-        $end = $start + $duration;
-        $label = hogcare_shift_demand_window_label(
-            'Template ' . hogcare_shift_demand_weekday_name((int)$template['weekday']),
-            $template
-        );
-        if ($end > 10080) {
-            $intervals[] = [$start, 10080, $label];
-            $intervals[] = [0, $end - 10080, $label];
-        } else {
-            $intervals[] = [$start, $end, $label];
+    // Montage: Normalwoche, Woche mit Fruehjahrs-Umstellung am
+    // Sonntag 29.03.2026, Woche mit Herbst-Umstellung am
+    // Sonntag 25.10.2026 (Europe/Berlin).
+    foreach (['2026-01-05', '2026-03-23', '2026-10-19'] as $monday) {
+        $intervals = [];
+        for ($offset = -1; $offset <= 7; $offset++) {
+            $date = (new DateTimeImmutable($monday))
+                ->modify(($offset >= 0 ? '+' : '') . $offset . ' days')
+                ->format('Y-m-d');
+            $weekday = (int)(new DateTimeImmutable($date))->format('N');
+            foreach ($templates as $template) {
+                if ((int)$template['weekday'] !== $weekday) {
+                    continue;
+                }
+                $intervals[] = [
+                    ...hogcare_shift_interval_minutes(
+                        $date, $template['startsAt'], $template['endsAt']
+                    ),
+                    hogcare_shift_demand_window_label(
+                        'Template ' . hogcare_shift_demand_weekday_name($weekday),
+                        $template
+                    ),
+                ];
+            }
         }
+        hogcare_shift_demand_assert_intervals_free($intervals, $stationName);
     }
-    hogcare_shift_demand_assert_intervals_free($intervals, $stationName);
 }
 
 /**

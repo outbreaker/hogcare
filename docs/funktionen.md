@@ -626,8 +626,10 @@ beschrieben, dann umgesetzt.
   nicht blockiert. Nur aktive Schichten an aktiver Station mit
   aktiven Personen zählen zur Besetzung. Überlappende Bedarfsfenster
   derselben Station lehnt der Server mit deutscher Meldung ab
-  (keine doppelte Zählung, auch nicht über Mitternacht oder zwischen
-  Template und Override); Min ≤ Max und gültige Zeiten prüft der
+  (keine doppelte Zählung, auch nicht über Mitternacht, zwischen
+  Template und Override oder an Zeitumstellungssonntagen, an denen
+  ein Übernacht-Fenster wirksam länger/kürzer läuft als seine
+  Wandzeiten); Min ≤ Max und gültige Zeiten prüft der
   Server (422). Bedarf pflegen dürfen nur Admin und Stationsleitung
   (serverseitig, sonst 403), sehen dürfen ihn alle Rollen wie den
   Schichtplan; Änderungen stehen mit Autor, Zeitpunkt und alt/neu

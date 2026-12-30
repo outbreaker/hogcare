@@ -128,7 +128,11 @@ export function slotInterval(date, startsAt, endsAt) {
 }
 
 export function intervalsOverlap(a, b) {
-  return a !== null && b !== null && a.start < b.end && b.start < a.end;
+  // Leer/negativ (Fruehjahrs-Umstellung, z. B. 02:30-03:00)
+  // ist nicht wirksam und ueberschneidet nichts.
+  return a !== null && b !== null
+    && a.end > a.start && b.end > b.start
+    && a.start < b.end && b.start < a.end;
 }
 
 /**
@@ -216,7 +220,11 @@ export function effectiveDemandWindows(demand, dates, stationId = null) {
           .map((entry) => ({ entry, source: 'template' }));
       for (const { entry, source } of sources) {
         const interval = slotInterval(date, entry.startsAt, entry.endsAt);
-        if (!interval) continue;
+        // Am Fruehjahrs-Umstellungstag kann ein Fenster durch die
+        // vorgeschobene nicht existierende Stunde leer/negativ
+        // werden (So 02:30-03:00): dann ist es an diesem Tag
+        // nicht wirksam statt ein Segment rueckwaerts zu zeigen.
+        if (!interval || interval.end <= interval.start) continue;
         windows.push({
           id: entry.id ?? null,
           source,
@@ -244,6 +252,51 @@ export function effectiveDemandWindows(demand, dates, stationId = null) {
 }
 
 /**
+ * Kollidiert ein Template-Kandidat mit einem vorhandenen Fenster
+ * derselben Station? Wie serverseitig als echte Epoch-Intervalle
+ * in einer Normalwoche und je einer Fruehjahrs-/Herbst-
+ * Umstellungswoche geprueft (Sonntag davor bis Montag danach):
+ * Eine reine Wandzeit-Pruefung am selben Wochentag uebersieht
+ * z. B. Sa 23:00-So 02:30 gegen So 03:00-04:00, weil das
+ * Uebernacht-Ende im Fruehjahr wirksam 03:30 ist. Rueckgabe ist
+ * das kollidierende Fenster oder null; templates enthaelt nur
+ * die anderen Fenster der Station (ohne den bearbeiteten Eintrag).
+ */
+export function demandTemplateOverlap(candidate, templates) {
+  const weekday = Number(candidate?.weekday);
+  if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) return null;
+  // Montage: Normalwoche, Fruehjahrs-Umstellung So 29.03.2026,
+  // Herbst-Umstellung So 25.10.2026 (Europe/Berlin).
+  for (const monday of ['2026-01-05', '2026-03-23', '2026-10-19']) {
+    const candidateIntervals = [];
+    const otherIntervals = [];
+    for (let offset = -1; offset <= 7; offset += 1) {
+      const date = addDays(monday, offset);
+      const dayWeekday = isoWeekdayOf(date);
+      if (dayWeekday === weekday) {
+        const interval = slotInterval(date, candidate.startsAt, candidate.endsAt);
+        if (interval && interval.end > interval.start) {
+          candidateIntervals.push(interval);
+        }
+      }
+      for (const entry of templates ?? []) {
+        if (Number(entry.weekday) !== dayWeekday) continue;
+        const interval = slotInterval(date, entry.startsAt, entry.endsAt);
+        if (interval && interval.end > interval.start) {
+          otherIntervals.push({ entry, interval });
+        }
+      }
+    }
+    for (const interval of candidateIntervals) {
+      const hit = otherIntervals.find(
+        (other) => intervalsOverlap(interval, other.interval));
+      if (hit) return hit.entry;
+    }
+  }
+  return null;
+}
+
+/**
  * Deckung je Bedarfsfenster, zeitsegmentweise ehrlich: Segment-
  * grenzen sind Fenster- und Schichtintervalle derselben Station.
  * Nur aktive Schichten an aktiver Station mit aktiven Personen
@@ -259,14 +312,16 @@ export function demandCoverage(windows, slots) {
     const relevant = window.stationActive === false ? [] : countingSlots
       .filter((slot) => Number(slot.stationId) === Number(window.stationId))
       .map((slot) => ({ slot, interval: slotInterval(slot.date, slot.startsAt, slot.endsAt) }))
-      .filter(({ interval }) => interval
+      .filter(({ interval }) => interval && interval.end > interval.start
         && interval.start < window.endAbs && window.startAbs < interval.end);
     const boundaries = new Set([window.startAbs, window.endAbs]);
     for (const { interval } of relevant) {
       boundaries.add(Math.max(window.startAbs, interval.start));
       boundaries.add(Math.min(window.endAbs, interval.end));
     }
-    const sorted = [...boundaries].sort((a, b) => a - b);
+    // Leer/negativ (Fruehjahrs-Umstellung) hat keine Segmente.
+    const sorted = window.endAbs > window.startAbs
+      ? [...boundaries].sort((a, b) => a - b) : [];
     const stationInactive = window.stationActive === false;
     const noDemand = stationInactive
       || (window.minPersons === 0 && window.maxPersons === 0);

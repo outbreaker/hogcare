@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   absMinutes, addDays, berlinWallFromAbsMinutes, demandCoverage,
-  demandDaySummary,
+  demandDaySummary, demandTemplateOverlap,
   demandWindowDaySlice, demandWindowHasOpenDayGap,
   effectiveDemandWindows, filterShiftSlots, findShiftConflicts,
-  isLoadedDemandDate, layoutShiftDay, layoutShiftEntries,
+  intervalsOverlap, isLoadedDemandDate, layoutShiftDay, layoutShiftEntries,
   loadedDemandDateRange, mondayOf, shiftDayEntries,
   shiftTimeRange, slotInterval, weekDays,
 } from '../src/features/shifts/shift-calendar.js';
@@ -52,6 +52,35 @@ assert.equal(springNight.end - springNight.start, 7 * 60,
 const fallNight = slotInterval('2026-10-24', '22:00', '06:00');
 assert.equal(fallNight.end - fallNight.start, 9 * 60,
   'Uebernacht in die Winterzeit ist eine Stunde laenger');
+// Template-Ueberschneidung wie serverseitig in Normal- und
+// Umstellungswochen: Wandzeiten sehen frei aus, wirksame
+// Zeitpunkte kollidieren am Umstellungssonntag.
+const dstTemplate = (weekday, startsAt, endsAt) => ({ weekday, startsAt, endsAt });
+assert.equal(demandTemplateOverlap(
+  dstTemplate(7, '03:00', '04:00'),
+  [dstTemplate(6, '23:00', '02:30')])?.weekday, 6,
+  'Fruehjahrs-Spill Sa->So kollidiert mit Sonntag-Fenster');
+assert.equal(demandTemplateOverlap(
+  dstTemplate(7, '03:00', '04:00'),
+  [dstTemplate(6, '23:00', '02:00')]), null,
+  'DST-Anschlusszeit Sa->So bleibt frei');
+assert.equal(demandTemplateOverlap(
+  dstTemplate(7, '02:30', '03:30'),
+  [dstTemplate(7, '01:30', '02:30')]), null,
+  'DST-Anschlusszeit Sonntag bleibt frei');
+// Fenster in der nicht existierenden Stunde ist am
+// Fruehjahrs-Sonntag nicht wirksam statt rueckwaerts zu zeigen.
+assert.deepEqual(effectiveDemandWindows({
+  demandTemplates: [{
+    id: 1, stationId: 1, stationName: 'Demo-Station', stationActive: true,
+    weekday: 7, startsAt: '02:30', endsAt: '03:00',
+    minPersons: 1, maxPersons: 1, notes: null,
+  }],
+}, ['2026-03-29'], 1), [], 'leeres DST-Fenster nicht wirksam');
+assert.equal(intervalsOverlap(
+  slotInterval('2026-03-29', '02:30', '03:00'),
+  slotInterval('2026-03-29', '01:00', '04:00')), false,
+  'leeres DST-Fenster ueberschneidet nichts (Override-Validierung)');
 
 const slot = (overrides) => ({
   id: 1, stationId: 1, date: '2026-12-29', label: 'Frühschicht',
@@ -470,6 +499,20 @@ assert.deepEqual(demandDaySummary(dstDemand, '2026-10-25'),
 assert.equal(demandWindowHasOpenDayGap(
   dstDemand[0], '2026-10-25', absMinutes('2026-10-25', '03:30')), true,
   'Luecke in doppelter Stunde bleibt bis Fensterende offen');
+// Leere Fruehjahrs-Schicht erzeugt keine Phantom-Segmentgrenzen.
+const springDemand = demandCoverage(effectiveDemandWindows({
+  demandTemplates: [{
+    id: 91, stationId: 1, stationName: 'Demo-Station', stationActive: true,
+    weekday: 7, startsAt: '01:00', endsAt: '04:00',
+    minPersons: 1, maxPersons: 1, notes: null,
+  }],
+}, ['2026-03-29']), [slot({
+  date: '2026-03-29', startsAt: '02:30', endsAt: '03:00',
+  participants: [{ membershipId: 7, isActive: true }],
+})]);
+assert.equal(springDemand[0].segments.length, 1,
+  'leere DST-Schicht ohne Phantom-Segmente');
+assert.equal(springDemand[0].status, 'gap');
 
 // Override-Datum nur im geladenen Bereich Woche-1 bis Woche+7,
 // sonst wuerde ein nicht geladener Override ersetzt (Datenverlust).
@@ -609,6 +652,9 @@ assert.match(calendar, /const nowAbs = Math\.floor\(nowMs \/ 60000\);/);
 assert.match(calendar, /berlinTodayInput\(new Date\(nowMs\)\)/);
 assert.ok(!calendar.includes('berlinDateTimeInput'),
   'nowAbs nicht aus Wandzeit ableiten (DST)');
+assert.match(calendar, /demandTemplateOverlap\(demandForm,/);
+assert.ok(!calendar.includes("slotInterval('2026-01-05'"),
+  'Template-Validierung nicht an festem Normaltag (DST)');
 assert.match(calendar, /demandCoverageLabel\(row\.coverage, row\.slice!\)/);
 assert.match(calendar, /setDemandFormError\(saveError/);
 assert.match(calendar, /setDemandFormOpen\(false\);\s*setDemandForm\(emptyDemandForm\(\)\)/);

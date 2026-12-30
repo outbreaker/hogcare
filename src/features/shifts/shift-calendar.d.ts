@@ -79,6 +79,11 @@ export function intervalsOverlap(a: ShiftInterval | null, b: ShiftInterval | nul
 export function effectiveDemandWindows(
   demand: DemandInput, dates: readonly string[],
   stationId?: number | string | null): EffectiveDemandWindow[];
+export function demandTemplateOverlap<T extends {
+  weekday: number; startsAt: string; endsAt: string;
+}>(
+  candidate: { weekday: number; startsAt: string; endsAt: string },
+  templates: readonly T[]): T | null;
 export function demandCoverage(
   windows: readonly EffectiveDemandWindow[],
   slots: readonly ShiftSlotLike[]): DemandCoverage[];

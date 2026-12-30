@@ -63,6 +63,34 @@ assertTrue(hogcare_shift_is_past(
     ['shift_date' => '2026-03-29', 'starts_at' => '02:30:00', 'ends_at' => '03:30:00'],
     new DateTimeImmutable('2026-03-29 04:00', new DateTimeZone('Europe/Berlin'))
 ), 'nicht existierender Beginn macht Schicht nicht +1 Tag');
+// Template-Ueberschneidung an Umstellungssonntagen: Wandzeiten
+// sehen frei aus, wirksame Zeitpunkte kollidieren (Fruehjahr:
+// Uebernacht-Ende 02:30 wird wirksam 03:30).
+$dstTemplate = static fn(int $weekday, string $startsAt, string $endsAt): array => [
+    'weekday' => $weekday, 'startsAt' => $startsAt, 'endsAt' => $endsAt,
+];
+assertShiftErrorContains(
+    fn() => hogcare_shift_demand_assert_template_week_free([
+        $dstTemplate(6, '23:00', '02:30'),
+        $dstTemplate(7, '03:00', '04:00'),
+    ], 'Demo-Station'),
+    422, 'demand_overlap',
+    ['Template Sonntag 03:00–04:00 Uhr',
+     'kollidiert mit Template Samstag 23:00–02:30 Uhr'],
+    'Fruehjahrs-Spill Sa->So als Template-Ueberschneidung abgelehnt'
+);
+// Anschlusszeiten an der Umstellung bleiben frei: Sa 23:00-
+// So 02:00 endet im Fruehjahr wirksam 03:00, So 01:30-02:30
+// endet im Herbst an der Winterzeit 02:30.
+hogcare_shift_demand_assert_template_week_free([
+    $dstTemplate(6, '23:00', '02:00'),
+    $dstTemplate(7, '03:00', '04:00'),
+]);
+hogcare_shift_demand_assert_template_week_free([
+    $dstTemplate(7, '01:30', '02:30'),
+    $dstTemplate(7, '02:30', '03:30'),
+]);
+assertTrue(true, 'DST-Anschlusszeiten als Template erlaubt');
 
 $valid = [
     'stationId' => 1, 'date' => date('Y-m-d', time() + 86400),
