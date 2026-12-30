@@ -461,12 +461,14 @@ beschrieben, dann umgesetzt.
   Zieltyp zuerst (#204): Innenpäppler, Außenpäppler, Station oder
   Tierarzt wählen, darunter nur passende Ziele. Winterschlaf ist
   kein Zieltyp, sondern ein Zweck eines Außenplatzes.
-  Päppler-Listen sind kompakt (auch bei 50–100 Personen),
-  durchsuchbar (Name/Team), optional nach Team filterbar und
-  zeigen frei/gesamt, meiste freie Plätze zuerst. Personen ohne
+  Die Person wird über ein Dropdown mit Filter gewählt
+  (auch bei 50–100 Personen): Eingabe filtert nach Name/Team,
+  optional zusätzlich nach Team, Einträge zeigen frei/gesamt,
+  meiste freie Plätze zuerst, Pfeiltasten + Eingabe wählen,
+  Escape schließt nur das Dropdown. Personen ohne
   freien passenden Platz sind standardmäßig ausgeblendet
   („Volle anzeigen“ blendet sie deaktiviert ein; die aktuell
-  zugewiesene Person bleibt sichtbar). Infos je Päppler
+  zugewiesene Person bleibt sichtbar). Infos zur gewählten Person
   (Teams, Rollen, Plätze frei/belegt/gesamt, Zwecke) sind
   aufklappbar; eine Adresse wird für Mitglieder nicht geführt.
   Welcher konkrete Platz belegt wird, ist bei der Zuweisung

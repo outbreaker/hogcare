@@ -158,6 +158,8 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   const [teamId, setTeamId] = useState('');
   const [showFull, setShowFull] = useState(false);
   const [infoId, setInfoId] = useState<number | null>(null);
+  const [personOpen, setPersonOpen] = useState(false);
+  const [personActive, setPersonActive] = useState(-1);
   const [memberId, setMemberId] = useState(
     assignment?.membershipId ? String(assignment.membershipId) : '');
   const [placeId, setPlaceId] = useState(assignment?.placeId ? String(assignment.placeId) : '');
@@ -244,6 +246,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     setTarget(nextTarget); setMemberId(member); setPlaceId(place);
     setStationSel(station); setVetId(vet); setSearch('');
     setTeamId(''); setShowFull(false); setInfoId(null);
+    setPersonOpen(false); setPersonActive(-1);
     setVetCreate(false); setVetDuplicates([]);
     setVetFields({ name: '', contactPerson: '', phone: '', email: '',
       street: '', postalCode: '', city: '', note: '' });
@@ -286,9 +289,10 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   const vetMembers = (candidates?.members ?? []).filter(member =>
     member.roles.includes('tierarzt')
     && (vetQuery === '' || member.displayName.toLocaleLowerCase('de-DE').includes(vetQuery)));
-  const selectedPerson = targetPersons(candidates, target, stationId, '',
+  const selectedPersonInfo = targetPersons(candidates, target, stationId, '',
       { showFull: true })
-      .find(person => String(person.membershipId) === memberId)
+      .find(person => String(person.membershipId) === memberId);
+  const selectedPerson = selectedPersonInfo
     ?? candidates?.members.find(member => String(member.membershipId) === memberId);
   const selectedPlace = stationPlaces
     .find(place => String(place.id) === placeId)
@@ -324,7 +328,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   }
   function chooseTarget(next: TargetType) {
     setTarget(next); setSearch(''); setTeamId(''); setShowFull(false);
-    setInfoId(null); setError('');
+    setInfoId(null); setPersonOpen(false); setPersonActive(-1); setError('');
     setMemberId(''); setPlaceId(''); setVetId(''); setVetCreate(false);
     setVetDuplicates([]);
     noteFor(next, '', stationSel, '');
@@ -333,7 +337,38 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     // Kein Platzwahl-Schritt bei Paepplern (#204): nur die Anzahl
     // zaehlt, der Server belegt einen freien Platz.
     setMemberId(id); setVetId(''); setPlaceId('');
+    setPersonOpen(false); setPersonActive(-1); setSearch('');
     noteFor(target, id, stationSel, '');
+  }
+  // Personen-Dropdown mit Filter (#210): Eingabe filtert nach
+  // Name/Team, Pfeiltasten + Eingabe waehlen, Escape schliesst
+  // nur das Dropdown (nicht das FormSheet).
+  function personKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    const selectable = persons.map((person, index) => ({ person, index }))
+      .filter(({ person }) => person.free > 0
+        || person.membershipId === assignment?.membershipId);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!personOpen) { setPersonOpen(true); setSearch(''); }
+      if (selectable.length === 0) return;
+      const at = selectable.findIndex(({ index }) => index === personActive);
+      const next = event.key === 'ArrowDown'
+        ? selectable[(at + 1) % selectable.length]
+        : selectable[at <= 0 ? selectable.length - 1 : at - 1];
+      setPersonActive(next.index);
+      document.getElementById(`assignment-person-${next.index}`)
+        ?.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const person = persons[personActive];
+      if (personOpen && person && (person.free > 0
+        || person.membershipId === assignment?.membershipId)) {
+        choosePerson(String(person.membershipId));
+      }
+    } else if (event.key === 'Escape' && personOpen) {
+      event.preventDefault(); event.stopPropagation();
+      setPersonOpen(false); setPersonActive(-1); setSearch('');
+    }
   }
   function chooseStation(id: string) {
     setStationSel(id);
@@ -425,14 +460,60 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
 
       {(target === 'innen' || target === 'aussen') && <>
         <div className="cases-assignment-filters">
-          <label>2. Person suchen
-            <input type="search" value={search} disabled={busy}
-              placeholder="Name oder Team" aria-label="Person suchen"
-              onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
-              onChange={event => setSearch(event.target.value)} /></label>
+          <label>2. Person
+            <span className="cases-assignment-combobox"
+              onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                  setPersonOpen(false); setPersonActive(-1); setSearch('');
+                }
+              }}>
+              <input type="text" disabled={busy} autoComplete="off"
+                value={personOpen ? search : selectedPerson?.displayName ?? ''}
+                placeholder="Person wählen – Name oder Team filtern"
+                aria-label="Person wählen" role="combobox"
+                aria-expanded={personOpen} aria-autocomplete="list"
+                aria-controls={personOpen ? 'assignment-persons' : undefined}
+                aria-activedescendant={personOpen && personActive >= 0
+                  ? `assignment-person-${personActive}` : undefined}
+                onFocus={() => { if (!personOpen) {
+                  setPersonOpen(true); setSearch(''); setPersonActive(-1); } }}
+                onClick={() => { if (!personOpen) {
+                  setPersonOpen(true); setSearch(''); setPersonActive(-1); } }}
+                onKeyDown={personKeyDown}
+                onChange={event => { setSearch(event.target.value);
+                  setPersonOpen(true); setPersonActive(-1); }} />
+              <span className="cases-assignment-combobox-chevron"
+                aria-hidden="true">▾</span>
+              {personOpen && <ul id="assignment-persons" role="listbox"
+                aria-label="Personen" className="cases-assignment-dropdown">
+                {persons.map((person, index) => {
+                  const isCurrent = person.membershipId === assignment?.membershipId;
+                  const disabled = busy || (person.free === 0 && !isCurrent);
+                  return <li key={person.membershipId}
+                    id={`assignment-person-${index}`} role="option"
+                    aria-selected={String(person.membershipId) === memberId}
+                    aria-disabled={disabled || undefined}>
+                    <button type="button" tabIndex={-1} disabled={disabled}
+                      className={index === personActive ? 'active' : undefined}
+                      onMouseEnter={() => setPersonActive(index)}
+                      onClick={() => choosePerson(String(person.membershipId))}>
+                      <span>{person.displayName}</span>
+                      <span className="muted">{person.free > 0
+                        ? `${person.free} frei von ${person.total}`
+                        : isCurrent ? 'aktuell zugewiesen' : 'kein freier Platz'}</span>
+                    </button>
+                  </li>;
+                })}
+                {persons.length === 0 && <li className="muted">
+                  Keine passende Person gefunden.
+                  {fullCount > 0 && !showFull
+                    ? ' Volle Personen sind ausgeblendet.' : ''}</li>}
+              </ul>}
+            </span></label>
           {teamOptions.length > 0 && <label>Team
             <select value={teamId} disabled={busy} aria-label="Team filtern"
-              onChange={event => setTeamId(event.target.value)}>
+              onChange={event => { setTeamId(event.target.value);
+                setPersonActive(-1); }}>
               <option value="">Alle Teams</option>
               {teamOptions.map(team =>
                 <option key={team.id} value={team.id}>{team.name}</option>)}
@@ -440,49 +521,35 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
         </div>
         {fullCount > 0 && <label className="cases-assignment-showfull">
           <input type="checkbox" checked={showFull} disabled={busy}
-            onChange={event => setShowFull(event.target.checked)} />
-          {' '}Volle anzeigen ({fullCount} ohne freien Platz)
+            onChange={event => { setShowFull(event.target.checked);
+              setPersonActive(-1); }} />
+          <span>Volle anzeigen ({fullCount} ohne freien Platz)</span>
         </label>}
-        <div className="cases-assignment-list" role="group" aria-label="Personen">
-          {persons.map(person => {
-            const isCurrent = person.membershipId === assignment?.membershipId;
-            const infoOpen = infoId === person.membershipId;
-            const purposes = [...new Set(targetPlaces(candidates, target,
-              stationId, person.membershipId)
-              .flatMap(place => place.purposeLabels ?? []))];
-            return <div key={person.membershipId} className="cases-assignment-person">
-              <button type="button" aria-pressed={String(person.membershipId) === memberId}
-                className={String(person.membershipId) === memberId ? 'selected' : 'ghost'}
-                disabled={busy || (person.free === 0 && !isCurrent)}
-                onClick={() => choosePerson(String(person.membershipId))}>
-                <span>{person.displayName}</span>
-                <span className="muted">{person.free > 0
-                  ? `${person.free} frei von ${person.total}`
-                  : isCurrent ? 'aktuell zugewiesen' : 'kein freier Platz'}</span>
-              </button>
-              <button type="button" className="ghost cases-assignment-info-toggle"
-                aria-expanded={infoOpen} disabled={busy}
-                aria-label={`Infos zu ${person.displayName}`}
-                onClick={() => setInfoId(infoOpen ? null : person.membershipId)}>
-                {infoOpen ? 'Infos ▴' : 'Infos ▾'}
-              </button>
-              {infoOpen && <div className="cases-assignment-info">
-                <span>Teams: {(person.teams ?? []).length > 0
-                  ? (person.teams ?? []).map(team => team.name).join(', ')
-                  : 'kein Team'}</span>
-                <span>Rollen: {person.roles
-                  .map(role => ROLE_LABELS[role] ?? role).join(', ')}</span>
-                <span>Plätze: {person.free} frei, {person.occupied} belegt
-                  von {person.total}{purposes.length > 0
-                    ? ` · ${purposes.join(', ')}` : ''}</span>
-              </div>}
-            </div>;
-          })}
-          {persons.length === 0 &&
-            <p className="muted">Keine passende Person gefunden.
-              {fullCount > 0 && !showFull
-                ? ' Volle Personen sind ausgeblendet.' : ''}</p>}
-        </div>
+        {selectedPersonInfo && <>
+          <div className="cases-assignment-actions cases-assignment-info-row">
+            <button type="button" className="ghost cases-assignment-info-toggle"
+              aria-expanded={infoId === selectedPersonInfo.membershipId} disabled={busy}
+              aria-label={`Infos zu ${selectedPersonInfo.displayName}`}
+              onClick={() => setInfoId(infoId === selectedPersonInfo.membershipId
+                ? null : selectedPersonInfo.membershipId)}>
+              {infoId === selectedPersonInfo.membershipId ? 'Infos ▴' : 'Infos ▾'}
+            </button>
+          </div>
+          {infoId === selectedPersonInfo.membershipId &&
+            <div className="cases-assignment-info">
+              <span>Teams: {(selectedPersonInfo.teams ?? []).length > 0
+                ? (selectedPersonInfo.teams ?? []).map(team => team.name).join(', ')
+                : 'kein Team'}</span>
+              <span>Rollen: {selectedPersonInfo.roles
+                .map(role => ROLE_LABELS[role] ?? role).join(', ')}</span>
+              <span>Plätze: {selectedPersonInfo.free} frei, {selectedPersonInfo.occupied} belegt
+                von {selectedPersonInfo.total}
+                {(() => { const purposes = [...new Set(targetPlaces(candidates,
+                  target, stationId, selectedPersonInfo.membershipId)
+                  .flatMap(place => place.purposeLabels ?? []))];
+                  return purposes.length > 0 ? ` · ${purposes.join(', ')}` : ''; })()}</span>
+            </div>}
+        </>}
         <p className="muted">Ein freier Platz wird belegt; welcher konkrete
           Platz ist bei der Zuweisung egal – nur die Anzahl zählt.</p>
       </>}

@@ -221,14 +221,27 @@
 .cases-assignment-filters{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
 .cases-assignment-filters label{display:grid;gap:4px;min-width:0}
 .cases-assignment-filters select{min-height:44px;max-width:180px}
-.cases-assignment-showfull{display:flex;align-items:center;gap:8px;min-height:44px;overflow-wrap:normal}
+/* Checkbox + Text in einer Zeile: spezifischer als
+   .form-sheet-body label{display:grid}, sonst steht die
+   Checkbox allein und der Text daneben (#210). */
+.cases-assignment-form label.cases-assignment-showfull{display:flex;align-items:center;gap:8px;min-height:44px;overflow-wrap:normal}
 .cases-assignment-showfull input{width:20px;height:20px;margin:0;accent-color:var(--green);flex:none}
-.cases-assignment-person{display:grid;grid-template-columns:1fr auto;gap:4px;align-items:stretch}
-.cases-assignment-person>button:first-child{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 12px}
-.cases-assignment-person>button:first-child span{min-width:0}
-.cases-assignment-person>button:first-child .muted{flex:none;overflow-wrap:normal}
-.cases-assignment-info-toggle{padding:6px 10px;white-space:nowrap}
-.cases-assignment-info{grid-column:1/-1;display:grid;gap:2px;padding:8px 12px;border:1px solid var(--sage);border-radius:8px;overflow-wrap:anywhere}
+.cases-assignment-showfull span{min-width:0}
+/* Personen-Dropdown mit Filter (#210). */
+.cases-assignment-combobox{position:relative;display:block;min-width:0}
+.cases-assignment-combobox input{width:100%;min-width:0;min-height:44px;padding-right:36px}
+.cases-assignment-combobox-chevron{position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted,#526052)}
+.cases-assignment-dropdown{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;list-style:none;margin:0;padding:4px;display:grid;gap:2px;max-height:320px;overflow:auto;background:var(--surface,#fff);border:1px solid var(--sage);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.18)}
+.cases-assignment-dropdown li{min-width:0}
+.cases-assignment-dropdown li.muted{padding:8px 10px;overflow-wrap:anywhere}
+.cases-assignment-dropdown button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 10px;text-align:left;background:none;border:0;border-radius:8px;color:inherit;overflow-wrap:anywhere}
+.cases-assignment-dropdown button span{min-width:0}
+.cases-assignment-dropdown button .muted{flex:none;overflow-wrap:normal}
+.cases-assignment-dropdown button.active,.cases-assignment-dropdown button:hover:not(:disabled){background:color-mix(in srgb,var(--sage,#b9c8b4) 25%,white)}
+.cases-assignment-dropdown button:disabled{opacity:.55}
+.cases-assignment-info-row{justify-content:flex-start}
+.cases-assignment-info-toggle{padding:6px 10px;white-space:nowrap;min-height:44px}
+.cases-assignment-info{display:grid;gap:2px;padding:8px 12px;border:1px solid var(--sage);border-radius:8px;overflow-wrap:anywhere}
 @media(max-width:640px){.cases-assignment-filters{grid-template-columns:1fr}.cases-assignment-filters select{max-width:none}}
 .cases-assignment-actions{justify-content:flex-end}
 .cases-assignment-actions .cases-assignment-cancel{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0}

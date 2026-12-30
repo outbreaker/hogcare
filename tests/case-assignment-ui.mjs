@@ -156,6 +156,8 @@ try {
   for (const needle of ['1. Zieltyp', 'Innenpäppler', 'Außenpäppler',
     'kein freier Platz', 'frei von', 'Ohne bestimmte Person',
     'Alle Teams', 'Volle anzeigen', 'Infos ▾', 'aria-expanded',
+    'role="combobox"', 'role="listbox"', 'aria-activedescendant',
+    'Person wählen – Name oder Team filtern', 'personKeyDown',
     'Ein freier Platz wird belegt',
     'Neuen Tierarzt anlegen', 'createVeterinarian', 'confirmDuplicate',
     'Zusammenfassung:', 'targetType: target', 'buttonDisplayMode',
@@ -177,10 +179,17 @@ try {
     "event.key === 'Enter'", 'aria-pressed']) {
     assert.ok(component.includes(needle), `assignment copilot fix: ${needle}`);
   }
-  assert.doesNotMatch(component, /role="listbox"/);
+  // Personen-Dropdown (#210): Combobox mit Filter, Pfeiltasten,
+  // Escape schliesst nur das Dropdown; Checkbox-Text in einer
+  // Zeile (spezifischer als .form-sheet-body label{display:grid}).
+  assert.match(component, /event\.key === 'ArrowDown'/);
+  assert.match(component, /event\.key === 'Escape' && personOpen/);
+  assert.match(component, /<span>Volle anzeigen/);
   const casesCss = readFileSync('src/features/cases/cases.css', 'utf8');
   assert.match(casesCss, /\.cases-assignment-targets input\[type=radio\]:focus\{outline:none\}/);
   assert.match(casesCss, /input\[type=radio\]:focus-visible\{outline:2px solid var\(--green\)/);
+  assert.match(casesCss, /\.cases-assignment-form label\.cases-assignment-showfull\{display:flex/);
+  assert.match(casesCss, /\.cases-assignment-dropdown\{position:absolute/);
 } finally {
   await server.close();
 }
