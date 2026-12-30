@@ -226,8 +226,8 @@ beschrieben, dann umgesetzt.
   Aufnahme/Gewicht, Auffälligkeiten), Pflege (Fütterungsplan,
   Gewichtskurve/-liste, Verlauf mit Gewicht/Fütterung/Beobachtung/
   Urin/Kot), Stammdaten (Zuweisung und Stammdaten), Medikation
-  und Behandlung (Diagnose/Klinik, Pflege-Einträge nur kompakt in
-  den Pflege-Tab verlinkt). Direkt unter der Tab-Leiste steht im
+  und Behandlung (nur Diagnose/Klinik, ohne Pflege-Hinweis).
+  Direkt unter der Tab-Leiste steht im
   Pflege-Tab eine sticky Aktionsleiste mit den Erfassungs-Buttons
   Gewicht, Fütterung, Beobachtung, Urin und Kot (rechteabhängig:
   Station/Päppler alle, Tierarzt nur Beobachtung, Labor keine;

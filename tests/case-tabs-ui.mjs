@@ -142,11 +142,11 @@ assert.match(panel('stammdaten'), /<CaseMasterDataSection/);
 assert.match(panel('medikation'), /<MedicationSection/);
 assert.doesNotMatch(panel('medikation'), /ClinicalSection|AssignmentSection/);
 assert.match(panel('behandlung'), /<ClinicalSection/);
-// Pflege-Einträge nicht doppelt in Behandlung (#207): nur
-// kompakter Verweis in den Pflege-Tab, kein Verlauf/Plan dort.
+// Pflege-Einträge nicht doppelt in Behandlung (#207): kein
+// Verlauf/Plan und kein Pflege-Hinweis dort.
 assert.doesNotMatch(panel('behandlung'), /id="fall-verlauf"|renderHistory/);
-assert.match(panel('behandlung'), /cases-care-link/);
-assert.match(panel('behandlung'), /onClick=\{\(\) => activateTab\('pflege'\)\}/);
+assert.doesNotMatch(panel('behandlung'), /cases-care-link|Pflege-Tab öffnen/);
+assert.doesNotMatch(css, /cases-care-link/);
 // Pflege-Tab: Aktionsleiste direkt unter der Tab-Leiste vor dem
 // Inhalt, dann Plan/Kurve/Verlauf über renderHistory.
 assert.match(panel('pflege'), /cases-care-actions" aria-label="Pflege erfassen"/);

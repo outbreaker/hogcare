@@ -1077,13 +1077,6 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           caseId={detail.id} status={detail.status}
           isAssignedToMe={detail.isAssignedToMe} /></div>
-        {/* Pflege-Einträge stehen nur im Pflege-Tab (#207), hier
-            höchstens kompakt verlinkt statt doppelt gelistet. */}
-        <p className="cases-care-link">Gewicht, Fütterung, Beobachtung,
-          Urin und Kot stehen im Pflege-Tab.
-          <button type="button" className="ghost"
-            onClick={() => activateTab('pflege')}>
-            Pflege-Tab öffnen</button></p>
         </div>
       </>}
     </section>
