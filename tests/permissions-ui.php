@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Statistik-Sichtbarkeit dynamisch, Mitgliedszahlen nur Aggregate,
  * Actor-Grenzen (Labor/Päppler 403, fremder Verein 404).
  */
-require_once __DIR__ . '/../public/api/permissions-lib.php';
+require_once __DIR__ . '/../public/api/permissions-view-lib.php';
 function puAssert(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
 function puError(callable $fn, int $status, string $m): void {
     try { $fn(); } catch (HogcarePermissionsException $e) {

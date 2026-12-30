@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/permissions-view-lib.php';
 
 hogcare_require_method('GET');
 $db = hogcare_db();

@@ -328,29 +328,6 @@ const HOGCARE_ROLE_DESCRIPTIONS = [
     'tierarzt' => 'Sieht alle Fälle, ordnet Medikation an und dokumentiert Behandlung.',
 ];
 
-final class HogcarePermissionsException extends RuntimeException {
-    public function __construct(string $message, public readonly int $status) { parent::__construct($message); }
-}
-
-/** Matrix-Ansicht (#165): nur aktive Mitgliedschaft mit stations.view
- * (Admin, Stationsleitung, Stationspersonal). Fremder Verein 404,
- * eigene Mitgliedschaft ohne Recht 403, Labor/Päppler nie. */
-function hogcare_permissions_actor(PDO $db, int $userId, int $tenantId): array {
-    $stmt = $db->prepare('SELECT m.id FROM tenant_memberships m
-        JOIN users u ON u.id = m.user_id
-        WHERE m.tenant_id = ? AND m.user_id = ?
-          AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL
-          AND u.is_active = 1');
-    $stmt->execute([$tenantId, $userId]);
-    $id = $stmt->fetchColumn();
-    if ($id === false) { throw new HogcarePermissionsException('Verein nicht gefunden.', 404); }
-    $roles = hogcare_membership_roles($db, (int)$id);
-    $can = false;
-    foreach ($roles as $role) { $can = $can || hogcare_role_can($role, 'stations.view'); }
-    if (!$can) { throw new HogcarePermissionsException('Dafür fehlt die Berechtigung.', 403); }
-    return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id, 'roles' => $roles];
-}
-
 /**
  * Matrix-Payload aus derselben Quelle wie die serverseitige Prüfung:
  * HOGCARE_PERMISSIONS plus dynamischer Statistik-Sichtbarkeit (#160).
