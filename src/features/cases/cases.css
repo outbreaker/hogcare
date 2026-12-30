@@ -339,3 +339,5 @@
   body:not(.cases-printing-labels) .cases-tabs{display:none!important}
   body:not(.cases-printing-labels) .cases-tabpanel[hidden]{display:grid!important}
 }
+
+/* retry */
