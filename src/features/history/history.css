@@ -25,5 +25,8 @@
 .history-chart-axis{stroke:var(--border,#999);stroke-width:1}
 .history-chart-line{fill:none;stroke:currentColor;stroke-width:2}
 .history-chart-point{fill:currentColor}
+/* Aufnahmegewicht (#205): Ring statt Vollpunkt, Kennzeichnung
+   zusätzlich als Text in Liste/Tooltip (nicht nur Form/Farbe). */
+.history-chart-point--intake{fill:none;stroke:currentColor;stroke-width:2}
 .history-chart text{fill:currentColor;font-size:13px}
 .history-chart ul{margin:8px 0;padding-left:20px}

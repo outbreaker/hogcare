@@ -1,5 +1,37 @@
 import { formatGermanDate } from '../../date-time';
-export type WeightPoint = { occurredAt: string; weightGrams: number };
+export type WeightPoint = {
+  occurredAt: string; weightGrams: number; isIntake?: boolean;
+};
+export type IntakeWeight = { occurredAt: string; weightGrams: number } | null;
+
+const minuteKey = (value: string) => value.replace('T', ' ').slice(0, 16);
+
+/**
+ * Aufnahmegewicht (#205) als erster, gekennzeichneter Datenpunkt
+ * zu den wirksamen Wiegeeinträgen mischen. Existiert zum
+ * Aufnahmezeitpunkt (Minuten-Genauigkeit, Format egal) bereits
+ * ein wirksamer Wiegeeintrag mit gleichem Wert, wird dieser als
+ * Aufnahmegewicht gekennzeichnet statt doppelt gezeichnet.
+ * Ohne Aufnahmegewicht bleibt die Liste unverändert (kein
+ * Platzhalter). Korrekturen wirken über die Quelle: Stammdaten
+ * (Aufnahmegewicht) bzw. wirksame Verlaufseinträge.
+ */
+export function mergeIntakeWeight(
+  points: WeightPoint[], intake: IntakeWeight,
+): WeightPoint[] {
+  if (!intake || !intake.occurredAt
+    || !Number.isFinite(intake.weightGrams) || intake.weightGrams <= 0) {
+    return points;
+  }
+  const duplicate = points.findIndex(point =>
+    minuteKey(point.occurredAt) === minuteKey(intake.occurredAt)
+    && point.weightGrams === intake.weightGrams);
+  if (duplicate >= 0) {
+    return points.map((point, index) => index === duplicate
+      ? { ...point, isIntake: true } : point);
+  }
+  return [{ ...intake, isIntake: true }, ...points];
+}
 
 const WIDTH = 640;
 const HEIGHT = 240;
@@ -13,7 +45,11 @@ export function formatWeightDate(value: string) {
 export function weightChartGeometry(points: WeightPoint[]) {
   const sorted = [...points]
     .filter(point => Number.isFinite(point.weightGrams))
-    .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    // Chronologisch, Format (T/Leerzeichen) egal; bei gleicher
+    // Zeit steht das Aufnahmegewicht vor dem Wiegeeintrag (#205).
+    .sort((a, b) => a.occurredAt.replace('T', ' ')
+      .localeCompare(b.occurredAt.replace('T', ' '))
+      || Number(b.isIntake ?? false) - Number(a.isIntake ?? false));
   if (sorted.length === 0) return { points: [], polyline: '', min: 0, max: 0 };
   const times = sorted.map(point => Date.parse(point.occurredAt.replace(' ', 'T')));
   const weights = sorted.map(point => point.weightGrams);
@@ -45,6 +81,7 @@ export default function WeightChart({ points, loading }: {
   points: WeightPoint[]; loading: boolean;
 }) {
   const chart = weightChartGeometry(points);
+  const intakePoint = chart.points.find(point => point.isIntake);
   return <section className="history-chart" aria-label="Gewichtskurve">
     <h4>Gewichtskurve</h4>
     {loading && chart.points.length === 0
@@ -56,7 +93,11 @@ export default function WeightChart({ points, loading }: {
             aria-label={`Gewichtskurve mit ${chart.points.length} Werten, `
               + `von ${chart.points[0].weightGrams} Gramm am ${formatWeightDate(chart.points[0].occurredAt)} `
               + `bis ${chart.points[chart.points.length - 1].weightGrams} Gramm am `
-              + `${formatWeightDate(chart.points[chart.points.length - 1].occurredAt)}`}>
+              + `${formatWeightDate(chart.points[chart.points.length - 1].occurredAt)}`
+              + (intakePoint
+                ? `, darunter Aufnahmegewicht ${intakePoint.weightGrams} Gramm am `
+                  + `${formatWeightDate(intakePoint.occurredAt)}`
+                : '')}>
             <line x1={PAD.left} y1={PAD.top} x2={PAD.left} y2={HEIGHT - PAD.bottom}
               className="history-chart-axis" />
             <line x1={PAD.left} y1={HEIGHT - PAD.bottom} x2={WIDTH - PAD.right}
@@ -69,9 +110,13 @@ export default function WeightChart({ points, loading }: {
             </text>
             {chart.points.length > 1
               && <polyline points={chart.polyline} className="history-chart-line" />}
-            {chart.points.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="4"
-              className="history-chart-point">
-              <title>{`${formatWeightDate(point.occurredAt)}: ${point.weightGrams} g`}</title>
+            {chart.points.map((point, index) => <circle key={index} cx={point.x} cy={point.y}
+              r={point.isIntake ? 5 : 4}
+              className={point.isIntake
+                ? 'history-chart-point history-chart-point--intake'
+                : 'history-chart-point'}>
+              <title>{`${formatWeightDate(point.occurredAt)}: ${point.weightGrams} g`
+                + (point.isIntake ? ' (Aufnahmegewicht)' : '')}</title>
             </circle>)}
           </svg>
           <details>
@@ -79,6 +124,7 @@ export default function WeightChart({ points, loading }: {
             <ul>
               {chart.points.map((point, index) => <li key={index}>
                 {formatWeightDate(point.occurredAt)}: {point.weightGrams} g
+                {point.isIntake ? ' (Aufnahmegewicht)' : ''}
               </li>)}
             </ul>
           </details>

@@ -81,12 +81,63 @@ try {
     tenantId: 1, caseId: 2,
   }));
   assert.match(curve, /Gewichtskurve wird geladen/);
+  // #205: Aufnahmegewicht als erster, gekennzeichneter Punkt in
+  // Kurve und Liste; Duplikat (gleiche Minute/Wert, Format egal)
+  // wird gekennzeichnet statt doppelt, gleicher Zeitpunkt mit
+  // anderem Wert bleibt beides, ohne Aufnahmegewicht unverändert,
+  // nur Aufnahmegewicht zeigt genau diesen Punkt.
+  const { default: WeightChart, mergeIntakeWeight } =
+    await server.ssrLoadModule('/src/features/history/WeightChart.tsx');
+  const intake = { occurredAt: '2026-12-28 09:00:00', weightGrams: 820 };
+  const later = [
+    { occurredAt: '2026-12-29T09:00:00', weightGrams: 855 },
+    { occurredAt: '2026-12-28T20:00:00', weightGrams: 845 },
+  ];
+  const merged = mergeIntakeWeight(later, intake);
+  assert.equal(merged.length, 3);
+  assert.deepEqual(merged[0], { ...intake, isIntake: true });
+  const chartHtml = renderToStaticMarkup(React.createElement(WeightChart, {
+    points: merged, loading: false,
+  }));
+  assert.match(chartHtml, /820 g \(Aufnahmegewicht\)/);
+  assert.ok(chartHtml.indexOf('820 g (Aufnahmegewicht)')
+    < chartHtml.indexOf('845 g'), 'Aufnahmegewicht zuerst in der Liste');
+  assert.ok(chartHtml.indexOf('845 g') < chartHtml.indexOf('855 g'),
+    'Wiegewerte chronologisch');
+  assert.match(chartHtml, /history-chart-point--intake/);
+  assert.match(chartHtml, /darunter Aufnahmegewicht 820 Gramm/);
+  const duplicate = mergeIntakeWeight(
+    [{ occurredAt: '2026-12-28T09:00:00', weightGrams: 820 }, ...later],
+    intake);
+  assert.equal(duplicate.length, 3, 'kein Doppelpunkt');
+  assert.equal(duplicate[0].isIntake, true);
+  const sameTimeOtherValue = mergeIntakeWeight(
+    [{ occurredAt: '2026-12-28T09:00:00', weightGrams: 830 }], intake);
+  assert.equal(sameTimeOtherValue.length, 2);
+  assert.deepEqual(mergeIntakeWeight(later, null), later);
+  assert.deepEqual(mergeIntakeWeight(later,
+    { occurredAt: '', weightGrams: 820 }), later);
+  const onlyIntake = renderToStaticMarkup(React.createElement(WeightChart, {
+    points: mergeIntakeWeight([], intake), loading: false,
+  }));
+  assert.match(onlyIntake, /820 g \(Aufnahmegewicht\)/);
+  assert.doesNotMatch(onlyIntake, /Noch keine Gewichtseinträge/);
+  const noIntake = renderToStaticMarkup(React.createElement(WeightChart, {
+    points: mergeIntakeWeight(later, null), loading: false,
+  }));
+  assert.doesNotMatch(noIntake, /Aufnahmegewicht/);
 
   const component = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
   const app = readFileSync('src/App.tsx', 'utf8');
   const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
   assert.match(app, /key=\{`\$\{tenant\.id\}-\$\{caseId\}`\}/);
   assert.match(cases, /detail.id === detailCaseId && renderHistory/);
+  // #205 Verdrahtung: Fall-Detail (intakeAt/weightGrams) über
+  // renderHistory in die Kurve; Stammdaten-Korrektur lädt das
+  // Detail neu (onChanged), Wiege-Korrektur/Void die Kurve.
+  assert.match(cases, /occurredAt: detail\.intakeAt, weightGrams: detail\.weightGrams/);
+  assert.match(app, /intakeWeight=\{intakeWeight\}/);
+  assert.match(component, /mergeIntakeWeight\(weights, intakeWeight \?\? null\)/);
   assert.match(component, /savingRef\.current/);
   assert.match(component, /pending\.current\.payload !== fingerprint/);
   assert.match(component, /cursorOccurredAt.*next\.cursorOccurredAt/);

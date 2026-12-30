@@ -119,7 +119,7 @@ assert.match(css, /\.cases-overview-summary\{[^}]*overflow-wrap:normal\}/);
 assert.match(css, /\.cases-overview-summary>\*\{min-width:0\}/);
 assert.match(css, /\.cases-overview-summary dd\{overflow-wrap:anywhere\}/);
 assert.doesNotMatch(css, /\.cases-overview-summary dd\{[^}]*overflow-wrap:normal\}/);
-assert.match(panel('uebersicht'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'uebersicht'\)/);
+assert.match(panel('uebersicht'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'uebersicht',/);
 // Boxenetikett nur über die Schnellaktion im Kartenkopf (#185):
 // kein zweiter Button unten in der Übersicht, Felder/Vorschau
 // stehen erst im Druckvorschau-Overlay (FormSheet).
@@ -152,7 +152,7 @@ assert.doesNotMatch(css, /cases-care-link/);
 assert.match(panel('pflege'), /cases-care-actions" aria-label="Pflege erfassen"/);
 assert.ok(panel('pflege').indexOf('cases-care-actions')
   < panel('pflege').indexOf('id="fall-verlauf"'), 'Aktionsleiste vor Inhalt');
-assert.match(panel('pflege'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'pflege'\)/);
+assert.match(panel('pflege'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'pflege',/);
 assert.match(view, /careEntryActions\(roles, detail\.status\)/);
 assert.match(view, /visibleLabel=\{CARE_ACTION_CONFIG\[type\]\.label\}/);
 assert.match(view, /mode=\{buttonDisplayMode\} className="ghost"\s*\n\s*onClick=\{\(\) => requestHistoryQuickAction\(/);
@@ -172,7 +172,7 @@ assert.match(css, /\.cases-care-actions button\{[^}]*min-height:44px/);
 assert.match(css, /\.cases-care-actions button\{[^}]*white-space:nowrap/);
 // renderHistory-Teile in App: Übersicht = CaseAlerts, Pflege =
 // FeedingPlan + Gewichtskurve + HistoryView.
-assert.match(app, /renderHistory=\{\(caseId, closed, part\) => part === 'uebersicht'/);
+assert.match(app, /renderHistory=\{\(caseId, closed, part, intakeWeight\) => part === 'uebersicht'/);
 assert.match(app, /<CaseAlerts key=\{`alerts-\$\{tenant\.id\}-\$\{caseId\}`\}/);
 assert.ok(app.indexOf('<FeedingPlan') < app.indexOf('<WeightCurveOverview')
   && app.indexOf('<WeightCurveOverview') < app.indexOf('<HistoryView'),
