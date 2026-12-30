@@ -1,4 +1,4 @@
-export type ShiftParticipant = { membershipId: number };
+export type ShiftParticipant = { membershipId: number; isActive?: boolean };
 export type ShiftSlotLike = {
   id: number; stationId: number; date: string; label: string;
   startsAt: string; endsAt: string; free: number;
@@ -17,7 +17,56 @@ export type ShiftDayEntry<T extends ShiftSlotLike> = {
 export type ShiftDayLayout<T extends ShiftSlotLike> = ShiftDayEntry<T> & {
   column: number; columns: number;
 };
-export type ShiftGapBadge = { type: 'none' | 'empty' | 'free'; free: number };
+// Bedarf (#211): Wochen-Template je Station/Wochentag (1 = Mo),
+// Tages-Override ersetzt das Template fuer Station+Datum vollstaendig.
+export type DemandTemplateLike = {
+  id: number; stationId: number; stationName: string; stationActive: boolean;
+  weekday: number; startsAt: string; endsAt: string;
+  minPersons: number; maxPersons: number; notes: string | null;
+};
+export type DemandOverrideLike = {
+  id: number; stationId: number; stationName: string; stationActive: boolean;
+  date: string; startsAt: string; endsAt: string;
+  minPersons: number; maxPersons: number; notes: string | null;
+};
+export type DemandOverrideDayLike = {
+  stationId: number; stationName: string; stationActive: boolean; date: string;
+};
+export type DemandInput = {
+  demandTemplates?: readonly DemandTemplateLike[];
+  demandOverrides?: readonly DemandOverrideLike[];
+  demandOverrideDays?: readonly DemandOverrideDayLike[];
+};
+export type EffectiveDemandWindow = {
+  id: number | null; source: 'template' | 'override';
+  stationId: number; stationName: string; stationActive: boolean;
+  date: string; weekday: number; startsAt: string; endsAt: string;
+  minPersons: number; maxPersons: number; notes: string | null;
+  templateId: number | null; overrideId: number | null;
+  startAbs: number; endAbs: number;
+};
+export type DemandSegment = {
+  startAbs: number; endAbs: number; occupied: number;
+  missing: number; over: number;
+};
+export type DemandCoverage = EffectiveDemandWindow & {
+  segments: DemandSegment[];
+  missingSegments: DemandSegment[];
+  overSegments: DemandSegment[];
+  hasGap: boolean; hasOver: boolean; missingMax: number;
+  occupiedMin: number; occupiedMax: number;
+  status: 'gap' | 'fulfilled' | 'over' | 'none';
+};
+export type DemandDaySummary = {
+  type: 'gap' | 'over' | 'fulfilled' | 'none' | 'unset' | 'inactive';
+  missing: number;
+};
+export type DemandWindowDaySlice = {
+  segments: DemandSegment[]; missingSegments: DemandSegment[];
+  overSegments: DemandSegment[]; hasGap: boolean; hasOver: boolean;
+  occupiedMin: number; occupiedMax: number;
+  status: 'gap' | 'fulfilled' | 'over' | 'none';
+};
 export function isValidShiftDate(value: string): boolean;
 export function addDays(value: string, days: number): string;
 export function mondayOf(value: string): string;
@@ -25,11 +74,34 @@ export function weekDays(monday: string): string[];
 export function minutesOf(time: string): number | null;
 export function slotInterval(date: string, startsAt: string, endsAt: string): ShiftInterval | null;
 export function absMinutes(date: string, time: string): number | null;
+export function berlinWallFromAbsMinutes(abs: number): { date: string; time: string };
 export function intervalsOverlap(a: ShiftInterval | null, b: ShiftInterval | null): boolean;
-export function isShiftGap(slot: ShiftSlotLike): boolean;
+export function effectiveDemandWindows(
+  demand: DemandInput, dates: readonly string[],
+  stationId?: number | string | null): EffectiveDemandWindow[];
+export function demandTemplateOverlap<T extends {
+  weekday: number; startsAt: string; endsAt: string;
+}>(
+  candidate: { weekday: number; startsAt: string; endsAt: string },
+  templates: readonly T[]): T | null;
+export function demandCoverage(
+  windows: readonly EffectiveDemandWindow[],
+  slots: readonly ShiftSlotLike[]): DemandCoverage[];
+export function loadedDemandDateRange(
+  weekStart: string): { min: string; max: string };
+export function isLoadedDemandDate(date: string, weekStart: string): boolean;
+export function demandWindowDaySlice(
+  window: DemandCoverage, date: string): DemandWindowDaySlice;
+export function demandWindowHasOpenDayGap(
+  window: DemandCoverage, date: string,
+  nowAbs?: number | null): boolean;
+export function demandDaySummary(
+  coverage: readonly DemandCoverage[], date: string,
+  stationId?: number | string | null): DemandDaySummary;
 export function filterShiftSlots<T extends ShiftSlotLike>(slots: readonly T[], filters?: {
   stationId?: number | string; personId?: number | string; onlyOpen?: boolean;
-}): T[];
+  nowAbs?: number | null;
+}, coverage?: readonly DemandCoverage[] | null): T[];
 export function findShiftConflicts(input: {
   dates: readonly string[]; startsAt: string; endsAt: string;
   personId: number | string;
@@ -37,11 +109,6 @@ export function findShiftConflicts(input: {
 }): ShiftConflict[];
 export function shiftDayEntries<T extends ShiftSlotLike>(
   slots: readonly T[], date: string): ShiftDayEntry<T>[];
-export function shiftGapBadge<T extends ShiftSlotLike>(
-  allEntries: readonly ShiftDayEntry<T>[],
-  filteredEntries: readonly ShiftDayEntry<T>[],
-  filters?: { stationId?: number | string; personId?: number | string; onlyOpen?: boolean },
-): ShiftGapBadge;
 export function shiftTimeRange(slots: readonly ShiftSlotLike[],
   dates?: readonly string[] | null): { fromHour: number; toHour: number };
 export function layoutShiftEntries<T extends ShiftSlotLike>(

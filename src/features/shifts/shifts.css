@@ -31,8 +31,8 @@
 .shifts-week-day .shifts-axis-spacer{height:0}
 .shifts-axis-hour{color:#5b665b;font-size:.78rem;text-align:right;padding:2px 6px 0 0;box-sizing:border-box}
 .shifts-cal-day{min-width:0;display:flex;flex-direction:column}
-.shifts-cal-day-head{height:152px;flex:none;display:grid;grid-template-rows:68px 28px 48px;align-items:center;gap:4px;overflow-wrap:normal}
-.shifts-cal-day-head .shifts-gap-badge{grid-row:2;justify-self:start;max-width:100%}
+.shifts-cal-day-head{height:152px;flex:none;display:grid;grid-template-rows:52px minmax(28px,auto) 48px;align-items:center;gap:4px;overflow-wrap:normal}
+.shifts-cal-day-head .shifts-demand-badge{grid-row:2;justify-self:start;max-width:100%}
 .shifts-cal-day-head .shifts-day-add{grid-row:3;justify-self:start}
 .shifts-day-title{min-height:48px;display:flex;align-items:center;align-content:center;flex-wrap:wrap;column-gap:6px;row-gap:2px;padding:6px 10px;flex:1 1 auto;justify-content:flex-start;overflow-wrap:normal}
 .shifts-day-title>*{flex:none;white-space:nowrap}
@@ -41,7 +41,11 @@
 /* Heute-Badge kompakt, damit die Tagespille nicht aufblaet. */
 .shifts-day-title .badge{padding:2px 7px;font-size:.75rem}
 .shifts-day-add{min-height:48px;padding:6px 10px}
-.shifts-gap-badge{background:#fff3d6;border-color:#d9a441;color:#6b4a00;white-space:normal}
+.shifts-demand-badge{background:#eef2e6;border-color:var(--sage);color:#33402f;white-space:normal;min-width:0;max-width:100%;overflow-wrap:normal;line-height:1.2;padding:4px 8px;font-size:.78rem;text-align:left}
+.shifts-demand-badge--gap{background:#fff3d6;border-color:#d9a441;color:#6b4a00}
+.shifts-demand-badge--over{background:#f0ecf7;border-color:#8a7ca8;color:#3d335c}
+.shifts-demand-badge--fulfilled{background:#e3f2d8;border-color:#7aa95c;color:#2e4d1e}
+.shifts-demand-badge--none,.shifts-demand-badge--unset,.shifts-demand-badge--inactive{background:#f2f2ee;border-color:#b9beb4;color:#4c554c}
 .shifts-cal-track{position:relative;border:1px solid var(--sage);border-radius:10px;background:#fff;background-image:linear-gradient(to bottom,transparent 47px,var(--sage) 47px,var(--sage) 48px);background-size:100% 48px}
 .shifts-day-gap .shifts-cal-track{border-style:dashed;border-color:#d9a441;background-color:#fffaf0}
 .shifts-cal-empty{position:absolute;inset:10px auto auto 10px;margin:0;color:#6b4a00;font-weight:700;pointer-events:none}
@@ -52,13 +56,32 @@
 .shifts-block strong{font-size:.92rem;overflow-wrap:anywhere}
 .shifts-block span{overflow-wrap:anywhere}
 .shifts-block-time{font-weight:800}
-.shifts-block-gap{border-style:dashed;border-color:#d9a441;background:#fff3d6}
 .shifts-block-continuation{border-top-style:dashed;border-radius:0 0 10px 10px;background-image:repeating-linear-gradient(135deg,transparent 0 10px,rgba(70,88,70,.08) 10px 20px)}
 .shifts-block-inactive{background:#eee;border-color:#999;color:#555}
 .shifts-block-past{opacity:.62}
 .shifts-block-selected{outline:3px solid var(--dark);outline-offset:1px;z-index:2}
 .shifts-legend{color:#465846;margin:10px 0 0}
 .shifts-legend-gap{background:#fff3d6;border:1px dashed #d9a441;border-radius:6px;padding:1px 6px;font-weight:700}
+
+/* Bedarf (#211): Zeilen unter dem Kalender, kompakt, mobil gestapelt */
+.shifts-demand h2{margin-bottom:6px}
+.shifts-demand-day{min-width:0}
+.shifts-demand-day h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 8px;font-size:1rem;min-width:0}
+.shifts-demand-rows{list-style:none;margin:0;padding:0;display:grid;gap:8px;min-width:0}
+.shifts-demand-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;border:1px solid var(--sage);border-radius:10px;padding:8px 10px;min-width:0;max-width:100%}
+.shifts-demand-row--gap{border-color:#d9a441;background:#fffaf0}
+.shifts-demand-row--over{border-color:#8a7ca8;background:#f7f4fc}
+.shifts-demand-row-main{display:grid;gap:2px;flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.shifts-demand-row-main strong{overflow-wrap:normal}
+.shifts-demand-row-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-width:0}
+.shifts-demand-row-actions button,.shifts-demand-form-actions button,.shifts-demand-editing button{min-height:48px}
+.shifts-demand-row-actions .icon-button--icon{width:48px;height:48px;padding:0;flex:none}
+.shifts-demand-existing{display:grid;gap:8px;min-width:0}
+.shifts-demand-editing,.shifts-demand-form-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.shifts-demand-window-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.shifts-demand-window-fields label{min-width:0}
+.shifts-demand-window-notes{grid-column:1/-1}
+.shifts-demand-window .shifts-demand-row-actions{margin-top:8px;justify-content:flex-end}
 
 /* Karten unter dem Kalender */
 .shifts-cards-title{font-size:1.2rem;margin:4px 0 10px}
@@ -155,10 +178,10 @@
   .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:6px;min-width:0}
   .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-title{grid-column:1;grid-row:1;justify-self:start}
   .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-add{grid-column:2;grid-row:1;justify-self:end}
-  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-gap-badge{grid-column:1/-1;grid-row:2;justify-self:start}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-demand-badge{grid-column:1/-1;grid-row:2;justify-self:start}
   .shifts-week:not(.shifts-week-day) .shifts-day-title{min-width:0;max-width:100%;flex-wrap:nowrap;column-gap:4px;padding:6px 8px}
   .shifts-week:not(.shifts-week-day) .shifts-day-title strong{font-size:1rem}
-  .shifts-week:not(.shifts-week-day) .shifts-gap-badge{min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:left;padding:6px 10px;font-size:.82rem;line-height:1.2}
+  .shifts-week:not(.shifts-week-day) .shifts-demand-badge{min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:left;padding:6px 10px;font-size:.82rem;line-height:1.2}
   .shifts-week:not(.shifts-week-day) .shifts-day-add{flex:none;white-space:nowrap}
   .shifts-week:not(.shifts-week-day) .shifts-day-add.icon-button--icon{width:48px;height:48px;padding:0}
   .shifts-week:not(.shifts-week-day) .shifts-cal-track{height:auto!important;display:grid;gap:6px;padding:6px;background-image:none;min-height:56px}
@@ -185,6 +208,12 @@
   .shifts-people li>span{min-width:0;overflow-wrap:anywhere}
   .shifts-week-day .shifts-block{padding:6px;font-size:.78rem}
   .shifts-legend{overflow-wrap:anywhere}
+  .shifts-demand-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+  .shifts-demand-row-main{flex:none}
+  .shifts-demand-row-actions{justify-content:flex-start}
+  .shifts-demand-row-actions button{flex:none;min-width:0}
+  .shifts-demand-day h3{overflow-wrap:anywhere}
+  .shifts-demand-badge{white-space:normal;min-width:0;max-width:100%}
   .bottom-nav .shift-nav-item{font-size:clamp(.42rem,1.9vw,.6rem);white-space:normal;line-height:1.1}
 }
 
@@ -194,3 +223,5 @@
 .shifts-detail-head h2{min-width:0;overflow-wrap:anywhere}
 .shifts-detail-head .icon-button{flex:none}
 .shifts-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+
+/* preview retry */
