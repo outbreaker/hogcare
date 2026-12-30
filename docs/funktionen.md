@@ -222,7 +222,9 @@ beschrieben, dann umgesetzt.
   (und Admin, serverseitiges `canAssign`) bei aktivem Fall und
   geladenen Kandidaten – wie der Button in den Stammdaten:
   wechselt in den Stammdaten-Tab und öffnet dort direkt das
-  Zuweisungs-Formular).
+  Zuweisungs-Formular, Auffälligkeit melden für Station und
+  zugewiesene Päppler bei aktivem Fall: wechselt in die
+  Übersicht und öffnet dort direkt das Meldeformular).
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
   Schnellaktion „Probe“ und keinen Labor-Schritt in der
   Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
@@ -261,7 +263,9 @@ beschrieben, dann umgesetzt.
   Fütterung öffnen das bestehende Verlaufsformular im Pflege-Tab,
   Medikation springt zum Abschnitt, Boxenetikett öffnet die
   Druckvorschau als Overlay, Druck wie bisher, Zuweisung
-  wechselt in den Stammdaten-Tab und öffnet das Formular). Die Gewichtskurve
+  wechselt in den Stammdaten-Tab und öffnet das Formular,
+  Auffälligkeit melden wechselt in die Übersicht und öffnet das
+  Meldeformular). Die Gewichtskurve
   steht im Pflege-Tab und aktualisiert sich nach gespeicherten
   Verlaufseinträgen. Keine
   Änderung an Daten oder Rechten; Labor erhält
@@ -718,9 +722,12 @@ beschrieben, dann umgesetzt.
   Listenkontext bleibt erhalten; aus der Tagesliste geöffnet sind
   die Pfeile deaktiviert, weil deren Bereiche keine gemeinsame
   Aktenreihenfolge haben –, Fall erneut laden,
-  Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck
-  und Zuweisung (nur Stationsleitung/Stationspersonal/Admin);
-  Drucken nur dort, nicht doppelt über dem Titel)
+  Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck,
+  Zuweisung (nur Stationsleitung/Stationspersonal/Admin) und
+  Auffälligkeit melden (Station und zugewiesene Päppler);
+  Drucken nur dort, nicht doppelt über dem Titel, Auffälligkeit
+  melden zusätzlich oben im Meldungs-Abschnitt der Übersicht
+  statt unter der Meldungsliste)
   über die zentrale Komponente `src/IconButton.tsx` mit eigenen
   SVG-Symbolen (keine Emoji, keine externe Bibliothek).
   `aria-label` und Tooltip tragen immer die volle deutsche

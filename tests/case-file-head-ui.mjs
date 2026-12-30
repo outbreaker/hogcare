@@ -33,7 +33,7 @@ try {
   // Schnellaktionen nur erlaubte bestehende Aktionen.
   assert.deepEqual(mod.caseQuickActions(['labor'], 'aktiv', false), ['etikett', 'druck']);
   assert.deepEqual(mod.caseQuickActions(['innenpaeppler'], 'aktiv', true),
-    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck']);
+    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'auffaelligkeit']);
   // Tierarzt darf Medikation anordnen und bekommt die Schnellaktion
   // auch ohne eigene Zuweisung, aber keine Pflege-Schnellaktionen.
   assert.deepEqual(mod.caseQuickActions(['tierarzt'], 'aktiv', false),
@@ -48,16 +48,26 @@ try {
   // nicht über eine eigene Zuweisung.
   for (const role of ['stationsleitung', 'stationspersonal', 'admin']) {
     assert.deepEqual(mod.caseQuickActions([role], 'aktiv', false, true, true),
-      ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'zuweisung'], role);
+      ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'zuweisung',
+        'auffaelligkeit'], role);
     // Ohne Kandidaten kein Button: der Klick könnte kein
     // Formular öffnen, nur den Hinweis im Abschnitt zeigen.
     assert.deepEqual(mod.caseQuickActions([role], 'aktiv', false, true, false),
-      ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck'], role);
+      ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck',
+        'auffaelligkeit'], role);
   }
   assert.deepEqual(mod.caseQuickActions(['stationsleitung'], 'aktiv', false, false, true),
-    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck']);
+    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'auffaelligkeit']);
   assert.deepEqual(mod.caseQuickActions(['innenpaeppler'], 'aktiv', true, false),
-    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck']);
+    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'auffaelligkeit']);
+  // Auffälligkeit melden spiegelt canReport: Päppler nur bei
+  // eigener Zuweisung, Tierarzt/Labor nie (auch nicht zugewiesen).
+  assert.deepEqual(mod.caseQuickActions(['aussenpaeppler'], 'aktiv', false),
+    ['gewicht', 'fuetterung', 'etikett', 'druck']);
+  assert.ok(!mod.caseQuickActions(['tierarzt'], 'aktiv', true)
+    .includes('auffaelligkeit'));
+  assert.ok(!mod.caseQuickActions(['labor'], 'aktiv', true)
+    .includes('auffaelligkeit'));
   assert.deepEqual(mod.caseQuickActions(['labor'], 'aktiv', false, false),
     ['etikett', 'druck']);
   assert.deepEqual(mod.caseQuickActions(['tierarzt'], 'aktiv', false, false),
@@ -99,6 +109,10 @@ assert.match(view, /etikett: \{ label: 'Boxenetikett', icon: 'label'/);
 assert.match(view, /caseQuickActions\(roles, detail\.status, detail\.isAssignedToMe,\s*detail\.canAssign, Boolean\(candidates\)\)/);
 assert.match(view, /label: detail\.assignment \? 'Zuweisung ändern' : 'Zuweisen',\s*icon: 'assign'/);
 assert.match(view, /goToTabSection\('stammdaten', \(\) => \{\s*scrollToCaseSection\('fall-zuweisung'\);\s*window\.dispatchEvent\(new CustomEvent\(ASSIGNMENT_OPEN_EVENT/);
+// Auffälligkeit melden oben in der Funktionsleiste: Übersicht
+// zeigen, Abschnitt scrollen, Meldeformular per Event öffnen.
+assert.match(view, /auffaelligkeit: \{\s*label: 'Auffälligkeit melden', icon: 'observation'/);
+assert.match(view, /goToTabSection\('uebersicht', \(\) => \{\s*scrollToCaseSection\('fall-auffaelligkeiten'\);\s*window\.dispatchEvent\(new CustomEvent\(ALERT_REPORT_OPEN_EVENT/);
 assert.match(css, /\.cases-quick-actions button\{min-height:44px\}/);
 assert.doesNotMatch(view, /Stammdaten-Gewicht:/);
 // Offener Verlauf-Entwurf wird nicht verworfen, Fokus mit tabIndex.

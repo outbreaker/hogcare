@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
 import {
   caseListNeighbors, caseReturnLabel, caseTabHash, parseCaseTab, nextCaseTabKey,
-  CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT,
+  CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
   type CaseReturnView, type CaseTabKey,
 } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
@@ -176,6 +176,15 @@ export function caseQuickActions(roles: string[], status: string,
   if (status === 'aktiv' && canAssign && hasCandidates) {
     actions.push('zuweisung');
   }
+  // Auffälligkeit melden auch als Schnellaktion: Sichtbarkeit
+  // spiegelt canReport der Meldungs-API (Station immer,
+  // Innen-/Außenpäppler nur bei eigener Zuweisung, Labor/Tierarzt
+  // nie, abgeschlossen nie); die API prüft beim Speichern erneut.
+  const canReport = roles.some(role => ['admin', 'stationsleitung',
+    'stationspersonal'].includes(role))
+    || (isAssignedToMe && roles.some(role =>
+      ['innenpaeppler', 'aussenpaeppler'].includes(role)));
+  if (status === 'aktiv' && canReport) actions.push('auffaelligkeit');
   return actions;
 }
 export type HistoryQuickActionTarget =
@@ -887,6 +896,17 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                   run: () => goToTabSection('stammdaten', () => {
                     scrollToCaseSection('fall-zuweisung');
                     window.dispatchEvent(new CustomEvent(ASSIGNMENT_OPEN_EVENT,
+                      { detail: { tenantId: tenant.id, caseId: detail.id } }));
+                  }),
+                },
+                // Auffälligkeit melden: Übersicht zeigen und das
+                // Meldeformular dort direkt öffnen (wie der Button
+                // oben im Meldungs-Abschnitt).
+                auffaelligkeit: {
+                  label: 'Auffälligkeit melden', icon: 'observation',
+                  run: () => goToTabSection('uebersicht', () => {
+                    scrollToCaseSection('fall-auffaelligkeiten');
+                    window.dispatchEvent(new CustomEvent(ALERT_REPORT_OPEN_EVENT,
                       { detail: { tenantId: tenant.id, caseId: detail.id } }));
                   }),
                 },

@@ -1,4 +1,7 @@
 .alerts-view{margin:24px 0;min-width:0}
+.alerts-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.alerts-head h3{margin:0}
+.alerts-head button{min-height:44px}
 .alerts-list{list-style:none;padding:0}
 .alerts-list li{padding:12px 0;border-bottom:1px solid var(--border,#ccc);overflow-wrap:anywhere}
 .alerts-list p{margin:4px 0}
@@ -12,7 +15,7 @@
   .alerts-actions button{flex:1 1 100%}
   .alerts-form{padding:12px}
 }
-@media print{.alerts-form,.alerts-actions{display:none}}
+@media print{.alerts-form,.alerts-actions,.alerts-head button{display:none}}
 .alerts-list{display:grid;gap:8px}
 .alerts-list li.alerts-item{border:1px solid var(--sage,#ced6ce);border-radius:12px;padding:12px;background:#fff}
 .alerts-list li.alerts-item--decision{border-color:#8a5a00;background:#fff8e6}

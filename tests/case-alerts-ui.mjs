@@ -69,6 +69,20 @@ try {
   assert.match(component, /canDecide && alert\.decisionNeeded/);
   assert.match(component, /alert\.status === 'dokumentiert'\)/);
   assert.match(component, /sortCaseAlerts\(state\.alerts\)/);
+  // Melden-Button oben im Abschnitt (Kopfzeile), nicht unter der
+  // Liste; Schnellaktion im Kartenkopf öffnet per Event nur für
+  // diesen Fall/Verein und setzt keinen offenen Entwurf zurück.
+  assert.equal((component.match(/label="Auffälligkeit melden"/g) ?? []).length, 1);
+  assert.ok(component.indexOf('label="Auffälligkeit melden"')
+    < component.indexOf('<AlertList'), 'Button über der Meldungsliste');
+  assert.match(component, /className="alerts-head"/);
+  assert.match(component, /id="fall-auffaelligkeiten"/);
+  assert.match(component, /ALERT_REPORT_OPEN_EVENT = 'hogcare:case-alert-report-open'|from '..\/cases\/case-navigation\.js'/);
+  assert.match(component, /target\?\.tenantId !== props\.tenantId \|\| target\?\.caseId !== props\.caseId/);
+  assert.match(component, /if \(props\.closed \|\| showForm \|\| state\.saving\) return;/);
+  assert.match(component, /if \(state\.loading\) \{ pendingOpenRef\.current = true; return; \}/);
+  assert.match(component, /if \(!state\.canReport\) return;/);
+  assert.match(component, /onClick=\{openReport\}/);
   assert.match(component, /Keine Entscheidung nötig/);
   const alertsCss = readFileSync('src/features/alerts/alerts.css', 'utf8');
   // Checkbox-Zeile muss gegen .form-sheet-body label{display:grid}
@@ -77,6 +91,8 @@ try {
   // Kartenregeln muessen .alerts-list li (0,1,1) schlagen.
   assert.match(alertsCss, /\.alerts-list li\.alerts-item\{/);
   assert.match(alertsCss, /\.alerts-list li\.alerts-item--decision\{/);
+  assert.match(alertsCss, /\.alerts-head\{display:flex[^}]*justify-content:space-between/);
+  assert.match(alertsCss, /@media print\{[^}]*\.alerts-head button\{display:none\}/);
   assert.match(component, /post\(payload, true\)/);
   assert.match(component, /X-CSRF-Token/);
   assert.doesNotMatch(component, /confirm\(/);

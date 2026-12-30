@@ -3,6 +3,7 @@ import './alerts.css';
 import { formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
+import { ALERT_REPORT_OPEN_EVENT } from '../cases/case-navigation.js';
 
 /**
  * Auffälligkeitsmeldungen (Issue #34): Melden in der Fallakte,
@@ -424,8 +425,47 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
     }
   }
 
-  return <section className="alerts-view" aria-label="Auffälligkeitsmeldungen">
-    <h3>Auffälligkeitsmeldungen</h3>
+  const openReport = () => {
+    setCategory('verschlechterung'); setNote('');
+    setDecisionRequested(false);
+    state.setFormError(''); setShowForm(true);
+  };
+  // Öffnen per Schnellaktion im Kartenkopf: nur für genau diesen
+  // Fall in diesem Verein und nur mit canReport wie der Button
+  // oben; ein offenes Formular (Entwurf) wird nicht zurückgesetzt.
+  // Lädt die Meldungsliste noch, wird das Öffnen vorgemerkt statt
+  // ins Leere zu laufen.
+  const pendingOpenRef = useRef(false);
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const target = (event as CustomEvent<{ tenantId: number; caseId: number }>).detail;
+      if (target?.tenantId !== props.tenantId || target?.caseId !== props.caseId) return;
+      if (props.closed || showForm || state.saving) return;
+      if (state.loading) { pendingOpenRef.current = true; return; }
+      if (!state.canReport) return;
+      openReport();
+    };
+    window.addEventListener(ALERT_REPORT_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(ALERT_REPORT_OPEN_EVENT, onOpen);
+  }, [props.tenantId, props.caseId, props.closed, showForm, state.saving,
+    state.loading, state.canReport]);
+  useEffect(() => {
+    if (!pendingOpenRef.current || state.loading) return;
+    pendingOpenRef.current = false;
+    if (state.canReport && !props.closed && !showForm && !state.saving) {
+      openReport();
+    }
+  }, [state.loading, state.canReport, props.closed, showForm, state.saving]);
+
+  return <section className="alerts-view" id="fall-auffaelligkeiten"
+    aria-label="Auffälligkeitsmeldungen">
+    <div className="alerts-head">
+      <h3>Auffälligkeitsmeldungen</h3>
+      {state.canReport && !props.closed && !showForm &&
+        <IconButton icon="observation" label="Auffälligkeit melden" alwaysText
+          mode={props.buttonDisplayMode} disabled={state.saving}
+          onClick={openReport} />}
+    </div>
     {state.loading && <p>Meldungen werden geladen …</p>}
     {state.error && <p role="alert">{state.error}</p>}
     {state.notice && <p role="status">{state.notice}</p>}
@@ -437,15 +477,6 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
       buttonDisplayMode={props.buttonDisplayMode}
       emptyText={state.canDecide ? 'Keine Meldungen.' : undefined}
       ownOnly={!state.canDecide} />}
-    {state.canReport && !props.closed && !showForm &&
-      <div className="alerts-actions">
-        <IconButton icon="observation" label="Auffälligkeit melden" alwaysText
-          mode={props.buttonDisplayMode} disabled={state.saving} onClick={() => {
-            setCategory('verschlechterung'); setNote('');
-            setDecisionRequested(false);
-            state.setFormError(''); setShowForm(true);
-          }} />
-      </div>}
     {showForm && <FormSheet open title="Auffälligkeit melden"
       subtitle={decisionNeeded
         ? 'Die Station entscheidet über das weitere Vorgehen.'
