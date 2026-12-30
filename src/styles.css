@@ -275,3 +275,28 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .button-display-option input{width:20px;height:20px;flex:none}
 .button-display-option .icon-button-preview{pointer-events:none;background:transparent;color:var(--green);border:1px solid var(--sage);border-radius:999px;padding:7px 14px;font-weight:700}
 @media(max-width:640px){.button-display-option{align-items:flex-start}}
+
+/* Teams & Plätze Karten (#166) */
+.team-card-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.team-avatar{width:48px;height:48px;border-radius:50%;background:var(--sage);color:var(--dark);display:grid;place-items:center;font-weight:800;font-size:1.05rem;flex:none}
+.team-card-title{flex:1 1 220px;min-width:0}
+.team-card-title h2{margin:0;overflow-wrap:normal}
+.team-card-meta{margin:4px 0 0;overflow-wrap:normal}
+.team-capacity{display:grid;gap:8px;margin:14px 0}
+.capacity-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.capacity-label{font-weight:700;min-width:104px;overflow-wrap:normal}
+.capacity-bar{flex:1 1 140px;height:12px;border:1px solid var(--sage);border-radius:999px;background:#fff;overflow:hidden}
+.capacity-fill{display:block;height:100%;background:var(--green);border-radius:999px}
+.capacity-text{overflow-wrap:normal}
+.team-member-main{display:grid;gap:2px;min-width:0}
+.team-member-places{opacity:.85;font-size:.92rem;overflow-wrap:normal}
+.team-member-leader>span strong{font-weight:800}
+.place-filters{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:14px 0}
+.place-filters label{display:grid;gap:6px}
+.place-filters .place-free-filter{display:flex;align-items:center;gap:10px;min-height:44px}
+.place-card .badge{overflow-wrap:normal;white-space:normal}
+.place-card .badge.place-status-free{background:#e3f2d8}
+.place-card .badge.place-status-full{background:#f3e2c2}
+.place-actions button,.team-admin-actions button{min-height:44px}
+.team-member-actions select,.team-member-actions button{min-height:44px}
+@media(max-width:640px){.capacity-label{min-width:0}.place-filters>*{flex:1 1 100%}}

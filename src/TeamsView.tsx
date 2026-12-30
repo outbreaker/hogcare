@@ -1,24 +1,58 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 type TeamRole = 'leader' | 'deputy' | 'member';
-type Member = { membershipId: number; displayName: string; teamRole: TeamRole; isRoleActive: boolean };
+type PlaceCounts = { capacity: number; occupied: number; free: number };
+type MemberPlaces = { innen: PlaceCounts; aussen: PlaceCounts };
+type Member = {
+  membershipId: number; displayName: string; teamRole: TeamRole; isRoleActive: boolean;
+  places?: MemberPlaces | null;
+};
 type Team = {
   id: number; name: string; isActive: boolean;
   ownRole: TeamRole | null; canManageMembers: boolean; members: Member[];
+  capacity?: MemberPlaces | null;
 };
 type Candidate = { membershipId: number; displayName: string };
-type TeamsData = { teams: Team[]; candidates: Candidate[]; canCreate: boolean };
+type TeamsData = { teams: Team[]; candidates: Candidate[]; canCreate: boolean; withoutTeam?: Candidate[] };
 
 const ROLE_LABEL: Record<TeamRole, string> = {
   leader: 'Teamleiter', deputy: 'Stellvertreter', member: 'Mitglied',
 };
 
+export function CapacityBar({ label, counts }: { label: string; counts: PlaceCounts }) {
+  const percent = counts.capacity > 0
+    ? Math.min(100, Math.round((counts.occupied / counts.capacity) * 100)) : 0;
+  return <div className="capacity-row">
+    <span className="capacity-label">{label}</span>
+    <span className="capacity-bar" role="img"
+      aria-label={`${label}: ${counts.free} frei, ${counts.occupied} von ${counts.capacity} belegt`}>
+      <span className="capacity-fill" style={{ width: `${percent}%` }} />
+    </span>
+    <span className="capacity-text">{counts.free} frei · {counts.occupied} von {counts.capacity} belegt</span>
+  </div>;
+}
+
+function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2)
+    .map(part => part[0]?.toUpperCase() ?? '').join('') || '👥';
+}
+
 export function TeamMemberRow({ member, teamId, canManage, busy, act }: {
   member: Member; teamId: number; canManage: boolean; busy: boolean;
   act: (payload: Record<string, unknown>) => void;
 }) {
-  return <li>
-    <strong>{member.displayName}</strong>
+  return <li className={member.teamRole === 'leader' && member.isRoleActive ? 'team-member-leader' : undefined}>
+    <span className="team-member-main">
+      <strong>{member.displayName}</strong>
+      {member.places && (member.places.innen.capacity > 0 || member.places.aussen.capacity > 0) &&
+        <span className="team-member-places">
+          {member.places.innen.capacity > 0 &&
+            <>Innen: {member.places.innen.free} frei von {member.places.innen.capacity}</>}
+          {member.places.innen.capacity > 0 && member.places.aussen.capacity > 0 && ' · '}
+          {member.places.aussen.capacity > 0 &&
+            <>Außen: {member.places.aussen.free} frei von {member.places.aussen.capacity}</>}
+        </span>}
+    </span>
     {canManage
       ? <span className="team-member-actions">
           {member.isRoleActive
@@ -46,6 +80,7 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [newName, setNewName] = useState('');
+  const [search, setSearch] = useState('');
   const [addSelection, setAddSelection] = useState<Record<number, { membershipId: string; teamRole: TeamRole }>>({});
 
   // Generation guard: TeamsView stays mounted across a Verein switch, so a
@@ -125,12 +160,46 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
         <button type="submit" disabled={busy}>Team anlegen</button>
       </form>}
       {data.teams.length === 0 && <p>Noch keinem Team zugeordnet.</p>}
+      {data.teams.length > 1 && <label>Team oder Person suchen
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Name" /></label>}
     </section>
-    {data.teams.map(team => {
+    {(data.withoutTeam?.length ?? 0) > 0 && <section className="card">
+      <h2>Ohne Team ({data.withoutTeam!.length})</h2>
+      <p className="muted">Diese Personen sind keinem aktiven Team zugeordnet.
+        Nur für Stationsleitung und Admin sichtbar.</p>
+      <ul className="rows">{data.withoutTeam!.map(person =>
+        <li key={person.membershipId}><strong>{person.displayName}</strong></li>)}</ul>
+    </section>}
+    {data.teams.filter(team => {
+      const query = search.trim().toLowerCase();
+      return query === '' || team.name.toLowerCase().includes(query)
+        || team.members.some(m => m.displayName.toLowerCase().includes(query));
+    }).map(team => {
       const selection = addSelection[team.id] ?? { membershipId: '', teamRole: 'member' as TeamRole };
       const available = data.candidates.filter(c => !team.members.some(m => m.membershipId === c.membershipId));
-      return <section className="card" key={team.id}>
-        <h2>{team.name}{team.isActive ? '' : ' (deaktiviert)'}</h2>
+      const leaders = team.members.filter(m => m.teamRole === 'leader' && m.isRoleActive);
+      const deputies = team.members.filter(m => m.teamRole === 'deputy' && m.isRoleActive);
+      return <section className="card team-card" key={team.id}>
+        <div className="team-card-head">
+          <span className="team-avatar" aria-hidden="true">{initials(team.name)}</span>
+          <div className="team-card-title">
+            <h2>{team.name}</h2>
+            <p className="team-card-meta">
+              {team.members.length} {team.members.length === 1 ? 'Mitglied' : 'Mitglieder'}
+              {leaders.length > 0 && <> · Leitung: <strong>{leaders.map(m => m.displayName).join(', ')}</strong></>}
+              {deputies.length > 0 && <> · Stellvertretung: <strong>{deputies.map(m => m.displayName).join(', ')}</strong></>}
+              {leaders.length === 0 && team.isActive && ' · Keine Teamleitung'}
+            </p>
+          </div>
+          <span className={team.isActive ? 'badge active' : 'badge'}>{team.isActive ? 'Aktiv' : 'Deaktiviert'}</span>
+        </div>
+        {team.capacity && (team.capacity.innen.capacity > 0 || team.capacity.aussen.capacity > 0) &&
+          <div className="team-capacity">
+            {team.capacity.innen.capacity > 0 &&
+              <CapacityBar label="Innenplätze" counts={team.capacity.innen} />}
+            {team.capacity.aussen.capacity > 0 &&
+              <CapacityBar label="Außenplätze" counts={team.capacity.aussen} />}
+          </div>}
         {team.ownRole && <p>Ihre Rolle: {ROLE_LABEL[team.ownRole]}</p>}
         {team.members.length === 0 ? <p>Noch keine Mitglieder.</p>
           : <ul className="rows">{team.members.map(member =>

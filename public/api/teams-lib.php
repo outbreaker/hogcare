@@ -135,22 +135,71 @@ function hogcare_teams_list(PDO $db, array $actor): array {
          WHERE tm.tenant_id = ? AND tm.team_id = ?
          ORDER BY CASE tm.team_role WHEN \'leader\' THEN 0 WHEN \'deputy\' THEN 1 ELSE 2 END, display_name, tm.membership_id'
     );
+    // Platz-Zahlen je Mitglied (#166): nur mit places.view_all oder
+    // fuer die eigene Person; Labor/Tierarzt haben kein Platz-Recht
+    // und erhalten null statt Zahlen.
+    $canViewAllPlaces = hogcare_teams_actor_can($actor, 'places.view_all');
+    $placeCounts = [];
+    if (hogcare_teams_table_exists($db, 'places')) {
+        $placeStmt = $db->prepare(
+            'SELECT owner_membership_id, location_kind, SUM(capacity) AS capacity,
+                    SUM(occupied_count) AS occupied
+             FROM places WHERE tenant_id = ? AND is_active = 1
+               AND owner_membership_id IS NOT NULL
+             GROUP BY owner_membership_id, location_kind'
+        );
+        $placeStmt->execute([$actor['tenantId']]);
+        foreach ($placeStmt->fetchAll() as $placeRow) {
+            $capacity = (int)$placeRow['capacity'];
+            $occupied = (int)$placeRow['occupied'];
+            $placeCounts[(int)$placeRow['owner_membership_id']][(string)$placeRow['location_kind']] = [
+                'capacity' => $capacity, 'occupied' => $occupied,
+                'free' => max(0, $capacity - $occupied),
+            ];
+        }
+    }
+    $emptyCounts = ['capacity' => 0, 'occupied' => 0, 'free' => 0];
     $managesAny = $canManage;
     foreach ($stmt->fetchAll() as $row) {
         $ownRole = $row['own_role'] === null ? null : (string)$row['own_role'];
         $canManageMembers = $canManage || $ownRole === 'leader' || $ownRole === 'deputy';
         $managesAny = $managesAny || $canManageMembers;
         $memberStmt->execute([$actor['tenantId'], (int)$row['id']]);
+        $members = [];
+        $teamCapacity = ['innen' => $emptyCounts, 'aussen' => $emptyCounts];
+        foreach ($memberStmt->fetchAll() as $m) {
+            $membershipId = (int)$m['membership_id'];
+            $places = null;
+            if ($canViewAllPlaces || $membershipId === $actor['membershipId']) {
+                $places = [
+                    'innen' => $placeCounts[$membershipId]['innen'] ?? $emptyCounts,
+                    'aussen' => $placeCounts[$membershipId]['aussen'] ?? $emptyCounts,
+                ];
+            }
+            if ($canViewAllPlaces) {
+                foreach (['innen', 'aussen'] as $kind) {
+                    $counts = $placeCounts[$membershipId][$kind] ?? $emptyCounts;
+                    $teamCapacity[$kind]['capacity'] += $counts['capacity'];
+                    $teamCapacity[$kind]['occupied'] += $counts['occupied'];
+                    $teamCapacity[$kind]['free'] += $counts['free'];
+                }
+            }
+            $members[] = [
+                'membershipId' => $membershipId,
+                'displayName' => (string)$m['display_name'],
+                'teamRole' => (string)$m['team_role'],
+                'isRoleActive' => (int)$m['role_active'] === 1,
+                'places' => $places,
+            ];
+        }
         $teams[] = [
             'id' => (int)$row['id'], 'name' => (string)$row['name'],
             'isActive' => (int)$row['is_active'] === 1,
             'ownRole' => $ownRole, 'canManageMembers' => $canManageMembers,
-            'members' => array_map(static fn(array $m): array => [
-                'membershipId' => (int)$m['membership_id'],
-                'displayName' => (string)$m['display_name'],
-                'teamRole' => (string)$m['team_role'],
-                'isRoleActive' => (int)$m['role_active'] === 1,
-            ], $memberStmt->fetchAll()),
+            'members' => $members,
+            // Team-Summen nur mit places.view_all, sonst null (keine
+            // fremden Kapazitaeten ableitbar).
+            'capacity' => $canViewAllPlaces ? $teamCapacity : null,
         ];
     }
     $candidates = [];
@@ -166,7 +215,26 @@ function hogcare_teams_list(PDO $db, array $actor): array {
             'membershipId' => (int)$c['id'], 'displayName' => (string)$c['display_name'],
         ], $stmt->fetchAll());
     }
-    return ['teams' => $teams, 'candidates' => $candidates, 'canCreate' => $canManage];
+    // Mitglieder ohne Team nur fuer Leitung/Admin (#166).
+    $withoutTeam = [];
+    if ($canManage) {
+        $stmt = $db->prepare(
+            'SELECT m.id, COALESCE(m.offboard_label, u.display_name) AS display_name
+             FROM tenant_memberships m JOIN users u ON u.id = m.user_id
+             WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboard_label IS NULL
+               AND u.is_active = 1
+               AND NOT EXISTS (SELECT 1 FROM team_members tm JOIN teams t
+                     ON t.id = tm.team_id AND t.tenant_id = tm.tenant_id AND t.is_active = 1
+                   WHERE tm.tenant_id = m.tenant_id AND tm.membership_id = m.id)
+             ORDER BY display_name, m.id'
+        );
+        $stmt->execute([$actor['tenantId']]);
+        $withoutTeam = array_map(static fn(array $c): array => [
+            'membershipId' => (int)$c['id'], 'displayName' => (string)$c['display_name'],
+        ], $stmt->fetchAll());
+    }
+    return ['teams' => $teams, 'candidates' => $candidates, 'canCreate' => $canManage,
+        'withoutTeam' => $withoutTeam];
 }
 
 function hogcare_teams_create(PDO $db, array $actor, mixed $name): int {
