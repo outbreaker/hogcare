@@ -300,3 +300,5 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .place-actions button,.team-admin-actions button{min-height:44px}
 .team-member-actions select,.team-member-actions button{min-height:44px}
 @media(max-width:640px){.capacity-label{min-width:0}.place-filters>*{flex:1 1 100%}}
+
+/* preview retry */
