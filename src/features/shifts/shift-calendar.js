@@ -162,7 +162,9 @@ export function shiftDayEntries(slots, date) {
 }
 
 // --- Bedarf (Issue #211): Wochen-Template + Tages-Override ---
-// Template gilt jede Woche je Station/Wochentag (1 = Mo .. 7 = So).
+// Template gilt jede Woche je Station/Wochentag (1 = Mo .. 7 = So),
+// begrenzt durch seinen Geltungszeitraum startsOn/endsOn (null =
+// ohne Begrenzung, Formular-Default Beginn und Ende heute).
 // Ein Override-Marker (demandOverrideDays) ersetzt das Template fuer
 // Station+Datum vollstaendig; ein Marker ohne Fenster ist angepasst
 // ohne festgelegten Bedarf (neutral, keine Luecke). Kein Fenster =
@@ -173,6 +175,24 @@ export function shiftDayEntries(slots, date) {
 function isoWeekdayOf(date) {
   const time = parseDate(date);
   return time === null ? null : ((new Date(time).getUTCDay() + 6) % 7) + 1;
+}
+
+// Geltungszeitraeume zweier Template-Fenster ueberschneiden sich?
+// Leerer Wert (''/null/undefined) = ohne Begrenzung, wie serverseitig.
+export function demandTemplateDatesOverlap(a, b) {
+  const aFrom = a?.startsOn || null;
+  const aUntil = a?.endsOn || null;
+  const bFrom = b?.startsOn || null;
+  const bUntil = b?.endsOn || null;
+  return (aUntil === null || bFrom === null || bFrom <= aUntil)
+    && (bUntil === null || aFrom === null || aFrom <= bUntil);
+}
+
+// Template-Fenster an diesem Starttag wirksam (Geltungszeitraum)?
+export function demandTemplateActiveOn(template, date) {
+  const from = template?.startsOn || null;
+  const until = template?.endsOn || null;
+  return (from === null || date >= from) && (until === null || date <= until);
 }
 
 function demandLists(demand) {
@@ -216,7 +236,8 @@ export function effectiveDemandWindows(demand, dates, stationId = null) {
         ? dayOverrides.map((entry) => ({ entry, source: 'override' }))
         : templates
           .filter((entry) => Number(entry.stationId) === currentStationId
-            && Number(entry.weekday) === weekday)
+            && Number(entry.weekday) === weekday
+            && demandTemplateActiveOn(entry, date))
           .map((entry) => ({ entry, source: 'template' }));
       for (const { entry, source } of sources) {
         const interval = slotInterval(date, entry.startsAt, entry.endsAt);
@@ -233,6 +254,8 @@ export function effectiveDemandWindows(demand, dates, stationId = null) {
           stationActive: entry.stationActive !== false,
           date,
           weekday,
+          startsOn: entry.startsOn ?? null,
+          endsOn: entry.endsOn ?? null,
           startsAt: entry.startsAt,
           endsAt: entry.endsAt,
           minPersons: Number(entry.minPersons) || 0,
@@ -281,6 +304,9 @@ export function demandTemplateOverlap(candidate, templates) {
       }
       for (const entry of templates ?? []) {
         if (Number(entry.weekday) !== dayWeekday) continue;
+        // Getrennte Geltungszeitraeume duerfen dieselbe Zeit
+        // belegen (abgelaufen + Nachfolger), wie serverseitig.
+        if (!demandTemplateDatesOverlap(candidate, entry)) continue;
         const interval = slotInterval(date, entry.startsAt, entry.endsAt);
         if (interval && interval.end > interval.start) {
           otherIntervals.push({ entry, interval });

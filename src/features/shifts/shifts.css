@@ -37,9 +37,13 @@
 .shifts-day-title{min-height:48px;display:flex;align-items:center;align-content:center;flex-wrap:wrap;column-gap:6px;row-gap:2px;padding:6px 10px;flex:1 1 auto;justify-content:flex-start;overflow-wrap:normal}
 .shifts-day-title>*{flex:none;white-space:nowrap}
 .shifts-day-title strong{font-size:1.05rem}
-.shifts-today .shifts-day-title{outline:2px solid var(--green)}
-/* Heute-Badge kompakt, damit die Tagespille nicht aufblaet. */
-.shifts-day-title .badge{padding:2px 7px;font-size:.75rem}
+/* Heute: kein Badge, der ganze Tag ist eingefaerbt (Kopf,
+   Spur und Tages-Chip), damit er in der Woche sofort auffallt. */
+.shifts-today{background:#eef6e2;border-radius:12px}
+.shifts-today .shifts-day-title{background:var(--green);color:#fff;border-color:var(--green)}
+.shifts-today .shifts-cal-track{background-color:#f4f9ea;border-color:var(--green)}
+.shifts-day-chips button.shifts-day-chip-today{background:#dcecc8;border-color:var(--green);color:var(--dark)}
+.shifts-day-chips button.shifts-day-chip-today:not(.ghost){background:var(--green);color:#fff}
 .shifts-day-add{min-height:48px;padding:6px 10px}
 .shifts-demand-badge{background:#eef2e6;border-color:var(--sage);color:#33402f;white-space:normal;min-width:0;max-width:100%;overflow-wrap:normal;line-height:1.2;padding:4px 8px;font-size:.78rem;text-align:left}
 .shifts-demand-badge--gap{background:#fff3d6;border-color:#d9a441;color:#6b4a00}
@@ -172,9 +176,8 @@
   .shifts-week:not(.shifts-week-day){grid-template-columns:1fr;overflow:visible}
   .shifts-week:not(.shifts-week-day) .shifts-time-axis{display:none}
   /* Tageskopf zwei Zeilen: Datumspille + Plus oben, Luecke-Badge
-     darunter. Drei Elemente in einer Zeile waren zu eng: die
-     Heute-Pille (Di 29.12. + Heute) schrumpfte unter ihren
-     Inhalt und ueberlagerte Badge und Plus. */
+     darunter. Drei Elemente in einer Zeile waren zu eng und
+     ueberlagerten sich. */
   .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:6px;min-width:0}
   .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-title{grid-column:1;grid-row:1;justify-self:start}
   .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-add{grid-column:2;grid-row:1;justify-self:end}

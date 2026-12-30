@@ -1032,7 +1032,13 @@ function hogcare_shift_remove(
  *   (Reset kann das Template wieder wirksam machen und damit
  *   gegen einen Spill stossen, deshalb prueft er ebenfalls).
  * Hoechstens 12 Fenster je Station+Wochentag (Template) bzw. pro
- * Override-Tag. Schreiben nur mit shifts.demand (Stationsleitung,
+ * Override-Tag. Template-Fenster haben einen Geltungszeitraum
+ * (starts_on/ends_on, NULL = ohne Begrenzung; Formular-Default
+ * Beginn und Ende heute): wirksam nur an Tagen im Zeitraum
+ * (Starttag zaehlt, Uebernacht-Spill gehoert zum Starttag).
+ * Ueberlappung/Limit zaehlen nur Fenster, deren Zeitraeume sich
+ * ueberschneiden, damit ein abgelaufenes Fenster durch ein neues
+ * ersetzt werden kann. Schreiben nur mit shifts.demand (Stationsleitung,
  * Admin via *), immer Transaktion + hogcare_shift_write_actor,
  * Audit in derselben Transaktion.
  * Sperrreihenfolge aller vier Schreibpfade (auch Delete): zuerst
@@ -1173,11 +1179,34 @@ function hogcare_shift_demand_template_data(array $data): array {
     }
     $weekdays = array_values(array_unique($weekdays));
     sort($weekdays);
+    // Geltungszeitraum: leer/fehlend = ohne Begrenzung (Bestand und
+    // alte Clients gelten fuer alle Wochen), sonst gueltiges Datum
+    // im erlaubten Jahresbereich, Ende nicht vor Beginn.
+    $dates = [];
+    foreach (['startsOn' => 'Beginn-Datum', 'endsOn' => 'Enddatum'] as $key => $label) {
+        $value = $data[$key] ?? null;
+        if ($value === '') { $value = null; }
+        if ($value !== null
+            && (!is_string($value) || !hogcare_shift_demand_date_in_range($value))) {
+            throw new HogcareShiftException(
+                "Bitte ein gültiges $label angeben.", 422, 'date_invalid'
+            );
+        }
+        $dates[$key] = $value;
+    }
+    if ($dates['startsOn'] !== null && $dates['endsOn'] !== null
+        && $dates['endsOn'] < $dates['startsOn']) {
+        throw new HogcareShiftException(
+            'Das Enddatum darf nicht vor dem Beginn-Datum liegen.',
+            422, 'date_invalid'
+        );
+    }
     return [
         'id' => $id,
         'stationId' => hogcare_shift_demand_station_id($data),
         'weekday' => $weekdays[0],
         'weekdays' => $weekdays,
+        ...$dates,
         ...hogcare_shift_demand_window($data),
     ];
 }
@@ -1262,12 +1291,34 @@ function hogcare_shift_demand_normalize_template(array $row): array {
         'id' => (int)$row['id'],
         'stationId' => (int)$row['station_id'],
         'weekday' => (int)$row['weekday'],
+        'startsOn' => ($row['starts_on'] ?? null) === null
+            ? null : (string)$row['starts_on'],
+        'endsOn' => ($row['ends_on'] ?? null) === null
+            ? null : (string)$row['ends_on'],
         'startsAt' => substr((string)$row['starts_at'], 0, 5),
         'endsAt' => substr((string)$row['ends_at'], 0, 5),
         'minPersons' => (int)$row['min_persons'],
         'maxPersons' => (int)$row['max_persons'],
         'notes' => ($row['notes'] ?? null) === null ? null : (string)$row['notes'],
     ];
+}
+
+/** Geltungszeitraeume zweier Template-Fenster ueberschneiden sich? */
+function hogcare_shift_demand_template_dates_overlap(array $a, array $b): bool {
+    $aFrom = $a['startsOn'] ?? null;
+    $aUntil = $a['endsOn'] ?? null;
+    $bFrom = $b['startsOn'] ?? null;
+    $bUntil = $b['endsOn'] ?? null;
+    return ($aUntil === null || $bFrom === null || $bFrom <= $aUntil)
+        && ($bUntil === null || $aFrom === null || $aFrom <= $bUntil);
+}
+
+/** Template-Fenster an diesem Starttag wirksam (Zeitraum)? */
+function hogcare_shift_demand_template_active_on(array $template, string $date): bool {
+    $from = $template['startsOn'] ?? null;
+    $until = $template['endsOn'] ?? null;
+    return ($from === null || $date >= $from)
+        && ($until === null || $date <= $until);
 }
 
 function hogcare_shift_demand_normalize_override(array $row): array {
@@ -1431,32 +1482,49 @@ function hogcare_shift_demand_assert_intervals_free(array $intervals, ?string $s
  * Epoch-Intervalle geprueft werden.
  */
 function hogcare_shift_demand_assert_template_week_free(array $templates, ?string $stationName = null): void {
-    // Montage: Normalwoche, Woche mit Fruehjahrs-Umstellung am
-    // Sonntag 29.03.2026, Woche mit Herbst-Umstellung am
-    // Sonntag 25.10.2026 (Europe/Berlin).
-    foreach (['2026-01-05', '2026-03-23', '2026-10-19'] as $monday) {
-        $intervals = [];
-        for ($offset = -1; $offset <= 7; $offset++) {
-            $date = (new DateTimeImmutable($monday))
-                ->modify(($offset >= 0 ? '+' : '') . $offset . ' days')
-                ->format('Y-m-d');
-            $weekday = (int)(new DateTimeImmutable($date))->format('N');
-            foreach ($templates as $template) {
-                if ((int)$template['weekday'] !== $weekday) {
-                    continue;
+    // Paarweise statt als Gesamtmenge: Fenster mit getrennten
+    // Geltungszeitraeumen (z. B. abgelaufen und Nachfolger) duerfen
+    // dieselbe Zeit belegen; nur sich ueberschneidende Zeitraeume
+    // werden als echte Zeitpunkte in Normal- und Umstellungswochen
+    // geprueft (konservativ: ueberschneiden sich die Zeitraeume,
+    // gilt die Wochenkollision, auch wenn der konkrete Wochentag
+    // im gemeinsamen Zeitraum zufaellig nicht vorkommt).
+    $templates = array_values($templates);
+    foreach ($templates as $index => $template) {
+        foreach (array_slice($templates, $index + 1) as $other) {
+            // Fenster sind kuerzer als 24 Stunden: nur gleicher oder
+            // benachbarter Wochentag (zirkular, Uebernacht-Spill)
+            // kann kollidieren, der Rest wird gar nicht materialisiert.
+            $weekdayDiff = abs((int)$template['weekday'] - (int)$other['weekday']);
+            if (min($weekdayDiff, 7 - $weekdayDiff) > 1
+                || !hogcare_shift_demand_template_dates_overlap($template, $other)) {
+                continue;
+            }
+            foreach (['2026-01-05', '2026-03-23', '2026-10-19'] as $monday) {
+                $intervals = [];
+                for ($offset = -1; $offset <= 7; $offset++) {
+                    $date = (new DateTimeImmutable($monday))
+                        ->modify(($offset >= 0 ? '+' : '') . $offset . ' days')
+                        ->format('Y-m-d');
+                    $weekday = (int)(new DateTimeImmutable($date))->format('N');
+                    foreach ([$template, $other] as $entry) {
+                        if ((int)$entry['weekday'] !== $weekday) {
+                            continue;
+                        }
+                        $intervals[] = [
+                            ...hogcare_shift_interval_minutes(
+                                $date, $entry['startsAt'], $entry['endsAt']
+                            ),
+                            hogcare_shift_demand_window_label(
+                                'Template ' . hogcare_shift_demand_weekday_name($weekday),
+                                $entry
+                            ),
+                        ];
+                    }
                 }
-                $intervals[] = [
-                    ...hogcare_shift_interval_minutes(
-                        $date, $template['startsAt'], $template['endsAt']
-                    ),
-                    hogcare_shift_demand_window_label(
-                        'Template ' . hogcare_shift_demand_weekday_name($weekday),
-                        $template
-                    ),
-                ];
+                hogcare_shift_demand_assert_intervals_free($intervals, $stationName);
             }
         }
-        hogcare_shift_demand_assert_intervals_free($intervals, $stationName);
     }
 }
 
@@ -1479,6 +1547,7 @@ function hogcare_shift_demand_effective_intervals(
             $windows = array_values(array_filter(
                 $templates,
                 static fn(array $template): bool => (int)$template['weekday'] === $weekday
+                    && hogcare_shift_demand_template_active_on($template, $date)
             ));
             $source = 'Template ' . hogcare_shift_demand_weekday_name($weekday);
         }
@@ -1537,6 +1606,7 @@ function hogcare_shift_demand_effective_windows(
     return array_values(array_filter(
         $templates,
         static fn(array $template): bool => (int)$template['weekday'] === $weekday
+            && hogcare_shift_demand_template_active_on($template, $date)
     ));
 }
 
@@ -1589,6 +1659,15 @@ function hogcare_shift_demand_template_audit_metadata(?array $window, ?array $pr
                 : hogcare_shift_demand_minute($previous['startsAt']),
             'previous_end_minute' => $previous === null ? null
                 : hogcare_shift_demand_minute($previous['endsAt']),
+            // Geltungszeitraum als JJJJMMTT-Zahl (null = unbegrenzt).
+            'starts_on' => ($window['startsOn'] ?? null) === null ? null
+                : (int)str_replace('-', '', $window['startsOn']),
+            'ends_on' => ($window['endsOn'] ?? null) === null ? null
+                : (int)str_replace('-', '', $window['endsOn']),
+            'previous_starts_on' => ($previous['startsOn'] ?? null) === null ? null
+                : (int)str_replace('-', '', $previous['startsOn']),
+            'previous_ends_on' => ($previous['endsOn'] ?? null) === null ? null
+                : (int)str_replace('-', '', $previous['endsOn']),
         ]
     );
 }
@@ -1719,9 +1798,14 @@ function hogcare_shift_demand_template_save_once(
         // keiner gewaehlten Gruppe ueber 12 Fenster kommen; ein
         // Update in derselben vollen Gruppe bleibt damit erlaubt.
         foreach ($demand['weekdays'] as $weekday) {
+            // Nur Fenster mit ueberschneidendem Geltungszeitraum
+            // zaehlen: abgelaufene Fenster blockieren keinen Nachfolger.
+            $candidate = $demand;
+            $candidate['weekday'] = $weekday;
             $groupCount = count(array_filter(
                 $proposed,
                 static fn(array $template): bool => $template['weekday'] === $weekday
+                    && hogcare_shift_demand_template_dates_overlap($template, $candidate)
             ));
             if ($groupCount > HOGCARE_SHIFT_DEMAND_MAX_WINDOWS) {
                 throw new HogcareShiftException(
@@ -1752,12 +1836,14 @@ function hogcare_shift_demand_template_save_once(
                 $id = $existing['id'];
                 $db->prepare(
                     'UPDATE shift_demand_templates
-                     SET station_id = ?, weekday = ?, starts_at = ?, ends_at = ?,
+                     SET station_id = ?, weekday = ?, starts_on = ?, ends_on = ?,
+                         starts_at = ?, ends_at = ?,
                          min_persons = ?, max_persons = ?, notes = ?,
                          updated_by_membership_id = ?
                      WHERE tenant_id = ? AND id = ?'
                 )->execute([
                     $row['stationId'], $row['weekday'],
+                    $row['startsOn'], $row['endsOn'],
                     $row['startsAt'], $row['endsAt'],
                     $row['minPersons'], $row['maxPersons'], $row['notes'],
                     $actorMembershipId, $tenantId, $id,
@@ -1766,12 +1852,13 @@ function hogcare_shift_demand_template_save_once(
             } else {
                 $db->prepare(
                     'INSERT INTO shift_demand_templates
-                        (tenant_id, station_id, weekday, starts_at, ends_at,
-                         min_persons, max_persons, notes,
+                        (tenant_id, station_id, weekday, starts_on, ends_on,
+                         starts_at, ends_at, min_persons, max_persons, notes,
                          created_by_membership_id, updated_by_membership_id)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 )->execute([
                     $tenantId, $row['stationId'], $row['weekday'],
+                    $row['startsOn'], $row['endsOn'],
                     $row['startsAt'], $row['endsAt'],
                     $row['minPersons'], $row['maxPersons'], $row['notes'],
                     $actorMembershipId, $actorMembershipId,
@@ -1787,6 +1874,7 @@ function hogcare_shift_demand_template_save_once(
             $saved[] = [
                 'id' => $id, 'templateId' => $id,
                 'stationId' => $row['stationId'], 'weekday' => $row['weekday'],
+                'startsOn' => $row['startsOn'], 'endsOn' => $row['endsOn'],
                 'startsAt' => $row['startsAt'], 'endsAt' => $row['endsAt'],
                 'minPersons' => $row['minPersons'], 'maxPersons' => $row['maxPersons'],
                 'notes' => $row['notes'],
@@ -2148,6 +2236,10 @@ function hogcare_shift_list(PDO $db, int $tenantId, int $membershipId, array $ro
         'stationName' => (string)$row['station_name'],
         'stationActive' => (bool)$row['station_is_active'],
         'weekday' => (int)$row['weekday'],
+        'startsOn' => ($row['starts_on'] ?? null) === null
+            ? null : (string)$row['starts_on'],
+        'endsOn' => ($row['ends_on'] ?? null) === null
+            ? null : (string)$row['ends_on'],
         'startsAt' => substr((string)$row['starts_at'], 0, 5),
         'endsAt' => substr((string)$row['ends_at'], 0, 5),
         'minPersons' => (int)$row['min_persons'],

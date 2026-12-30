@@ -611,7 +611,7 @@ beschrieben, dann umgesetzt.
   Zeitumstellungstage haben 23/25 Stunden: Schicht- und
   Bedarfsintervalle werden als echte Zeitpunkte gerechnet (doppelte
   Stunde zählt als Winterzeit, nicht existierende wird eine Stunde
-  vorgeschoben); „nur Lücken“ und die Heute-Markierung aktualisieren
+  vorgeschoben); „nur Lücken“ und die Heute-Einfärbung aktualisieren
   sich bei offener Seite laufend.
 - Anlegen und Bearbeiten laufen über das Formular-Overlay bzw. die
   Formularseite auf dem Smartphone (Muster aus #176); Klick auf einen
@@ -642,7 +642,18 @@ beschrieben, dann umgesetzt.
   Sa–So min/max 2). Ein Fenster kann dabei für beliebig viele
   Wochentage auf einmal angelegt werden (Wochentage frei wählbar,
   gespeichert wird je Tag eine Zeile, alle Tage atomar oder keiner).
-  Das Template gilt für alle Wochen. Für einzelne Tage kann die
+  Jedes Fenster hat einen Geltungszeitraum mit Beginn-Datum und
+  Enddatum neben Beginn/Ende (Uhrzeit); das Enddatum ist beim
+  Anlegen standardmäßig heute (Beginn ebenfalls), für längere
+  Geltung wird es weiter gesetzt, ein leeres Datum bedeutet ohne
+  Begrenzung (Bestand ohne Daten gilt weiter für alle Wochen).
+  Wirksam ist ein Fenster nur an Tagen im Zeitraum (der Starttag
+  zählt, ein Übernacht-Fenster gehört zu seinem Starttag);
+  abgelaufene Fenster erzeugen keine Lücke mehr und blockieren
+  keinen Nachfolger mit getrenntem Zeitraum (Überlappung und
+  Zwölf-Fenster-Grenze zählen nur sich überschneidende
+  Zeiträume). Der heutige Tag ist im Kalender eingefärbt (kein
+  Heute-Badge mehr). Für einzelne Tage kann die
   Leitung den Bedarf abweichend festlegen – der Tag wird dafür im
   Kalender an der Bedarfszeile des Tages gewählt („Tag anpassen“),
   es gibt keinen Override-Modus mit Datumsfeld im Template-Formular

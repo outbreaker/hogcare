@@ -190,7 +190,8 @@ $db->exec("CREATE TABLE shift_participations (
 )");
 $db->exec("CREATE TABLE shift_demand_templates (
     id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
-    weekday INTEGER NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
+    weekday INTEGER NOT NULL, starts_on TEXT NULL, ends_on TEXT NULL,
+    starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
     min_persons INTEGER NOT NULL, max_persons INTEGER NOT NULL, notes TEXT NULL,
     created_by_membership_id INTEGER NOT NULL, updated_by_membership_id INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -199,6 +200,7 @@ $db->exec("CREATE TABLE shift_demand_templates (
     FOREIGN KEY (tenant_id, station_id) REFERENCES stations(tenant_id, id),
     FOREIGN KEY (tenant_id, created_by_membership_id) REFERENCES tenant_memberships(tenant_id, id),
     FOREIGN KEY (tenant_id, updated_by_membership_id) REFERENCES tenant_memberships(tenant_id, id),
+    CHECK (starts_on IS NULL OR ends_on IS NULL OR ends_on >= starts_on),
     CHECK (weekday BETWEEN 1 AND 7),
     CHECK (min_persons >= 0 AND max_persons >= min_persons AND max_persons <= 100),
     CHECK (starts_at <> ends_at)
@@ -849,6 +851,71 @@ $demandUpdated = hogcare_shift_demand_template_save($db, 1, 11, 1,
      'notes' => 'Früh']);
 assertTrue($demandUpdated['id'] === $demandMondayTemplate['id']
     && $demandUpdated['endsAt'] === '11:00', 'Template aktualisiert');
+// Geltungszeitraum (Beginn-Datum/Enddatum): ungueltig abgelehnt,
+// leer = ohne Begrenzung, wirksam nur an Tagen im Zeitraum.
+foreach ([
+    [['startsOn' => '2026-02-30'], 'ungueltiges Beginn-Datum abgelehnt'],
+    [['endsOn' => '30.12.2026'], 'Enddatum im falschen Format abgelehnt'],
+    [['startsOn' => 20261230], 'Beginn-Datum als Zahl abgelehnt'],
+    [['startsOn' => $demandWednesday, 'endsOn' => $demandTuesday],
+     'Enddatum vor Beginn-Datum abgelehnt'],
+] as [$changes, $message]) {
+    assertShiftError(
+        fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+            ['stationId' => 1, 'weekday' => 3, ...$demandWindow, ...$changes]),
+        422, 'date_invalid', $message
+    );
+}
+$demandDated = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 3, ...$demandWindow,
+     'startsOn' => $demandWednesday, 'endsOn' => $demandWednesday]);
+assertTrue($demandDated['startsOn'] === $demandWednesday
+    && $demandDated['endsOn'] === $demandWednesday,
+    'Template mit Beginn-/Enddatum angelegt');
+assertTrue(hogcare_shift_demand_template_active_on($demandDated, $demandWednesday)
+    && !hogcare_shift_demand_template_active_on(
+        $demandDated, date('Y-m-d', $demandCursor + 9 * 86400)),
+    'datiertes Template nur im Zeitraum wirksam');
+$demandDatedAudit = (string)$db->query(
+    "SELECT metadata FROM audit_events WHERE action = 'shift_demand.template_saved'"
+    . " AND entity_id = '{$demandDated['id']}' ORDER BY id DESC LIMIT 1"
+)->fetchColumn();
+assertTrue(str_contains($demandDatedAudit,
+    '"starts_on":' . str_replace('-', '', $demandWednesday)),
+    'Geltungszeitraum im Audit');
+// Gleiche Zeit, getrennter Zeitraum (naechster Mittwoch): erlaubt.
+$demandSuccessor = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 3, ...$demandWindow,
+     'startsOn' => date('Y-m-d', $demandCursor + 9 * 86400),
+     'endsOn' => date('Y-m-d', $demandCursor + 9 * 86400)]);
+assertTrue($demandSuccessor['id'] !== $demandDated['id'],
+    'Nachfolger mit getrenntem Zeitraum trotz gleicher Zeit erlaubt');
+// Ueberschneidender Zeitraum mit gleicher Zeit: weiter abgelehnt.
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekday' => 3, ...$demandWindow,
+         'startsOn' => $demandWednesday, 'endsOn' => null]),
+    422, 'demand_overlap', 'ueberschneidender Zeitraum mit gleicher Zeit abgelehnt'
+);
+// Override am Folgemittwoch kollidiert nicht mit dem dann
+// abgelaufenen Template (nur der Nachfolger gilt dort und wird
+// durch den Override ersetzt).
+$demandNextWednesday = date('Y-m-d', $demandCursor + 9 * 86400);
+hogcare_shift_demand_override_save($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandNextWednesday, 'windows' => [
+        ['startsAt' => '08:00', 'endsAt' => '12:00', 'minPersons' => 1, 'maxPersons' => 1],
+    ]]);
+hogcare_shift_demand_override_reset($db, 1, 11, 1,
+    ['stationId' => 1, 'date' => $demandNextWednesday]);
+// Leere Daten = ohne Begrenzung (wie Bestand/alter Client).
+$demandUnbounded = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekday' => 6, 'startsAt' => '08:00', 'endsAt' => '09:00',
+     'minPersons' => 1, 'maxPersons' => 1, 'startsOn' => '', 'endsOn' => '']);
+assertTrue($demandUnbounded['startsOn'] === null && $demandUnbounded['endsOn'] === null,
+    'leere Daten als ohne Begrenzung gespeichert');
+foreach ([$demandDated['id'], $demandSuccessor['id'], $demandUnbounded['id']] as $demandDatedId) {
+    hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandDatedId]);
+}
 // Mehrere Wochentage in einem Fenster: je Tag eine Zeile, atomar.
 $demandMulti = hogcare_shift_demand_template_save($db, 1, 11, 1,
     ['stationId' => 1, 'weekdays' => [5, 4, 4], 'startsAt' => '18:00',
@@ -980,7 +1047,9 @@ assertTrue($demandListedMonday['stationName'] === 'Demo-Station'
     && $demandListedMonday['endsAt'] === '11:00'
     && $demandListedMonday['minPersons'] === 2
     && $demandListedMonday['maxPersons'] === 3
-    && $demandListedMonday['notes'] === 'Früh',
+    && $demandListedMonday['notes'] === 'Früh'
+    && $demandListedMonday['startsOn'] === null
+    && $demandListedMonday['endsOn'] === null,
     'demandTemplates Felder in Liste');
 assertTrue(!in_array($demandForeignId, array_column($demandList['demandTemplates'], 'id'), true),
     'cross-tenant Template nicht in Liste');

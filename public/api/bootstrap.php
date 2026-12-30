@@ -191,6 +191,8 @@ function hogcare_audit_sanitize_metadata(array $metadata, int $depth = 0): array
         'weekday', 'previous_weekday',
         'start_minute', 'end_minute',
         'previous_start_minute', 'previous_end_minute',
+        // Geltungszeitraum des Templates als JJJJMMTT-Zahl.
+        'starts_on', 'ends_on', 'previous_starts_on', 'previous_ends_on',
     ];
     $clean = [];
     foreach ($metadata as $key => $value) {

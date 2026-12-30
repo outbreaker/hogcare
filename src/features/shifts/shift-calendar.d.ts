@@ -21,7 +21,8 @@ export type ShiftDayLayout<T extends ShiftSlotLike> = ShiftDayEntry<T> & {
 // Tages-Override ersetzt das Template fuer Station+Datum vollstaendig.
 export type DemandTemplateLike = {
   id: number; stationId: number; stationName: string; stationActive: boolean;
-  weekday: number; startsAt: string; endsAt: string;
+  weekday: number; startsOn?: string | null; endsOn?: string | null;
+  startsAt: string; endsAt: string;
   minPersons: number; maxPersons: number; notes: string | null;
 };
 export type DemandOverrideLike = {
@@ -40,7 +41,9 @@ export type DemandInput = {
 export type EffectiveDemandWindow = {
   id: number | null; source: 'template' | 'override';
   stationId: number; stationName: string; stationActive: boolean;
-  date: string; weekday: number; startsAt: string; endsAt: string;
+  date: string; weekday: number;
+  startsOn: string | null; endsOn: string | null;
+  startsAt: string; endsAt: string;
   minPersons: number; maxPersons: number; notes: string | null;
   templateId: number | null; overrideId: number | null;
   startAbs: number; endAbs: number;
@@ -79,10 +82,20 @@ export function intervalsOverlap(a: ShiftInterval | null, b: ShiftInterval | nul
 export function effectiveDemandWindows(
   demand: DemandInput, dates: readonly string[],
   stationId?: number | string | null): EffectiveDemandWindow[];
+export function demandTemplateDatesOverlap(
+  a: { startsOn?: string | null; endsOn?: string | null },
+  b: { startsOn?: string | null; endsOn?: string | null }): boolean;
+export function demandTemplateActiveOn(
+  template: { startsOn?: string | null; endsOn?: string | null },
+  date: string): boolean;
 export function demandTemplateOverlap<T extends {
   weekday: number; startsAt: string; endsAt: string;
+  startsOn?: string | null; endsOn?: string | null;
 }>(
-  candidate: { weekday: number; startsAt: string; endsAt: string },
+  candidate: {
+    weekday: number; startsAt: string; endsAt: string;
+    startsOn?: string | null; endsOn?: string | null;
+  },
   templates: readonly T[]): T | null;
 export function demandCoverage(
   windows: readonly EffectiveDemandWindow[],

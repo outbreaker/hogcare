@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   absMinutes, addDays, berlinWallFromAbsMinutes, demandCoverage,
-  demandDaySummary, demandTemplateOverlap,
+  demandDaySummary, demandTemplateActiveOn, demandTemplateDatesOverlap,
+  demandTemplateOverlap,
   demandWindowDaySlice, demandWindowHasOpenDayGap,
   effectiveDemandWindows, filterShiftSlots, findShiftConflicts,
   intervalsOverlap, isLoadedDemandDate, layoutShiftDay, layoutShiftEntries,
@@ -68,6 +69,39 @@ assert.equal(demandTemplateOverlap(
   dstTemplate(7, '02:30', '03:30'),
   [dstTemplate(7, '01:30', '02:30')]), null,
   'DST-Anschlusszeit Sonntag bleibt frei');
+// Geltungszeitraum: getrennte Zeitraeume duerfen dieselbe Zeit
+// belegen, ueberschneidende nicht; leer = ohne Begrenzung.
+assert.equal(demandTemplateOverlap(
+  { ...dstTemplate(3, '08:00', '12:00'), startsOn: '2027-01-06', endsOn: '2027-01-06' },
+  [{ ...dstTemplate(3, '08:00', '12:00'), startsOn: '2026-12-30', endsOn: '2026-12-30' }]),
+null, 'Nachfolger mit getrenntem Zeitraum kollidiert nicht');
+assert.ok(demandTemplateOverlap(
+  { ...dstTemplate(3, '08:00', '12:00'), startsOn: '2026-12-30', endsOn: null },
+  [{ ...dstTemplate(3, '08:00', '12:00'), startsOn: null, endsOn: '2026-12-30' }]),
+'ueberschneidender Zeitraum kollidiert');
+assert.equal(demandTemplateDatesOverlap(
+  { startsOn: '', endsOn: '' }, { startsOn: '2026-12-30', endsOn: '2026-12-30' }),
+true, 'leerer Zeitraum ist unbegrenzt');
+assert.equal(demandTemplateActiveOn(
+  { startsOn: '2026-12-30', endsOn: '2026-12-30' }, '2026-12-30'), true);
+assert.equal(demandTemplateActiveOn(
+  { startsOn: '2026-12-30', endsOn: '2026-12-30' }, '2027-01-06'), false,
+  'abgelaufenes Template nicht wirksam');
+// Effektive Fenster nur im Zeitraum (Mi 30.12.2026 ja, Mi
+// 06.01.2027 nein), Bestand ohne Daten weiter jede Woche.
+const datedTemplate = {
+  id: 9, stationId: 1, stationName: 'Demo-Station', stationActive: true,
+  weekday: 3, startsOn: '2026-12-30', endsOn: '2026-12-30',
+  startsAt: '08:00', endsAt: '12:00', minPersons: 1, maxPersons: 1, notes: null,
+};
+assert.deepEqual(effectiveDemandWindows(
+  { demandTemplates: [datedTemplate] }, ['2026-12-30'], 1)
+  .map(window => [window.date, window.startsOn, window.endsOn]),
+[['2026-12-30', '2026-12-30', '2026-12-30']],
+'datiertes Template am Geltungstag wirksam');
+assert.deepEqual(effectiveDemandWindows(
+  { demandTemplates: [datedTemplate] }, ['2027-01-06'], 1), [],
+'abgelaufenes Template erzeugt kein Fenster');
 // Fenster in der nicht existierenden Stunde ist am
 // Fruehjahrs-Sonntag nicht wirksam statt rueckwaerts zu zeigen.
 assert.deepEqual(effectiveDemandWindows({
@@ -576,6 +610,13 @@ for (const text of ['Wochentage (mehrere möglich)',
   'Bedarf für diesen Tag speichern', '(im Kalender gewählt)',
   'Bitte mindestens einen Wochentag auswählen.',
   'weekdays: demandForm.weekdays', 'toggleDemandWeekday(weekday, e.target.checked)',
+  'Beginn-Datum', 'Enddatum', 'Geltungszeitraum',
+  'Enddatum ist', 'standardmäßig heute',
+  'startsOn: demandForm.startsOn || null', 'endsOn: demandForm.endsOn || null',
+  'startsOn: today, endsOn: today',
+  'Das Enddatum darf nicht vor dem Beginn-Datum liegen.',
+  'demandTemplateDatesOverlap(entry, demandForm)',
+  'demandTemplateActiveOn(entry, date)',
   'Besetzung unter Min-Bedarf', '0 = keiner gebraucht']) {
   assert.ok(calendar.includes(text), `Bedarfs-Formular fehlt: ${text}`);
 }
@@ -793,15 +834,23 @@ assert.match(css, /\.shifts-cal-nav button\{flex:none;white-space:nowrap\}/);
 assert.match(css, /\.shifts-day-chips\{[^}]*flex-wrap:nowrap[^}]*overflow-x:auto[^}]*\}/);
 assert.doesNotMatch(css, /\.shifts-cal-nav,\.shifts-filters\{display:grid\}/);
 assert.match(css, /\.shifts-cal-day-head\{height:152px[^}]*overflow-wrap:normal\}/);
-// Tageskopf: "Heute"-Badge bricht als Ganzes um statt zeichenweise
-// (globales overflow-wrap:anywhere in .content).
+// Tageskopf bricht als Ganzes um statt zeichenweise (globales
+// overflow-wrap:anywhere in .content).
 assert.match(css, /\.shifts-day-title\{[^}]*flex-wrap:wrap[^}]*overflow-wrap:normal\}/);
 assert.match(css, /\.shifts-day-title>\*\{flex:none;white-space:nowrap\}/);
+// Heute: kein Badge, der Tag ist eingefaerbt (Kopf/Spur/Chip),
+// aria-label nennt "heute" statt der reinen Farbe.
+assert.ok(!calendar.includes('<span className="badge">Heute</span>'),
+  'Heute-Badge entfernt');
+assert.match(css, /\.shifts-today\{background:#eef6e2/);
+assert.match(css, /\.shifts-today \.shifts-day-title\{background:var\(--green\);color:#fff/);
+assert.match(css, /\.shifts-today \.shifts-cal-track\{background-color:#f4f9ea/);
+assert.match(css, /\.shifts-day-chips button\.shifts-day-chip-today\{/);
+assert.ok(calendar.includes("date === today ? ', heute' : ''"),
+  'Heute im aria-label benannt');
 // Tageskopf mobil zwei Zeilen: Pille + Plus oben, Luecke-Badge
-// darunter (drei Elemente in einer Zeile ueberlagerten sich,
-// Heute-Pille schrumpfte unter ihren Inhalt), Heute-Badge
-// kompakt, Plus im Icon-Modus fest 48px.
-assert.match(css, /\.shifts-day-title \.badge\{padding:2px 7px;font-size:\.75rem\}/);
+// darunter (drei Elemente in einer Zeile ueberlagerten sich),
+// Plus im Icon-Modus fest 48px.
 assert.match(css, /\.shifts-week:not\(\.shifts-week-day\) \.shifts-cal-day-head\{[^}]*display:grid;grid-template-columns:minmax\(0,1fr\) auto;grid-template-rows:auto auto[^}]*gap:6px/);
 assert.match(css, /\.shifts-cal-day-head \.shifts-day-title\{grid-column:1;grid-row:1/);
 assert.match(css, /\.shifts-cal-day-head \.shifts-day-add\{grid-column:2;grid-row:1/);
