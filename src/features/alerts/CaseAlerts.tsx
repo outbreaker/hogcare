@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './alerts.css';
 import { formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
+import { ALERT_REPORT_OPEN_EVENT } from '../cases/case-navigation.js';
 
 /**
  * Auffälligkeitsmeldungen (Issue #34): Melden in der Fallakte,
@@ -14,10 +16,12 @@ export type CaseAlert = {
   id: number; caseId: number; caseNumber: string; stationId: number;
   caseStatus: string; reporterMembershipId: number; reporterName: string | null;
   category: string; categoryLabel: string; note: string | null;
-  status: 'offen' | 'entschieden' | 'zurueckgezogen'; createdAt: string;
+  status: 'offen' | 'dokumentiert' | 'entschieden' | 'zurueckgezogen';
+  decisionRequested: boolean; decisionNeeded: boolean; createdAt: string;
   decision: string | null; decisionLabel: string | null;
   decisionNote: string | null; decidedByName: string | null;
   decidedAt: string | null; resultingAssignmentId: number | null; version: number;
+  edited: boolean; editedAt: string | null; editedByName: string | null;
 };
 type Candidate = { membershipId: number; displayName: string; roles: string[] };
 type Place = {
@@ -27,6 +31,7 @@ type Place = {
 type Props = {
   tenantId: number; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void;
+  buttonDisplayMode?: ButtonDisplayMode;
 };
 
 export const ALERT_CATEGORIES = [
@@ -43,8 +48,58 @@ export const ALERT_DECISIONS = [
   ['keine_aenderung', 'Keine Änderung'],
 ] as const;
 const STATUS_LABELS: Record<string, string> = {
-  offen: 'Offen', entschieden: 'Entschieden', zurueckgezogen: 'Zurückgezogen',
+  offen: 'Offen', dokumentiert: 'Dokumentiert',
+  entschieden: 'Entschieden', zurueckgezogen: 'Zurückgezogen',
 };
+
+// Statusanzeige (#215): dokumentierte Beobachtungen sind nicht
+// „Offen“, entscheidungsbedürftige Meldungen sind als solche
+// gekennzeichnet (Text, nicht nur Farbe).
+export function alertStatusLabel(alert: Pick<CaseAlert,
+  'status' | 'decisionNeeded'>): string {
+  if (alert.status === 'dokumentiert') return 'Dokumentiert · Keine Entscheidung nötig';
+  if (alert.status === 'offen' && alert.decisionNeeded) {
+    return 'Offen · Entscheidung nötig';
+  }
+  return STATUS_LABELS[alert.status] ?? alert.status;
+}
+
+// Neueste Meldung oben in der Fallakte (#215), bei Gleichstand
+// später erfasst zuerst; Status ändert die Reihenfolge nicht.
+export function sortCaseAlerts<T extends { createdAt: string; id: number }>(
+  alerts: T[],
+): T[] {
+  return [...alerts].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
+}
+
+// Filter der Meldungsliste: Zurückgezogene sind standardmäßig
+// ausgeblendet (sie sind erledigt und heben sich sonst kaum von
+// dokumentierten Beobachtungen ab), offene Entscheidungen lassen
+// sich allein anzeigen.
+export function filterCaseAlerts<T extends Pick<CaseAlert,
+  'status' | 'decisionNeeded'>>(
+  alerts: T[],
+  options: { showWithdrawn: boolean; onlyOpenDecisions: boolean },
+): T[] {
+  return alerts.filter(alert =>
+    (options.showWithdrawn || alert.status !== 'zurueckgezogen')
+    && (!options.onlyOpenDecisions
+      || (alert.status === 'offen' && alert.decisionNeeded)));
+}
+
+// Bearbeiten darf nur der Melder die eigene offene/dokumentierte
+// Meldung bei aktivem Fall (#215); der Server prüft erneut,
+// fremde Meldungen beantwortet er mit 404.
+export function canEditAlert(
+  alert: Pick<CaseAlert, 'status' | 'caseStatus' | 'reporterMembershipId'>,
+  viewerMembershipId: number | null,
+): boolean {
+  return viewerMembershipId !== null
+    && alert.reporterMembershipId === viewerMembershipId
+    && alert.caseStatus === 'aktiv'
+    && (alert.status === 'offen' || alert.status === 'dokumentiert');
+}
 
 export function formatAlertTime(value: string) {
   return formatGermanDateTime(value, { fallback: value });
@@ -59,6 +114,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
   const [canReport, setCanReport] = useState(false);
   const [canDecide, setCanDecide] = useState(false);
   const [canWithdraw, setCanWithdraw] = useState(false);
+  const [canEdit, setCanEdit] = useState(false);
   const [viewerMembershipId, setViewerMembershipId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -98,6 +154,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
       setCanReport(Boolean(data.canReport));
       setCanDecide(Boolean(data.canDecide));
       setCanWithdraw(Boolean(data.canWithdraw));
+      setCanEdit(Boolean(data.canEdit));
       setViewerMembershipId(typeof data.viewerMembershipId === 'number' ? data.viewerMembershipId : null);
       setError('');
     } catch (e) {
@@ -170,7 +227,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
     }
   }
 
-  return { alerts, canReport, canDecide, canWithdraw, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, post, pending, load };
+  return { alerts, canReport, canDecide, canWithdraw, canEdit, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, post, pending, load };
 }
 
 function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCancel }: {
@@ -298,12 +355,77 @@ function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCance
   </form></FormSheet>;
 }
 
-function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantId, saving, formError, setFormError, post, onOpenCase, ownOnly }: {
-  alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean;
+
+function EditForm({ alert, stale, saving, error, onSubmit, onCancel }: {
+  alert: CaseAlert; stale: boolean; saving: boolean; error: string;
+  onSubmit: (payload: Record<string, unknown>) => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const [category, setCategory] = useState(alert.category);
+  const [note, setNote] = useState(alert.note ?? '');
+  const [decisionRequested, setDecisionRequested] = useState(alert.decisionRequested);
+  const decisionNeeded = category === 'verschlechterung' || decisionRequested;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (stale) return;
+    if (await onSubmit({
+      action: 'edit', alertId: alert.id, category,
+      note: note.trim() || undefined, decisionRequested: decisionNeeded,
+      expectedVersion: alert.version,
+    })) onCancel();
+  }
+
+  return <FormSheet open title={`Meldung zu ${alert.caseNumber} bearbeiten`}
+    subtitle="Die Meldung wird danach als „Bearbeitet“ gekennzeichnet."
+    dirty={category !== alert.category || note !== (alert.note ?? '')
+      || decisionRequested !== alert.decisionRequested}
+    busy={saving} onClose={onCancel}>
+  <form className="alerts-form" onSubmit={submit}>
+    {error && <p className="error" role="alert">{error}</p>}
+    {stale && <p className="error" role="alert">
+      Diese Meldung kann nicht mehr bearbeitet werden (inzwischen
+      entschieden, zurückgezogen oder Fall abgeschlossen). Der
+      Entwurf kann nicht mehr gesendet werden; bitte das Formular
+      schließen.</p>}
+    <label>Kategorie
+      <select value={category} disabled={saving} onChange={e => setCategory(e.target.value)} required>
+        {ALERT_CATEGORIES.map(([value, label]) =>
+          <option key={value} value={value}>{label}</option>)}
+      </select>
+    </label>
+    <label>Notiz (optional)
+      <textarea value={note} disabled={saving} onChange={e => setNote(e.target.value)} rows={4} maxLength={2000} />
+    </label>
+    <label className="alerts-decision-request">
+      <input type="checkbox"
+        checked={decisionNeeded}
+        disabled={saving || category === 'verschlechterung'}
+        onChange={e => setDecisionRequested(e.target.checked)} />
+      <span>Entscheidung der Station anfordern
+        {category === 'verschlechterung'
+          ? ' (bei Verschlechterung immer erforderlich)' : ''}</span>
+    </label>
+    {!decisionNeeded && <p>Ohne Anfrage wird die Meldung nur
+      dokumentiert („Keine Entscheidung nötig“) und löst keine
+      Hervorhebung in der Fallliste aus.</p>}
+    <div className="alerts-actions form-sheet-actions">
+      <button type="submit" disabled={saving || stale}>Änderungen speichern</button>
+      <button type="button" className="ghost" disabled={saving} onClick={event => {
+        event.currentTarget.closest('.form-sheet')
+          ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+      }}>Abbrechen</button>
+    </div>
+  </form></FormSheet>;
+}
+
+function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, tenantId, saving, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
+  alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean; canEdit: boolean;
   viewerMembershipId: number | null; tenantId: number; saving: boolean;
   formError: string; setFormError: (message: string) => void;
   post: (payload: Record<string, unknown>, inForm?: boolean) => Promise<boolean>;
   onOpenCase?: (caseId: number) => void; ownOnly?: boolean;
+  buttonDisplayMode?: ButtonDisplayMode; emptyText?: string;
 }) {
   // Snapshot der Meldung im Entscheidungs-Sheet: Verschwindet sie
   // beim 409-Reload aus der Liste (Übersicht: inzwischen
@@ -320,34 +442,94 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
     ? alerts.find(alert => alert.id === decidingAlert.id) ?? null : null;
   const decidingStale = decidingAlert !== null
     && (currentDeciding === null || currentDeciding.status !== 'offen');
+  // Wie beim Entscheiden: Snapshot + aktueller Stand nach
+  // 409-Reload, Entwurf bleibt, nicht mehr bearbeitbar = gesperrt.
+  const [editingAlert, setEditingAlert] = useState<CaseAlert | null>(null);
+  const currentEditing = editingAlert
+    ? alerts.find(alert => alert.id === editingAlert.id) ?? null : null;
+  const editingStale = editingAlert !== null
+    && (currentEditing === null
+      || !canEditAlert(currentEditing, viewerMembershipId));
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const [onlyOpenDecisions, setOnlyOpenDecisions] = useState(false);
+  const withdrawnCount = alerts.filter(
+    alert => alert.status === 'zurueckgezogen').length;
+  const openDecisionCount = alerts.filter(
+    alert => alert.status === 'offen' && alert.decisionNeeded).length;
+  const visible = filterCaseAlerts(alerts, { showWithdrawn, onlyOpenDecisions });
   return <>
-  {alerts.length === 0
-    ? <p>{ownOnly ? 'Keine eigenen Meldungen.' : 'Keine offenen Meldungen.'}</p>
+  {alerts.length > 0 && <div className="alerts-filters">
+    <label className="alerts-filter">
+      <input type="checkbox" checked={onlyOpenDecisions}
+        onChange={e => setOnlyOpenDecisions(e.target.checked)} />
+      <span>Nur offene Entscheidungen ({openDecisionCount})</span>
+    </label>
+    <label className="alerts-filter">
+      <input type="checkbox" checked={showWithdrawn}
+        onChange={e => setShowWithdrawn(e.target.checked)} />
+      <span>Zurückgezogene anzeigen ({withdrawnCount})</span>
+    </label>
+  </div>}
+  {visible.length === 0
+    ? <p>{alerts.length === 0
+      ? emptyText ?? (ownOnly ? 'Keine eigenen Meldungen.'
+        : 'Keine offenen entscheidungsbedürftigen Meldungen.')
+      : 'Keine Meldungen für diese Auswahl.'}</p>
     : <ul className="alerts-list">
-    {alerts.map(alert => <li key={alert.id}>
-      <p><strong>{alert.categoryLabel}</strong> · {STATUS_LABELS[alert.status] ?? alert.status}
+    {visible.map(alert => <li key={alert.id}
+      className={`alerts-item alerts-item--${alert.status}` +
+        (alert.decisionNeeded ? ' alerts-item--decision' : '')}>
+      <p><strong>{alert.categoryLabel}</strong>{' '}
+        <span className={`alerts-status alerts-status--${alert.status}`}>
+          {alertStatusLabel(alert)}</span>
+        {alert.edited && <>{' '}<span className="alerts-status alerts-status--edited"
+          title={alert.editedAt
+            ? `Bearbeitet${alert.editedByName ? ` von ${alert.editedByName}` : ''} am ${formatAlertTime(alert.editedAt)}`
+            : 'Bearbeitet'}>Bearbeitet</span></>}
         {' '}· {alert.caseNumber} · {formatAlertTime(alert.createdAt)}
         {alert.reporterName ? ` · gemeldet von ${alert.reporterName}` : ''}</p>
       {alert.note && <p>{alert.note}</p>}
+      {alert.edited && alert.editedAt && <p className="alerts-edited-note">
+        Bearbeitet{alert.editedByName ? ` von ${alert.editedByName}` : ''}
+        {' '}am {formatAlertTime(alert.editedAt)}</p>}
       {alert.decisionLabel && <p>Entscheidung: {alert.decisionLabel}
         {alert.decidedByName ? ` durch ${alert.decidedByName}` : ''}
         {alert.decidedAt ? ` am ${formatAlertTime(alert.decidedAt)}` : ''}</p>}
       {alert.decisionNote && <p>Rückmeldung: {alert.decisionNote}</p>}
       <div className="alerts-actions">
-        {onOpenCase && <button type="button" onClick={() => onOpenCase(alert.caseId)}>
-          Fallakte öffnen</button>}
-        {canDecide && alert.status === 'offen' && decidingAlert?.id !== alert.id &&
-          <button type="button" disabled={saving}
-            onClick={() => { setFormError(''); setDecidingAlert(alert); }}>
-            Entscheiden</button>}
-        {canWithdraw && alert.status === 'offen'
+        {onOpenCase && <IconButton icon="open"
+          label={`Fallakte ${alert.caseNumber} öffnen`}
+          visibleLabel="Fallakte öffnen" mode={buttonDisplayMode}
+          className="ghost" onClick={() => onOpenCase(alert.caseId)} />}
+        {canEdit && canEditAlert(alert, viewerMembershipId)
+          && editingAlert?.id !== alert.id &&
+          <IconButton icon="edit" label={`Meldung zu ${alert.caseNumber} bearbeiten`}
+            visibleLabel="Bearbeiten" alwaysText
+            mode={buttonDisplayMode} className="ghost" disabled={saving}
+            onClick={() => { setFormError(''); setEditingAlert(alert); }} />}
+        {canDecide && alert.decisionNeeded && decidingAlert?.id !== alert.id &&
+          <IconButton icon="check" label={`Entscheiden zu ${alert.caseNumber}`} visibleLabel="Entscheiden" alwaysText
+            mode={buttonDisplayMode} disabled={saving}
+            onClick={() => { setFormError(''); setDecidingAlert(alert); }} />}
+        {canWithdraw && ((alert.caseStatus === 'aktiv'
+            && (alert.status === 'offen' || alert.status === 'dokumentiert'))
+          // Offene Altmeldung an abgeschlossenem Fall: bereinigbar.
+          || (alert.caseStatus !== 'aktiv' && alert.status === 'offen'))
           && alert.reporterMembershipId === viewerMembershipId &&
-          <button type="button" disabled={saving} onClick={() => void post({
-            action: 'withdraw', alertId: alert.id, expectedVersion: alert.version,
-          })}>Meldung zurückziehen</button>}
+          <IconButton icon="reset" label={`Meldung zu ${alert.caseNumber} zurückziehen`} visibleLabel="Meldung zurückziehen" alwaysText
+            mode={buttonDisplayMode} className="ghost" disabled={saving}
+            onClick={() => void post({
+              action: 'withdraw', alertId: alert.id, expectedVersion: alert.version,
+            })} />}
       </div>
     </li>)}
   </ul>}
+  {editingAlert &&
+    <EditForm key={editingAlert.id}
+      alert={currentEditing ?? editingAlert} stale={editingStale}
+      saving={saving} error={formError}
+      onSubmit={payload => post(payload, true)}
+      onCancel={() => { setEditingAlert(null); setFormError(''); }} />}
   {decidingAlert &&
     <DecisionForm key={decidingAlert.id}
       alert={currentDeciding ?? decidingAlert} stale={decidingStale}
@@ -364,10 +546,15 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
   const [showForm, setShowForm] = useState(false);
   const [category, setCategory] = useState('verschlechterung');
   const [note, setNote] = useState('');
+  // Entscheidung nur auf Anfrage (#215), Standard aus;
+  // Verschlechterung ist immer entscheidungsbedürftig.
+  const [decisionRequested, setDecisionRequested] = useState(false);
+  const decisionNeeded = category === 'verschlechterung' || decisionRequested;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const payload = { action: 'create', caseId: props.caseId, category, note: note.trim() || undefined };
+    const payload = { action: 'create', caseId: props.caseId, category,
+      note: note.trim() || undefined, decisionRequested: decisionNeeded };
     const fingerprint = JSON.stringify(payload);
     if (!state.pending.current || state.pending.current.payload !== fingerprint) {
       state.pending.current = { payload: fingerprint, key: newKey() };
@@ -376,30 +563,72 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
       setShowForm(false);
       setCategory('verschlechterung');
       setNote('');
-      state.setNotice('Auffälligkeit gemeldet. Die Station entscheidet über das weitere Vorgehen.');
+      setDecisionRequested(false);
+      state.setNotice(decisionNeeded
+        ? 'Auffälligkeit gemeldet. Die Station entscheidet über das weitere Vorgehen.'
+        : 'Beobachtung dokumentiert. Keine Entscheidung nötig.');
     }
   }
 
-  return <section className="alerts-view" aria-label="Auffälligkeitsmeldungen">
-    <h3>Auffälligkeitsmeldungen</h3>
+  const openReport = () => {
+    setCategory('verschlechterung'); setNote('');
+    setDecisionRequested(false);
+    state.setFormError(''); setShowForm(true);
+  };
+  // Öffnen per Schnellaktion im Kartenkopf: nur für genau diesen
+  // Fall in diesem Verein und nur mit canReport wie der Button
+  // oben; ein offenes Formular (Entwurf) wird nicht zurückgesetzt.
+  // Lädt die Meldungsliste noch, wird das Öffnen vorgemerkt statt
+  // ins Leere zu laufen.
+  const pendingOpenRef = useRef(false);
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const target = (event as CustomEvent<{ tenantId: number; caseId: number }>).detail;
+      if (target?.tenantId !== props.tenantId || target?.caseId !== props.caseId) return;
+      if (props.closed || showForm || state.saving) return;
+      if (state.loading) { pendingOpenRef.current = true; return; }
+      if (!state.canReport) return;
+      openReport();
+    };
+    window.addEventListener(ALERT_REPORT_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(ALERT_REPORT_OPEN_EVENT, onOpen);
+  }, [props.tenantId, props.caseId, props.closed, showForm, state.saving,
+    state.loading, state.canReport]);
+  useEffect(() => {
+    if (!pendingOpenRef.current || state.loading) return;
+    pendingOpenRef.current = false;
+    if (state.canReport && !props.closed && !showForm && !state.saving) {
+      openReport();
+    }
+  }, [state.loading, state.canReport, props.closed, showForm, state.saving]);
+
+  return <section className="alerts-view" id="fall-auffaelligkeiten"
+    aria-label="Auffälligkeitsmeldungen">
+    <div className="alerts-head">
+      <h3>Auffälligkeitsmeldungen</h3>
+      {state.canReport && !props.closed && !showForm &&
+        <IconButton icon="observation" label="Auffälligkeit melden" alwaysText
+          mode={props.buttonDisplayMode} disabled={state.saving}
+          onClick={openReport} />}
+    </div>
     {state.loading && <p>Meldungen werden geladen …</p>}
     {state.error && <p role="alert">{state.error}</p>}
     {state.notice && <p role="status">{state.notice}</p>}
-    {!state.loading && <AlertList alerts={state.alerts} canDecide={state.canDecide}
-      canWithdraw={state.canWithdraw} viewerMembershipId={state.viewerMembershipId}
+    {!state.loading && <AlertList alerts={sortCaseAlerts(state.alerts)}
+      canDecide={state.canDecide}
+      canWithdraw={state.canWithdraw} canEdit={state.canEdit}
+      viewerMembershipId={state.viewerMembershipId}
       tenantId={props.tenantId} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
+      buttonDisplayMode={props.buttonDisplayMode}
+      emptyText={state.canDecide ? 'Keine Meldungen.' : undefined}
       ownOnly={!state.canDecide} />}
-    {state.canReport && !props.closed && !showForm &&
-      <div className="alerts-actions">
-        <button type="button" disabled={state.saving} onClick={() => {
-          setCategory('verschlechterung'); setNote('');
-          state.setFormError(''); setShowForm(true);
-        }}>Auffälligkeit melden</button>
-      </div>}
     {showForm && <FormSheet open title="Auffälligkeit melden"
-      subtitle="Die Station entscheidet über das weitere Vorgehen."
-      dirty={category !== 'verschlechterung' || note !== ''}
+      subtitle={decisionNeeded
+        ? 'Die Station entscheidet über das weitere Vorgehen.'
+        : 'Wird als Beobachtung dokumentiert, ohne Entscheidung der Station.'}
+      dirty={category !== 'verschlechterung' || note !== ''
+        || decisionRequested}
       busy={state.saving}
       onClose={() => { setShowForm(false); state.setFormError(''); }}>
     <form className="alerts-form" onSubmit={submit}>
@@ -413,6 +642,18 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
       <label>Notiz (optional)
         <textarea value={note} disabled={state.saving} onChange={e => setNote(e.target.value)} rows={4} maxLength={2000} />
       </label>
+      <label className="alerts-decision-request">
+        <input type="checkbox"
+          checked={decisionNeeded}
+          disabled={state.saving || category === 'verschlechterung'}
+          onChange={e => setDecisionRequested(e.target.checked)} />
+        <span>Entscheidung der Station anfordern
+          {category === 'verschlechterung'
+            ? ' (bei Verschlechterung immer erforderlich)' : ''}</span>
+      </label>
+      {!decisionNeeded && <p>Ohne Anfrage wird die Meldung nur
+        dokumentiert („Keine Entscheidung nötig“) und löst keine
+        Hervorhebung in der Fallliste aus.</p>}
       <div className="alerts-actions form-sheet-actions">
         <button type="submit" disabled={state.saving}>Meldung senden</button>
         <button type="button" className="ghost" disabled={state.saving} onClick={event => {
@@ -439,9 +680,11 @@ export function AlertsOverview(props: Props & {
     {state.loading && <p>Meldungen werden geladen …</p>}
     {state.error && <p role="alert">{state.error}</p>}
     {!state.loading && <AlertList alerts={state.alerts} canDecide={state.canDecide}
-      canWithdraw={state.canWithdraw} viewerMembershipId={state.viewerMembershipId}
+      canWithdraw={state.canWithdraw} canEdit={state.canEdit}
+      viewerMembershipId={state.viewerMembershipId}
       tenantId={props.tenantId} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
+      buttonDisplayMode={props.buttonDisplayMode}
       onOpenCase={props.onOpenCase} ownOnly={!staff} />}
   </section>;
 }

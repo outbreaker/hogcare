@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './history.css';
 import WeightChart, { type WeightPoint } from './WeightChart';
 import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 import { HISTORY_OPEN_EVENT } from '../cases/case-navigation.js';
 
@@ -13,7 +14,9 @@ type Entry = {
   weightGrams: number | null; foodText: string | null; amountValue: string | null;
   amountUnit: string | null; excretionStatus: string | null; note: string | null;
   correctsEntryId: number | null; correctionReason: string | null;
-  supersededById: number | null; isHead: boolean; isEffective: boolean;
+  supersededById: number | null; supersededByKind?: string | null;
+  supersededByAuthor?: string | null; supersededByRecordedAt?: string | null;
+  supersededByReason?: string | null; isHead: boolean; isEffective: boolean;
 };
 type Cursor = { cursorOccurredAt: string; cursorId: number };
 type Draft = {
@@ -54,6 +57,27 @@ export function periodAfterSave(periodDays: string, covering: string): string {
   if (covering === '') return '';
   return Number(covering) > Number(periodDays) ? covering : periodDays;
 }
+// Neueste oben (#215): Ereigniszeit absteigend, bei gleicher Zeit
+// später erfasst (höhere ID) zuerst. Der Server liefert bereits so
+// (Cursor-Pagination); die Sortierung hier hält die Anzeige auch
+// bei Filtern/Zeitraum konsistent, ohne die Reihenfolge zu ändern.
+export function sortHistoryEntries<T extends { occurredAt: string; id: number }>(
+  entries: T[],
+): T[] {
+  return [...entries].sort((a, b) =>
+    b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
+}
+
+// Ungültig/nicht aktuell = nicht wirksam: ersetzt (Korrektur oder
+// Ungültig-Markierung) oder selbst eine Ungültig-Markierung.
+// Solche Einträge sind eingeklappt und abgehoben (#215), bleiben
+// aber auffindbar und (als Kettenkopf) wiederherstellbar.
+export function isInvalidHistoryEntry(
+  entry: { isEffective: boolean },
+): boolean {
+  return !entry.isEffective;
+}
+
 const formatTime = (value: string) => formatGermanDateTime(value, { fallback: value });
 function newKey() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
@@ -168,9 +192,9 @@ export function WeightCurveOverview({ tenantId, caseId }: {
   return <WeightChart points={weights} loading={loading} />;
 }
 
-export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken }: {
+export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken, buttonDisplayMode }: {
   tenantId: number; caseId: number; closed: boolean; roles: string[]; csrfToken: string;
-  onCsrfToken: (token: string) => void;
+  onCsrfToken: (token: string) => void; buttonDisplayMode?: ButtonDisplayMode;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [cursor, setCursor] = useState<Cursor | null>(null);
@@ -190,6 +214,20 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const [fields, setFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  // Aufgeklappte ungültige Einträge (#215); Standard eingeklappt.
+  const [expandedInvalid, setExpandedInvalid] = useState<number[]>([]);
+  // Ziel einer angeklickten Referenz (#215, z. B. „ersetzt durch
+  // #…"): wird angesprungen, sobald der Eintrag sichtbar ist.
+  const [jumpTargetId, setJumpTargetId] = useState<number | null>(null);
+  // Spiegel als Ref: Der Filter-Effekt unten muss das Sprungziel
+  // synchron kennen, wenn jumpToEntry den Art-Filter aufhebt,
+  // damit sein Reload ebenfalls nur bis zum Ziel lädt
+  // (stopAtEntryId) statt den ganzen Verlauf zu holen.
+  const jumpTargetRef = useRef<number | null>(null);
+  const setJumpTarget = (id: number | null) => {
+    jumpTargetRef.current = id;
+    setJumpTargetId(id);
+  };
   const alive = useRef(true);
   const request = useRef(0);
   const savingRef = useRef(false);
@@ -218,8 +256,13 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       && entryTime(list[list.length - 1]) < cutoffFor(days));
 
   async function load(next: Cursor | null = null, days = periodDays,
-    existing: Entry[] = []) {
+    existing: Entry[] = [], typeFilter = filter,
+    stopAtEntryId: number | null = null) {
     const generation = ++request.current;
+    // Jeder Load ohne Sprungziel (Speichern-/Konflikt-Reload,
+    // Retry, manueller Filterwechsel) verwirft ein ausstehendes
+    // Sprungziel, statt es haengen oder spaet feuern zu lassen.
+    if (stopAtEntryId === null) setJumpTarget(null);
     setLoading(true);
     setError('');
     let list = next ? existing : [];
@@ -230,7 +273,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
         const params = new URLSearchParams({
           tenantId: String(tenantId), caseId: String(caseId), limit: '100',
         });
-        if (filter) params.set('type', filter);
+        if (typeFilter) params.set('type', typeFilter);
         if (pageCursor) {
           params.set('cursorOccurredAt', pageCursor.cursorOccurredAt);
           params.set('cursorId', String(pageCursor.cursorId));
@@ -246,12 +289,36 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
         list = [...list, ...data.entries];
         pageCursor = data.nextCursor;
         pages += 1;
-      } while (!periodComplete(list, pageCursor, days) && pages < 100);
+      // Beim Referenz-Sprung nur Seiten laden, bis der
+      // Zieleintrag da ist, statt den gesamten Verlauf zu holen.
+      } while (!periodComplete(list, pageCursor, days) && pages < 100
+        && !(stopAtEntryId !== null
+          && list.some(entry => entry.id === stopAtEntryId)));
       setEntries(list);
       setCursor(pageCursor);
       setPeriodIncomplete(!periodComplete(list, pageCursor, days));
+      // Sprungziel trotz Nachladen nicht gefunden (kein Cursor
+      // mehr oder 100-Seiten-Deckel erreicht): Sprung verwerfen
+      // und melden, statt ihn ausstehend zu lassen, bis ein
+      // späteres Laden unerwartet scrollt.
+      if (stopAtEntryId !== null
+        && jumpTargetRef.current === stopAtEntryId
+        && !list.some(entry => entry.id === stopAtEntryId)) {
+        setJumpTarget(null);
+        setNotice(pageCursor
+          ? 'Der referenzierte Eintrag ist in den bisher geladenen Einträgen nicht enthalten. Bitte weitere Einträge laden und die Referenz erneut anklicken.'
+          : 'Der referenzierte Eintrag wurde nicht gefunden.');
+      }
     } catch (e) {
       if (alive.current && generation === request.current) {
+        // Ladefehler beim Sprung-Nachladen: Sprung verwerfen,
+        // der Fehler wird unten gemeldet; die Referenz kann
+        // danach erneut angeklickt werden.
+        if (stopAtEntryId !== null
+          && jumpTargetRef.current === stopAtEntryId
+          && !list.some(entry => entry.id === stopAtEntryId)) {
+          setJumpTarget(null);
+        }
         setError(e instanceof Error ? e.message : 'Verlauf konnte nicht geladen werden.');
         if (!next) { setEntries([]); setCursor(null); }
         else if (list.length > existing.length) {
@@ -263,7 +330,17 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       if (alive.current && generation === request.current) setLoading(false);
     }
   }
-  useEffect(() => { setEntries([]); setCursor(null); void load(); }, [tenantId, caseId, filter]);
+  // Filterwechsel lädt neu. Hebt ein Referenz-Sprung den
+  // Art-Filter auf, trägt dieser Reload das Sprungziel als
+  // stopAtEntryId und lädt nur Seiten bis zum Zieleintrag;
+  // manueller Filterwechsel verwirft das Ziel vorher (Ref null).
+  useEffect(() => {
+    setEntries([]); setCursor(null);
+    void load(null, periodDays, [], filter, jumpTargetRef.current);
+    // periodDays nur als Ladeparameter des Filterwechsels;
+    // Zeitraumwechsel lädt gesondert im Select-Handler.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId, caseId, filter]);
 
   // Öffnen aus der Pflege-Aktionsleiste (#207), nur eigene
   // Fall-/Vereinsreferenz und erlaubte Art.
@@ -390,9 +467,102 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   }
 
   const periodCutoff = cutoffFor(periodDays);
-  const visibleEntries = periodCutoff
+  const visibleEntries = sortHistoryEntries(periodCutoff
     ? entries.filter(entry => entryTime(entry) >= periodCutoff)
-    : entries;
+    : entries);
+  const invalidCount = visibleEntries.filter(isInvalidHistoryEntry).length;
+  const entryById = new Map(entries.map(entry => [entry.id, entry]));
+
+  // Klickbare Referenz (#215): zum referenzierten Eintrag
+  // springen. Ist er durch Zeitraum/Art-Filter oder noch nicht
+  // geladene Seiten verborgen, werden Filter/Zeitraum erweitert
+  // bzw. Seiten nachgeladen, statt ins Leere zu zeigen; ein
+  // ungültiges Ziel wird aufgeklappt. Der eigentliche Sprung
+  // (Scrollen + Fokus) läuft im Effekt unten, sobald das Ziel
+  // sichtbar gerendert ist.
+  function jumpToEntry(id: number) {
+    setJumpTarget(id);
+    setNotice('');
+    if (visibleEntries.some(entry => entry.id === id)) return;
+    const loadedTarget = entryById.get(id);
+    if (loadedTarget) {
+      // Nur auf den kleinsten abdeckenden Zeitraum erweitern
+      // statt immer auf „Alle“; „Alle“ bleibt „Alle“.
+      const covering = ['5', '14', '30', ''].find(days =>
+        !days || entryTime(loadedTarget) >= cutoffFor(days)) ?? '';
+      if (periodDays !== '') setPeriodDays(periodAfterSave(periodDays, covering));
+    } else {
+      setPeriodDays('');
+    }
+    if (filter && (!loadedTarget || loadedTarget.entryType !== filter)) {
+      // Ziel kann eine andere Eintragsart haben: Art-Filter
+      // aufheben. Den Reload macht allein der Filter-Effekt,
+      // der das Sprungziel per Ref als stopAtEntryId kennt und
+      // nur Seiten bis zum Zieleintrag lädt; ein zweiter Load
+      // hier würde per Generation verworfen bzw. den ganzen
+      // Verlauf holen.
+      setFilter('');
+    } else if (!loadedTarget && cursor) {
+      void load(cursor, '', entries, filter, id);
+    }
+  }
+  useEffect(() => {
+    if (jumpTargetId === null) return;
+    const target = visibleEntries.find(entry => entry.id === jumpTargetId);
+    if (!target) {
+      // Ziel existiert nicht (mehr) in diesem Verlauf: Sprung
+      // verwerfen, statt später unerwartet auszulösen.
+      if (!loading && !cursor && periodDays === '' && filter === '') {
+        setJumpTarget(null);
+        setNotice('Der referenzierte Eintrag wurde nicht gefunden.');
+      }
+      return;
+    }
+    if (form !== null) {
+      // Formular waehrend des Nachladens geoeffnet: nicht hinter
+      // dem Overlay scrollen oder Fokus aus dem Formular stehlen.
+      setJumpTarget(null);
+      setNotice('Der Sprung zum referenzierten Eintrag wurde abgebrochen, weil ein Formular geöffnet wurde. Bitte die Referenz erneut anklicken.');
+      return;
+    }
+    if (isInvalidHistoryEntry(target)
+      && !expandedInvalid.includes(target.id)) {
+      setExpandedInvalid(previous => previous.includes(target.id)
+        ? previous : [...previous, target.id]);
+      return;
+    }
+    const element = document.getElementById(`history-entry-${target.id}`);
+    if (element && !element.checkVisibility()) {
+      // Tab waehrend des Nachladens gewechselt: Sprung nicht
+      // unsichtbar verbrauchen oder Fokus stehlen, sondern
+      // abbrechen und melden; Referenz erneut anklickbar.
+      setJumpTarget(null);
+      setNotice('Der Sprung zum referenzierten Eintrag wurde abgebrochen, weil der Pflege-Tab verlassen wurde. Bitte die Referenz erneut anklicken.');
+      return;
+    }
+    if (element) {
+      const reducedMotion = window.matchMedia(
+        '(prefers-reduced-motion: reduce)').matches;
+      element.scrollIntoView({
+        behavior: reducedMotion ? 'auto' : 'smooth', block: 'center',
+      });
+      element.focus({ preventScroll: true });
+    }
+    setJumpTarget(null);
+    // visibleEntries wird je Render neu abgeleitet; die
+    // Abhängigkeiten decken alle Änderungen ab, die ein Ziel
+    // sichtbar machen oder aufklappen können.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTargetId, entries, periodDays, filter, expandedInvalid,
+    loading, cursor, form]);
+  // Waehrend Laden/Speichern/offenem Formular keine Spruenge:
+  // verhindert Doppelklick-Pagination und Spruenge gegen einen
+  // laufenden Zeitraum-Load mit veraltetem Abschlusszustand.
+  const entryReference = (id: number) => <button type="button"
+    className="history-entry-reference"
+    disabled={loading || saving || uncertain || form !== null}
+    aria-label={`Zu Eintrag #${id} springen`}
+    onClick={() => jumpToEntry(id)}>#{id}</button>;
 
   return <section className="history-view" aria-label="Verlauf">
     <h3>Verlauf</h3>
@@ -452,6 +622,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       <select value={periodDays} disabled={loading || saving || uncertain}
         onChange={e => {
           const days = e.target.value;
+          setJumpTarget(null);
           setPeriodDays(days);
           if (!periodComplete(entries, cursor, days)) {
             void load(cursor, days, entries);
@@ -466,7 +637,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       ? `letzte ${periodDays} Tage` : 'alle Einträge'}.
       {periodIncomplete && ' Weitere Einträge sind noch nicht geladen.'}</p>
     <label>Eintragsart filtern
-      <select value={filter} disabled={loading || saving || uncertain} onChange={e => setFilter(e.target.value)}>
+      <select value={filter} disabled={loading || saving || uncertain} onChange={e => { setJumpTarget(null); setFilter(e.target.value); }}>
         <option value="">Alle Einträge</option>
         {(Object.keys(labels) as EntryType[]).map(type => <option value={type} key={type}>{labels[type]}</option>)}
       </select></label>
@@ -474,24 +645,93 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     {!loading && !error && visibleEntries.length === 0 && <p>{entries.length === 0
       ? 'Noch keine Verlaufseinträge vorhanden.'
       : 'Keine Einträge im gewählten Zeitraum. Zeitraum erweitern.'}</p>}
+    {invalidCount > 0 && <p role="status">Ungültige Einträge im gewählten Zeitraum: {invalidCount}
+      {' '}(per „Details anzeigen“ aufklappbar).</p>}
     <ol className="history-list">
-      {visibleEntries.map(entry => <li key={entry.id}>
-        <strong>{labels[entry.entryType]} · {formatTime(entry.occurredAt)}</strong>
-        <p>{valueText(entry)}</p>
+      {visibleEntries.map(entry => {
+        const invalid = isInvalidHistoryEntry(entry);
+        const expanded = !invalid || expandedInvalid.includes(entry.id);
+        const loaded = entry.supersededById
+          ? entryById.get(entry.supersededById) : undefined;
+        const superseding = entry.supersededById ? {
+          entryKind: entry.supersededByKind ?? loaded?.entryKind,
+          authorDisplayName: entry.supersededByAuthor ?? loaded?.authorDisplayName,
+          recordedAt: entry.supersededByRecordedAt ?? loaded?.recordedAt,
+          correctionReason: entry.supersededByReason ?? loaded?.correctionReason,
+        } : undefined;
+        // Kennzeichnung nicht nur über Farbe (#215): Ungültig bei
+        // Ungültig-Markierung bzw. dadurch ersetztem Eintrag, sonst
+        // Ersetzt (Korrektur) bzw. Nicht aktuell.
+        const badge = entry.entryKind === 'void'
+          || superseding?.entryKind === 'void' ? 'Ungültig'
+          : superseding ? 'Ersetzt' : 'Nicht aktuell';
+        const reason = superseding?.correctionReason ?? entry.correctionReason ?? null;
+        const detailsId = `history-entry-${entry.id}-details`;
+        return <li key={entry.id} id={`history-entry-${entry.id}`}
+          tabIndex={-1}
+          className={invalid ? 'history-entry history-entry--invalid'
+            : 'history-entry history-entry--valid'}>
+        <div className="history-entry-head">
+          <strong>{labels[entry.entryType]} · {formatTime(entry.occurredAt)}</strong>
+          {invalid && <span className="history-badge">{badge}</span>}
+          {entry.isEffective && <span className="history-badge history-badge--current">Aktuell</span>}
+        </div>
+        <p className={invalid ? 'history-entry-value--invalid' : undefined}>
+          {invalid && entry.entryKind !== 'void'
+            ? <s>{valueText(entry)}</s> : valueText(entry)}</p>
+        {invalid && <div className="history-actions">
+          <IconButton icon={expanded ? 'collapse' : 'more'}
+            label={expanded
+              ? `Details zu Eintrag #${entry.id} ausblenden`
+              : `Details zu Eintrag #${entry.id} anzeigen`}
+            visibleLabel={expanded ? 'Details ausblenden' : 'Details anzeigen'}
+            mode={buttonDisplayMode} className="ghost"
+            aria-expanded={expanded} aria-controls={detailsId}
+            onClick={() => setExpandedInvalid(previous => expanded
+              ? previous.filter(id => id !== entry.id)
+              : [...previous, entry.id])} />
+        </div>}
+        {/* Details-Container wird immer gerendert, damit
+            aria-controls auch eingeklappt auf ein vorhandenes
+            Element zeigt; eingeklappt ist er per hidden
+            versteckt (nicht fokussierbar, nicht vorgelesen). */}
+        <div id={invalid ? detailsId : undefined}
+          hidden={invalid && !expanded}>
         <p>Von {entry.authorDisplayName || 'Unbekannt'} · erfasst {formatTime(entry.recordedAt)}
           {entry.phase ? ` · Phase: ${phases[entry.phase] ?? entry.phase}` : ''}</p>
-        <p>{entry.entryKind === 'correction' ? `Korrektur von #${entry.correctsEntryId}` :
-          entry.entryKind === 'void' ? `Ungültig-Markierung von #${entry.correctsEntryId}` : `Eintrag #${entry.id}`}
-          {entry.supersededById ? ` · ersetzt durch #${entry.supersededById}` : ''}
+        <p>{entry.entryKind === 'correction' && entry.correctsEntryId
+            ? <>Korrektur von {entryReference(entry.correctsEntryId)}</>
+            : entry.entryKind === 'void' && entry.correctsEntryId
+            ? <>Ungültig-Markierung von {entryReference(entry.correctsEntryId)}</>
+            : `Eintrag #${entry.id}`}
+          {entry.supersededById
+            ? <> · ersetzt durch {entryReference(entry.supersededById)}</> : ''}
           {entry.isEffective ? ' · aktuell' : ''}</p>
-        {entry.correctionReason && <p>Grund: {entry.correctionReason}</p>}
+        {superseding && <p>{superseding.entryKind === 'void'
+          ? 'Als ungültig markiert' : 'Ersetzt'} von
+          {' '}{superseding.authorDisplayName || 'Unbekannt'}
+          {superseding.recordedAt ? ` · erfasst ${formatTime(superseding.recordedAt)}` : ''}</p>}
+        {reason && <p>Grund: {reason}</p>}
         {!closed && entry.isHead && types.includes(entry.entryType) && <div className="history-actions">
-          <button type="button" className="ghost" disabled={saving || uncertain} onClick={() => open(entry.entryType, 'correction', entry)}>
-            {entry.entryKind === 'void' ? 'Wiederherstellen' : 'Korrigieren'}</button>
-          {entry.entryKind !== 'void' && <button type="button" className="ghost" disabled={saving || uncertain}
-            onClick={() => open(entry.entryType, 'void', entry)}>Ungültig markieren</button>}
+          <IconButton icon={entry.entryKind === 'void' ? 'retry' : 'edit'}
+            label={entry.entryKind === 'void'
+              ? `Eintrag #${entry.correctsEntryId} wiederherstellen`
+              : `Eintrag #${entry.id} korrigieren`}
+            visibleLabel={entry.entryKind === 'void' ? 'Wiederherstellen' : 'Korrigieren'}
+            mode={buttonDisplayMode} className="ghost"
+            alwaysText={entry.entryKind === 'void'}
+            disabled={saving || uncertain}
+            onClick={() => open(entry.entryType, 'correction', entry)} />
+          {entry.entryKind !== 'void' && <IconButton icon="void"
+            label={`Eintrag #${entry.id} ungültig markieren`}
+            visibleLabel="Ungültig markieren"
+            mode={buttonDisplayMode} className="ghost" alwaysText
+            disabled={saving || uncertain}
+            onClick={() => open(entry.entryType, 'void', entry)} />}
         </div>}
-      </li>)}
+        </div>
+      </li>;
+      })}
     </ol>
     {error && !uncertain && <button type="button" className="ghost" disabled={loading || saving} onClick={() => void load()}>Verlauf neu laden</button>}
     {cursor && periodIncomplete && <button type="button" className="ghost" disabled={loading || saving || uncertain} onClick={() => void load(cursor, periodDays, entries)}>Weitere laden</button>}

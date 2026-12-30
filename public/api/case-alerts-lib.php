@@ -4,7 +4,12 @@ require_once __DIR__ . '/case-assignments-lib.php';
 
 /**
  * Auffaelligkeitsmeldungen (Issue #34): eigener Vorgang
- * (offen/entschieden/zurueckgezogen), kein Fallstatus. Fallstatus
+ * (offen/dokumentiert/entschieden/zurueckgezogen), kein Fallstatus.
+ * Entscheidung nur auf ausdrueckliche Anfrage oder bei
+ * Verschlechterung (#215); normale Beobachtungen sind
+ * 'dokumentiert' (kein offener Vorgang, kein Alarm in der
+ * Fallliste). Altbestand/alter Code ohne decision_requested
+ * bleibt entscheidungsbeduerftig (Spalten-Default 1). Fallstatus
  * bleibt aktiv/abgeschlossen + Abschlussart; Tierarzt ist eine Phase
  * der Zuweisung, die Ueberweisung schliesst den Fall nicht ab.
  *
@@ -16,6 +21,12 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * voll/deaktiviert = 409, Meldung bleibt offen, kein Teilzustand.
  * Genau eine verantwortliche Person + optional ein Platz, keine
  * Ueberbuchung auch nicht im Notfall (Platz-Primitive wie Bestand).
+ *
+ * Bearbeiten darf nur der Melder die eigene offene/dokumentierte
+ * Meldung bei aktivem Fall (Kategorie/Notiz/Entscheidungsanfrage);
+ * sie wird als „Bearbeitet“ gekennzeichnet (edited_by/edited_at,
+ * Migration 045), Audit traegt alte/neue Codes, nie Freitext.
+ * Entschiedene/zurueckgezogene Meldungen sind nicht aenderbar.
  *
  * Rechte serverseitig: nicht sichtbar/Cross-Tenant = 404 ohne Leak,
  * sichtbarer Fall ohne Entscheidungsrecht = 403. Labor allein hat
@@ -68,16 +79,89 @@ function hogcare_case_alert_audit(
     ]);
 }
 
-const HOGCARE_CASE_ALERT_SELECT =
-    'SELECT a.*, c.case_number, c.station_id, c.status AS case_status,
+function hogcare_case_alert_has_edited_columns(PDO $db): bool {
+    // Vor Migration 045 (alte Preview auf gemeinsamer Test-DB) gibt
+    // es die Bearbeitet-Spalten noch nicht; dann ist keine Meldung
+    // als bearbeitet gekennzeichnet. WeakMap pro Verbindung.
+    static $cache = null;
+    $cache ??= new WeakMap();
+    if (isset($cache[$db])) return $cache[$db];
+    try {
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $cols = $db->query('PRAGMA table_info(case_alerts)')->fetchAll(PDO::FETCH_ASSOC);
+            $names = array_column($cols, 'name');
+            $result = in_array('edited_at', $names, true)
+                && in_array('edited_by_membership_id', $names, true);
+        } else {
+            $stmt = $db->prepare(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'case_alerts'
+                   AND COLUMN_NAME IN ('edited_at', 'edited_by_membership_id')"
+            );
+            $stmt->execute();
+            $result = (int)$stmt->fetchColumn() === 2;
+        }
+    } catch (Throwable) { $result = false; }
+    return $cache[$db] = $result;
+}
+
+function hogcare_case_alert_select(PDO $db): string {
+    $edited = hogcare_case_alert_has_edited_columns($db);
+    return 'SELECT a.*, c.case_number, c.station_id, c.status AS case_status,
             COALESCE(rm.offboard_label, ru.display_name) AS reporter_name,
-            COALESCE(dm.offboard_label, du.display_name) AS decided_by_name
-     FROM case_alerts a
+            COALESCE(dm.offboard_label, du.display_name) AS decided_by_name'
+        . ($edited
+            ? ', COALESCE(em.offboard_label, eu.display_name) AS edited_by_name'
+            : ', NULL AS edited_by_name')
+        . ' FROM case_alerts a
      JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
      JOIN tenant_memberships rm ON rm.id = a.reporter_membership_id AND rm.tenant_id = a.tenant_id
      JOIN users ru ON ru.id = rm.user_id
      LEFT JOIN tenant_memberships dm ON dm.id = a.decided_by_membership_id AND dm.tenant_id = a.tenant_id
-     LEFT JOIN users du ON du.id = dm.user_id';
+     LEFT JOIN users du ON du.id = dm.user_id'
+        . ($edited
+            ? ' LEFT JOIN tenant_memberships em ON em.id = a.edited_by_membership_id AND em.tenant_id = a.tenant_id
+     LEFT JOIN users eu ON eu.id = em.user_id'
+            : '');
+}
+
+function hogcare_case_alert_has_decision_column(PDO $db): bool {
+    // Vor Migration 042 (alte Preview auf gemeinsamer Test-DB) gibt
+    // es die Spalte noch nicht; dann zaehlt jede offene Meldung als
+    // entscheidungsbeduerftig (Altverhalten). WeakMap pro Verbindung.
+    static $cache = null;
+    $cache ??= new WeakMap();
+    if (isset($cache[$db])) return $cache[$db];
+    try {
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $cols = $db->query('PRAGMA table_info(case_alerts)')->fetchAll(PDO::FETCH_ASSOC);
+            $result = in_array('decision_requested', array_column($cols, 'name'), true);
+        } else {
+            $stmt = $db->prepare(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'case_alerts'
+                   AND COLUMN_NAME = 'decision_requested'"
+            );
+            $stmt->execute();
+            $result = (int)$stmt->fetchColumn() === 1;
+        }
+    } catch (Throwable) { $result = false; }
+    return $cache[$db] = $result;
+}
+
+/** Entscheidungsbedarf einer Zeile (#215), Status unabhaengig. */
+function hogcare_case_alert_decision_requested(array $row): bool {
+    if ((string)($row['category'] ?? '') === 'verschlechterung') return true;
+    // Spalte fehlt (Altbestand vor 042): entscheidungsbeduerftig.
+    if (!array_key_exists('decision_requested', $row)
+        || $row['decision_requested'] === null) return true;
+    return (int)$row['decision_requested'] === 1;
+}
+
+function hogcare_case_alert_decision_needed(array $row): bool {
+    return (string)($row['status'] ?? '') === 'offen'
+        && hogcare_case_alert_decision_requested($row);
+}
 
 function hogcare_case_alert_dto(array $row): array {
     return [
@@ -93,6 +177,8 @@ function hogcare_case_alert_dto(array $row): array {
             ?? (string)$row['category'],
         'note' => $row['note'] === null ? null : (string)$row['note'],
         'status' => (string)$row['status'],
+        'decisionRequested' => hogcare_case_alert_decision_requested($row),
+        'decisionNeeded' => hogcare_case_alert_decision_needed($row),
         'createdAt' => str_replace(' ', 'T', (string)$row['created_at']),
         'decision' => $row['decision'] === null ? null : (string)$row['decision'],
         'decisionLabel' => $row['decision'] === null ? null
@@ -104,12 +190,19 @@ function hogcare_case_alert_dto(array $row): array {
             : str_replace(' ', 'T', (string)$row['decided_at']),
         'resultingAssignmentId' => $row['resulting_assignment_id'] === null
             ? null : (int)$row['resulting_assignment_id'],
+        // „Bearbeitet“-Kennzeichnung (#215): nur nach einer echten
+        // Korrektur durch den Melder gesetzt, sonst null/false.
+        'edited' => ($row['edited_at'] ?? null) !== null,
+        'editedAt' => ($row['edited_at'] ?? null) === null
+            ? null : str_replace(' ', 'T', (string)$row['edited_at']),
+        'editedByName' => ($row['edited_by_name'] ?? null) === null
+            ? null : (string)$row['edited_by_name'],
         'version' => (int)$row['version'],
     ];
 }
 
 function hogcare_case_alert_fetch(PDO $db, int $tenantId, int $alertId): ?array {
-    $stmt = $db->prepare(HOGCARE_CASE_ALERT_SELECT . ' WHERE a.tenant_id = ? AND a.id = ? LIMIT 1');
+    $stmt = $db->prepare(hogcare_case_alert_select($db) . ' WHERE a.tenant_id = ? AND a.id = ? LIMIT 1');
     $stmt->execute([$tenantId, $alertId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     return $row ?: null;
@@ -128,13 +221,15 @@ function hogcare_case_alerts_for_case(
         throw new HogcareCaseAlertException('Fall nicht gefunden.', 404, 'case_not_found');
     }
     $staff = hogcare_case_alert_is_staff($membership['roles']);
-    $sql = HOGCARE_CASE_ALERT_SELECT . ' WHERE a.tenant_id = ? AND a.case_id = ?';
+    $sql = hogcare_case_alert_select($db) . ' WHERE a.tenant_id = ? AND a.case_id = ?';
     $params = [$tenantId, $caseId];
     if (!$staff) {
         $sql .= ' AND a.reporter_membership_id = ?';
         $params[] = (int)$membership['id'];
     }
-    $stmt = $db->prepare($sql . ' ORDER BY a.created_at, a.id');
+    // Neueste Meldung oben (#215), bei Gleichstand spaeter erfasst
+    // zuerst; Status aendert die Reihenfolge nicht.
+    $stmt = $db->prepare($sql . ' ORDER BY a.created_at DESC, a.id DESC');
     $stmt->execute($params);
     $closed = ($access['case']['status'] ?? 'aktiv') !== 'aktiv';
     $isCarer = array_intersect($membership['roles'], HOGCARE_CASE_ALERT_CARER_ROLES) !== [];
@@ -144,14 +239,22 @@ function hogcare_case_alerts_for_case(
         'canDecide' => !$closed && $staff,
         // Eigene offene Meldungen darf jede Rolle zurueckziehen,
         // auch Station/Admin als Melder.
+        // Zurueckziehen bleibt auch an abgeschlossenem Fall fuer
+        // offene Altmeldungen moeglich (sonst blockieren sie das
+        // Team-Entfernen dauerhaft); dokumentierte nicht.
         'canWithdraw' => true,
+        // Eigene offene/dokumentierte Meldung darf der Melder
+        // bearbeiten (serverseitig erneut geprueft).
+        'canEdit' => true,
         'viewerMembershipId' => (int)$membership['id'],
         'closed' => $closed,
     ];
 }
 
 /**
- * Liste ohne Fall: Station sieht offene Meldungen (aelteste zuerst),
+ * Liste ohne Fall: Station sieht offene entscheidungsbeduerftige
+ * Meldungen (aelteste zuerst, Arbeitsliste; in der Fallakte gilt
+ * dagegen neueste oben, #215),
  * alle anderen nur die eigenen (inkl. Entscheidung/Rueckmeldung,
  * auch nach Uebergabe, wenn der Fall nicht mehr sichtbar ist).
  * Labor allein: leere Liste, kein Zugriff auf Meldungen.
@@ -160,29 +263,37 @@ function hogcare_case_alerts_overview(PDO $db, int $tenantId, array $membership)
     $staff = hogcare_case_alert_is_staff($membership['roles']);
     if ($staff) {
         $stmt = $db->prepare(
-            HOGCARE_CASE_ALERT_SELECT
+            hogcare_case_alert_select($db)
             // Defensiv nur aktive Faelle: Beim Abschluss werden offene
             // Meldungen zurueckgezogen, Altbestand darf die Liste
             // trotzdem nicht mit unbearbeitbaren Eintraegen fuellen.
             . " WHERE a.tenant_id = ? AND a.status = 'offen' AND c.status = 'aktiv'"
+            // Nur entscheidungsbeduerftig (#215): dokumentierte
+            // Beobachtungen sind kein offener Vorgang. Ohne Spalte
+            // (vor 042) ist jede offene Meldung entscheidungsbeduerftig.
+            . (hogcare_case_alert_has_decision_column($db)
+                ? " AND (a.decision_requested = 1 OR a.category = 'verschlechterung')"
+                : '')
             . ' ORDER BY a.created_at, a.id LIMIT 200'
         );
         $stmt->execute([$tenantId]);
     } elseif (array_intersect($membership['roles'], HOGCARE_CASE_ALERT_CARER_ROLES) !== []) {
         $stmt = $db->prepare(
-            HOGCARE_CASE_ALERT_SELECT
+            hogcare_case_alert_select($db)
             . ' WHERE a.tenant_id = ? AND a.reporter_membership_id = ?
-                ORDER BY a.created_at DESC, a.id DESC LIMIT 200'
+                ORDER BY (a.status = \'offen\') DESC, a.created_at DESC, a.id DESC LIMIT 200'
         );
         $stmt->execute([$tenantId, (int)$membership['id']]);
     } else {
         return ['alerts' => [], 'canDecide' => false, 'canWithdraw' => false,
+            'canEdit' => false,
             'viewerMembershipId' => (int)$membership['id']];
     }
     return [
         'alerts' => array_map('hogcare_case_alert_dto', $stmt->fetchAll(PDO::FETCH_ASSOC)),
         'canDecide' => $staff,
         'canWithdraw' => true,
+        'canEdit' => true,
         'viewerMembershipId' => (int)$membership['id'],
     ];
 }
@@ -213,6 +324,22 @@ function hogcare_case_alert_create(
         );
     }
     $note = hogcare_case_alert_text($data['note'] ?? null, 2000, 'Notiz', false);
+    // Fehlt das Feld (alter Client vor #215), bleibt die Meldung
+    // wie bisher entscheidungsbeduerftig und wird nicht still zu
+    // einer dokumentierten Beobachtung herabgestuft. Nur ein
+    // ausdrueckliches false bedeutet „keine Entscheidung noetig“;
+    // null ist dagegen eine ungueltige Angabe.
+    $requestedRaw = array_key_exists('decisionRequested', $data)
+        ? $data['decisionRequested'] : true;
+    if (!is_bool($requestedRaw) && $requestedRaw !== 0 && $requestedRaw !== 1) {
+        throw new HogcareCaseAlertException(
+            'Bitte angeben, ob eine Entscheidung angefordert wird.',
+            422, 'decision_requested_invalid'
+        );
+    }
+    // Verschlechterung ist immer entscheidungsbeduerftig (#215),
+    // auch ohne gesetzte Anfrage-Option.
+    $decisionRequested = $category === 'verschlechterung' || (bool)$requestedRaw;
     $key = $data['idempotencyKey'] ?? null;
     if (!is_string($key) || !preg_match('/^[A-Za-z0-9_-]{8,128}$/', $key)) {
         throw new HogcareCaseAlertException(
@@ -260,7 +387,12 @@ function hogcare_case_alert_create(
         if ($existing && (int)$existing['reporter_membership_id'] === (int)$membership['id']) {
             $same = (int)$existing['case_id'] === $caseId
                 && (string)$existing['category'] === $category
-                && ($existing['note'] === null ? null : (string)$existing['note']) === $note;
+                && ($existing['note'] === null ? null : (string)$existing['note']) === $note
+                // Vor Migration 042 fehlt die Spalte: dann ist die
+                // Anfrage nicht gespeichert und kein Konfliktgrund.
+                && (!array_key_exists('decision_requested', $existing)
+                    || hogcare_case_alert_decision_requested($existing)
+                        === $decisionRequested);
             if (!$same) {
                 throw new HogcareCaseAlertException(
                     'Diese Meldung wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.',
@@ -291,17 +423,37 @@ function hogcare_case_alert_create(
                 409, 'case_closed'
             );
         }
+        // Ohne Entscheidungsbedarf: 'dokumentiert' statt 'offen'
+        // (#215). Vor Migration 042 kennt die DB weder Spalte noch
+        // Status; dann bleibt es beim Altverhalten 'offen'.
+        $hasDecisionColumn = hogcare_case_alert_has_decision_column($db);
+        $alertStatus = $decisionRequested || !$hasDecisionColumn
+            ? 'offen' : 'dokumentiert';
         try {
-            $db->prepare(
-                'INSERT INTO case_alerts
-                    (tenant_id, case_id, reporter_membership_id, assignment_id,
-                     category, note, idempotency_key)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)'
-            )->execute([
-                $tenantId, $caseId, (int)$membership['id'],
-                $assignment === null ? null : (int)$assignment['id'],
-                $category, $note, $key,
-            ]);
+            if ($hasDecisionColumn) {
+                $db->prepare(
+                    'INSERT INTO case_alerts
+                        (tenant_id, case_id, reporter_membership_id, assignment_id,
+                         category, note, status, decision_requested, idempotency_key)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $tenantId, $caseId, (int)$membership['id'],
+                    $assignment === null ? null : (int)$assignment['id'],
+                    $category, $note, $alertStatus,
+                    $decisionRequested ? 1 : 0, $key,
+                ]);
+            } else {
+                $db->prepare(
+                    'INSERT INTO case_alerts
+                        (tenant_id, case_id, reporter_membership_id, assignment_id,
+                         category, note, idempotency_key)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $tenantId, $caseId, (int)$membership['id'],
+                    $assignment === null ? null : (int)$assignment['id'],
+                    $category, $note, $key,
+                ]);
+            }
         } catch (PDOException $e) {
             // Race zweier paralleler Meldungen mit gleichem Key: die
             // Unique-Verletzung ist ein Konflikt, kein 500.
@@ -317,7 +469,9 @@ function hogcare_case_alert_create(
         }
         $alertId = (int)$db->lastInsertId();
         hogcare_case_alert_audit($db, $tenantId, (int)$membership['userId'],
-            'case.alert_created', $caseId, ['alert_id' => $alertId, 'category' => $category]);
+            'case.alert_created', $caseId, ['alert_id' => $alertId,
+                'category' => $category,
+                'decision_requested' => $decisionRequested]);
         $alert = hogcare_case_alert_fetch($db, $tenantId, $alertId);
         $db->commit();
         return ['alert' => hogcare_case_alert_dto($alert), 'replayed' => false];
@@ -329,7 +483,8 @@ function hogcare_case_alert_create(
     }
 }
 
-/** Eigene offene Meldung zurueckziehen. */
+/** Eigene Meldung zurueckziehen, solange nicht entschieden (#215:
+ * auch dokumentierte Beobachtungen). */
 function hogcare_case_alert_withdraw(
     PDO $db, int $tenantId, array $membership, int $alertId, mixed $expectedVersion
 ): array {
@@ -342,23 +497,52 @@ function hogcare_case_alert_withdraw(
         if ($actor === null) {
             throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
         }
+        // Fall-ID erst ungesperrt lesen, dann Sperrreihenfolge
+        // Fall -> Meldung wie beim Fallabschluss/Entscheiden.
+        // Sonst koennte ein paralleler Abschluss zwischen
+        // Statuspruefung und Update eine dokumentierte Meldung
+        // in der bereits geschlossenen Akte veraendern bzw. die
+        // umgekehrte Reihenfolge einen Deadlock erzeugen.
+        $stmt = $db->prepare(
+            'SELECT case_id FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1'
+        );
+        $stmt->execute([$tenantId, $alertId]);
+        $caseId = $stmt->fetchColumn();
+        if ($caseId === false) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        $case = hogcare_case_find($db, $tenantId, (int)$caseId, true);
         $stmt = $db->prepare(
             'SELECT * FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1'
             . hogcare_case_assignment_lock($db)
         );
         $stmt->execute([$tenantId, $alertId]);
         $alert = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$alert || (int)$alert['reporter_membership_id'] !== (int)$membership['id']) {
+        if (!$alert || $case === null
+            || (int)$alert['reporter_membership_id'] !== (int)$membership['id']) {
             throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
         }
-        if ((string)$alert['status'] !== 'offen' || (int)$alert['version'] !== $expectedVersion) {
+        if (($case['status'] ?? 'aktiv') !== 'aktiv'
+            && (string)$alert['status'] !== 'offen') {
+            // Offene Altmeldung an abgeschlossenem Fall darf der
+            // Melder zurueckziehen (Bereinigung, sonst blockiert sie
+            // das Team-Entfernen dauerhaft); dokumentierte
+            // Beobachtungen bleiben in der geschlossenen Akte.
+            throw new HogcareCaseAlertException(
+                'Der Fall ist abgeschlossen. Die Meldung kann nicht mehr zurückgezogen werden.',
+                409, 'case_closed'
+            );
+        }
+        if (!in_array((string)$alert['status'], ['offen', 'dokumentiert'], true)
+            || (int)$alert['version'] !== $expectedVersion) {
             throw new HogcareCaseAlertException(
                 'Die Meldung wurde inzwischen geändert. Bitte neu laden.', 409, 'alert_changed'
             );
         }
         $db->prepare(
             "UPDATE case_alerts SET status = 'zurueckgezogen', version = version + 1
-             WHERE tenant_id = ? AND id = ? AND status = 'offen' AND version = ?"
+             WHERE tenant_id = ? AND id = ? AND status IN ('offen', 'dokumentiert')
+               AND version = ?"
         )->execute([$tenantId, $alertId, $expectedVersion]);
         hogcare_case_alert_audit($db, $tenantId, (int)$membership['userId'],
             'case.alert_withdrawn', (int)$alert['case_id'],
@@ -366,6 +550,134 @@ function hogcare_case_alert_withdraw(
         $row = hogcare_case_alert_fetch($db, $tenantId, $alertId);
         $db->commit();
         return ['alert' => hogcare_case_alert_dto($row)];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
+
+/**
+ * Eigene Meldung bearbeiten (#215): nur der Melder, nur solange
+ * offen/dokumentiert und der Fall aktiv ist. Kategorie, Notiz und
+ * Entscheidungsanfrage sind aenderbar; der Status folgt der
+ * Anfrage (dokumentiert <-> offen, Verschlechterung immer offen).
+ * Eine echte Aenderung kennzeichnet die Meldung als „Bearbeitet“
+ * (edited_by/edited_at) und landet im Audit (alte/neue Codes,
+ * kein Freitext); ohne Aenderung bleibt alles unveraendert.
+ * Fremde Meldung = 404 wie beim Zurueckziehen.
+ */
+function hogcare_case_alert_edit(
+    PDO $db, int $tenantId, array $membership, int $alertId, array $data
+): array {
+    $category = $data['category'] ?? null;
+    if (!is_string($category) || !isset(HOGCARE_CASE_ALERT_CATEGORIES[$category])) {
+        throw new HogcareCaseAlertException(
+            'Bitte eine gültige Kategorie wählen.', 422, 'category_invalid'
+        );
+    }
+    $note = hogcare_case_alert_text($data['note'] ?? null, 2000, 'Notiz', false);
+    $expectedVersion = $data['expectedVersion'] ?? null;
+    if (!is_int($expectedVersion) || $expectedVersion < 1) {
+        throw new HogcareCaseAlertException('Ungültige Anfrage.', 422, 'alert_invalid');
+    }
+    // Fehlt das Feld, bleibt die bisherige Anfrage bestehen; null
+    // ist wie beim Anlegen eine ungueltige Angabe.
+    $hasRequested = array_key_exists('decisionRequested', $data);
+    $requestedRaw = $hasRequested ? $data['decisionRequested'] : null;
+    if ($hasRequested && !is_bool($requestedRaw)
+        && $requestedRaw !== 0 && $requestedRaw !== 1) {
+        throw new HogcareCaseAlertException(
+            'Bitte angeben, ob eine Entscheidung angefordert wird.',
+            422, 'decision_requested_invalid'
+        );
+    }
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, (int)$membership['id'], (int)$membership['userId']);
+        if ($actor === null) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        // Sperrreihenfolge Fall -> Meldung wie Zurueckziehen/
+        // Entscheiden/Fallabschluss.
+        $stmt = $db->prepare(
+            'SELECT case_id FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1'
+        );
+        $stmt->execute([$tenantId, $alertId]);
+        $caseId = $stmt->fetchColumn();
+        if ($caseId === false) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        $case = hogcare_case_find($db, $tenantId, (int)$caseId, true);
+        $stmt = $db->prepare(
+            'SELECT * FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1'
+            . hogcare_case_assignment_lock($db)
+        );
+        $stmt->execute([$tenantId, $alertId]);
+        $alert = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$alert || $case === null
+            || (int)$alert['reporter_membership_id'] !== (int)$membership['id']) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        if (($case['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareCaseAlertException(
+                'Der Fall ist abgeschlossen. Die Meldung kann nicht mehr bearbeitet werden.',
+                409, 'case_closed'
+            );
+        }
+        if (!in_array((string)$alert['status'], ['offen', 'dokumentiert'], true)
+            || (int)$alert['version'] !== $expectedVersion) {
+            throw new HogcareCaseAlertException(
+                'Die Meldung wurde inzwischen geändert. Bitte neu laden.', 409, 'alert_changed'
+            );
+        }
+        $previousRequested = hogcare_case_alert_decision_requested($alert);
+        $decisionRequested = $category === 'verschlechterung'
+            || ($requestedRaw === null ? $previousRequested : (bool)$requestedRaw);
+        $hasDecisionColumn = hogcare_case_alert_has_decision_column($db);
+        $newStatus = $decisionRequested || !$hasDecisionColumn
+            ? 'offen' : 'dokumentiert';
+        $previousNote = $alert['note'] === null ? null : (string)$alert['note'];
+        $changed = (string)$alert['category'] !== $category
+            || $previousNote !== $note
+            || $previousRequested !== $decisionRequested
+            || (string)$alert['status'] !== $newStatus;
+        if (!$changed) {
+            $row = hogcare_case_alert_fetch($db, $tenantId, $alertId);
+            $db->commit();
+            return ['alert' => hogcare_case_alert_dto($row), 'changed' => false];
+        }
+        $sets = ['category = ?', 'note = ?', 'status = ?'];
+        $params = [$category, $note, $newStatus];
+        if ($hasDecisionColumn) {
+            $sets[] = 'decision_requested = ?';
+            $params[] = $decisionRequested ? 1 : 0;
+        }
+        if (hogcare_case_alert_has_edited_columns($db)) {
+            $sets[] = 'edited_by_membership_id = ?';
+            $params[] = (int)$membership['id'];
+            $sets[] = 'edited_at = CURRENT_TIMESTAMP';
+        }
+        $sets[] = 'version = version + 1';
+        $db->prepare(
+            'UPDATE case_alerts SET ' . implode(', ', $sets)
+            . " WHERE tenant_id = ? AND id = ? AND status IN ('offen', 'dokumentiert')
+               AND version = ?"
+        )->execute([...$params, $tenantId, $alertId, $expectedVersion]);
+        hogcare_case_alert_audit($db, $tenantId, (int)$membership['userId'],
+            'case.alert_edited', (int)$alert['case_id'], [
+                'alert_id' => $alertId,
+                'category' => $category,
+                'previous_category' => (string)$alert['category'],
+                'decision_requested' => $decisionRequested,
+                'previous_decision_requested' => $previousRequested,
+                'note_changed' => $previousNote !== $note,
+            ]);
+        $row = hogcare_case_alert_fetch($db, $tenantId, $alertId);
+        $db->commit();
+        return ['alert' => hogcare_case_alert_dto($row), 'changed' => true];
     } catch (Throwable $e) {
         if ($db->inTransaction()) {
             $db->rollBack();
@@ -457,10 +769,25 @@ function hogcare_case_alert_decide(
                 403, 'alert_decide_forbidden'
             );
         }
+        if ((string)$alert['status'] === 'dokumentiert'
+            && (int)$alert['version'] === $expectedVersion) {
+            // Normale Beobachtung ohne Entscheidungsbedarf (#215):
+            // kein Entscheiden-Button, serverseitig ebenfalls zu.
+            throw new HogcareCaseAlertException(
+                'Für diese Meldung ist keine Entscheidung nötig.',
+                409, 'alert_no_decision_needed'
+            );
+        }
         if ((string)$alert['status'] !== 'offen' || (int)$alert['version'] !== $expectedVersion) {
             throw new HogcareCaseAlertException(
                 'Die Meldung wurde inzwischen entschieden oder geändert. Bitte neu laden.',
                 409, 'alert_changed'
+            );
+        }
+        if (!hogcare_case_alert_decision_needed($alert)) {
+            throw new HogcareCaseAlertException(
+                'Für diese Meldung ist keine Entscheidung nötig.',
+                409, 'alert_no_decision_needed'
             );
         }
         if (($case['status'] ?? 'aktiv') !== 'aktiv') {

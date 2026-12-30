@@ -251,7 +251,10 @@ beschrieben, dann umgesetzt.
   (und Admin, serverseitiges `canAssign`) bei aktivem Fall und
   geladenen Kandidaten – wie der Button in den Stammdaten:
   wechselt in den Stammdaten-Tab und öffnet dort direkt das
-  Zuweisungs-Formular).
+  Zuweisungs-Formular, Auffälligkeit melden für Admin/Stationsleitung/
+  Stationspersonal sowie zugewiesene Innen-/Außenpäppler bei
+  aktivem Fall: wechselt in die Übersicht und öffnet dort das
+  Meldeformular, sofern nicht schon ein Entwurf offen ist).
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
   Schnellaktion „Probe“ und keinen Labor-Schritt in der
   Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
@@ -290,7 +293,9 @@ beschrieben, dann umgesetzt.
   Fütterung öffnen das bestehende Verlaufsformular im Pflege-Tab,
   Medikation springt zum Abschnitt, Boxenetikett öffnet die
   Druckvorschau als Overlay, Druck wie bisher, Zuweisung
-  wechselt in den Stammdaten-Tab und öffnet das Formular). Die Gewichtskurve
+  wechselt in den Stammdaten-Tab und öffnet das Formular,
+  Auffälligkeit melden wechselt in die Übersicht und öffnet das
+  Meldeformular). Die Gewichtskurve
   steht im Pflege-Tab und aktualisiert sich nach gespeicherten
   Verlaufseinträgen. Keine
   Änderung an Daten oder Rechten; Labor erhält
@@ -358,8 +363,29 @@ beschrieben, dann umgesetzt.
 - Optional je Tag/Schicht: Gewicht, Futterart/-menge, Wasser, Urin, Kot,
   Aktivität, Reinigung, Beobachtungen. Nicht alles wird täglich aufgenommen.
 - In der Fallakte sind Gewicht, Fütterung, Beobachtung, Urin und Kot im
-  chronologischen Verlauf dokumentierbar. Korrekturen und Ungültig-Markierungen
-  erfordern einen Grund und erhalten die ursprünglichen Einträge sichtbar.
+  Verlauf dokumentierbar, neueste Einträge oben (Ereigniszeit,
+  bei gleicher Zeit später erfasst zuerst; auch mit Art-/Zeitraum-
+  filter). Korrekturen und Ungültig-Markierungen erfordern einen
+  Grund und erhalten die ursprünglichen Einträge sichtbar:
+  gültige Einträge stehen auf normalem Kartenhintergrund,
+  ersetzte/ungültig markierte Originale sind gedämpft, mit
+  „Ungültig“-/„Ersetzt“-Kennzeichnung und durchgestrichenem
+  Wert; Kopf, Wert und Kennzeichnung bleiben sichtbar, nur die
+  Details (Grund, Markierung, „ersetzt durch“) sind eingeklappt
+  und per Button aufklappbar. Die Anzahl nennt die im gewählten
+  Zeitraum/Art-Filter sichtbaren ungültigen Einträge.
+  Wiederherstellen gibt es nur an der aufgeklappten
+  Ungültig-Markierung (Kettenkopf) bei aktivem Fall und
+  erlaubter Eintragsart/Rolle. Die Referenz-Nummern „Korrektur
+  von #…“, „Ungültig-Markierung von #…“ und „ersetzt durch #…“
+  sind klickbar und springen zum Zieleintrag, der bei Bedarf
+  durch Filter-/Zeitraumerweiterung und seitenweises Nachladen
+  (bis 100 Seiten, nur bis zum Zieleintrag) sichtbar und, falls
+  ungültig, aufgeklappt wird; ist er auch nach dem Nachladen
+  nicht enthalten, meldet die Ansicht das, statt später
+  unerwartet zu springen. Klinik- und Fütterungsplan-Listen
+  sortieren bereits neueste oben; die Medikation bleibt
+  chronologisch (Versions-/Zustandsableitung).
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
 - Die Fallakte zeigt im Pflege-Tab eine Gewichtskurve aus den
   wirksamen Gewichtseinträgen (mit Werteliste als Textalternative),
@@ -371,14 +397,55 @@ beschrieben, dann umgesetzt.
   Grund, Autor und Zeitpunkt. Päppler sehen den Plan nur bei
   zugeordneten Fällen und können ihn nicht ändern, Labor hat keinen
   Zugriff. Beispielverein: Demo e.V.
-- Auffälligkeitsmeldungen (Migration 027): Zugewiesene Innen-/Außenpäppler
-  und Stationspersonal melden in der Fallakte eine Auffälligkeit mit fester
-  Kategorie und optionaler Notiz. Offene Meldungen sieht die Station in der
-  Tagesliste (älteste zuerst) und entscheidet: Rückkehr auf Station,
-  Tierarzt (Phase, Fall bleibt aktiv), Weiterleitung oder begründet keine
-  Änderung. Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
-  Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe. Labor hat
-  keinen Zugriff auf Meldungen. Beispielverein: Demo e.V.
+- Auffälligkeitsmeldungen (Migration 027, Entscheidungsbedarf
+  Migration 042, #215): Admin/Stationsleitung/Stationspersonal
+  sowie zugewiesene Innen-/Außenpäppler melden in der Fallakte
+  eine Auffälligkeit mit
+  fester Kategorie und optionaler Notiz, neueste Meldung oben.
+  Eine Entscheidung der Station ist nur nötig, wenn sie beim
+  Anlegen ausdrücklich angefordert wird („Entscheidung der
+  Station anfordern“, bei anderen Kategorien standardmäßig
+  aus; das Formular startet mit Verschlechterung, dann ist die
+  Anforderung angehakt und gesperrt) oder es eine
+  Verschlechterung ist (immer entscheidungsbedürftig, nicht
+  abwählbar). Normale Beobachtungen werden nach Migration 042
+  als „Dokumentiert · Keine Entscheidung nötig“ gespeichert,
+  ohne Entscheiden-Button und ohne Hervorhebung. Der Status
+  steht als farbiges Badge an jeder Meldung (dokumentiert grün,
+  offen gelb, entschieden blau, zurückgezogen grau, gedämpft
+  und durchgestrichen); zurückgezogene Meldungen sind per
+  Filter-Checkbox standardmäßig ausgeblendet und lassen sich
+  einblenden, offene Entscheidungen lassen sich allein
+  anzeigen (je mit Anzahl). Eigene offene/dokumentierte
+  Meldungen kann der Melder bei aktivem Fall bearbeiten
+  (Kategorie, Notiz, Entscheidungsanfrage; der Status folgt
+  der Anfrage zwischen „Dokumentiert“ und „Offen“); eine
+  geänderte Meldung ist als „Bearbeitet“ gekennzeichnet
+  (Badge plus wer/wann, Migration 045), entschiedene oder
+  zurückgezogene Meldungen sind nicht mehr änderbar. Eigene
+  offene/dokumentierte Meldungen sind bei aktivem Fall
+  zurückziehbar; nach Fallabschluss nur noch offene
+  Altmeldungen, dokumentierte nicht mehr. Offene
+  entscheidungsbedürftige Meldungen sieht die Station in der
+  Tagesliste (älteste zuerst, Arbeitsliste) und entscheidet:
+  Rückkehr auf Station, Tierarzt (Phase, Fall bleibt aktiv),
+  Weiterleitung oder begründet keine Änderung. Akten mit
+  offener entscheidungsbedürftiger Auffälligkeit sind in der
+  Fallliste per Badge „Auffälligkeit offen“ (ggf. mit Anzahl)
+  hervorgehoben; nach Entscheidung/Zurückziehen sinkt die
+  Anzahl und das Badge verschwindet bei 0 (nur aktive Fälle;
+  Admin/Stationsleitung/Stationspersonal alle Meldungen,
+  Päppler nur eigene, reine Tierarzt-/Labor-Rollen keine;
+  Zusatzrollen wirken über ihre Sicht). Altbestand bleibt über
+  den Spalten-Default, Meldungen alter Clients ohne
+  Entscheidungs-Anfragefeld über den API-Default
+  entscheidungsbedürftig, nichts wird still geschlossen oder
+  dokumentiert.
+  Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
+  Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe.
+  Reines Labor hat keinen Zugriff auf Meldungen (Zusatzrollen
+  wirken über ihre Sicht). Beispielverein:
+  Demo e.V.
 - Die Tagesliste ist eine Heute-Ansicht (#163) mit Karten je Aufgabe
   und Aufgabenart-Chips (Medikation, Fütterung, Wiegen), deutscher
   Phase (Station/Innenpflege/Außenpflege) und serverseitigem Filter
@@ -711,15 +778,24 @@ beschrieben, dann umgesetzt.
   Listenkontext bleibt erhalten; aus der Tagesliste geöffnet sind
   die Pfeile deaktiviert, weil deren Bereiche keine gemeinsame
   Aktenreihenfolge haben –, Fall erneut laden,
-  Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck
-  und Zuweisung (nur Stationsleitung/Stationspersonal/Admin);
-  Drucken nur dort, nicht doppelt über dem Titel)
+  Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck,
+  Zuweisung (nur Stationsleitung/Stationspersonal/Admin),
+  Auffälligkeit melden (Admin/Stationsleitung/Stationspersonal
+  sowie zugewiesene Innen-/Außenpäppler), Fallakte öffnen,
+  Entscheiden und Meldung zurückziehen in den Meldungen sowie
+  Details anzeigen/ausblenden, Korrigieren, Wiederherstellen
+  und Ungültig markieren im Verlauf;
+  Drucken nur dort, nicht doppelt über dem Titel, Auffälligkeit
+  melden zusätzlich oben im Meldungs-Abschnitt der Übersicht
+  statt unter der Meldungsliste)
   über die zentrale Komponente `src/IconButton.tsx` mit eigenen
   SVG-Symbolen (keine Emoji, keine externe Bibliothek).
   `aria-label` und Tooltip tragen immer die volle deutsche
   Bezeichnung, Touch-Ziele mindestens 44×44 px, sichtbarer Fokus.
   Ausnahme: Primäre Aktionen (Neuen Fall aufnehmen, Etiketten
-  drucken) und kritische Aktionen (Entwurf behalten/verwerfen)
+  drucken, Auffälligkeit melden) und kritische Aktionen
+  (Entwurf behalten/verwerfen, Entscheiden, Meldung
+  zurückziehen, Wiederherstellen, Ungültig markieren)
   zeigen immer Text, damit Hauptweg und Folgen nie nur an einem
   Symbol hängen. In der Fallaufnahme stehen „Fall aufnehmen“ und
   „Abbrechen“ nebeneinander rechts und folgen der Einstellung. Weitere Bereiche folgen erst nach Auswertung der
@@ -925,7 +1001,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 |---|---|---|---|---|---|---|---|---|---|
 | `audit.php` | GET | – | audit.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/audit-read.php` |
 | `branding.php` | GET, POST | – | branding.manage | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/branding-admin.php` |
-| `case-alerts.php` | GET, POST | create, decide, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
+| `case-alerts.php` | GET, POST | create, decide, edit, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
 | `case-assignments.php` | GET, POST | assign, close, createVeterinarian, decline, markRelease, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
 | `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
 | `case-contacts.php` | DELETE, PUT | – | finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |

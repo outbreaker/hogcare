@@ -10,6 +10,9 @@ export const CASE_RETURN_VIEWS = ['faelle', 'tagesliste', 'uebersicht'];
 // (HistoryView) per Event; Name nur hier, damit beide Seiten
 // nicht auseinanderlaufen (#207).
 export const HISTORY_OPEN_EVENT = 'hogcare:case-history-open';
+// Schnellaktion im Kartenkopf (CasesView) öffnet das Meldeformular
+// (CaseAlerts in der Übersicht) per Event, gleiche Referenzlogik.
+export const ALERT_REPORT_OPEN_EVENT = 'hogcare:case-alert-report-open';
 export const INTAKE_RETURN_VIEWS = ['faelle', 'uebersicht'];
 
 export function caseReturnLabel(returnTo) {

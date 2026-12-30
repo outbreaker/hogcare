@@ -133,6 +133,13 @@ try {
     view.indexOf('cases-print-root'));
   assert.doesNotMatch(listRender, /finder/i);
   assert.doesNotMatch(view, /confirm\(/);
+  // #215: Falllisten-Badge nur bei offener entscheidungsbedürftiger
+  // Auffälligkeit, mit Text/Anzahl statt nur Farbe.
+  assert.match(view, /openAlertCount/);
+  assert.match(view, /Auffälligkeit offen/);
+  assert.match(view, /cases-alert-badge/);
+  const casesCss = readFileSync('src/features/cases/cases.css', 'utf8');
+  assert.match(casesCss, /\.cases-list li>div span\.cases-alert-badge\{/);
 } finally {
   await server.close();
 }
