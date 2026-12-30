@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime, alertStatusLabel, sortCaseAlerts, filterCaseAlerts } =
+  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime, alertStatusLabel, sortCaseAlerts, filterCaseAlerts, canEditAlert } =
     await server.ssrLoadModule('/src/features/alerts/CaseAlerts.tsx');
   assert.deepEqual(ALERT_CATEGORIES.map(([value]) => value),
     ['verschlechterung', 'futterverweigerung', 'verletzt', 'rueckkehrbedarf', 'sonstige']);
@@ -43,6 +43,17 @@ try {
     [1, 2, 3, 4]);
   assert.deepEqual(filterCaseAlerts(mixed,
     { showWithdrawn: true, onlyOpenDecisions: true }).map(a => a.id), [3]);
+
+  // Bearbeiten nur eigene offene/dokumentierte Meldung bei
+  // aktivem Fall (#215).
+  const ownAlert = { status: 'dokumentiert', caseStatus: 'aktiv', reporterMembershipId: 3 };
+  assert.equal(canEditAlert(ownAlert, 3), true);
+  assert.equal(canEditAlert({ ...ownAlert, status: 'offen' }, 3), true);
+  assert.equal(canEditAlert(ownAlert, 2), false, 'fremde Meldung');
+  assert.equal(canEditAlert(ownAlert, null), false);
+  assert.equal(canEditAlert({ ...ownAlert, status: 'entschieden' }, 3), false);
+  assert.equal(canEditAlert({ ...ownAlert, status: 'zurueckgezogen' }, 3), false);
+  assert.equal(canEditAlert({ ...ownAlert, caseStatus: 'abgeschlossen' }, 3), false);
 
   const base = { tenantId: 1, csrfToken: 'test', onCsrfToken: () => {} };
   const detail = renderToStaticMarkup(React.createElement(CaseAlerts, {
@@ -153,6 +164,20 @@ try {
   assert.match(component, /disabled=\{saving \|\| stale\}>Entscheidung speichern/);
   assert.doesNotMatch(component, /if \(alerts\.length === 0\) \{\s*\n\s*return/);
   assert.match(component, /onCancel=\{\(\) => \{ setDecidingAlert\(null\); setFormError\(''\); \}\}/);
+  // Bearbeiten (#215): FormSheet mit vorbelegten Werten, Aktion
+  // edit mit expectedVersion, „Bearbeitet“-Badge plus wer/wann,
+  // Button nur bei canEdit + eigener bearbeitbarer Meldung.
+  assert.match(component, /<FormSheet open title=\{`Meldung zu \$\{alert\.caseNumber\} bearbeiten`\}/);
+  assert.match(component, /action: 'edit', alertId: alert\.id/);
+  assert.match(component, /expectedVersion: alert\.version/);
+  assert.match(component, /alerts-status--edited/);
+  assert.match(component, />Bearbeitet<\/span>/);
+  assert.match(component, /Bearbeitet\{alert\.editedByName/);
+  assert.match(component, /canEdit && canEditAlert\(alert, viewerMembershipId\)/);
+  assert.match(component, /icon="edit" label=\{`Meldung zu \$\{alert\.caseNumber\} bearbeiten`\}/);
+  assert.match(component, /disabled=\{saving \|\| stale\}>Änderungen speichern/);
+  assert.match(alertsCss, /\.alerts-status--edited\{/);
+  assert.match(docs, /als „Bearbeitet“ gekennzeichnet/);
 } finally {
   await server.close();
 }

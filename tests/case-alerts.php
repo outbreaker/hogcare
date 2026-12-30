@@ -33,6 +33,15 @@ foreach (['decision_requested TINYINT(1) NOT NULL DEFAULT 1', "'dokumentiert'",
 }
 assertTrue(!str_contains($m042, 'DROP TABLE') && !str_contains($m042, 'DROP COLUMN')
     && !str_contains($m042, 'DELETE'), '042 additive, nichts loeschen/schliessen');
+// Migration 045 (#215): Bearbeitet-Kennzeichnung additiv/idempotent.
+$m045 = (string)file_get_contents(__DIR__ . '/../database/migrations/045_case_alert_edited.sql');
+foreach (['edited_by_membership_id BIGINT UNSIGNED NULL', 'edited_at TIMESTAMP NULL',
+    'fk_case_alert_edited_by_tenant',
+    'FOREIGN KEY (tenant_id, edited_by_membership_id)'] as $needle) {
+    assertTrue(str_contains($m045, $needle), "045 contains $needle");
+}
+assertTrue(!str_contains($m045, 'DROP TABLE') && !str_contains($m045, 'DROP COLUMN')
+    && !str_contains($m045, 'DELETE'), '045 additive');
 $lib = (string)file_get_contents(__DIR__ . '/../public/api/case-alerts-lib.php');
 assertTrue(!preg_match('/(FROM|JOIN)\\s+case_finder_details/i', $lib), 'kein Finder-Joinpfad');
 // #17: Meldungsanlage sperrt die Mitgliedschaftszeile des Melders
@@ -89,6 +98,7 @@ $db->exec("CREATE TABLE case_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, tenan
   decided_by_membership_id INTEGER, decided_at TEXT, decision TEXT, decision_note TEXT,
   resulting_assignment_id INTEGER, version INTEGER NOT NULL DEFAULT 1,
   decision_requested INTEGER NOT NULL DEFAULT 1,
+  edited_by_membership_id INTEGER, edited_at TEXT,
   UNIQUE(tenant_id, idempotency_key))");
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER,
   actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
@@ -384,6 +394,71 @@ expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(3), 1,
     $mk(['category' => 'sonstige', 'decisionRequested' => null])),
     422, 'decision_requested_invalid', 'decisionRequested null 422');
 
+// Bearbeiten (#215): nur Melder, eigene offene/dokumentierte
+// Meldung, Status folgt der Anfrage, Kennzeichnung „Bearbeitet“.
+$editable = hogcare_case_alert_create($db, 1, $member(3), 1,
+    $mk(['category' => 'sonstige', 'note' => 'Demo Beobachtung',
+        'decisionRequested' => false]))['alert'];
+assertTrue($editable['edited'] === false && $editable['editedAt'] === null
+    && $editable['editedByName'] === null, 'neu nicht bearbeitet');
+assertTrue(hogcare_case_alerts_for_case($db, 1, $member(3), 1)['canEdit'] === true,
+    'fallakte canEdit');
+$edited = hogcare_case_alert_edit($db, 1, $member(3), $editable['id'],
+    ['category' => 'verletzt', 'note' => 'Demo Korrektur geheim',
+     'decisionRequested' => true, 'expectedVersion' => 1]);
+assertTrue($edited['changed'] === true && $edited['alert']['status'] === 'offen'
+    && $edited['alert']['decisionNeeded'] === true
+    && $edited['alert']['edited'] === true
+    && $edited['alert']['editedAt'] !== null
+    && $edited['alert']['editedByName'] === 'Demo 3'
+    && $edited['alert']['version'] === 2, 'bearbeitet offen gekennzeichnet');
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 2, ['stationspersonal'])[1] ?? 0) === 1,
+    'bearbeitet entscheidungsbeduerftig badge');
+// Anfrage zuruecknehmen: wieder dokumentiert, Kennzeichnung bleibt.
+$editedBack = hogcare_case_alert_edit($db, 1, $member(3), $editable['id'],
+    ['category' => 'sonstige', 'note' => 'Demo Korrektur geheim',
+     'decisionRequested' => false, 'expectedVersion' => 2]);
+assertTrue($editedBack['alert']['status'] === 'dokumentiert'
+    && $editedBack['alert']['edited'] === true
+    && $editedBack['alert']['version'] === 3, 'bearbeitet zurueck dokumentiert');
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 2, ['stationspersonal'])[1] ?? 0) === 0,
+    'bearbeitet dokumentiert kein badge');
+// Ohne Aenderung kein Versionswechsel/Audit, Verschlechterung
+// erzwingt Entscheidung auch beim Bearbeiten.
+$unchanged = hogcare_case_alert_edit($db, 1, $member(3), $editable['id'],
+    ['category' => 'sonstige', 'note' => 'Demo Korrektur geheim',
+     'decisionRequested' => false, 'expectedVersion' => 3]);
+assertTrue($unchanged['changed'] === false
+    && $unchanged['alert']['version'] === 3, 'bearbeiten ohne aenderung');
+// Rechte: Station/fremd/Cross-Tenant 404, veraltete Version 409,
+// ungueltige Kategorie/Anfrage 422.
+expectAlertError(fn() => hogcare_case_alert_edit($db, 1, $member(2), $editable['id'],
+    ['category' => 'sonstige', 'expectedVersion' => 3]),
+    404, 'alert_not_found', 'fremdes bearbeiten station 404');
+expectAlertError(fn() => hogcare_case_alert_edit($db, 2, $member(9), $editable['id'],
+    ['category' => 'sonstige', 'expectedVersion' => 3]),
+    404, 'alert_not_found', 'cross-tenant bearbeiten 404');
+expectAlertError(fn() => hogcare_case_alert_edit($db, 1, $member(5), $editable['id'],
+    ['category' => 'sonstige', 'expectedVersion' => 3]),
+    404, 'alert_not_found', 'labor bearbeiten 404');
+expectAlertError(fn() => hogcare_case_alert_edit($db, 1, $member(3), $editable['id'],
+    ['category' => 'sonstige', 'expectedVersion' => 1]),
+    409, 'alert_changed', 'bearbeiten veraltete version 409');
+expectAlertError(fn() => hogcare_case_alert_edit($db, 1, $member(3), $editable['id'],
+    ['category' => 'unbekannt', 'expectedVersion' => 3]),
+    422, 'category_invalid', 'bearbeiten kategorie 422');
+expectAlertError(fn() => hogcare_case_alert_edit($db, 1, $member(3), $editable['id'],
+    ['category' => 'sonstige', 'decisionRequested' => null, 'expectedVersion' => 3]),
+    422, 'decision_requested_invalid', 'bearbeiten anfrage null 422');
+// Entschiedene/zurueckgezogene Meldung nicht mehr aenderbar.
+expectAlertError(fn() => hogcare_case_alert_edit($db, 1, $member(3), $asked['id'],
+    ['category' => 'sonstige', 'expectedVersion' => 2]),
+    409, 'alert_changed', 'entschieden bearbeiten 409');
+hogcare_case_alert_withdraw($db, 1, $member(3), $editable['id'], 3);
+expectAlertError(fn() => hogcare_case_alert_edit($db, 1, $member(3), $editable['id'],
+    ['category' => 'sonstige', 'expectedVersion' => 4]),
+    409, 'alert_changed', 'zurueckgezogen bearbeiten 409');
+
 // Abgeschlossener Fall: keine neue Meldung 409, Entscheidung 409.
 expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(2), 4, $mk()),
     409, 'case_closed', 'abgeschlossen melden 409');
@@ -392,6 +467,9 @@ $db->exec("UPDATE cases SET status = 'abgeschlossen' WHERE id = 1");
 expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a6['id'],
     ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]),
     409, 'case_closed', 'abgeschlossen entscheiden 409');
+expectAlertError(fn() => hogcare_case_alert_edit($db, 1, $member(3), $a6['id'],
+    ['category' => 'sonstige', 'expectedVersion' => 1]),
+    409, 'case_closed', 'abgeschlossen bearbeiten 409');
 $db->exec("UPDATE cases SET status = 'aktiv' WHERE id = 1");
 
 // Fallabschluss zieht offene Meldungen in derselben Transaktion
@@ -442,11 +520,12 @@ assertTrue((int)$db->query(
 
 // Audit: Aktionen vorhanden, keine Notiz-/Begruendungs-Freitexte.
 $meta = implode(' ', $db->query('SELECT metadata FROM audit_events')->fetchAll(PDO::FETCH_COLUMN));
-assertTrue(!str_contains($meta, 'Demo-Notiz geheim')
+assertTrue(!str_contains($meta, 'Demo Korrektur geheim')
+    && !str_contains($meta, 'Demo-Notiz geheim')
     && !str_contains($meta, 'Demo Begruendung')
     && !str_contains($meta, 'Demo Rueckmeldung'), 'audit ohne freitext');
 $actions = $db->query('SELECT action FROM audit_events')->fetchAll(PDO::FETCH_COLUMN);
-foreach (['case.alert_created', 'case.alert_decided', 'case.alert_withdrawn'] as $action) {
+foreach (['case.alert_created', 'case.alert_decided', 'case.alert_withdrawn', 'case.alert_edited'] as $action) {
     assertTrue(in_array($action, $actions, true), "audit $action");
 }
 

@@ -21,6 +21,7 @@ export type CaseAlert = {
   decision: string | null; decisionLabel: string | null;
   decisionNote: string | null; decidedByName: string | null;
   decidedAt: string | null; resultingAssignmentId: number | null; version: number;
+  edited: boolean; editedAt: string | null; editedByName: string | null;
 };
 type Candidate = { membershipId: number; displayName: string; roles: string[] };
 type Place = {
@@ -87,6 +88,19 @@ export function filterCaseAlerts<T extends Pick<CaseAlert,
       || (alert.status === 'offen' && alert.decisionNeeded)));
 }
 
+// Bearbeiten darf nur der Melder die eigene offene/dokumentierte
+// Meldung bei aktivem Fall (#215); der Server prüft erneut,
+// fremde Meldungen beantwortet er mit 404.
+export function canEditAlert(
+  alert: Pick<CaseAlert, 'status' | 'caseStatus' | 'reporterMembershipId'>,
+  viewerMembershipId: number | null,
+): boolean {
+  return viewerMembershipId !== null
+    && alert.reporterMembershipId === viewerMembershipId
+    && alert.caseStatus === 'aktiv'
+    && (alert.status === 'offen' || alert.status === 'dokumentiert');
+}
+
 export function formatAlertTime(value: string) {
   return formatGermanDateTime(value, { fallback: value });
 }
@@ -100,6 +114,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
   const [canReport, setCanReport] = useState(false);
   const [canDecide, setCanDecide] = useState(false);
   const [canWithdraw, setCanWithdraw] = useState(false);
+  const [canEdit, setCanEdit] = useState(false);
   const [viewerMembershipId, setViewerMembershipId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -139,6 +154,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
       setCanReport(Boolean(data.canReport));
       setCanDecide(Boolean(data.canDecide));
       setCanWithdraw(Boolean(data.canWithdraw));
+      setCanEdit(Boolean(data.canEdit));
       setViewerMembershipId(typeof data.viewerMembershipId === 'number' ? data.viewerMembershipId : null);
       setError('');
     } catch (e) {
@@ -211,7 +227,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
     }
   }
 
-  return { alerts, canReport, canDecide, canWithdraw, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, post, pending, load };
+  return { alerts, canReport, canDecide, canWithdraw, canEdit, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, post, pending, load };
 }
 
 function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCancel }: {
@@ -339,8 +355,72 @@ function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCance
   </form></FormSheet>;
 }
 
-function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantId, saving, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
-  alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean;
+
+function EditForm({ alert, stale, saving, error, onSubmit, onCancel }: {
+  alert: CaseAlert; stale: boolean; saving: boolean; error: string;
+  onSubmit: (payload: Record<string, unknown>) => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const [category, setCategory] = useState(alert.category);
+  const [note, setNote] = useState(alert.note ?? '');
+  const [decisionRequested, setDecisionRequested] = useState(alert.decisionRequested);
+  const decisionNeeded = category === 'verschlechterung' || decisionRequested;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (stale) return;
+    if (await onSubmit({
+      action: 'edit', alertId: alert.id, category,
+      note: note.trim() || undefined, decisionRequested: decisionNeeded,
+      expectedVersion: alert.version,
+    })) onCancel();
+  }
+
+  return <FormSheet open title={`Meldung zu ${alert.caseNumber} bearbeiten`}
+    subtitle="Die Meldung wird danach als „Bearbeitet“ gekennzeichnet."
+    dirty={category !== alert.category || note !== (alert.note ?? '')
+      || decisionRequested !== alert.decisionRequested}
+    busy={saving} onClose={onCancel}>
+  <form className="alerts-form" onSubmit={submit}>
+    {error && <p className="error" role="alert">{error}</p>}
+    {stale && <p className="error" role="alert">
+      Diese Meldung kann nicht mehr bearbeitet werden (inzwischen
+      entschieden, zurückgezogen oder Fall abgeschlossen). Der
+      Entwurf kann nicht mehr gesendet werden; bitte das Formular
+      schließen.</p>}
+    <label>Kategorie
+      <select value={category} disabled={saving} onChange={e => setCategory(e.target.value)} required>
+        {ALERT_CATEGORIES.map(([value, label]) =>
+          <option key={value} value={value}>{label}</option>)}
+      </select>
+    </label>
+    <label>Notiz (optional)
+      <textarea value={note} disabled={saving} onChange={e => setNote(e.target.value)} rows={4} maxLength={2000} />
+    </label>
+    <label className="alerts-decision-request">
+      <input type="checkbox"
+        checked={decisionNeeded}
+        disabled={saving || category === 'verschlechterung'}
+        onChange={e => setDecisionRequested(e.target.checked)} />
+      <span>Entscheidung der Station anfordern
+        {category === 'verschlechterung'
+          ? ' (bei Verschlechterung immer erforderlich)' : ''}</span>
+    </label>
+    {!decisionNeeded && <p>Ohne Anfrage wird die Meldung nur
+      dokumentiert („Keine Entscheidung nötig“) und löst keine
+      Hervorhebung in der Fallliste aus.</p>}
+    <div className="alerts-actions form-sheet-actions">
+      <button type="submit" disabled={saving || stale}>Änderungen speichern</button>
+      <button type="button" className="ghost" disabled={saving} onClick={event => {
+        event.currentTarget.closest('.form-sheet')
+          ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+      }}>Abbrechen</button>
+    </div>
+  </form></FormSheet>;
+}
+
+function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, tenantId, saving, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
+  alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean; canEdit: boolean;
   viewerMembershipId: number | null; tenantId: number; saving: boolean;
   formError: string; setFormError: (message: string) => void;
   post: (payload: Record<string, unknown>, inForm?: boolean) => Promise<boolean>;
@@ -362,6 +442,14 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
     ? alerts.find(alert => alert.id === decidingAlert.id) ?? null : null;
   const decidingStale = decidingAlert !== null
     && (currentDeciding === null || currentDeciding.status !== 'offen');
+  // Wie beim Entscheiden: Snapshot + aktueller Stand nach
+  // 409-Reload, Entwurf bleibt, nicht mehr bearbeitbar = gesperrt.
+  const [editingAlert, setEditingAlert] = useState<CaseAlert | null>(null);
+  const currentEditing = editingAlert
+    ? alerts.find(alert => alert.id === editingAlert.id) ?? null : null;
+  const editingStale = editingAlert !== null
+    && (currentEditing === null
+      || !canEditAlert(currentEditing, viewerMembershipId));
   const [showWithdrawn, setShowWithdrawn] = useState(false);
   const [onlyOpenDecisions, setOnlyOpenDecisions] = useState(false);
   const withdrawnCount = alerts.filter(
@@ -394,9 +482,16 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
       <p><strong>{alert.categoryLabel}</strong>{' '}
         <span className={`alerts-status alerts-status--${alert.status}`}>
           {alertStatusLabel(alert)}</span>
+        {alert.edited && <>{' '}<span className="alerts-status alerts-status--edited"
+          title={alert.editedAt
+            ? `Bearbeitet${alert.editedByName ? ` von ${alert.editedByName}` : ''} am ${formatAlertTime(alert.editedAt)}`
+            : 'Bearbeitet'}>Bearbeitet</span></>}
         {' '}· {alert.caseNumber} · {formatAlertTime(alert.createdAt)}
         {alert.reporterName ? ` · gemeldet von ${alert.reporterName}` : ''}</p>
       {alert.note && <p>{alert.note}</p>}
+      {alert.edited && alert.editedAt && <p className="alerts-edited-note">
+        Bearbeitet{alert.editedByName ? ` von ${alert.editedByName}` : ''}
+        {' '}am {formatAlertTime(alert.editedAt)}</p>}
       {alert.decisionLabel && <p>Entscheidung: {alert.decisionLabel}
         {alert.decidedByName ? ` durch ${alert.decidedByName}` : ''}
         {alert.decidedAt ? ` am ${formatAlertTime(alert.decidedAt)}` : ''}</p>}
@@ -406,6 +501,12 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
           label={`Fallakte ${alert.caseNumber} öffnen`}
           visibleLabel="Fallakte öffnen" mode={buttonDisplayMode}
           className="ghost" onClick={() => onOpenCase(alert.caseId)} />}
+        {canEdit && canEditAlert(alert, viewerMembershipId)
+          && editingAlert?.id !== alert.id &&
+          <IconButton icon="edit" label={`Meldung zu ${alert.caseNumber} bearbeiten`}
+            visibleLabel="Bearbeiten" alwaysText
+            mode={buttonDisplayMode} className="ghost" disabled={saving}
+            onClick={() => { setFormError(''); setEditingAlert(alert); }} />}
         {canDecide && alert.decisionNeeded && decidingAlert?.id !== alert.id &&
           <IconButton icon="check" label={`Entscheiden zu ${alert.caseNumber}`} visibleLabel="Entscheiden" alwaysText
             mode={buttonDisplayMode} disabled={saving}
@@ -423,6 +524,12 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
       </div>
     </li>)}
   </ul>}
+  {editingAlert &&
+    <EditForm key={editingAlert.id}
+      alert={currentEditing ?? editingAlert} stale={editingStale}
+      saving={saving} error={formError}
+      onSubmit={payload => post(payload, true)}
+      onCancel={() => { setEditingAlert(null); setFormError(''); }} />}
   {decidingAlert &&
     <DecisionForm key={decidingAlert.id}
       alert={currentDeciding ?? decidingAlert} stale={decidingStale}
@@ -509,7 +616,8 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
     {state.notice && <p role="status">{state.notice}</p>}
     {!state.loading && <AlertList alerts={sortCaseAlerts(state.alerts)}
       canDecide={state.canDecide}
-      canWithdraw={state.canWithdraw} viewerMembershipId={state.viewerMembershipId}
+      canWithdraw={state.canWithdraw} canEdit={state.canEdit}
+      viewerMembershipId={state.viewerMembershipId}
       tenantId={props.tenantId} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
@@ -572,7 +680,8 @@ export function AlertsOverview(props: Props & {
     {state.loading && <p>Meldungen werden geladen …</p>}
     {state.error && <p role="alert">{state.error}</p>}
     {!state.loading && <AlertList alerts={state.alerts} canDecide={state.canDecide}
-      canWithdraw={state.canWithdraw} viewerMembershipId={state.viewerMembershipId}
+      canWithdraw={state.canWithdraw} canEdit={state.canEdit}
+      viewerMembershipId={state.viewerMembershipId}
       tenantId={props.tenantId} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}

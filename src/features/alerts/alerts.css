@@ -33,3 +33,5 @@
 .alerts-list li.alerts-item--entschieden{border-left:4px solid #7ba3c7}
 .alerts-list li.alerts-item--zurueckgezogen{border-style:dashed;background:#eef0ea;color:#5c625c}
 .alerts-list li.alerts-item--zurueckgezogen strong{text-decoration:line-through}
+.alerts-status--edited{background:#f3e8f7;border-color:#a07bb5;color:#5b2a72}
+.alerts-edited-note{color:#5b2a72;font-size:.9em}
