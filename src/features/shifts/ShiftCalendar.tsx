@@ -817,6 +817,17 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         demandForm.windows.forEach((window, index) => {
           const interval = slotInterval(demandForm.date, window.startsAt, window.endsAt);
           if (!interval) return;
+          // Fruehjahrs-Umstellung: 02:30-03:00 hat an diesem Tag
+          // keine wirksame Dauer (nicht existierende Stunde wird
+          // vorgeschoben) und wuerde wirkungslos gespeichert;
+          // serverseitig ebenfalls abgelehnt.
+          if (interval.end <= interval.start) {
+            demandValidation.push(
+              `Fenster ${index + 1} hat an diesem Tag keine wirksame Dauer `
+              + '(Zeitumstellung). Bitte Zeiten außerhalb der nicht '
+              + 'existierenden Stunde wählen.');
+            return;
+          }
           demandForm.windows.forEach((otherWindow, otherIndex) => {
             if (otherIndex <= index) return;
             const other = slotInterval(

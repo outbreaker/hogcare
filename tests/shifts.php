@@ -704,6 +704,37 @@ assertShiftError(
 
 // Bedarf (#211): Template + Tages-Overrides, nur Stationsleitung/
 // Admin, effektiver Bedarf nie ueberlappend.
+// Deadlock-Retry: vereinsuebergreifende Gap-/User-Locks koennen
+// eine Demand-Transaktion als Deadlock-Opfer zurueckrollen
+// (1213/1205); die Vollzustands-Operation wird begrenzt
+// wiederholt, andere Fehler nicht.
+$demandRetryAttempts = 0;
+$demandRetryResult = hogcare_shift_demand_retry($db,
+    function () use (&$demandRetryAttempts): array {
+        $demandRetryAttempts++;
+        if ($demandRetryAttempts < 3) {
+            $deadlock = new PDOException('Deadlock found');
+            $deadlock->errorInfo = ['40001', 1213, 'Deadlock found'];
+            throw $deadlock;
+        }
+        return ['ok' => true];
+    });
+assertTrue($demandRetryResult === ['ok' => true] && $demandRetryAttempts === 3,
+    'Deadlock wird begrenzt wiederholt');
+$demandRetryAttempts = 0;
+try {
+    hogcare_shift_demand_retry($db,
+        function () use (&$demandRetryAttempts): array {
+            $demandRetryAttempts++;
+            $other = new PDOException('Duplicate entry');
+            $other->errorInfo = ['23000', 1062, 'Duplicate entry'];
+            throw $other;
+        });
+    assertTrue(false, 'anderer PDO-Fehler wird nicht wiederholt');
+} catch (PDOException) {
+    assertTrue($demandRetryAttempts === 1,
+        'anderer PDO-Fehler wird nicht wiederholt');
+}
 $demandCursor = strtotime($future) + 14 * 86400;
 while ((int)date('N', $demandCursor) !== 1) { $demandCursor += 86400; }
 $demandMonday = date('Y-m-d', $demandCursor);
@@ -1031,6 +1062,24 @@ $demandNeutralList = hogcare_shift_list($db, 1, 11, $leadRoles, 1, $demandMonday
 assertTrue($demandNeutralList['demandOverrides'] === []
     && count($demandNeutralList['demandOverrideDays']) === 1,
     'leerer Override ist Marker ohne Fenster');
+// Fruehjahrs-Umstellungstag: Fenster in der nicht existierenden
+// Stunde haetten keine wirksame Dauer (02:30 wird 03:30) und
+// werden abgelehnt statt wirkungslos gespeichert.
+foreach ([['02:30', '03:00'], ['02:30', '03:30']] as [$dstStart, $dstEnd]) {
+    assertShiftErrorContains(
+        fn() => hogcare_shift_demand_override_save($db, 1, 11, 1,
+            ['stationId' => 1, 'date' => '2026-03-29', 'windows' => [
+                ['startsAt' => $dstStart, 'endsAt' => $dstEnd,
+                 'minPersons' => 1, 'maxPersons' => 1],
+            ]]),
+        422, 'time_invalid', ['keine wirksame Dauer', 'Zeitumstellung'],
+        "leeres DST-Override-Fenster $dstStart-$dstEnd abgelehnt"
+    );
+}
+assertTrue((int)$db->query(
+    "SELECT COUNT(*) FROM shift_demand_override_days
+     WHERE station_id = 1 AND demand_date = '2026-03-29'"
+)->fetchColumn() === 0, 'abgelehntes DST-Fenster ohne Marker');
 // Reset-Guard: Sonntag-Override spillt in den neutralen Montag;
 // Reset wuerde das Montag-Template gegen den Spill stellen.
 hogcare_shift_demand_override_save($db, 1, 11, 1,

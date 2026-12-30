@@ -669,6 +669,13 @@ assert.ok(!calendar.includes('berlinDateTimeInput'),
 assert.ok(calendar.includes('demandTemplateOverlap({ ...demandForm, weekday }, existing)'));
 assert.ok(!calendar.includes("slotInterval('2026-01-05'"),
   'Template-Validierung nicht an festem Normaltag (DST)');
+// Leeres Override-Fenster am Fruehjahrs-Umstellungstag (02:30-03:00)
+// wird im Formular und serverseitig abgelehnt statt wirkungslos
+// gespeichert.
+assert.ok(calendar.includes('hat an diesem Tag keine wirksame Dauer'),
+  'Override-Validierung lehnt leeres DST-Fenster ab');
+assert.ok(lib.includes('wirksame Dauer (Zeitumstellung)'),
+  'Server lehnt leeres DST-Override-Fenster ab');
 assert.match(calendar, /demandCoverageLabel\(row\.coverage, row\.slice!\)/);
 assert.match(calendar, /setDemandFormError\(saveError/);
 assert.match(calendar, /setDemandFormOpen\(false\);\s*setDemandForm\(emptyDemandForm\(\)\)/);

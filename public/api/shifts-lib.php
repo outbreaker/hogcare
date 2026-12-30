@@ -1035,6 +1035,12 @@ function hogcare_shift_remove(
  * Override-Tag. Schreiben nur mit shifts.demand (Stationsleitung,
  * Admin via *), immer Transaktion + hogcare_shift_write_actor,
  * Audit in derselben Transaktion.
+ * Sperrreihenfolge aller vier Schreibpfade (auch Delete): zuerst
+ * die Vereinszeile ueber hogcare_write_actor (serialisiert je
+ * Verein, kein TOCTOU zwischen Ueberlappungspruefung und Insert),
+ * danach Station, Template-Zeilen, Override-Marker/Fenster.
+ * Kein Pfad sperrt eine dieser Zeilen vor der Vereinszeile, sonst
+ * koennten parallele Saves/Deletes verklemmen.
  */
 const HOGCARE_SHIFT_DEMAND_MAX_WINDOWS = 12;
 // Override-Daten und Listen-Grenzen nur in diesem Jahresbereich:
@@ -1203,7 +1209,27 @@ function hogcare_shift_demand_override_data(array $data): array {
                 'Ein Bedarfsfenster ist ungültig.', 422, 'windows_invalid'
             );
         }
-        $normalized[] = hogcare_shift_demand_window($window);
+        $normalizedWindow = hogcare_shift_demand_window($window);
+        // Am Fruehjahrs-Umstellungstag wird die nicht existierende
+        // Stunde vorgeschoben (02:30 -> 03:30): ein Fenster wie
+        // 02:30-03:00 oder 02:30-03:30 haette an diesem konkreten
+        // Tag keine wirksame Dauer und wuerde still als Override
+        // ohne Bedarf gespeichert. Ablehnen statt wirkungslos
+        // speichern (Template-Fenster bleiben erlaubt, sie gelten
+        // in den uebrigen Wochen normal).
+        [$intervalStart, $intervalEnd] = hogcare_shift_interval_minutes(
+            $date, $normalizedWindow['startsAt'], $normalizedWindow['endsAt']
+        );
+        if ($intervalEnd <= $intervalStart) {
+            throw new HogcareShiftException(
+                'Das Bedarfsfenster ' . $normalizedWindow['startsAt'] . '–'
+                . $normalizedWindow['endsAt'] . ' Uhr hat an diesem Tag keine '
+                . 'wirksame Dauer (Zeitumstellung). Bitte Zeiten außerhalb '
+                . 'der nicht existierenden Stunde wählen.',
+                422, 'time_invalid'
+            );
+        }
+        $normalized[] = $normalizedWindow;
     }
     return ['stationId' => $stationId, 'date' => $date, 'windows' => $normalized];
 }
@@ -1589,7 +1615,74 @@ function hogcare_shift_demand_override_audit_metadata(
     );
 }
 
+/**
+ * Demand-Schreibtransaktion begrenzt wiederholen, wenn MySQL sie
+ * als Deadlock-Opfer zurueckrollt (1213) oder eine Sperre zu lange
+ * wartet (1205). Innerhalb eines Vereins serialisiert die
+ * Vereinszeile alles; Deadlocks bleiben vereinsuebergreifend
+ * moeglich (Gap-Locks leerer Scan-Bereiche zweier Vereine,
+ * globale User-Zeile gegen Mitglieder-Pfade eines anderen
+ * Vereins). Alle vier Operationen sind Vollzustands-Saves bzw.
+ * Deletes, nach dem Rollback ist ein erneuter Lauf gefahrlos.
+ * Andere Fehler (Validierung, Rechte) werden nicht wiederholt.
+ */
+function hogcare_shift_demand_retry(PDO $db, callable $operation): array {
+    $attempt = 0;
+    while (true) {
+        try {
+            return $operation();
+        } catch (PDOException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $driverCode = (int)($e->errorInfo[1] ?? 0);
+            $retryable = $driverCode === 1213 || $driverCode === 1205
+                || (string)$e->getCode() === '40001';
+            if (!$retryable || ++$attempt >= 3) {
+                throw $e;
+            }
+            usleep(50000 * $attempt);
+        }
+    }
+}
+
 function hogcare_shift_demand_template_save(
+    PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, array $data
+): array {
+    return hogcare_shift_demand_retry($db, static fn(): array =>
+        hogcare_shift_demand_template_save_once(
+            $db, $tenantId, $actorMembershipId, $actorUserId, $data
+        ));
+}
+
+function hogcare_shift_demand_template_delete(
+    PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, array $data
+): array {
+    return hogcare_shift_demand_retry($db, static fn(): array =>
+        hogcare_shift_demand_template_delete_once(
+            $db, $tenantId, $actorMembershipId, $actorUserId, $data
+        ));
+}
+
+function hogcare_shift_demand_override_save(
+    PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, array $data
+): array {
+    return hogcare_shift_demand_retry($db, static fn(): array =>
+        hogcare_shift_demand_override_save_once(
+            $db, $tenantId, $actorMembershipId, $actorUserId, $data
+        ));
+}
+
+function hogcare_shift_demand_override_reset(
+    PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, array $data
+): array {
+    return hogcare_shift_demand_retry($db, static fn(): array =>
+        hogcare_shift_demand_override_reset_once(
+            $db, $tenantId, $actorMembershipId, $actorUserId, $data
+        ));
+}
+
+function hogcare_shift_demand_template_save_once(
     PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, array $data
 ): array {
     $demand = hogcare_shift_demand_template_data($data);
@@ -1714,7 +1807,7 @@ function hogcare_shift_demand_template_save(
     }
 }
 
-function hogcare_shift_demand_template_delete(
+function hogcare_shift_demand_template_delete_once(
     PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, array $data
 ): array {
     $id = $data['id'] ?? $data['templateId'] ?? $data['demandTemplateId'] ?? null;
@@ -1751,7 +1844,7 @@ function hogcare_shift_demand_template_delete(
     }
 }
 
-function hogcare_shift_demand_override_save(
+function hogcare_shift_demand_override_save_once(
     PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, array $data
 ): array {
     $demand = hogcare_shift_demand_override_data($data);
@@ -1850,7 +1943,7 @@ function hogcare_shift_demand_override_save(
     }
 }
 
-function hogcare_shift_demand_override_reset(
+function hogcare_shift_demand_override_reset_once(
     PDO $db, int $tenantId, int $actorMembershipId, int $actorUserId, array $data
 ): array {
     $stationId = hogcare_shift_demand_station_id($data);

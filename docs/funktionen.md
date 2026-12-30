@@ -634,11 +634,17 @@ beschrieben, dann umgesetzt.
   (keine doppelte Zählung, auch nicht über Mitternacht, zwischen
   Template und Override oder an Zeitumstellungssonntagen, an denen
   ein Übernacht-Fenster wirksam länger/kürzer läuft als seine
-  Wandzeiten); Min ≤ Max und gültige Zeiten prüft der
+  Wandzeiten); ein Tages-Override-Fenster ohne wirksame Dauer am
+  Frühjahrs-Umstellungstag (z. B. 02:30–03:00 in der nicht
+  existierenden Stunde) wird abgelehnt statt wirkungslos
+  gespeichert. Min ≤ Max und gültige Zeiten prüft der
   Server (422). Bedarf pflegen dürfen nur Admin und Stationsleitung
   (serverseitig, sonst 403), sehen dürfen ihn alle Rollen wie den
   Schichtplan; Änderungen stehen mit Autor, Zeitpunkt und alt/neu
-  im Audit-Log, fremde Vereine/Stationen bleiben 404. Bestehende
+  im Audit-Log, fremde Vereine/Stationen bleiben 404. Parallele
+  Demand-Schreibvorgänge sind je Verein über die Vereinszeile
+  serialisiert; ein vereinsübergreifender Deadlock wird begrenzt
+  wiederholt statt als Fehler zu enden. Bestehende
   Schichten bleiben unverändert; aus ihnen wird kein Bedarf
   abgeleitet.
 
