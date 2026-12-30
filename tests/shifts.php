@@ -727,6 +727,9 @@ foreach ([
     [['stationId' => 1, 'weekday' => 1, ...$demandWindow, 'minPersons' => 3, 'maxPersons' => 2], 'persons_invalid', 'min groesser max abgelehnt'],
     [['stationId' => 1, 'weekday' => 1, ...$demandWindow, 'maxPersons' => 101], 'persons_invalid', 'max ueber 100 abgelehnt'],
     [['stationId' => 1, 'weekday' => 8, ...$demandWindow], 'weekday_invalid', 'Wochentag 8 abgelehnt'],
+    [['stationId' => 1, 'weekdays' => [], ...$demandWindow], 'weekday_invalid', 'kein Wochentag abgelehnt'],
+    [['stationId' => 1, 'weekdays' => [1, 8], ...$demandWindow], 'weekday_invalid', 'Wochentag 8 in Liste abgelehnt'],
+    [['stationId' => 1, 'weekdays' => '1,2', ...$demandWindow], 'weekday_invalid', 'Wochentage als String abgelehnt'],
     [['stationId' => 1, 'weekday' => 1, ...$demandWindow, 'endsAt' => '08:00'], 'time_invalid', 'Start gleich Ende abgelehnt'],
     [['stationId' => 1, 'weekday' => 1, ...$demandWindow, 'notes' => str_repeat('x', 501)], 'notes_invalid', 'notes zu lang abgelehnt'],
     [['stationId' => 0, 'weekday' => 1, ...$demandWindow], 'station_invalid', 'Station fehlt abgelehnt'],
@@ -815,6 +818,46 @@ $demandUpdated = hogcare_shift_demand_template_save($db, 1, 11, 1,
      'notes' => 'Früh']);
 assertTrue($demandUpdated['id'] === $demandMondayTemplate['id']
     && $demandUpdated['endsAt'] === '11:00', 'Template aktualisiert');
+// Mehrere Wochentage in einem Fenster: je Tag eine Zeile, atomar.
+$demandMulti = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['stationId' => 1, 'weekdays' => [5, 4, 4], 'startsAt' => '18:00',
+     'endsAt' => '20:00', 'minPersons' => 1, 'maxPersons' => 2]);
+assertTrue($demandMulti['weekdays'] === [4, 5]
+    && count($demandMulti['ids']) === 2
+    && count($demandMulti['templates']) === 2
+    && $demandMulti['templates'][0]['weekday'] === 4
+    && $demandMulti['templates'][1]['weekday'] === 5,
+    'Template fuer mehrere Wochentage angelegt (Duplikat entfernt)');
+assertTrue((int)$db->query(
+    "SELECT COUNT(*) FROM shift_demand_templates WHERE station_id = 1"
+    . " AND weekday IN (4, 5) AND starts_at = '18:00'"
+)->fetchColumn() === 2, 'je gewaehltem Wochentag eine Template-Zeile');
+// Atomar: ein kollidierender Tag (Montag 08-11) lehnt alle ab,
+// der freie Donnerstag bekommt keine Zeile dazu.
+assertShiftError(
+    fn() => hogcare_shift_demand_template_save($db, 1, 11, 1,
+        ['stationId' => 1, 'weekdays' => [4, 1], 'startsAt' => '10:00',
+         'endsAt' => '13:00', 'minPersons' => 1, 'maxPersons' => 1]),
+    422, 'demand_overlap', 'Mehrtag-Fenster mit Kollision an einem Tag abgelehnt'
+);
+assertTrue((int)$db->query(
+    "SELECT COUNT(*) FROM shift_demand_templates WHERE station_id = 1"
+    . " AND weekday = 4 AND starts_at = '10:00'"
+)->fetchColumn() === 0, 'abgelehntes Mehrtag-Fenster legt keinen Tag an');
+// Bearbeiten + weiteren Wochentag dazuwaehlen: vorhandene Zeile
+// bleibt, der neue Tag bekommt eine eigene Zeile mit denselben Werten.
+$demandExpanded = hogcare_shift_demand_template_save($db, 1, 11, 1,
+    ['id' => $demandMulti['ids'][0], 'stationId' => 1, 'weekdays' => [4, 6],
+     'startsAt' => '18:00', 'endsAt' => '20:00',
+     'minPersons' => 1, 'maxPersons' => 2]);
+assertTrue($demandExpanded['id'] === $demandMulti['ids'][0]
+    && $demandExpanded['weekdays'] === [4, 6]
+    && count($demandExpanded['ids']) === 2
+    && $demandExpanded['ids'][1] !== $demandMulti['ids'][0],
+    'Bearbeiten mit zusaetzlichem Wochentag legt weitere Zeile an');
+foreach ([...$demandMulti['ids'], $demandExpanded['ids'][1]] as $demandMultiId) {
+    hogcare_shift_demand_template_delete($db, 1, 11, 1, ['id' => $demandMultiId]);
+}
 $demandUpdateAuditId = (int)$db->query(
     "SELECT MAX(id) FROM audit_events WHERE action = 'shift_demand.template_saved'"
     . " AND entity_id = '{$demandMondayTemplate['id']}'"

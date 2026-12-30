@@ -537,7 +537,7 @@ assert.match(calendar, /mondayOf\(today\)/);
 for (const text of ['Vorherige Woche', 'Nächste Woche', 'Heute', 'Woche', 'Tag',
   'Alle Stationen', 'Alle Personen', 'Nur Lücken (Bedarf nicht gedeckt)',
   'Keine Schicht', 'Noch niemand', 'Europe/Berlin',
-  'Bedarf festlegen', 'Wochen-Template', 'Tages-Override', 'Template',
+  'Wochen-Template festlegen', 'Wochen-Template', 'Tag anpassen', 'Template',
   'angepasst für diesen Tag', 'angepasst: kein Bedarf festgelegt',
   'Auf Template zurücksetzen', 'Bedarf nicht festgelegt', 'Kein Bedarf',
   'Bedarf erfüllt', 'Über Max', 'Lücke · fehlt']) {
@@ -562,45 +562,57 @@ for (const action of ["action: 'demandTemplateSave'", "action: 'demandTemplateDe
   'isActive?: boolean']) {
   assert.ok(calendar.includes(action), `Bedarf fehlt: ${action}`);
 }
-// Bedarfs-Formular: Modus, Station, Wochentag/Datum, Fensterliste,
+// Bedarfs-Formular: kein Moduswechsel (Tag kommt aus dem Kalender),
+// Station, Wochentage frei waehlbar (mehrere), Fensterliste,
 // Validierung deutsch, Serverfehler im Formular, Dirty-Erkennung.
-for (const text of ['Art des Bedarfs', 'Vorhandene Fenster', 'Fenster hinzufügen',
+for (const text of ['Wochentage (mehrere möglich)',
+  'Vorhandene Fenster an den gewählten Wochentagen', 'Fenster hinzufügen',
   'Fenster entfernen', 'Min. Personen', 'Max. Personen',
   'Beginn und Ende dürfen nicht gleich sein',
   'ganze Zahlen von 0 bis 100', 'darf nicht größer als Max. Personen sein',
   'überschneidet sich mit einem vorhandenen Template-Fenster',
   'überschneiden sich.', 'höchstens 500 Zeichen',
-  'Template-Fenster speichern', 'Tages-Override speichern',
+  'Template-Fenster speichern', 'Bedarf für einen Tag anpassen',
+  'Bedarf für diesen Tag speichern', '(im Kalender gewählt)',
+  'Bitte mindestens einen Wochentag auswählen.',
+  'weekdays: demandForm.weekdays', 'toggleDemandWeekday(weekday, e.target.checked)',
   'Besetzung unter Min-Bedarf', '0 = keiner gebraucht']) {
   assert.ok(calendar.includes(text), `Bedarfs-Formular fehlt: ${text}`);
 }
 assert.match(calendar, /dirty=\{JSON\.stringify\(demandForm\) !== initialDemandForm\}/);
-// Override-Datum auf geladenen Bereich begrenzt (min/max +
-// Validierung + Speicher-Guard), sonst Datenverlust am Override.
-assert.match(calendar, /min=\{demandDateRange\.min\} max=\{demandDateRange\.max\}/);
-assert.match(calendar, /loadedDemandDateRange\(loadedWeek \?\? weekStart\)/);
+// Kein Modus-/Datumsfeld im Bedarfsformular: der anzupassende Tag
+// wird im Kalender an der Bedarfszeile gewaehlt (Tag anpassen),
+// das Formular zeigt ihn nur fest an. Speicher-Guard gegen nicht
+// geladene Tage bleibt.
+for (const gone of ['Art des Bedarfs', 'switchDemandMode', 'demand-mode',
+  'changeDemandDate', 'changeDemandWeekday']) {
+  assert.ok(!calendar.includes(gone), `Alter Modus/Datum noch da: ${gone}`);
+}
+assert.match(calendar, /visibleLabel="Tag anpassen"/);
+assert.match(calendar, /openDemandOverride\(\s*row\.coverage!\.stationId, row\.coverage!\.date\)/);
+assert.match(calendar, /openDemandOverride\(row\.stationId, day\.date\)/);
 assert.ok(calendar.includes(
   'Bitte zuerst in die Woche dieses Tages wechseln, '),
 'Override-Datum ausserhalb: deutsche Meldung fehlt');
 assert.match(calendar,
   /demandForm\.mode === 'override' && !demandDateLoaded\(demandForm\.date\)/);
-// Dirty-Guard: Modus-/Station-/Datum-/Wochentag-Wechsel bei
-// ungespeicherten Eingaben erst nach Bestaetigung.
+// Dirty-Guard: Stationswechsel/Bearbeiten bei ungespeicherten
+// Eingaben erst nach Bestaetigung; Wochentage toggeln verwirft
+// nichts und braucht keinen Guard.
 assert.ok(calendar.includes('Ungespeicherte Eingaben verwerfen?'));
-for (const guardUse of ['guardDemandChange(form => {',
+for (const guardUse of [
   'guardDemandChange(form => (form.mode',
   'guardDemandChange(form => ({',
-  'guardDemandChange(form => resetDemandTemplateFields']) {
+  'form => resetDemandTemplateFields(form)']) {
   assert.ok(calendar.includes(guardUse), `Dirty-Guard fehlt: ${guardUse}`);
 }
-assert.match(calendar, /changeDemandWeekday\(Number\(e\.target\.value\)\)/);
 // Limits/Hinweise: Override max 12, Template neu bei 12 deaktiviert
 // (Bearbeiten bleibt), Bemerkung fuer alle Rollen sichtbar.
 assert.match(calendar, /label="Fenster hinzufügen" disabled=\{demandOverrideLimitReached\}/);
 assert.ok(calendar.includes('Höchstens 12 Fenster pro Tag'));
 assert.ok(calendar.includes('Höchstens 12 Fenster pro Wochentag'));
 assert.match(calendar, /disabled=\{saving \|\| loading \|\| demandTemplateLimitReached\}/);
-assert.match(calendar, /label="Neues Fenster" disabled=\{demandTemplateWindowCount >= 12\}/);
+assert.match(calendar, /label="Neues Fenster" disabled=\{demandFullWeekdays\.length > 0\}/);
 assert.ok((calendar.match(/für alle Rollen sichtbar – keine Personendaten/g) ?? [])
   .length >= 2, 'Bemerkungs-Hinweis in Template- und Override-Fenstern');
 // Inaktive Station aufraeumbar: Loeschen (Template) bzw.
@@ -625,9 +637,11 @@ assert.ok(calendar.includes(
   'Ungespeicherte Eingaben im Bedarfsformular gehen dabei verloren.'),
 'Reset-Bestaetigung nennt Verlust des dirty Entwurfs');
 assert.match(calendar, /const dirtyDraft = fromForm\s*\n\s*&& JSON\.stringify\(demandForm\) !== initialDemandForm;/);
-// Wochentag-Wechsel zieht das Datum auf diesen Wochentag der
-// geladenen Woche, ausser ein Fenster wird bearbeitet.
-assert.match(calendar, /date: form\.editingTemplateId === null\s*\n\s*\? addDays\(loadedWeek \?\? weekStart, weekday - 1\) : form\.date,/);
+// Mehrere Wochentage: Ueberlappung je gewaehltem Tag pruefen,
+// Limit je gewaehltem Tag (Vorschlag ohne bearbeitete Zeile + 1).
+assert.match(calendar, /for \(const weekday of demandForm\.weekdays\) \{/);
+assert.match(calendar, /demandTemplateOverlap\(\{ \.\.\.demandForm, weekday \}, existing\)/);
+assert.match(calendar, /const demandFullWeekdays = demandForm\.weekdays\.filter\(weekday =>/);
 // Stationsfilter: Platzhalter-Option, wenn die gefilterte
 // (inaktive) Station nicht mehr in den Optionen steht.
 assert.ok(calendar.includes(
@@ -652,7 +666,7 @@ assert.match(calendar, /const nowAbs = Math\.floor\(nowMs \/ 60000\);/);
 assert.match(calendar, /berlinTodayInput\(new Date\(nowMs\)\)/);
 assert.ok(!calendar.includes('berlinDateTimeInput'),
   'nowAbs nicht aus Wandzeit ableiten (DST)');
-assert.match(calendar, /demandTemplateOverlap\(demandForm,/);
+assert.ok(calendar.includes('demandTemplateOverlap({ ...demandForm, weekday }, existing)'));
 assert.ok(!calendar.includes("slotInterval('2026-01-05'"),
   'Template-Validierung nicht an festem Normaltag (DST)');
 assert.match(calendar, /demandCoverageLabel\(row\.coverage, row\.slice!\)/);

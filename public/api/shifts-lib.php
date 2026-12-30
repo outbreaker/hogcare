@@ -1144,16 +1144,34 @@ function hogcare_shift_demand_template_data(array $data): array {
     if ($id !== null && (!is_int($id) || $id < 1)) {
         throw new HogcareShiftException('Bedarf nicht gefunden.', 404, 'demand_not_found');
     }
-    $weekday = $data['weekday'] ?? null;
-    if (!is_int($weekday) || $weekday < 1 || $weekday > 7) {
+    // Ein Fenster darf an beliebig vielen Wochentagen gelten
+    // (weekdays); der einzelne weekday bleibt als Altform gueltig.
+    // Gespeichert wird je Wochentag eine eigene Template-Zeile.
+    $weekdays = $data['weekdays'] ?? null;
+    if ($weekdays === null) {
+        $weekdays = [$data['weekday'] ?? null];
+    }
+    if (!is_array($weekdays) || !array_is_list($weekdays) || $weekdays === []) {
         throw new HogcareShiftException(
-            'Bitte einen Wochentag auswählen (Montag bis Sonntag).', 422, 'weekday_invalid'
+            'Bitte mindestens einen Wochentag auswählen (Montag bis Sonntag).',
+            422, 'weekday_invalid'
         );
     }
+    foreach ($weekdays as $weekday) {
+        if (!is_int($weekday) || $weekday < 1 || $weekday > 7) {
+            throw new HogcareShiftException(
+                'Bitte mindestens einen Wochentag auswählen (Montag bis Sonntag).',
+                422, 'weekday_invalid'
+            );
+        }
+    }
+    $weekdays = array_values(array_unique($weekdays));
+    sort($weekdays);
     return [
         'id' => $id,
         'stationId' => hogcare_shift_demand_station_id($data),
-        'weekday' => $weekday,
+        'weekday' => $weekdays[0],
+        'weekdays' => $weekdays,
         ...hogcare_shift_demand_window($data),
     ];
 }
@@ -1588,30 +1606,39 @@ function hogcare_shift_demand_template_save(
         }
         // Vorschlag = Templates der Zielstation ohne die eigene Zeile
         // (beim Stationswechsel faellt sie an der alten Station weg,
-        // das kann keine Ueberschneidung erzeugen).
+        // das kann keine Ueberschneidung erzeugen) plus je eine Zeile
+        // pro gewaehltem Wochentag: alle Tage werden atomar in dieser
+        // Transaktion angelegt/aktualisiert oder gar keiner.
         $proposed = array_values(array_filter(
             hogcare_shift_demand_templates_for_station($db, $tenantId, $demand['stationId'], true),
             static fn(array $template): bool => $template['id'] !== $demand['id']
         ));
-        // Limit je Station+Wochentag wie beim Override pro Tag:
-        // Update in derselben Gruppe bleibt auch bei 12 erlaubt
-        // (eigene Zeile ist oben schon herausgefiltert), Neu oder
-        // Wechsel in eine volle Gruppe wird abgelehnt.
-        $sameGroup = $existing !== null
-            && $existing['stationId'] === $demand['stationId']
-            && $existing['weekday'] === $demand['weekday'];
-        $groupCount = count(array_filter(
-            $proposed,
-            static fn(array $template): bool => $template['weekday'] === $demand['weekday']
-        ));
-        if (!$sameGroup && $groupCount >= HOGCARE_SHIFT_DEMAND_MAX_WINDOWS) {
-            throw new HogcareShiftException(
-                'Es sind höchstens ' . HOGCARE_SHIFT_DEMAND_MAX_WINDOWS
-                . ' Bedarfsfenster pro Station und Wochentag möglich.',
-                422, 'windows_invalid'
-            );
+        $proposedRows = [];
+        foreach ($demand['weekdays'] as $weekday) {
+            $row = $demand;
+            unset($row['weekdays']);
+            $row['weekday'] = $weekday;
+            $proposedRows[] = $row;
+            $proposed[] = $row;
         }
-        $proposed[] = $demand;
+        // Limit je Station+Wochentag wie beim Override pro Tag:
+        // der Vorschlag (eigene Zeile schon herausgefiltert) darf in
+        // keiner gewaehlten Gruppe ueber 12 Fenster kommen; ein
+        // Update in derselben vollen Gruppe bleibt damit erlaubt.
+        foreach ($demand['weekdays'] as $weekday) {
+            $groupCount = count(array_filter(
+                $proposed,
+                static fn(array $template): bool => $template['weekday'] === $weekday
+            ));
+            if ($groupCount > HOGCARE_SHIFT_DEMAND_MAX_WINDOWS) {
+                throw new HogcareShiftException(
+                    'Es sind höchstens ' . HOGCARE_SHIFT_DEMAND_MAX_WINDOWS
+                    . ' Bedarfsfenster pro Station und Wochentag möglich ('
+                    . hogcare_shift_demand_weekday_name($weekday) . ').',
+                    422, 'windows_invalid'
+                );
+            }
+        }
         hogcare_shift_demand_assert_template_week_free($proposed, (string)$station['name']);
         // Zusaetzlich gegen alle Override-Tage der Station: ein
         // Template-Fenster darf weder in einen Override-Tag spillen
@@ -1623,47 +1650,61 @@ function hogcare_shift_demand_template_save(
             $proposed, $state['days'], $state['windowsByDate'],
             array_keys($state['days']), (string)$station['name']
         );
-        if ($existing === null) {
-            $db->prepare(
-                'INSERT INTO shift_demand_templates
-                    (tenant_id, station_id, weekday, starts_at, ends_at,
-                     min_persons, max_persons, notes,
-                     created_by_membership_id, updated_by_membership_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([
-                $tenantId, $demand['stationId'], $demand['weekday'],
-                $demand['startsAt'], $demand['endsAt'],
-                $demand['minPersons'], $demand['maxPersons'], $demand['notes'],
-                $actorMembershipId, $actorMembershipId,
-            ]);
-            $id = (int)$db->lastInsertId();
-        } else {
-            $id = $existing['id'];
-            $db->prepare(
-                'UPDATE shift_demand_templates
-                 SET station_id = ?, weekday = ?, starts_at = ?, ends_at = ?,
-                     min_persons = ?, max_persons = ?, notes = ?,
-                     updated_by_membership_id = ?
-                 WHERE tenant_id = ? AND id = ?'
-            )->execute([
-                $demand['stationId'], $demand['weekday'],
-                $demand['startsAt'], $demand['endsAt'],
-                $demand['minPersons'], $demand['maxPersons'], $demand['notes'],
-                $actorMembershipId, $tenantId, $id,
-            ]);
+        // Erste Zeile: vorhandenes Fenster aktualisieren (es wandert
+        // auf den ersten gewaehlten Wochentag), weitere gewaehlte
+        // Wochentage bekommen neue Zeilen mit denselben Werten.
+        $saved = [];
+        foreach ($proposedRows as $index => $row) {
+            if ($existing !== null && $index === 0) {
+                $id = $existing['id'];
+                $db->prepare(
+                    'UPDATE shift_demand_templates
+                     SET station_id = ?, weekday = ?, starts_at = ?, ends_at = ?,
+                         min_persons = ?, max_persons = ?, notes = ?,
+                         updated_by_membership_id = ?
+                     WHERE tenant_id = ? AND id = ?'
+                )->execute([
+                    $row['stationId'], $row['weekday'],
+                    $row['startsAt'], $row['endsAt'],
+                    $row['minPersons'], $row['maxPersons'], $row['notes'],
+                    $actorMembershipId, $tenantId, $id,
+                ]);
+                $previous = $existing;
+            } else {
+                $db->prepare(
+                    'INSERT INTO shift_demand_templates
+                        (tenant_id, station_id, weekday, starts_at, ends_at,
+                         min_persons, max_persons, notes,
+                         created_by_membership_id, updated_by_membership_id)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $tenantId, $row['stationId'], $row['weekday'],
+                    $row['startsAt'], $row['endsAt'],
+                    $row['minPersons'], $row['maxPersons'], $row['notes'],
+                    $actorMembershipId, $actorMembershipId,
+                ]);
+                $id = (int)$db->lastInsertId();
+                $previous = null;
+            }
+            hogcare_audit_log(
+                $db, $tenantId, $actorUserId, 'shift_demand.template_saved',
+                'shift_demand_template', $id,
+                hogcare_shift_demand_template_audit_metadata($row, $previous)
+            );
+            $saved[] = [
+                'id' => $id, 'templateId' => $id,
+                'stationId' => $row['stationId'], 'weekday' => $row['weekday'],
+                'startsAt' => $row['startsAt'], 'endsAt' => $row['endsAt'],
+                'minPersons' => $row['minPersons'], 'maxPersons' => $row['maxPersons'],
+                'notes' => $row['notes'],
+            ];
         }
-        hogcare_audit_log(
-            $db, $tenantId, $actorUserId, 'shift_demand.template_saved',
-            'shift_demand_template', $id,
-            hogcare_shift_demand_template_audit_metadata($demand, $existing)
-        );
         $db->commit();
         return [
-            'id' => $id, 'templateId' => $id,
-            'stationId' => $demand['stationId'], 'weekday' => $demand['weekday'],
-            'startsAt' => $demand['startsAt'], 'endsAt' => $demand['endsAt'],
-            'minPersons' => $demand['minPersons'], 'maxPersons' => $demand['maxPersons'],
-            'notes' => $demand['notes'],
+            ...$saved[0],
+            'ids' => array_column($saved, 'id'),
+            'weekdays' => $demand['weekdays'],
+            'templates' => $saved,
         ];
     } catch (Throwable $e) {
         if ($db->inTransaction()) {

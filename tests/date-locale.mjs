@@ -175,9 +175,10 @@ try {
     new URL('../src/features/shifts/ShiftCalendar.tsx', import.meta.url), 'utf8');
   assert.match(shiftCalendar, /formatGermanTime/);
   assert.doesNotMatch(shiftCalendar, /function formatTime|\.slice\(0,\s*5\)/);
-  // 25 = 20 + Bedarfsformular (#211): Override-Datum, Template-
-  // Beginn/Ende, Override-Fenster Beginn/Ende.
-  assert.equal(nativeInputs, 25);
+  // 24 = 20 + Bedarfsformular (#211): Template-Beginn/Ende,
+  // Override-Fenster Beginn/Ende. Kein Override-Datumsfeld: der
+  // anzupassende Tag wird im Kalender gewaehlt.
+  assert.equal(nativeInputs, 24);
   const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(index, /<html lang="de">/);
   console.log('date locale tests ok');

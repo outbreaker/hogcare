@@ -610,8 +610,13 @@ beschrieben, dann umgesetzt.
 - Bedarf (#211): Admin und Stationsleitung legen je Station ein
   Wochen-Template fest (je Wochentag bis zu zwölf Zeitfenster mit
   Min.- und Max.-Personenzahl, z. B. Mo–Fr 16–19 Uhr min/max 3,
-  Sa–So min/max 2). Das Template gilt für alle Wochen. Für einzelne
-  Tage kann die Leitung den Bedarf abweichend festlegen
+  Sa–So min/max 2). Ein Fenster kann dabei für beliebig viele
+  Wochentage auf einmal angelegt werden (Wochentage frei wählbar,
+  gespeichert wird je Tag eine Zeile, alle Tage atomar oder keiner).
+  Das Template gilt für alle Wochen. Für einzelne Tage kann die
+  Leitung den Bedarf abweichend festlegen – der Tag wird dafür im
+  Kalender an der Bedarfszeile des Tages gewählt („Tag anpassen“),
+  es gibt keinen Override-Modus mit Datumsfeld im Template-Formular
   (Tages-Override: mehr/weniger Personen, andere Zeiten oder gar
   kein Fenster); ein Override ersetzt das Template für diesen Tag
   und diese Station vollständig und ist als „angepasst für diesen

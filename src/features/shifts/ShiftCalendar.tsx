@@ -11,14 +11,17 @@ import {
   demandDaySummary, demandTemplateOverlap,
   demandWindowDaySlice, demandWindowHasOpenDayGap, effectiveDemandWindows,
   filterShiftSlots, findShiftConflicts, intervalsOverlap, isLoadedDemandDate,
-  isValidShiftDate, layoutShiftEntries, loadedDemandDateRange, minutesOf,
+  isValidShiftDate, layoutShiftEntries, minutesOf,
   mondayOf, shiftDayEntries, shiftTimeRange, slotInterval, weekDays,
   type DemandCoverage, type DemandDaySummary, type DemandWindowDaySlice,
 } from './shift-calendar.js';
 
 // Wochenkalender (Issue #178): Default Woche Mo-So mit Zeitachse,
 // optional Tag, Filter Station/Person/Luecken. Bedarf (#211):
-// Wochen-Template + Tages-Override je Station, Luecke nur bei
+// Wochen-Template (Wochentage frei waehlbar, auch mehrere) je
+// Station; einen einzelnen Tag abweichend festlegen geht nur im
+// Kalender an der Bedarfszeile des Tages (kein Modus im Formular).
+// Luecke nur bei
 // Besetzung unter Min-Bedarf; nicht festgelegter Bedarf und 0/0
 // (Kein Bedarf) sind neutral, ueber Max wird nur gekennzeichnet.
 // Anlegen/Bearbeiten im FormSheet (#176), Ausgangswoche und Filter
@@ -64,7 +67,7 @@ type DemandWindowDraft = {
 };
 type DemandForm = {
   mode: 'template' | 'override'; stationId: number | '';
-  weekday: number; date: string; editingTemplateId: number | null;
+  weekdays: number[]; date: string; editingTemplateId: number | null;
   startsAt: string; endsAt: string; minPersons: string; maxPersons: string;
   notes: string; windows: DemandWindowDraft[];
 };
@@ -106,7 +109,7 @@ const emptyForm = (): SlotForm => ({
 });
 
 const emptyDemandForm = (): DemandForm => ({
-  mode: 'template', stationId: '', weekday: 1, date: '',
+  mode: 'template', stationId: '', weekdays: [1], date: '',
   editingTemplateId: null, startsAt: '08:00', endsAt: '12:00',
   minPersons: '1', maxPersons: '1', notes: '', windows: [],
 });
@@ -631,14 +634,14 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     openDemandForm({
       ...emptyDemandForm(), mode: 'template',
       stationId: demandStationDefault(),
-      weekday: isoWeekday(selectedDate), date: selectedDate,
+      weekdays: [isoWeekday(selectedDate)], date: selectedDate,
     });
   }
 
   function openDemandTemplateWindow(window: DemandCoverage) {
     openDemandForm({
       ...emptyDemandForm(), mode: 'template', stationId: window.stationId,
-      weekday: window.weekday, date: window.date,
+      weekdays: [window.weekday], date: window.date,
       editingTemplateId: window.templateId,
       startsAt: window.startsAt, endsAt: window.endsAt,
       minPersons: String(window.minPersons), maxPersons: String(window.maxPersons),
@@ -649,7 +652,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   function openDemandOverride(stationId: number, date: string) {
     openDemandForm({
       ...emptyDemandForm(), mode: 'override', stationId,
-      weekday: isoWeekday(date), date,
+      weekdays: [isoWeekday(date)], date,
       windows: overrideDraftsFor(stationId, date),
     });
   }
@@ -661,10 +664,10 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     };
   }
 
-  // Overrides sind nur fuer den geladenen Bereich (Woche-1 bis
-  // Woche+7) bekannt. Ausserhalb darf nichts gespeichert werden,
+  // Der anzupassende Tag kommt aus dem Kalender (sichtbare Woche),
+  // sein Override-Stand ist damit geladen; ausserhalb des geladenen
+  // Bereichs (Woche-1 bis Woche+7) darf nichts gespeichert werden,
   // sonst ersetzt der Entwurf einen nicht geladenen Override.
-  const demandDateRange = loadedDemandDateRange(loadedWeek ?? weekStart);
   const demandDateLoaded = (date: string) =>
     isLoadedDemandDate(date, loadedWeek ?? weekStart);
   // Fensterliste nur aus geladenen Daten; ausserhalb des Bereichs
@@ -674,7 +677,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   const loadedOverrideDrafts = (stationId: number | '', date: string) =>
     demandDateLoaded(date) ? overrideDraftsFor(stationId, date) : [];
 
-  // Modus-/Station-/Datum-/Wochentag-Wechsel laedt einen anderen
+  // Stationswechsel laedt einen anderen
   // Entwurf und wuerde Eingaben verwerfen: bei dirty erst nach
   // Bestaetigung, sonst bleibt der Entwurf stehen (die Felder sind
   // kontrolliert und zeigen dann wieder den alten Wert). Nach dem
@@ -703,21 +706,6 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     });
   }
 
-  function switchDemandMode(mode: DemandForm['mode']) {
-    if (mode === demandForm.mode) return;
-    guardDemandChange(form => {
-      const date = isValidShiftDate(form.date) ? form.date : selectedDate;
-      return mode === 'override'
-        ? {
-          ...form, mode, date, weekday: isoWeekday(date),
-          windows: loadedOverrideDrafts(form.stationId, date),
-        }
-        : resetDemandTemplateFields({
-          ...form, mode, date, weekday: isoWeekday(date),
-        });
-    });
-  }
-
   function changeDemandStation(stationId: number | '') {
     if (stationId === demandForm.stationId) return;
     guardDemandChange(form => (form.mode === 'override'
@@ -725,25 +713,15 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       : resetDemandTemplateFields({ ...form, stationId })));
   }
 
-  function changeDemandDate(date: string) {
-    if (date === demandForm.date) return;
-    guardDemandChange(form => ({
-      ...form, date,
-      weekday: isValidShiftDate(date) ? isoWeekday(date) : form.weekday,
-      windows: loadedOverrideDrafts(form.stationId, date),
-    }));
-  }
-
-  function changeDemandWeekday(weekday: number) {
-    if (weekday === demandForm.weekday) return;
-    // Datum auf diesen Wochentag der geladenen Woche mitziehen,
-    // damit ein Moduswechsel zum Override denselben Tag trifft.
-    // Beim Bearbeiten eines Fensters bleibt das Datum stehen (es
-    // bezeichnet den Ausgangstag des Fensters).
-    guardDemandChange(form => resetDemandTemplateFields({
-      ...form, weekday,
-      date: form.editingTemplateId === null
-        ? addDays(loadedWeek ?? weekStart, weekday - 1) : form.date,
+  // Wochentage des Templates frei waehlbar (auch mehrere): ein
+  // Fenster wird fuer alle gewaehlten Tage angelegt. Toggling
+  // verwirft keine Eingaben, deshalb kein Dirty-Guard.
+  function toggleDemandWeekday(weekday: number, checked: boolean) {
+    setDemandForm(form => ({
+      ...form,
+      weekdays: checked
+        ? [...form.weekdays, weekday].sort((a, b) => a - b)
+        : form.weekdays.filter(day => day !== weekday),
     }));
   }
 
@@ -777,13 +755,16 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
   }
 
   // Hoechstens 12 Fenster (wie serverseitig): Override-Liste und
-  // Template je Station/Wochentag. Bearbeiten bleibt immer moeglich.
-  const demandTemplateWindowCount = demandTemplates.filter(entry =>
-    entry.stationId === demandForm.stationId
-    && entry.weekday === demandForm.weekday).length;
+  // Template je Station/Wochentag. Vorschlag zaehlt je gewaehltem
+  // Wochentag die vorhandenen Fenster (ohne das bearbeitete) plus
+  // das neue; Bearbeiten in derselben vollen Gruppe bleibt moeglich.
+  const demandFullWeekdays = demandForm.weekdays.filter(weekday =>
+    demandTemplates.filter(entry =>
+      entry.stationId === demandForm.stationId
+      && entry.weekday === weekday
+      && entry.id !== demandForm.editingTemplateId).length + 1 > 12);
   const demandTemplateLimitReached = demandForm.mode === 'template'
-    && demandForm.editingTemplateId === null
-    && demandTemplateWindowCount >= 12;
+    && demandFullWeekdays.length > 0;
   const demandOverrideLimitReached = demandForm.mode === 'override'
     && demandForm.windows.length >= 12;
   const demandValidation: string[] = [];
@@ -793,33 +774,40 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
       demandValidation.push('Bitte eine aktive Station auswählen.');
     }
     if (demandForm.mode === 'template') {
-      if (demandTemplateLimitReached) {
-        demandValidation.push('An diesem Wochentag gibt es bereits 12 Template-Fenster. '
+      if (demandForm.weekdays.length === 0) {
+        demandValidation.push('Bitte mindestens einen Wochentag auswählen.');
+      }
+      for (const weekday of demandFullWeekdays) {
+        demandValidation.push(`Am ${WEEKDAY_NAMES[weekday - 1]} gibt es bereits 12 Template-Fenster. `
           + 'Bitte ein vorhandenes Fenster bearbeiten oder löschen, statt ein neues anzulegen.');
       }
       demandValidation.push(...validateDemandWindow(demandForm, ''));
       if (demandForm.stationId !== '') {
         // Wie serverseitig als echte Zeitpunkte inkl.
         // Umstellungswochen und Uebernacht-Spill der Nachbartage,
-        // nicht nur Wandzeiten am selben Wochentag.
-        const entry = demandTemplateOverlap(demandForm,
-          demandTemplates.filter(template =>
-            template.stationId === demandForm.stationId
-            && template.id !== demandForm.editingTemplateId));
-        if (entry) {
-          demandValidation.push(
-            `Das Fenster überschneidet sich mit einem vorhandenen Template-Fenster (${WEEKDAY_NAMES[entry.weekday - 1]} ${formatTime(entry.startsAt)}–${formatTime(entry.endsAt)} Uhr).`);
+        // nicht nur Wandzeiten am selben Wochentag; je gewaehltem
+        // Wochentag pruefen, alle Tage werden atomar gespeichert.
+        const existing = demandTemplates.filter(template =>
+          template.stationId === demandForm.stationId
+          && template.id !== demandForm.editingTemplateId);
+        for (const weekday of demandForm.weekdays) {
+          const entry = demandTemplateOverlap({ ...demandForm, weekday }, existing);
+          if (entry) {
+            demandValidation.push(
+              `Das Fenster überschneidet sich mit einem vorhandenen Template-Fenster (${WEEKDAY_NAMES[entry.weekday - 1]} ${formatTime(entry.startsAt)}–${formatTime(entry.endsAt)} Uhr).`);
+            break;
+          }
         }
       }
     } else {
       if (!isValidShiftDate(demandForm.date)) {
-        demandValidation.push('Bitte ein gültiges Datum für den Tages-Override angeben.');
+        demandValidation.push('Bitte den Tag im Kalender auswählen.');
       } else if (!demandDateLoaded(demandForm.date)) {
         demandValidation.push('Bitte zuerst in die Woche dieses Tages wechseln, '
           + 'damit ein vorhandener Override geladen ist.');
       }
       if (demandForm.windows.length > 12) {
-        demandValidation.push('Ein Tages-Override darf höchstens 12 Fenster haben. '
+        demandValidation.push('Ein Tag darf höchstens 12 Bedarfsfenster haben. '
           + 'Bitte Fenster entfernen.');
       }
       demandForm.windows.forEach((window, index) => {
@@ -865,7 +853,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         await request({
           action: 'demandTemplateSave',
           id: demandForm.editingTemplateId ?? undefined,
-          stationId: demandForm.stationId, weekday: demandForm.weekday,
+          stationId: demandForm.stationId, weekdays: demandForm.weekdays,
           startsAt: demandForm.startsAt, endsAt: demandForm.endsAt,
           minPersons: Number(demandForm.minPersons),
           maxPersons: Number(demandForm.maxPersons),
@@ -1454,7 +1442,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
         </label>
         {data?.canDemand && !dataStale && <IconButton icon="list"
           alwaysText={!compactNav} mode={compactNav ? 'icon' : buttonDisplayMode}
-          label="Bedarf festlegen"
+          label="Wochen-Template festlegen"
           disabled={data.stations.length === 0 || loading}
           onClick={openDemand} />}
         {filtersActive && <IconButton icon="reset" className="ghost"
@@ -1639,6 +1627,12 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                     onClick={() => row.coverage!.source === 'template'
                       ? openDemandTemplateWindow(row.coverage!)
                       : openDemandOverride(row.coverage!.stationId, row.coverage!.date)} />}
+                  {row.coverage.stationActive && row.coverage.source === 'template' &&
+                  <IconButton icon="day" className="ghost" mode={buttonDisplayMode}
+                    label={`Bedarf nur für diesen Tag anpassen: ${row.coverage.stationName}, ${formatDate(row.coverage.date)}`}
+                    visibleLabel="Tag anpassen"
+                    onClick={() => openDemandOverride(
+                      row.coverage!.stationId, row.coverage!.date)} />}
                   {!row.coverage.stationActive
                     && row.coverage.source === 'template'
                     && row.coverage.templateId !== null &&
@@ -1676,9 +1670,9 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                 {data.canDemand && (row.stationActive || row.marker) &&
                 <div className="shifts-demand-row-actions">
                   {row.stationActive &&
-                  <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
-                    label={`Bedarf bearbeiten: ${row.stationName}, ${formatDate(day.date)}`}
-                    visibleLabel="Bearbeiten"
+                  <IconButton icon="day" className="ghost" mode={buttonDisplayMode}
+                    label={`Bedarf nur für diesen Tag anpassen: ${row.stationName}, ${formatDate(day.date)}`}
+                    visibleLabel="Tag anpassen"
                     onClick={() => openDemandOverride(row.stationId, day.date)} />}
                   {row.marker &&
                   <IconButton icon="reset" className="ghost" mode={buttonDisplayMode}
@@ -1946,31 +1940,14 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
     </FormSheet>}
 
     {demandFormOpen && data && <FormSheet open
-      title="Bedarf festlegen"
-      subtitle="Wochen-Template gilt jede Woche, Tages-Override nur an einem Tag. Nach dem Speichern geht es zurück in dieselbe Woche."
+      title={demandForm.mode === 'template'
+        ? 'Wochen-Template festlegen' : 'Bedarf für einen Tag anpassen'}
+      subtitle={demandForm.mode === 'template'
+        ? 'Das Fenster gilt jede Woche an den gewählten Wochentagen. Einen einzelnen Tag abweichend festlegen geht im Kalender über „Tag anpassen“ bei der Bedarfszeile des Tages. Nach dem Speichern geht es zurück in dieselbe Woche.'
+        : 'Ersetzt das Wochen-Template nur an diesem Tag vollständig. Eine leere Fensterliste bedeutet: angepasst, aber kein Bedarf festgelegt (neutral). Nach dem Speichern geht es zurück in dieselbe Woche.'}
       dirty={JSON.stringify(demandForm) !== initialDemandForm}
       busy={saving} buttonDisplayMode={buttonDisplayMode} onClose={closeDemandForm}>
       <form className="shifts-form shifts-demand-form" onSubmit={saveDemand} noValidate>
-        <fieldset className="shifts-wide shifts-days-field">
-          <legend>Art des Bedarfs</legend>
-          <div className="shifts-day-checks">
-            {([
-              ['template', 'Wochen-Template'],
-              ['override', 'Tages-Override'],
-            ] as [DemandForm['mode'], string][]).map(([mode, label]) =>
-              <label key={mode} className="shifts-day-check">
-                <input type="radio" name="demand-mode" value={mode}
-                  checked={demandForm.mode === mode}
-                  onChange={() => switchDemandMode(mode)} />
-                {label}
-              </label>)}
-          </div>
-          <p className="shifts-state">
-            {demandForm.mode === 'template'
-              ? 'Das Template gilt jede Woche für die gewählte Station und den Wochentag.'
-              : 'Der Tages-Override ersetzt das Template nur an diesem Tag vollständig. Eine leere Fensterliste bedeutet: angepasst, aber kein Bedarf festgelegt (neutral).'}
-          </p>
-        </fieldset>
         <label>Station
           <select required value={demandForm.stationId}
             onChange={e => changeDemandStation(
@@ -1981,27 +1958,41 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
           </select>
         </label>
         {demandForm.mode === 'template' ? <>
-          <label>Wochentag
-            <select value={demandForm.weekday}
-              onChange={e => changeDemandWeekday(Number(e.target.value))}>
-              {WEEKDAY_NAMES.map((name, index) =>
-                <option key={name} value={index + 1}>{name}</option>)}
-            </select>
-          </label>
+          <fieldset className="shifts-wide shifts-days-field">
+            <legend>Wochentage (mehrere möglich)</legend>
+            <div className="shifts-day-checks">
+              {WEEKDAY_LABELS.map((label, index) => {
+                const weekday = index + 1;
+                return <label key={weekday} className="shifts-day-check">
+                  <input type="checkbox" aria-label={WEEKDAY_NAMES[index]}
+                    checked={demandForm.weekdays.includes(weekday)}
+                    onChange={e => toggleDemandWeekday(weekday, e.target.checked)} />
+                  {label}
+                </label>;
+              })}
+            </div>
+            <p className="shifts-state" role="status">
+              {demandForm.weekdays.length === 0
+                ? 'Bitte mindestens einen Wochentag auswählen.'
+                : `Das Fenster wird für ${demandForm.weekdays
+                  .map(weekday => WEEKDAY_NAMES[weekday - 1]).join(', ')} angelegt.`}
+            </p>
+          </fieldset>
           <div className="shifts-wide shifts-demand-existing">
-            <strong>Vorhandene Fenster ({WEEKDAY_NAMES[demandForm.weekday - 1]})</strong>
+            <strong>Vorhandene Fenster an den gewählten Wochentagen</strong>
             {demandTemplates.filter(entry =>
               entry.stationId === demandForm.stationId
-              && entry.weekday === demandForm.weekday).length === 0
-              ? <p className="shifts-state">Keine Fenster an diesem Wochentag.</p>
+              && demandForm.weekdays.includes(entry.weekday)).length === 0
+              ? <p className="shifts-state">Keine Fenster an den gewählten Wochentagen.</p>
               : <ul className="shifts-demand-rows">
                 {demandTemplates
                   .filter(entry => entry.stationId === demandForm.stationId
-                    && entry.weekday === demandForm.weekday)
-                  .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+                    && demandForm.weekdays.includes(entry.weekday))
+                  .sort((a, b) => a.weekday - b.weekday
+                    || a.startsAt.localeCompare(b.startsAt))
                   .map(entry => <li key={entry.id} className="shifts-demand-row">
                     <div className="shifts-demand-row-main">
-                      <strong>{formatTime(entry.startsAt)}–{formatTime(entry.endsAt)}
+                      <strong>{WEEKDAY_NAMES[entry.weekday - 1]} {formatTime(entry.startsAt)}–{formatTime(entry.endsAt)}
                         {(minutesOf(entry.endsAt) ?? 0) < (minutesOf(entry.startsAt) ?? 0)
                           ? ' Folgetag' : ''}</strong>
                       <span>Bedarf {entry.minPersons}–{entry.maxPersons}
@@ -2013,6 +2004,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                         visibleLabel="Bearbeiten"
                         onClick={() => guardDemandChange(form => ({
                           ...form, editingTemplateId: entry.id,
+                          weekdays: [entry.weekday],
                           startsAt: entry.startsAt, endsAt: entry.endsAt,
                           minPersons: String(entry.minPersons),
                           maxPersons: String(entry.maxPersons),
@@ -2027,17 +2019,18 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                   </li>)}
               </ul>}
           </div>
-          {demandTemplateWindowCount >= 12 &&
+          {demandFullWeekdays.length > 0 &&
           <p className="shifts-wide shifts-state" role="status">
-            Höchstens 12 Fenster pro Wochentag: An diesem Wochentag gibt es
-            bereits 12 Template-Fenster. Ein neues Fenster ist nicht möglich;
+            Höchstens 12 Fenster pro Wochentag: {demandFullWeekdays
+              .map(weekday => WEEKDAY_NAMES[weekday - 1]).join(', ')} hat bereits
+            12 Template-Fenster. Ein neues Fenster ist dort nicht möglich;
             vorhandene Fenster können bearbeitet oder gelöscht werden.
           </p>}
           {demandForm.editingTemplateId !== null &&
           <div className="shifts-wide shifts-demand-editing">
             <span className="shifts-state">Vorhandenes Fenster wird bearbeitet.</span>
             <IconButton icon="plus" className="ghost" mode={buttonDisplayMode}
-              label="Neues Fenster" disabled={demandTemplateWindowCount >= 12}
+              label="Neues Fenster" disabled={demandFullWeekdays.length > 0}
               onClick={() => guardDemandChange(
                 form => resetDemandTemplateFields(form))} />
           </div>}
@@ -2076,12 +2069,10 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
             Ende liegt vor dem Beginn: Das Bedarfsfenster endet am Folgetag um {formatTime(demandForm.endsAt)} Uhr.
           </p>}
         </> : <>
-          <label>Datum
-            <input required type="date" lang="de-DE" title="Format TT.MM.JJJJ"
-              min={demandDateRange.min} max={demandDateRange.max}
-              value={demandForm.date}
-              onChange={e => changeDemandDate(e.target.value)} />
-          </label>
+          <p className="shifts-wide">
+            <strong>Tag: {formatDate(demandForm.date)}</strong>{' '}
+            <span className="shifts-state">(im Kalender gewählt)</span>
+          </p>
           <p className="shifts-wide shifts-state" role="status">
             {!demandDateLoaded(demandForm.date)
               ? 'Bitte zuerst in die Woche dieses Tages wechseln, '
@@ -2213,8 +2204,11 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
             label={saving ? 'Wird gespeichert …'
               : demandForm.mode === 'template'
                 ? demandForm.editingTemplateId !== null
-                  ? 'Template-Fenster speichern' : 'Template-Fenster anlegen'
-                : 'Tages-Override speichern'} />
+                  ? 'Template-Fenster speichern'
+                  : demandForm.weekdays.length > 1
+                    ? `Template-Fenster anlegen (${demandForm.weekdays.length} Wochentage)`
+                    : 'Template-Fenster anlegen'
+                : 'Bedarf für diesen Tag speichern'} />
           <IconButton icon="close" className="ghost shifts-cancel-action"
             mode={buttonDisplayMode} label="Abbrechen" disabled={saving}
             onClick={event => {
