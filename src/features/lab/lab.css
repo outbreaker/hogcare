@@ -124,3 +124,7 @@
   .lab-split{grid-template-columns:1fr}
   .lab-sample-list{position:static}
 }
+.lab-sample-card h5{margin:0;font-size:.95rem;color:var(--green)}
+.lab-activities{margin:0;padding-left:20px;display:grid;gap:8px;overflow-wrap:anywhere}
+.lab-activities li{min-width:0}
+.lab-sample-card .ghost{min-height:44px}

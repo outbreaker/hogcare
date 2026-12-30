@@ -35,7 +35,8 @@ $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id IN
 $db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT, PRIMARY KEY (membership_id, role_key))');
 $db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slug TEXT, name TEXT, code TEXT, is_active INTEGER NOT NULL DEFAULT 1, UNIQUE (tenant_id, id))');
 $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
-  intake_at TEXT, case_number TEXT, sex TEXT, age_class TEXT,
+  intake_at TEXT, case_number TEXT, animal_name TEXT, intake_reason TEXT,
+  weight_grams INTEGER, sex TEXT, age_class TEXT,
   status TEXT NOT NULL DEFAULT 'aktiv', closure_type TEXT, closed_at TEXT,
   UNIQUE (tenant_id, id),
   FOREIGN KEY (tenant_id, station_id) REFERENCES stations(tenant_id, id))");
@@ -47,6 +48,13 @@ $db->exec("CREATE TABLE case_assignments (id INTEGER PRIMARY KEY, tenant_id INTE
   ended_at TEXT, end_reason TEXT, decline_reason TEXT)");
 // Finder-Tabelle existiert, darf aber nie im Labor-DTO auftauchen.
 $db->exec('CREATE TABLE case_finder_details (tenant_id INTEGER, case_id INTEGER PRIMARY KEY, finder_name TEXT, find_location TEXT, finder_contact TEXT, delivered_by TEXT)');
+$db->exec('CREATE TABLE case_history_entries (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER,
+  entry_type TEXT, entry_kind TEXT, occurred_at TEXT, author_membership_id INTEGER, phase_snapshot TEXT,
+  weight_grams INTEGER, food_text TEXT, amount_value REAL, amount_unit TEXT, excretion_status TEXT,
+  note TEXT, corrects_entry_id INTEGER)');
+$db->exec('CREATE TABLE case_clinical_entries (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER,
+  entry_type TEXT, entry_kind TEXT, occurred_at TEXT, author_membership_id INTEGER,
+  list_label_snapshot TEXT, free_text TEXT, corrects_entry_id INTEGER)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 // Spiegel der Migration 016 (SQLite-Dialekt, gleiche Constraints).
 $db->exec("CREATE TABLE case_samples (
@@ -77,14 +85,28 @@ $db->exec("INSERT INTO tenant_memberships VALUES (11,1,1,'member',1,NULL,NULL),(
   (14,1,4,'member',1,NULL,NULL),(15,1,5,'member',1,NULL,NULL),(16,1,7,'member',1,NULL,NULL),(17,1,8,'member',1,NULL,NULL),
   (18,1,9,'member',1,NULL,NULL),(21,2,6,'member',1,NULL,NULL)");
 $db->exec("INSERT INTO stations VALUES (1,1,'demo','Demo-Station','DEMO',1),(2,2,'fremd','Fremd-Station','FREMD',1)");
-$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number,sex,age_class,status) VALUES
-  (101,1,1,'2026-12-20 09:00:00','2026-DEMO-0001','weiblich','adult','aktiv'),
-  (102,1,1,'2026-12-20 09:00:00','2026-DEMO-0002',NULL,NULL,'aktiv'),
-  (103,1,1,'2026-12-20 09:00:00','2026-DEMO-0003',NULL,NULL,'abgeschlossen'),
-  (201,2,2,'2026-12-20 09:00:00','2026-FREMD-0001',NULL,NULL,'aktiv')");
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number,animal_name,intake_reason,weight_grams,sex,age_class,status) VALUES
+  (101,1,1,'2026-12-20 09:00:00','2026-DEMO-0001','Demo-Tier','Zufallsfund',420,'weiblich','adult','aktiv'),
+  (102,1,1,'2026-12-20 09:00:00','2026-DEMO-0002',NULL,NULL,NULL,NULL,NULL,'aktiv'),
+  (103,1,1,'2026-12-20 09:00:00','2026-DEMO-0003',NULL,NULL,NULL,NULL,NULL,'abgeschlossen'),
+  (201,2,2,'2026-12-20 09:00:00','2026-FREMD-0001',NULL,NULL,NULL,NULL,NULL,'aktiv')");
 $db->exec("INSERT INTO case_assignments (tenant_id,case_id,membership_id,phase,assigned_by_membership_id)
   VALUES (1,101,13,'innen',11),(1,103,13,'innen',11)");
 $db->exec("INSERT INTO case_finder_details VALUES (1,101,'Geheim Finder','Geheim Ort','geheim@example.invalid','Geheim Ueberbringer')");
+// Pflegeaktivitaeten (#167): wirksam, korrigiert (nur Kopf), ungueltig (weg).
+$db->exec("INSERT INTO case_history_entries VALUES
+  (1,1,101,'weight','normal','2026-12-23 09:00:00',13,'innen',450,NULL,NULL,NULL,NULL,NULL,NULL),
+  (2,1,101,'feeding','normal','2026-12-23 10:00:00',13,'innen',NULL,'Alt Futter',1,'stueck',NULL,NULL,NULL),
+  (3,1,101,'feeding','correction','2026-12-23 10:00:00',13,'innen',NULL,'Demo Futter',1.5,'stueck',NULL,'gut gefressen',2),
+  (4,1,101,'observation','normal','2026-12-23 11:00:00',13,'innen',NULL,NULL,NULL,NULL,NULL,'Alt Beobachtung',NULL),
+  (5,1,101,'observation','void','2026-12-23 11:00:00',13,'innen',NULL,NULL,NULL,NULL,NULL,NULL,4),
+  (6,1,101,'feces','normal','2026-12-24 07:00:00',13,'innen',NULL,NULL,NULL,NULL,'auffaellig','weich',NULL),
+  (7,2,201,'weight','normal','2026-12-23 09:00:00',21,'station',999,NULL,NULL,NULL,NULL,'Fremd Aktivitaet',NULL)");
+$db->exec("INSERT INTO case_clinical_entries VALUES
+  (1,1,101,'diagnosis','normal','2026-12-21 09:00:00',11,'Demo Diagnose','fiktiv',NULL),
+  (2,1,101,'treatment','normal','2026-12-21 10:00:00',11,NULL,'Geheim Medikament 5 mg',NULL),
+  (3,1,101,'finding','normal','2026-12-21 11:00:00',11,'Alt Befund',NULL,NULL),
+  (4,1,101,'finding','void','2026-12-21 11:00:00',11,NULL,NULL,3)");
 $personal = ['userId' => 1, 'membershipId' => 11, 'roles' => ['stationspersonal']];
 $db->exec("INSERT INTO membership_roles VALUES (11,'stationspersonal'),(12,'labor'),(13,'innenpaeppler'),
     (14,'tierarzt'),(15,'labor'),(15,'stationspersonal'),(16,'stationsleitung'),
@@ -221,6 +243,44 @@ assertTrue($unionById[$stationProbe['id']]['visibilityReasons'] === ['station'],
 $innenById = array_column(hogcare_lab_list($db, 1, $innen, $now), null, 'id');
 assertTrue($innenById[$innenProbe['id']]['visibilityReasons'] === ['eigene_einreichung'], 'grund eigene einreichung');
 
+// Fallakte zur Probe (#167): nur ueber sichtbare Probe, finderfrei,
+// Pflegeaktivitaeten wirksam/neueste zuerst, keine Behandlung/Medikation.
+$caseFile = hogcare_lab_case_file($db, 1, $created['sample']['id'], $labor, $now);
+assertTrue(array_keys($caseFile) === ['caseNumber', 'animalName', 'stationName', 'statusLabel',
+    'phaseLabel', 'intakeAt', 'intakeReason', 'intakeWeightGrams', 'sex', 'ageClass',
+    'activities', 'hasMoreActivities', 'clinical', 'hasMoreClinical'], 'fallakte dto snapshot');
+assertTrue($caseFile['animalName'] === 'Demo-Tier' && $caseFile['stationName'] === 'Demo-Station'
+    && $caseFile['phaseLabel'] === 'Innenpflege' && $caseFile['intakeWeightGrams'] === 420,
+    'fallakte basis');
+assertTrue(array_column($caseFile['activities'], 'id') === [6, 3, 1],
+    'fallakte nur wirksame aktivitaeten neueste zuerst');
+assertTrue($caseFile['activities'][0]['typeLabel'] === 'Kot'
+    && $caseFile['activities'][0]['excretionLabel'] === 'auffällig'
+    && $caseFile['activities'][1]['amountValue'] === '1.5'
+    && $caseFile['activities'][1]['amountUnitLabel'] === 'Stück',
+    'fallakte aktivitaeten deutsch');
+assertTrue(count($caseFile['clinical']) === 1
+    && $caseFile['clinical'][0]['typeLabel'] === 'Diagnose'
+    && $caseFile['clinical'][0]['label'] === 'Demo Diagnose', 'fallakte diagnose ohne behandlung');
+$caseFileJson = json_encode($caseFile);
+foreach (['Geheim', 'finder', 'Demo Innen', 'Demo Personal', 'author', 'Medikament',
+    'Alt Futter', 'Alt Beobachtung', 'Alt Befund', 'Fremd Aktivitaet'] as $needle) {
+    assertTrue(!str_contains($caseFileJson, $needle), "fallakte dto ohne $needle");
+}
+assertLabError(fn() => hogcare_lab_case_file($db, 1, $stationProbe['id'], $labor, $now),
+    404, 'sample_not_found', 'labor fallakte stationsprobe 404');
+assertLabError(fn() => hogcare_lab_case_file($db, 2, $created['sample']['id'], $fremd, $now),
+    404, 'sample_not_found', 'cross-tenant fallakte 404');
+assertLabError(fn() => hogcare_lab_case_file($db, 1, $created['sample']['id'], $tierarzt, $now),
+    404, 'sample_not_found', 'tierarzt fallakte 404');
+assertTrue(hogcare_lab_case_file($db, 1, $innenProbe['id'], $innen, $now)['caseNumber'] === '2026-DEMO-0001',
+    'eigene probe fallakte paeppler');
+assertLabError(fn() => hogcare_lab_case_file($db, 1, $innenProbe['id'], $innen2, $now),
+    404, 'sample_not_found', 'fremde paepplerin fallakte 404');
+assertTrue(str_contains($labEndpoint, "filter_input(INPUT_GET, 'caseFile', FILTER_UNSAFE_RAW) === '1'")
+    && str_contains($labEndpoint, 'hogcare_lab_case_file($db, $tenantId, $sampleId, $actor)'),
+    'fallakte endpoint uses authorized dto');
+
 assertTrue(count(hogcare_lab_list($db, 1, $personal, $now)) === 3, 'personal alle proben');
 assertTrue(count(hogcare_lab_list($db, 1, $laborPersonal, $now)) === 3, 'union labor+personal alle');
 assertTrue(count(hogcare_lab_list($db, 1, $innen, $now)) === 1, 'innen nur eigene probe');
@@ -265,6 +325,10 @@ assertTrue(hogcare_lab_label_detail($db, 1, $sampleId, $labor, '2027-01-07 11:59
 assertTrue(hogcare_lab_list($db, 1, $labor, '2027-01-07 12:00:00') === [], 'befund exakt an grenze unsichtbar');
 assertLabError(fn() => hogcare_lab_label_detail($db, 1, $sampleId, $labor, '2027-01-07 12:00:00'),
     404, 'sample_not_found', 'befund detail exakt an grenze 404');
+assertTrue(hogcare_lab_case_file($db, 1, $sampleId, $labor, '2027-01-07 11:59:59')['caseNumber'] === '2026-DEMO-0001',
+    'fallakte kurz vor grenze sichtbar');
+assertLabError(fn() => hogcare_lab_case_file($db, 1, $sampleId, $labor, '2027-01-07 12:00:00'),
+    404, 'sample_not_found', 'fallakte exakt an grenze 404');
 assertTrue(hogcare_lab_list($db, 1, $labor, '2027-01-07 12:00:01') === [], 'befund nach grenze unsichtbar');
 assertLabError(fn() => hogcare_lab_receive($db, 1, $labor, $sampleId, '2027-01-07 12:00:01'),
     404, 'sample_not_found', 'befund transition nach grenze 404');
@@ -344,6 +408,8 @@ assertTrue(hogcare_lab_list($db, 1, $innen, $now) === [], 'ehemalige paepplerin 
 assertTrue(hogcare_lab_list($db, 1, $innen2, $now) === [], 'neue paepplerin nicht fremde eigene proben');
 assertLabError(fn() => hogcare_lab_receive($db, 1, $innen, $innenProbe['id'], $now),
     404, 'sample_not_found', 'ehemalige paepplerin aktion 404');
+assertLabError(fn() => hogcare_lab_case_file($db, 1, $innenProbe['id'], $innen, $now),
+    404, 'sample_not_found', 'ehemalige paepplerin fallakte 404');
 assertLabError(fn() => hogcare_lab_create($db, 1, $innen, [
     'caseId' => 101, 'targetKind' => 'station', 'sampleType' => 'parasiten',
     'idempotencyKey' => 'lab-test-key-4',

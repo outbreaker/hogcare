@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 // Finder-Daten oder neue Rechte.
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { visibilityHint, labStatusClass, isOpenLabSample, splitLabSamples, labAnimalLabel } = await server.ssrLoadModule('/src/features/lab/LabView.tsx');
+  const { visibilityHint, labStatusClass, isOpenLabSample, splitLabSamples, labAnimalLabel, labActivityText } = await server.ssrLoadModule('/src/features/lab/LabView.tsx');
   assert.equal(visibilityHint({ visibilityReasons: ['labor'] }),
     'Sichtbar als: Labor (ausstehende Probe oder 14-Tage-Lesefenster)');
   assert.equal(visibilityHint({ visibilityReasons: ['station', 'labor'] }),
@@ -32,6 +32,12 @@ try {
   assert.equal(labAnimalLabel('adult'), 'Ausgewachsen');
   assert.equal(labAnimalLabel('female'), 'Weiblich');
   assert.equal(labAnimalLabel(null), null);
+  // Fallakte (#167): Aktivitaet deutsch, Dezimalkomma, keine Roh-Codes.
+  assert.equal(labActivityText({ weightGrams: 450, foodText: null, amountValue: null,
+    amountUnitLabel: null, excretionLabel: null, note: null }), '450 g');
+  assert.equal(labActivityText({ weightGrams: null, foodText: 'Demo Futter', amountValue: '1.5',
+    amountUnitLabel: 'Stück', excretionLabel: null, note: 'gut gefressen' }),
+    'Demo Futter · 1,5 Stück · gut gefressen');
 
   const view = readFileSync(new URL('../src/features/lab/LabView.tsx', import.meta.url), 'utf8');
   assert.match(view, /visibilityHint\(sample\)/);
@@ -45,6 +51,13 @@ try {
   assert.match(view, /Offene Proben/);
   assert.match(view, /Keine offenen Proben\./);
   assert.match(view, /Laborverlauf/);
+  assert.match(view, /Fallakte/);
+  assert.match(view, /Pflegeaktivitäten/);
+  assert.match(view, /Keine Pflegeaktivitäten dokumentiert\./);
+  assert.match(view, /caseFile: '1'/);
+  assert.match(view, /Fallakte wird geladen/);
+  assert.match(view, /Fallakte erneut laden/);
+  assert.doesNotMatch(view, /authorDisplayName|authorMembershipId|medicationName|dosage/);
   assert.match(view, /aria-pressed/);
   assert.doesNotMatch(view, /finderName|findLocation|finderContact|contactPerson/);
   const css = readFileSync(new URL('../src/features/lab/lab.css', import.meta.url), 'utf8');
@@ -63,6 +76,7 @@ try {
   assert.match(css, /\.lab-split\{display:grid;grid-template-columns:minmax\(260px,360px\) minmax\(0,1fr\)/);
   assert.match(css, /@media\(max-width:900px\)[\s\S]*\.lab-split\{grid-template-columns:1fr\}/);
   assert.match(css, /\.lab-sample-item\{[^}]*min-height:44px/);
+  assert.match(css, /\.lab-activities\{[^}]*overflow-wrap:anywhere/);
   console.log('lab ui tests ok');
 } finally {
   await server.close();

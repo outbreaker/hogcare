@@ -87,6 +87,53 @@ export function labStatusClass(status: string): string {
     ? `lab-status-${status}` : 'lab-status-erstellt';
 }
 
+export type LabCaseActivity = {
+  id: number;
+  type: string;
+  typeLabel: string;
+  occurredAt: string | null;
+  phaseLabel: string | null;
+  weightGrams: number | null;
+  foodText: string | null;
+  amountValue: string | null;
+  amountUnitLabel: string | null;
+  excretionLabel: string | null;
+  note: string | null;
+};
+
+export type LabCaseFile = {
+  caseNumber: string;
+  animalName: string | null;
+  stationName: string;
+  statusLabel: string;
+  phaseLabel: string | null;
+  intakeAt: string | null;
+  intakeReason: string | null;
+  intakeWeightGrams: number | null;
+  sex: string | null;
+  ageClass: string | null;
+  activities: LabCaseActivity[];
+  hasMoreActivities: boolean;
+  clinical: {
+    id: number; type: string; typeLabel: string;
+    occurredAt: string | null; label: string | null; text: string | null;
+  }[];
+  hasMoreClinical: boolean;
+};
+
+/** Pflegeaktivitaet als deutscher Text, Menge mit Dezimalkomma. */
+export function labActivityText(activity: LabCaseActivity): string {
+  const parts: string[] = [];
+  if (activity.weightGrams !== null) parts.push(`${activity.weightGrams} g`);
+  if (activity.foodText) parts.push(activity.foodText);
+  if (activity.amountValue) {
+    parts.push(`${activity.amountValue.replace('.', ',')}${activity.amountUnitLabel ? ` ${activity.amountUnitLabel}` : ''}`);
+  }
+  if (activity.excretionLabel) parts.push(activity.excretionLabel);
+  if (activity.note) parts.push(activity.note);
+  return parts.join(' · ');
+}
+
 type CaseOption = {
   id: number;
   caseNumber: string;
@@ -168,6 +215,10 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const [labelSize, setLabelSize] = useState<LabelSize>('gross');
   const [labelQrAttempt, setLabelQrAttempt] = useState(0);
   const [selectedSampleId, setSelectedSampleId] = useState<number | null>(null);
+  const [caseFile, setCaseFile] = useState<LabCaseFile | null>(null);
+  const [caseFileFor, setCaseFileFor] = useState<number | null>(null);
+  const [caseFileLoading, setCaseFileLoading] = useState(false);
+  const [caseFileError, setCaseFileError] = useState('');
   const detailRef = useRef<HTMLElement | null>(null);
   // Idempotency-Key bleibt ueber einen fehlgeschlagenen Versuch hinweg
   // stabil (Retry = Replay statt Doppel-Probe); erst Erfolg oder eine
@@ -181,6 +232,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const saveSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
   const labelSeqRef = useRef(0);
+  const caseFileSeqRef = useRef(0);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
   async function fetchPage(cursor: string | null): Promise<LabResponse> {
@@ -310,6 +362,35 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     }
   }
 
+  async function loadCaseFile(sampleId: number) {
+    const seq = ++caseFileSeqRef.current;
+    const generation = generationRef.current;
+    setCaseFileFor(sampleId);
+    setCaseFile(null);
+    setCaseFileError('');
+    setCaseFileLoading(true);
+    try {
+      const params = new URLSearchParams({
+        tenantId: String(tenantId), sampleId: String(sampleId), caseFile: '1',
+      });
+      const response = await fetch(`api/lab.php?${params.toString()}`);
+      const body = await response.json().catch(() => ({}));
+      if (seq !== caseFileSeqRef.current || generation !== generationRef.current) return;
+      if (!response.ok) throw new Error(body.error || 'Fallakte konnte nicht geladen werden.');
+      setCaseFile(body.caseFile as LabCaseFile);
+    } catch (requestError) {
+      if (seq !== caseFileSeqRef.current || generation !== generationRef.current) return;
+      // Fail-closed: keine Akte einer anderen Probe stehen lassen.
+      setCaseFile(null);
+      setCaseFileError(requestError instanceof Error
+        ? requestError.message : 'Fallakte konnte nicht geladen werden.');
+    } finally {
+      if (seq === caseFileSeqRef.current && generation === generationRef.current) {
+        setCaseFileLoading(false);
+      }
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
     setLabelQr('');
@@ -334,6 +415,8 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     setCases([]); setCaseId(''); setCaseSearch('');
     setTargetKind(canManage ? 'labor' : 'station');
     setFindingFor(null); setRejectFor(null); setCancelFor(null); setSelectedSampleId(null);
+    caseFileSeqRef.current += 1;
+    setCaseFile(null); setCaseFileFor(null); setCaseFileLoading(false); setCaseFileError('');
     labelSeqRef.current += 1;
     setLabelFor(null); setLabel(null); setLabelQr(''); setLabelQrError(''); setLabelError('');
     setFinding(''); setRecommendation(''); setRejectReason('');
@@ -345,6 +428,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     return () => {
       generationRef.current += 1;
       labelSeqRef.current += 1;
+      caseFileSeqRef.current += 1;
     };
   }, [tenantId, canManage, canSubmit]);
 
@@ -437,6 +521,14 @@ if (generation !== generationRef.current) return null;
   const { open: openSamples, other: otherSamples } = splitLabSamples(data?.samples ?? []);
   const selectedSample = (data?.samples ?? []).find(sample => sample.id === selectedSampleId)
     ?? openSamples[0] ?? otherSamples[0] ?? null;
+  const selectedSampleIdForFile = selectedSample?.id ?? null;
+  useEffect(() => {
+    if (selectedSampleIdForFile === null) return;
+    void loadCaseFile(selectedSampleIdForFile);
+    // loadCaseFile liest tenantId/generationRef; Auswahlwechsel laedt neu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSampleIdForFile, tenantId]);
+
   const selectSample = (sampleId: number) => {
     setSelectedSampleId(sampleId);
     // Mobil gestapelt: Auswahl fuehrt zur Akte darunter; Desktop bleibt stehen.
@@ -586,6 +678,60 @@ if (generation !== generationRef.current) return null;
               {sample.sex && <div><dt>Geschlecht</dt><dd>{labAnimalLabel(sample.sex)}</dd></div>}
               {sample.ageClass && <div><dt>Alter</dt><dd>{labAnimalLabel(sample.ageClass)}</dd></div>}
             </dl>
+            <h4>Fallakte</h4>
+            {caseFileFor !== sample.id || caseFileLoading
+              ? <p className="muted" role="status">Fallakte wird geladen …</p>
+              : caseFileError
+                ? <div>
+                    <p className="error" role="alert">{caseFileError}</p>
+                    <button type="button" className="ghost"
+                      onClick={() => void loadCaseFile(sample.id)}>
+                      Fallakte erneut laden
+                    </button>
+                  </div>
+                : caseFile && <>
+                    <dl className="lab-sample-meta">
+                      {caseFile.animalName && <div><dt>Tiername</dt><dd>{caseFile.animalName}</dd></div>}
+                      <div><dt>Station</dt><dd>{caseFile.stationName}</dd></div>
+                      <div><dt>Fallstatus</dt><dd>{caseFile.statusLabel}</dd></div>
+                      {caseFile.phaseLabel && <div><dt>Phase</dt><dd>{caseFile.phaseLabel}</dd></div>}
+                      <div><dt>Aufnahme</dt><dd>{formatDateTime(caseFile.intakeAt)}</dd></div>
+                      {caseFile.intakeReason && <div><dt>Aufnahmegrund</dt><dd>{caseFile.intakeReason}</dd></div>}
+                      {caseFile.intakeWeightGrams !== null
+                        && <div><dt>Aufnahmegewicht</dt><dd>{caseFile.intakeWeightGrams} g</dd></div>}
+                    </dl>
+                    <h5>Pflegeaktivitäten</h5>
+                    {caseFile.activities.length === 0
+                      ? <p className="muted">Keine Pflegeaktivitäten dokumentiert.</p>
+                      : <ol className="lab-activities">
+                          {caseFile.activities.map(activity => (
+                            <li key={activity.id}>
+                              <strong>{activity.typeLabel}</strong>
+                              {' · '}{formatDateTime(activity.occurredAt)}
+                              {activity.phaseLabel ? ` · ${activity.phaseLabel}` : ''}
+                              {labActivityText(activity) && <span style={{ whiteSpace: 'pre-wrap' }}>
+                                <br />{labActivityText(activity)}</span>}
+                            </li>
+                          ))}
+                        </ol>}
+                    {caseFile.hasMoreActivities
+                      && <p className="muted">Nur die 50 neuesten Pflegeaktivitäten werden gezeigt.</p>}
+                    {caseFile.clinical.length > 0 && <>
+                      <h5>Diagnosen und Befunde</h5>
+                      <ol className="lab-activities">
+                        {caseFile.clinical.map(entry => (
+                          <li key={entry.id}>
+                            <strong>{entry.typeLabel}</strong>
+                            {' · '}{formatDateTime(entry.occurredAt)}
+                            {(entry.label || entry.text) && <span style={{ whiteSpace: 'pre-wrap' }}>
+                              <br />{[entry.label, entry.text].filter(Boolean).join(' · ')}</span>}
+                          </li>
+                        ))}
+                      </ol>
+                      {caseFile.hasMoreClinical
+                        && <p className="muted">Nur die 50 neuesten Diagnosen und Befunde werden gezeigt.</p>}
+                    </>}
+                  </>}
             <h4>Laborverlauf</h4>
             <ol className="lab-timeline">
               <li>Probe erstellt: {formatDateTime(sample.createdAt)}</li>

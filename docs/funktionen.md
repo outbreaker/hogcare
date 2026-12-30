@@ -99,8 +99,14 @@ beschrieben, dann umgesetzt.
   keine Aufgabenvergabe, keine Platzdaten.
   Die Laboransicht ist eine Split-Ansicht: links offene Proben
   (weitere sichtbare Proben darunter), rechts Akte der gewählten Probe
-  mit Laborverlauf und Befundformular; mobil gestapelt, Auswahl führt
-  zur Akte. Sichtbarkeitsgrund und Tierangaben stehen deutsch in der UI,
+  mit Fallakte (Fallbasis, wirksame Pflegeaktivitäten der
+  Innen-/Außenpflege und Diagnose-/Befundeinträge, neueste zuerst),
+  Laborverlauf und Befundformular; mobil gestapelt, Auswahl führt
+  zur Akte. Die Fallakte ist nur über eine für die Rolle sichtbare
+  Probe erreichbar (Labor: ausstehend oder 14-Tage-Lesefenster) und
+  ein finderfreies Whitelist-DTO ohne Finder-/Kontakt-/Überbringer-,
+  Personen-, Platz- und Medikamentendaten sowie ohne Fall-Notizen.
+  Sichtbarkeitsgrund und Tierangaben stehen deutsch in der UI,
   keine Roh-Codes; das DTO bleibt finderfrei.
 - Tierarzt: Doku, Medikation, OP-Bericht; direkte Arbeit in der App ist
   möglich, wird aktuell aber nicht genutzt (später).
