@@ -1,4 +1,4 @@
-import { formatGermanDate } from '../../date-time';
+import { formatGermanDate, formatGermanDateTime } from '../../date-time';
 export type WeightPoint = {
   occurredAt: string; weightGrams: number; isIntake?: boolean;
 };
@@ -41,6 +41,12 @@ export function formatWeightDate(value: string) {
   return formatGermanDate(value, value);
 }
 
+/** Punktangaben (Tooltip/Aria/Liste) mit Uhrzeit, damit Messungen
+ * am selben Tag unterscheidbar bleiben (#205, Copilot #228). */
+export function formatWeightDateTime(value: string) {
+  return formatGermanDateTime(value, { fallback: value });
+}
+
 /** Reine Kurven-Geometrie, testbar ohne DOM. Keine Schwellen/Farblogik. */
 export function weightChartGeometry(points: WeightPoint[]) {
   const sorted = [...points]
@@ -54,7 +60,11 @@ export function weightChartGeometry(points: WeightPoint[]) {
       || a.occurredAt.replace('T', ' ')
         .localeCompare(b.occurredAt.replace('T', ' ')));
   if (sorted.length === 0) return { points: [], polyline: '', min: 0, max: 0 };
-  const times = sorted.map(point => Date.parse(point.occurredAt.replace(' ', 'T')));
+  // Geometrie auf derselben Minutenbasis wie Sortierung und
+  // Duplikatprüfung, sonst läuft die Polyline innerhalb einer
+  // Minute rückwärts (#205, Copilot #228).
+  const times = sorted.map(point =>
+    Date.parse(`${minuteKey(point.occurredAt).replace(' ', 'T')}:00`));
   const weights = sorted.map(point => point.weightGrams);
   let min = Math.min(...weights);
   let max = Math.max(...weights);
@@ -94,12 +104,12 @@ export default function WeightChart({ points, loading }: {
         : <>
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img"
             aria-label={`Gewichtskurve mit ${chart.points.length} Werten, `
-              + `von ${chart.points[0].weightGrams} Gramm am ${formatWeightDate(chart.points[0].occurredAt)} `
+              + `von ${chart.points[0].weightGrams} Gramm am ${formatWeightDateTime(chart.points[0].occurredAt)} `
               + `bis ${chart.points[chart.points.length - 1].weightGrams} Gramm am `
-              + `${formatWeightDate(chart.points[chart.points.length - 1].occurredAt)}`
+              + `${formatWeightDateTime(chart.points[chart.points.length - 1].occurredAt)}`
               + (intakePoint
                 ? `, darunter Aufnahmegewicht ${intakePoint.weightGrams} Gramm am `
-                  + `${formatWeightDate(intakePoint.occurredAt)}`
+                  + `${formatWeightDateTime(intakePoint.occurredAt)}`
                 : '')}>
             <line x1={PAD.left} y1={PAD.top} x2={PAD.left} y2={HEIGHT - PAD.bottom}
               className="history-chart-axis" />
@@ -118,7 +128,7 @@ export default function WeightChart({ points, loading }: {
               className={point.isIntake
                 ? 'history-chart-point history-chart-point--intake'
                 : 'history-chart-point'}>
-              <title>{`${formatWeightDate(point.occurredAt)}: ${point.weightGrams} g`
+              <title>{`${formatWeightDateTime(point.occurredAt)}: ${point.weightGrams} g`
                 + (point.isIntake ? ' (Aufnahmegewicht)' : '')}</title>
             </circle>)}
           </svg>
@@ -126,7 +136,7 @@ export default function WeightChart({ points, loading }: {
             <summary>Gewichtswerte als Liste</summary>
             <ul>
               {chart.points.map((point, index) => <li key={index}>
-                {formatWeightDate(point.occurredAt)}: {point.weightGrams} g
+                {formatWeightDateTime(point.occurredAt)}: {point.weightGrams} g
                 {point.isIntake ? ' (Aufnahmegewicht)' : ''}
               </li>)}
             </ul>

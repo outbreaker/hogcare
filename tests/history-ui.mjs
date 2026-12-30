@@ -86,7 +86,7 @@ try {
   // wird gekennzeichnet statt doppelt, gleicher Zeitpunkt mit
   // anderem Wert bleibt beides, ohne Aufnahmegewicht unverändert,
   // nur Aufnahmegewicht zeigt genau diesen Punkt.
-  const { default: WeightChart, mergeIntakeWeight } =
+  const { default: WeightChart, mergeIntakeWeight, weightChartGeometry } =
     await server.ssrLoadModule('/src/features/history/WeightChart.tsx');
   const intake = { occurredAt: '2026-12-28 09:00:00', weightGrams: 820 };
   const later = [
@@ -127,6 +127,20 @@ try {
   assert.ok(sameMinute.indexOf('820 g (Aufnahmegewicht)')
     < sameMinute.indexOf('830 g'),
   'Aufnahmegewicht zuerst innerhalb derselben Minute');
+  // Geometrie auf Minutenbasis (Copilot #228): Punkte derselben
+  // Minute invertieren die Zeitachse nicht, Polyline läuft nicht
+  // rückwärts; Punktangaben nennen Datum und Uhrzeit.
+  const sameMinuteGeometry = weightChartGeometry(mergeIntakeWeight(
+    [{ occurredAt: '2026-12-28T09:00:00', weightGrams: 830 },
+      { occurredAt: '2026-12-29T09:00:00', weightGrams: 855 }],
+    { occurredAt: '2026-12-28 09:00:30', weightGrams: 820 }));
+  assert.equal(sameMinuteGeometry.points[0].weightGrams, 820);
+  assert.ok(sameMinuteGeometry.points[0].x
+    <= sameMinuteGeometry.points[1].x,
+  'keine rückwärts laufende Polyline innerhalb derselben Minute');
+  assert.match(sameMinute, /28\.12\.2026, 09:00: 820 g \(Aufnahmegewicht\)/);
+  assert.match(chartHtml, /28\.12\.2026, 09:00: 820 g \(Aufnahmegewicht\)/);
+  assert.match(chartHtml, /darunter Aufnahmegewicht 820 Gramm am 28\.12\.2026, 09:00/);
   assert.deepEqual(mergeIntakeWeight(later, null), later);
   assert.deepEqual(mergeIntakeWeight(later,
     { occurredAt: '', weightGrams: 820 }), later);
