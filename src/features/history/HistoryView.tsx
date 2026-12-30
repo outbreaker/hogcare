@@ -3,6 +3,7 @@ import './history.css';
 import WeightChart, { type WeightPoint } from './WeightChart';
 import FormSheet from '../../FormSheet';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
+import { HISTORY_OPEN_EVENT } from '../cases/case-navigation.js';
 
 type EntryType = 'weight' | 'feeding' | 'observation' | 'urine' | 'feces';
 type Kind = 'normal' | 'correction' | 'void';
@@ -72,14 +73,10 @@ function valueText(entry: Entry) {
 // Nach dem Speichern/Konflikt-Reload im Verlauf meldet HistoryView
 // die Änderung, damit die Kurve ohne Seitenwechsel aktuell wird
 // (alle Panels bleiben gemountet). Nur Fall-/Vereinsreferenz,
-// keine Personendaten.
+// keine Personendaten. Erfassungs-Buttons stehen in der
+// Aktionsleiste (CasesView); sie öffnen das Formular hier über
+// HISTORY_OPEN_EVENT (case-navigation.js).
 const HISTORY_CHANGED_EVENT = 'hogcare:case-history-changed';
-// Erfassungs-Buttons stehen in der Aktionsleiste direkt unter der
-// Tab-Leiste (CasesView, #207); sie öffnen das Formular hier über
-// ein Event mit Fall-/Vereinsreferenz und Eintragsart. Rechte
-// prüft weiter die API beim Speichern, die Leiste zeigt nur
-// rechteabhängig sinnvolle Buttons.
-export const HISTORY_OPEN_EVENT = 'hogcare:case-history-open';
 function notifyHistoryChanged(tenantId: number, caseId: number) {
   window.dispatchEvent(new CustomEvent(HISTORY_CHANGED_EVENT,
     { detail: { tenantId, caseId } }));
@@ -169,9 +166,10 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const [cursor, setCursor] = useState<Cursor | null>(null);
   const [filter, setFilter] = useState('');
   // Zeitraumfilter (#207): Default letzte 5 Tage, aktiver Zeitraum
-  // sichtbar und änderbar (14/30 Tage, alle). Wirkt auf die
-  // geladenen Einträge; „Weitere laden“ holt ältere Seiten nach.
+  // sichtbar und änderbar (14/30 Tage, alle). Seiten werden
+  // automatisch nachgeladen, bis der Zeitraum vollständig ist.
   const [periodDays, setPeriodDays] = useState('5');
+  const [periodIncomplete, setPeriodIncomplete] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -193,31 +191,63 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     return () => { alive.current = false; request.current += 1; };
   }, []);
 
-  async function load(next: Cursor | null = null) {
+  const entryTime = (entry: Entry) =>
+    entry.occurredAt.replace('T', ' ').slice(0, 16);
+  const cutoffFor = (days: string) => {
+    if (!days) return '';
+    const now = new Date(`${berlinNow()}:00Z`);
+    now.setUTCDate(now.getUTCDate() - Number(days));
+    return now.toISOString().slice(0, 16).replace('T', ' ');
+  };
+  // Zeitraum vollständig? Begrenzt: ältester Eintrag vor Cutoff
+  // (weitere Seiten sind per Sortierung nur älter) oder kein
+  // Cursor. „Alle“: erst ohne Cursor vollständig.
+  const periodComplete = (list: Entry[], nextCursor: Cursor | null,
+    days: string) => !nextCursor
+    || (days !== '' && list.length > 0
+      && entryTime(list[list.length - 1]) < cutoffFor(days));
+
+  async function load(next: Cursor | null = null, days = periodDays,
+    existing: Entry[] = []) {
     const generation = ++request.current;
     setLoading(true);
     setError('');
-    const params = new URLSearchParams({ tenantId: String(tenantId), caseId: String(caseId) });
-    if (filter) params.set('type', filter);
-    if (next) {
-      params.set('cursorOccurredAt', next.cursorOccurredAt);
-      params.set('cursorId', String(next.cursorId));
-    }
+    let list = next ? existing : [];
+    let pageCursor: Cursor | null = next;
+    let pages = 0;
     try {
-      const response = await fetch(`api/case-history.php?${params}`);
-      const data = await response.json().catch(() => ({}));
-      if ((response.status === 403 || response.status === 404) && alive.current && generation === request.current) {
-        setEntries([]); setCursor(null); setForm(null);
-      }
-      if (!response.ok) throw new Error(response.status === 404 || response.status === 403
-        ? 'Verlauf nicht gefunden oder keine Berechtigung.' : data.error || 'Verlauf konnte nicht geladen werden.');
-      if (!alive.current || generation !== request.current) return;
-      setEntries(previous => next ? [...previous, ...data.entries] : data.entries);
-      setCursor(data.nextCursor);
+      do {
+        const params = new URLSearchParams({
+          tenantId: String(tenantId), caseId: String(caseId), limit: '100',
+        });
+        if (filter) params.set('type', filter);
+        if (pageCursor) {
+          params.set('cursorOccurredAt', pageCursor.cursorOccurredAt);
+          params.set('cursorId', String(pageCursor.cursorId));
+        }
+        const response = await fetch(`api/case-history.php?${params}`);
+        const data = await response.json().catch(() => ({}));
+        if ((response.status === 403 || response.status === 404) && alive.current && generation === request.current) {
+          setEntries([]); setCursor(null); setForm(null);
+        }
+        if (!response.ok) throw new Error(response.status === 404 || response.status === 403
+          ? 'Verlauf nicht gefunden oder keine Berechtigung.' : data.error || 'Verlauf konnte nicht geladen werden.');
+        if (!alive.current || generation !== request.current) return;
+        list = [...list, ...data.entries];
+        pageCursor = data.nextCursor;
+        pages += 1;
+      } while (!periodComplete(list, pageCursor, days) && pages < 100);
+      setEntries(list);
+      setCursor(pageCursor);
+      setPeriodIncomplete(!periodComplete(list, pageCursor, days));
     } catch (e) {
       if (alive.current && generation === request.current) {
         setError(e instanceof Error ? e.message : 'Verlauf konnte nicht geladen werden.');
         if (!next) { setEntries([]); setCursor(null); }
+        else if (list.length > existing.length) {
+          setEntries(list); setCursor(pageCursor);
+          setPeriodIncomplete(!periodComplete(list, pageCursor, days));
+        }
       }
     } finally {
       if (alive.current && generation === request.current) setLoading(false);
@@ -225,9 +255,8 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   }
   useEffect(() => { setEntries([]); setCursor(null); void load(); }, [tenantId, caseId, filter]);
 
-  // Öffnen aus der Pflege-Aktionsleiste (#207). Nur eigene
-  // Fall-/Vereinsreferenz und nur Arten, die diese Rolle erfassen
-  // darf; geschlossen bleibt der Verlauf lesbar.
+  // Öffnen aus der Pflege-Aktionsleiste (#207), nur eigene
+  // Fall-/Vereinsreferenz und erlaubte Art.
   const openRef = useRef<(type: EntryType) => void>(() => {});
   useEffect(() => {
     const onOpen = (event: Event) => {
@@ -237,7 +266,6 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     };
     window.addEventListener(HISTORY_OPEN_EVENT, onOpen);
     return () => window.removeEventListener(HISTORY_OPEN_EVENT, onOpen);
-    // types hängt nur an roles; Listener je Fall/Verein/Rollen neu.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId, caseId, roles.join(',')]);
 
@@ -325,8 +353,21 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       pending.current = null;
       setUncertain(false);
       setForm(null);
-      setNotice('Eintrag gespeichert.');
-      await load();
+      // Rückdatierter Eintrag darf nicht unsichtbar verschwinden:
+      // Zeitraum ggf. so erweitern, dass er enthalten ist.
+      const savedAt = (form.kind === 'void'
+        ? form.target?.occurredAt ?? '' : draft.occurredAt)
+        .replace('T', ' ').slice(0, 16);
+      const covering = ['5', '14', '30', ''].find(days =>
+        !days || savedAt >= cutoffFor(days)) ?? '';
+      const expanded = covering !== periodDays
+        && (periodDays === '' || covering === ''
+          || Number(covering) > Number(periodDays));
+      if (expanded) setPeriodDays(covering);
+      setNotice(expanded
+        ? 'Eintrag gespeichert. Der Zeitraum wurde erweitert, damit der Eintrag sichtbar ist.'
+        : 'Eintrag gespeichert.');
+      await load(null, expanded ? covering : periodDays);
       notifyHistoryChanged(tenantId, caseId);
     } catch (e) {
       if (alive.current) {
@@ -339,19 +380,9 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     }
   }
 
-  // Sichtbare Einträge im Zeitraum: naive Berlin-Wandzeiten als
-  // Text vergleichen (occurredAt und Jetzt in Berlin), Zukunft
-  // bleibt sichtbar. Korrekturen/Stornos zählen mit ihrem
-  // occurredAt wie normale Einträge.
-  const periodCutoff = periodDays
-    ? (() => {
-        const now = new Date(`${berlinNow()}:00Z`);
-        now.setUTCDate(now.getUTCDate() - Number(periodDays));
-        return now.toISOString().slice(0, 16).replace('T', ' ');
-      })()
-    : '';
+  const periodCutoff = cutoffFor(periodDays);
   const visibleEntries = periodCutoff
-    ? entries.filter(entry => entry.occurredAt.replace('T', ' ').slice(0, 16) >= periodCutoff)
+    ? entries.filter(entry => entryTime(entry) >= periodCutoff)
     : entries;
 
   return <section className="history-view" aria-label="Verlauf">
@@ -410,14 +441,21 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     {error && <p className="error" role="alert">{error}</p>}
     <label>Zeitraum
       <select value={periodDays} disabled={loading || saving || uncertain}
-        onChange={e => setPeriodDays(e.target.value)}>
+        onChange={e => {
+          const days = e.target.value;
+          setPeriodDays(days);
+          if (!periodComplete(entries, cursor, days)) {
+            void load(cursor, days, entries);
+          } else setPeriodIncomplete(false);
+        }}>
         <option value="5">Letzte 5 Tage</option>
         <option value="14">Letzte 14 Tage</option>
         <option value="30">Letzte 30 Tage</option>
         <option value="">Alle Einträge</option>
       </select></label>
     <p role="status">Aktiver Zeitraum: {periodDays
-      ? `letzte ${periodDays} Tage` : 'alle Einträge'}.</p>
+      ? `letzte ${periodDays} Tage` : 'alle Einträge'}.
+      {periodIncomplete && ' Weitere Einträge sind noch nicht geladen.'}</p>
     <label>Eintragsart filtern
       <select value={filter} disabled={loading || saving || uncertain} onChange={e => setFilter(e.target.value)}>
         <option value="">Alle Einträge</option>
@@ -426,7 +464,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     {loading && <p role="status">Verlauf wird geladen …</p>}
     {!loading && !error && visibleEntries.length === 0 && <p>{entries.length === 0
       ? 'Noch keine Verlaufseinträge vorhanden.'
-      : 'Keine Einträge im gewählten Zeitraum. Zeitraum erweitern oder weitere Einträge laden.'}</p>}
+      : 'Keine Einträge im gewählten Zeitraum. Zeitraum erweitern.'}</p>}
     <ol className="history-list">
       {visibleEntries.map(entry => <li key={entry.id}>
         <strong>{labels[entry.entryType]} · {formatTime(entry.occurredAt)}</strong>
@@ -447,6 +485,6 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       </li>)}
     </ol>
     {error && !uncertain && <button type="button" className="ghost" disabled={loading || saving} onClick={() => void load()}>Verlauf neu laden</button>}
-    {cursor && <button type="button" className="ghost" disabled={loading || saving || uncertain} onClick={() => void load(cursor)}>Weitere laden</button>}
+    {cursor && periodIncomplete && <button type="button" className="ghost" disabled={loading || saving || uncertain} onClick={() => void load(cursor, periodDays, entries)}>Weitere laden</button>}
   </section>;
 }

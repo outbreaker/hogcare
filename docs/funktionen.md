@@ -208,7 +208,8 @@ beschrieben, dann umgesetzt.
   für Tierarzt als Verordner – springen zum Abschnitt,
   Boxenetikett öffnet die Druckvorschau als Overlay, Druck wie
   bisher, Zuweisung nur für Stationsleitung/Stationspersonal
-  (und Admin, serverseitiges `canAssign`) bei aktivem Fall:
+  (und Admin, serverseitiges `canAssign`) bei aktivem Fall und
+  geladenen Kandidaten – wie der Button in den Stammdaten:
   wechselt in den Stammdaten-Tab und öffnet dort direkt das
   Zuweisungs-Formular).
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
@@ -234,7 +235,9 @@ beschrieben, dann umgesetzt.
   eine horizontal scrollbare Zeile), die die bestehenden
   Formular-Overlays öffnet. Der Verlauf hat einen Zeitraumfilter
   (Default letzte 5 Tage, aktiver Zeitraum sichtbar, 14/30 Tage
-  oder alle wählbar). Echte
+  oder alle wählbar; Seiten werden nachgeladen, bis der Zeitraum
+  vollständig ist, und ein rückdatierter Eintrag erweitert den
+  Zeitraum nach dem Speichern, statt unsichtbar zu bleiben). Echte
   Tablist mit Pfeiltasten/Home/End, mobil horizontal scrollbar,
   ohne Chips/Badges. Alle Panels bleiben gemountet, sodass
   Entwürfe und Kontext beim Tabwechsel erhalten bleiben; der

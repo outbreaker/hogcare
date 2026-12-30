@@ -6,6 +6,10 @@
 // Browser-Zurück/Vorwärts dieselbe Ansicht wiederherstellt.
 
 export const CASE_RETURN_VIEWS = ['faelle', 'tagesliste', 'uebersicht'];
+// Pflege-Aktionsleiste (CasesView) öffnet das Verlauf-Formular
+// (HistoryView) per Event; Name nur hier, damit beide Seiten
+// nicht auseinanderlaufen (#207).
+export const HISTORY_OPEN_EVENT = 'hogcare:case-history-open';
 export const INTAKE_RETURN_VIEWS = ['faelle', 'uebersicht'];
 
 export function caseReturnLabel(returnTo) {

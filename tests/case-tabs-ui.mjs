@@ -165,6 +165,9 @@ for (const icon of ['observation', 'urine', 'feces']) {
 }
 // Sticky, mobil eine scrollbare Zeile, Touch-Ziele >= 44px.
 assert.match(css, /\.cases-care-actions\{position:sticky;top:0;[^}]*overflow-x:auto/);
+assert.match(css, /\.cases-tabpanel--pflege\{display:flex;flex-direction:column\}/,
+  'Flex statt Grid, sonst hat sticky keinen Laufweg');
+assert.doesNotMatch(css, /preview retry/);
 assert.match(css, /\.cases-care-actions button\{[^}]*min-height:44px/);
 assert.match(css, /\.cases-care-actions button\{[^}]*white-space:nowrap/);
 // renderHistory-Teile in App: Übersicht = CaseAlerts, Pflege =

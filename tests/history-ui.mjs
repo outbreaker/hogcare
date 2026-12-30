@@ -82,7 +82,17 @@ try {
   assert.doesNotMatch(component, /method: '(?:PUT|PATCH|DELETE)'/);
   // Öffnen per Event aus der Aktionsleiste, nur eigene Referenz
   // und erlaubte Art; Zeitraumfilter clientseitig auf Wandzeiten.
-  assert.match(component, /HISTORY_OPEN_EVENT = 'hogcare:case-history-open'/);
+  // Event-Name nur in case-navigation.js, beide Seiten importieren.
+  const nav = readFileSync('src/features/cases/case-navigation.js', 'utf8');
+  assert.match(nav, /HISTORY_OPEN_EVENT = 'hogcare:case-history-open'/);
+  assert.match(component, /import \{ HISTORY_OPEN_EVENT \} from '..\/cases\/case-navigation\.js'/);
+  assert.match(cases, /HISTORY_OPEN_EVENT/);
+  assert.doesNotMatch(cases, /'hogcare:case-history-open'/);
+  // Zeitraum vollständig nachladen, Rückdatierung erweitert ihn.
+  assert.match(component, /periodComplete\(list, pageCursor, days\)/);
+  assert.match(component, /limit: '100'/);
+  assert.match(component, /Zeitraum wurde erweitert/);
+  assert.match(component, /periodIncomplete/);
   assert.match(component, /detail\?\.tenantId === tenantId && detail\?\.caseId === caseId/);
   assert.match(component, /types\.includes\(detail\.type\)/);
   assert.match(component, /const \[periodDays, setPeriodDays\] = useState\('5'\);/);

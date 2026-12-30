@@ -3,7 +3,8 @@ import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
 import {
   caseListNeighbors, caseReturnLabel, caseTabHash, parseCaseTab, nextCaseTabKey,
-  CASE_TABS, DEFAULT_CASE_TAB, type CaseReturnView, type CaseTabKey,
+  CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT,
+  type CaseReturnView, type CaseTabKey,
 } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
 import { MedicationSection } from './MedicationSection';
@@ -151,7 +152,8 @@ export function currentCasePhase(status: string,
   return normalizeCasePhase(assignment.phase);
 }
 export function caseQuickActions(roles: string[], status: string,
-  isAssignedToMe: boolean, canAssign = false): string[] {
+  isAssignedToMe: boolean, canAssign = false,
+  hasCandidates = false): string[] {
   const actions: string[] = [];
   if (status === 'aktiv') {
     const carer = roles.some(role => ['admin', 'stationsleitung',
@@ -166,9 +168,13 @@ export function caseQuickActions(roles: string[], status: string,
   // spiegelt den Zuweisungs-Button in den Stammdaten, also das
   // serverseitige canAssign (cases.assign: Stationsleitung,
   // Stationspersonal und Admin) statt einer zweiten Rollenliste,
-  // die von der API abweichen könnte. Abgeschlossen: keine
+  // die von der API abweichen könnte – und wie dort nur mit
+  // geladenen Kandidaten, sonst öffnete der Klick kein Formular,
+  // sondern nur den Hinweis im Abschnitt. Abgeschlossen: keine
   // Zuweisung mehr, wie in der AssignmentSection.
-  if (status === 'aktiv' && canAssign) actions.push('zuweisung');
+  if (status === 'aktiv' && canAssign && hasCandidates) {
+    actions.push('zuweisung');
+  }
   return actions;
 }
 export type HistoryQuickActionTarget =
@@ -233,7 +239,7 @@ function focusHistoryForm(form: Element) {
 // geöffnet wird per Event mit Fall-/Vereinsreferenz (#207).
 function dispatchHistoryOpen(tenantId: number, caseId: number,
   targetType: HistoryQuickActionTarget) {
-  window.dispatchEvent(new CustomEvent('hogcare:case-history-open',
+  window.dispatchEvent(new CustomEvent(HISTORY_OPEN_EVENT,
     { detail: { tenantId, caseId, type: targetType } }));
   window.requestAnimationFrame(() => {
     const form = document.querySelector('form.history-form');
@@ -846,7 +852,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           </ol>
           <nav className="cases-quick-actions" aria-label="Schnellaktionen">
             {caseQuickActions(roles, detail.status, detail.isAssignedToMe,
-              detail.canAssign).map(action => {
+              detail.canAssign, Boolean(candidates)).map(action => {
               const config: Record<string, { label: string; icon: IconName; run: () => void }> = {
                 gewicht: { label: 'Gewicht erfassen', icon: 'weight',
                   run: () => goToTabSection('pflege', () =>
@@ -867,8 +873,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                 // Zuweisung (#209): in den Stammdaten-Tab wechseln
                 // (FormSheet darf nicht im hidden-Panel öffnen),
                 // Abschnitt zeigen und das bestehende Zuweisungs-
-                // Formular direkt öffnen; ohne Kandidaten bleibt
-                // der Hinweis im Abschnitt sichtbar.
+                // Formular direkt öffnen. Die Aktion steht nur mit
+                // geladenen Kandidaten in der Leiste (wie der
+                // Button in den Stammdaten).
                 zuweisung: {
                   label: detail.assignment ? 'Zuweisung ändern' : 'Zuweisen',
                   icon: 'assign',
