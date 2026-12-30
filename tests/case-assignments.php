@@ -961,6 +961,13 @@ assertTrue($legacyPhase['assignment']['targetType'] === 'aussen'
     && array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'innen'])['cases'],
         static fn(array $row): bool => $row['id'] === 5) === [],
     'phase derived from target type in detail/list/filter');
+$todayAussen = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'aussen');
+$todayInnen = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'innen');
+assertTrue(isset($todayAussen[5]) && !isset($todayInnen[5])
+    && $todayAussen[5]['targetType'] === 'aussen'
+    && $todayAussen[5]['phase'] === 'aussen'
+    && $todayAussen[5]['phaseLabel'] === 'Außenpflege',
+    'phase derived from target type in today list/filter');
 // Altbestand Vorschau: target_type/phase 'winterschlaf' wird in
 // Detail und Liste auf 'aussen' normalisiert (kein Zieltyp).
 $db->exec("UPDATE case_assignments SET target_type='winterschlaf', phase='winterschlaf'
@@ -972,6 +979,10 @@ assertTrue($legacyWinter['assignment']['targetType'] === 'aussen'
         static fn(array $row): bool => $row['id'] === 5
             && $row['targetType'] === 'aussen' && $row['phase'] === 'aussen') !== [],
     'legacy winterschlaf normalized to aussen');
+$todayWinter = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'aussen');
+assertTrue(isset($todayWinter[5]) && $todayWinter[5]['targetType'] === 'aussen'
+    && $todayWinter[5]['phaseLabel'] === 'Außenpflege',
+    'legacy winterschlaf normalized in today list');
 // Legacy-Station-Zuweisung mit Person: unveraendertes Speichern als
 // Station behaelt die Person (Replay, kein neuer Eintrag).
 $db->exec("INSERT INTO case_assignments
@@ -985,5 +996,23 @@ assertTrue($legacyReplay['replayed'] === true
     && $legacyReplay['assignmentId'] === $legacyStationId
     && hogcare_case_detail($db,1,2,$roles(2),6)['assignment']['membershipId'] === 2,
     'legacy station person preserved on unchanged save');
+// Tagesliste: Auch Station/Tierarzt folgen target_type, nicht einer
+// abweichenden gespeicherten Phase (Filter und Label).
+$db->exec("UPDATE case_assignments SET phase='innen' WHERE id = $legacyStationId");
+$todayStation = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'station');
+$todayInnen = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'innen');
+assertTrue(isset($todayStation[6]) && !isset($todayInnen[6])
+    && $todayStation[6]['targetType'] === 'station'
+    && $todayStation[6]['phaseLabel'] === 'Station',
+    'station target type wins in today list/filter');
+$db->exec("UPDATE case_assignments SET target_type='tierarzt', phase='station'
+  WHERE id = $legacyStationId");
+$todayAll = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'alle');
+$todayStation = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'station');
+assertTrue(isset($todayAll[6]) && !isset($todayStation[6])
+    && $todayAll[6]['targetType'] === 'tierarzt'
+    && $todayAll[6]['phase'] === 'tierarzt'
+    && $todayAll[6]['phaseLabel'] === 'Tierarzt',
+    'vet target type wins in today list/filter');
 
 echo "case assignment tests ok\n";

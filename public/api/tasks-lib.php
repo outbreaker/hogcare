@@ -119,16 +119,27 @@ function hogcare_tasks_visible_cases(PDO $db, int $tenantId, array $membership, 
     $where = ["c.tenant_id = ?", "c.status = 'aktiv'"];
     $params = [$tenantId];
     if (!$canViewAll) { $where[] = 'a.membership_id = ?'; $params[] = (int)$membership['id']; }
-    // Filter serverseitig (#163): Phase aus der aktiven Zuweisung,
-    // ohne Zuweisung gilt der Fall als auf Station. „eigene“ ist die
-    // aktuell verantwortliche Person, auch für Station-Rollen.
+    // Filter serverseitig (#163): Phase aus dem Zieltyp der aktiven
+    // Zuweisung (#204), ohne Zuweisung gilt der Fall als auf Station.
+    // Vor Migration 041 bzw. bei Altbestand ohne gueltigen Zieltyp
+    // zaehlt die gespeicherte Phase, Winterschlaf als Aussenpflege.
+    // „eigene“ ist die aktuell verantwortliche Person, auch für
+    // Station-Rollen.
+    $hasTargets = hogcare_case_assignment_has_target_columns($db);
+    $phaseExpr = $hasTargets
+        ? "CASE WHEN a.target_type IN ('station','innen','aussen','tierarzt')"
+          . " THEN a.target_type WHEN a.phase = 'winterschlaf' THEN 'aussen'"
+          . ' ELSE a.phase END'
+        : "CASE WHEN a.phase = 'winterschlaf' THEN 'aussen' ELSE a.phase END";
     if ($scope === 'eigene') { $where[] = 'a.membership_id = ?'; $params[] = (int)$membership['id']; }
-    elseif ($scope === 'station') { $where[] = "(a.phase IS NULL OR a.phase = 'station')"; }
-    elseif ($scope === 'innen') { $where[] = "a.phase IN ('innen', 'innenpflege')"; }
-    elseif ($scope === 'aussen') { $where[] = "a.phase IN ('aussen', 'aussenpflege')"; }
+    elseif ($scope === 'station') { $where[] = "(a.id IS NULL OR ($phaseExpr) = 'station')"; }
+    elseif ($scope === 'innen') { $where[] = "($phaseExpr) IN ('innen', 'innenpflege')"; }
+    elseif ($scope === 'aussen') { $where[] = "($phaseExpr) IN ('aussen', 'aussenpflege')"; }
+    $targetSelect = $hasTargets ? 'a.target_type' : 'NULL';
     $stmt = $db->prepare(
         'SELECT c.id, c.case_number, s.name AS station_name, a.id AS assignment_id,
-                a.phase AS phase, a.membership_id AS assignee_id,
+                a.phase AS phase, ' . $targetSelect . ' AS target_type,
+                a.membership_id AS assignee_id,
                 m.is_active AS assignee_active, m.offboarded_at AS assignee_offboarded_at
          FROM cases c
          JOIN stations s ON s.id = c.station_id AND s.tenant_id = c.tenant_id
@@ -139,12 +150,17 @@ function hogcare_tasks_visible_cases(PDO $db, int $tenantId, array $membership, 
     $stmt->execute($params);
     $cases = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $phase = $row['assignment_id'] === null ? 'station'
+            : hogcare_case_assignment_target_type(
+                ($row['target_type'] ?? null) === null ? null : (string)$row['target_type'],
+                (string)$row['phase']);
         $cases[(int)$row['id']] = [
             'id' => (int)$row['id'],
             'caseNumber' => (string)$row['case_number'],
             'stationName' => (string)$row['station_name'],
-            'phase' => $row['phase'] !== null ? (string)$row['phase'] : 'station',
-            'phaseLabel' => hogcare_tasks_phase_label($row['phase'] !== null ? (string)$row['phase'] : null),
+            'phase' => $phase,
+            'targetType' => $row['assignment_id'] === null ? null : $phase,
+            'phaseLabel' => hogcare_tasks_phase_label($phase),
             'assigneeId' => $row['assignee_id'] !== null ? (int)$row['assignee_id'] : null,
             'assignmentId' => $row['assignment_id'] !== null ? (int)$row['assignment_id'] : null,
             // Station ohne Einzelperson (#204) ist kein Uebergabefall.
