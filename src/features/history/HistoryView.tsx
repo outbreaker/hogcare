@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './history.css';
-import WeightChart, { type WeightPoint } from './WeightChart';
+import WeightChart, {
+  mergeIntakeWeight, type IntakeWeight, type WeightPoint,
+} from './WeightChart';
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
@@ -116,8 +118,14 @@ function notifyHistoryChanged(tenantId: number, caseId: number) {
     { detail: { tenantId, caseId } }));
 }
 
-export function WeightCurveOverview({ tenantId, caseId }: {
+export function WeightCurveOverview({ tenantId, caseId, intakeWeight }: {
   tenantId: number; caseId: number;
+  // Aufnahmegewicht aus den Fall-Stammdaten (#205): erster,
+  // gekennzeichneter Punkt in Kurve und Liste. Korrektur der
+  // Stammdaten lädt das Fall-Detail neu und damit diesen Wert;
+  // Korrektur/Void von Wiegeeinträgen lädt die Kurve über
+  // HISTORY_CHANGED_EVENT neu (nur wirksame Einträge).
+  intakeWeight?: IntakeWeight;
 }) {
   const [weights, setWeights] = useState<WeightPoint[]>([]);
   const [loading, setLoading] = useState(true);
@@ -189,7 +197,9 @@ export function WeightCurveOverview({ tenantId, caseId }: {
         onClick={() => void loadWeights()}>Erneut laden</button>
     </section>;
   }
-  return <WeightChart points={weights} loading={loading} />;
+  return <WeightChart
+    points={mergeIntakeWeight(weights, intakeWeight ?? null)}
+    loading={loading} />;
 }
 
 export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken, buttonDisplayMode }: {

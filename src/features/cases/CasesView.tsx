@@ -355,8 +355,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // Auffälligkeiten, Pflege = Fütterungsplan + Gewichtskurve +
   // Verlauf. Alle Panels bleiben gemountet (hidden),
   // Entwürfe/Kontext gehen nicht verloren.
+  // Aufnahmegewicht (#205) aus dem Fall-Detail für die
+  // Gewichtskurve im Pflege-Tab; null ohne erfasstes Gewicht.
   renderHistory: (caseId: number, closed: boolean,
-    part: 'uebersicht' | 'pflege') => ReactNode;
+    part: 'uebersicht' | 'pflege',
+    intakeWeight: { occurredAt: string; weightGrams: number } | null,
+  ) => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [detail, setDetail] = useState<CaseDetail | null>(null);
@@ -978,7 +982,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           <div><dt>Aufnahme</dt><dd>{formatDate(detail.intakeAt)}</dd></div>
           {detail.weightGrams !== null && <div><dt>Gewicht</dt><dd>{detail.weightGrams} g</dd></div>}
         </dl>
-        {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'uebersicht')}
+        {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'uebersicht', detail.weightGrams !== null ? { occurredAt: detail.intakeAt, weightGrams: detail.weightGrams } : null)}
         {/* Boxenetikett nur über die Schnellaktion oben (#185):
             Felder und Druckvorschau öffnen als Overlay, statt die
             Übersicht dauerhaft mit Button oder Vorschau zu füllen. */}
@@ -1066,7 +1070,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                 onClick={() => requestHistoryQuickAction(
                   tenant.id, detail.id, type, setPendingHistorySwitch)} />)}
           </nav>}
-        <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'pflege')}</div>
+        <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'pflege', detail.weightGrams !== null ? { occurredAt: detail.intakeAt, weightGrams: detail.weightGrams } : null)}</div>
         </div>
         <div role="tabpanel" id="fall-panel-stammdaten"
           aria-labelledby="fall-tab-stammdaten"

@@ -2405,7 +2405,7 @@ export default function App() {
             onOpenCase={caseId => openCase(tenant.id, caseId, 'faelle')}
             onNavigateCase={navigateCase}
             onCloseCase={closeCase}
-            renderHistory={(caseId, closed, part) => part === 'uebersicht'
+            renderHistory={(caseId, closed, part, intakeWeight) => part === 'uebersicht'
               ? <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
                   tenantId={tenant.id} caseId={caseId} closed={closed}
                   roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
@@ -2417,7 +2417,8 @@ export default function App() {
                     tenantId={tenant.id} caseId={caseId} closed={closed}
                     roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
                   <WeightCurveOverview key={`weights-${tenant.id}-${caseId}`}
-                    tenantId={tenant.id} caseId={caseId} />
+                    tenantId={tenant.id} caseId={caseId}
+                    intakeWeight={intakeWeight} />
                   <HistoryView key={`${tenant.id}-${caseId}`}
                     tenantId={tenant.id} caseId={caseId} closed={closed}
                     roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken}

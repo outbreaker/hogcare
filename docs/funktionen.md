@@ -390,7 +390,16 @@ beschrieben, dann umgesetzt.
 - Die Fallakte zeigt im Pflege-Tab eine Gewichtskurve aus den
   wirksamen Gewichtseinträgen (mit Werteliste als Textalternative),
   ohne Warnschwellen oder Empfehlungen; sie aktualisiert sich nach
-  gespeicherten Verlaufseinträgen.
+  gespeicherten Verlaufseinträgen. Das Aufnahmegewicht aus den
+  Stammdaten steht als erster, gekennzeichneter Punkt (Ring in der
+  Kurve, „(Aufnahmegewicht)“ in Liste/Tooltip) mit
+  Aufnahmezeitpunkt in Kurve und Liste (#205); ein wirksamer
+  Wiegeeintrag zu gleicher Zeit mit gleichem Wert wird
+  gekennzeichnet statt doppelt gezeichnet, ohne Aufnahmegewicht
+  bleibt die Kurve unverändert. Korrektur des Aufnahmegewichts
+  (Stammdaten, append-only/auditiert) und Korrektur/Void eines
+  Wiegeeintrags aktualisieren Kartenkopf, Kurve und Liste
+  konsistent.
 - Fütterungsplan je Fall (Migration 025, append-only): Standard oder
   individuell durch Stationspersonal/Leitung/Admin mit Futterart,
   Menge, Wasser und Zeiten; Korrektur/Ungültig als neuer Eintrag mit
