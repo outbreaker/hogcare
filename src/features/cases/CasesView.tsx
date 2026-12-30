@@ -38,6 +38,7 @@ type CaseSummary = {
   placeCapacity: number | null;
   placeOccupied: number | null;
   lastDecline: { memberName: string | null; reason: string | null; endedAt: string } | null;
+  openAlertCount?: number;
 };
 // Fallakte aus dem Detail-Endpunkt (serverseitig berechtigt). Finder-
 // Daten liefert die API nur nach Zugriffspraedikat (Labor/Tierarzt nie)
@@ -765,6 +766,10 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                   ? `${item.phaseLabel ?? 'Zugewiesen'}: ${item.memberName}`
                   : 'Nicht zugewiesen'}
                   {item.status === 'abgeschlossen' ? ' · Abgeschlossen' : ''}</span>
+                {(item.openAlertCount ?? 0) > 0 && <span
+                  className="cases-alert-badge">
+                  Auffälligkeit offen{item.openAlertCount !== 1
+                    ? ` (${item.openAlertCount})` : ''}</span>}
                 {item.lastDecline && <span className="cases-decline-note">
                   Abgelehnt{item.lastDecline.memberName ? ` von ${item.lastDecline.memberName}` : ''}
                   {item.lastDecline.reason ? `: ${item.lastDecline.reason}` : ''}</span>}</div>

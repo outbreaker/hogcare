@@ -315,6 +315,11 @@ function hogcare_history_dto(array $row): array {
         // Kettenkopf = kein Nachfolger. Effektiv = Kopf und nicht void;
         // nur effektive Eintraege zaehlen fuer Kurve/Tageswerte (#26).
         'supersededById' => $supersededBy,
+        'supersededByKind' => $row['superseded_by_kind'] ?? null,
+        'supersededByAuthor' => $row['superseded_by_author'] ?? null,
+        'supersededByRecordedAt' => isset($row['superseded_by_recorded_at'])
+            ? str_replace(' ', 'T', (string)$row['superseded_by_recorded_at']) : null,
+        'supersededByReason' => $row['superseded_by_reason'] ?? null,
         'isHead' => $supersededBy === null,
         'isEffective' => $supersededBy === null && (string)$row['entry_kind'] !== 'void',
     ];
@@ -325,7 +330,37 @@ function hogcare_history_fetch(PDO $db, int $tenantId, int $entryId): ?array {
         'SELECT e.*, COALESCE(m.offboard_label, u.display_name) AS author_display_name,
                 (SELECT x.id FROM case_history_entries x
                   WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
-                  LIMIT 1) AS superseded_by_id
+                  LIMIT 1) AS superseded_by_id,
+                (SELECT x.entry_kind FROM case_history_entries x
+                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+                  LIMIT 1) AS superseded_by_kind,
+                (SELECT COALESCE(xm.offboard_label, xu.display_name)
+                   FROM case_history_entries x
+                   JOIN tenant_memberships xm ON xm.tenant_id = x.tenant_id AND xm.id = x.author_membership_id
+                   JOIN users xu ON xu.id = xm.user_id
+                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+                  LIMIT 1) AS superseded_by_author,
+                (SELECT x.recorded_at FROM case_history_entries x
+                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+                  LIMIT 1) AS superseded_by_recorded_at,
+                (SELECT x.correction_reason FROM case_history_entries x
+                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+                  LIMIT 1) AS superseded_by_reason,
+                (SELECT x.entry_kind FROM case_history_entries x
+                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+                  LIMIT 1) AS superseded_by_kind,
+                (SELECT COALESCE(xm.offboard_label, xu.display_name)
+                   FROM case_history_entries x
+                   JOIN tenant_memberships xm ON xm.tenant_id = x.tenant_id AND xm.id = x.author_membership_id
+                   JOIN users xu ON xu.id = xm.user_id
+                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+                  LIMIT 1) AS superseded_by_author,
+                (SELECT x.recorded_at FROM case_history_entries x
+                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+                  LIMIT 1) AS superseded_by_recorded_at,
+                (SELECT x.correction_reason FROM case_history_entries x
+                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+                  LIMIT 1) AS superseded_by_reason
          FROM case_history_entries e
          JOIN tenant_memberships m ON m.tenant_id = e.tenant_id AND m.id = e.author_membership_id
          JOIN users u ON u.id = m.user_id

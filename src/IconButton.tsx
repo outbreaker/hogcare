@@ -20,7 +20,7 @@ export type IconName =
   | 'print' | 'retry' | 'weight' | 'feeding' | 'medication' | 'label'
   | 'observation' | 'urine' | 'feces'
   | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash'
-  | 'assign'
+  | 'assign' | 'collapse' | 'void'
   | 'today' | 'week' | 'day';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
@@ -31,6 +31,9 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   reset: <><path d="M4 5v5h5" /><path d="M4.5 10a8 8 0 1 1-1 6" /></>,
   open: <><path d="M4 5h6l2 2h8v12H4z" /><path d="M4 10h16" /></>,
   more: <path d="M6 9l6 6 6-6" />,
+  collapse: <path d="M6 15l6-6 6 6" />,
+  // Durchgestrichener Kreis: Eintrag ungültig markieren (#215).
+  void: <><circle cx="12" cy="12" r="8.5" /><path d="M6 6l12 12" /></>,
   // Liste: Punkte mit Zeilen, Rückkehr zur Fall-/Tagesliste.
   list: <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1.1" fill="currentColor" stroke="none" /><circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none" /><circle cx="4.5" cy="18" r="1.1" fill="currentColor" stroke="none" /></>,
   previous: <path d="M15 5l-7 7 7 7" />,
