@@ -74,6 +74,9 @@ orgAssert(!in_array(9, array_column($unassigned, 'membershipId'), true),
 $json = json_encode($leitung);
 orgAssert(!str_contains($json, '@example.invalid') && !str_contains($json, 'email'),
     'keine E-Mail-/Kontakt-PII im DTO');
+$leitungCounts = array_column($leitung['persons'], 'teamCount', 'membershipId');
+orgAssert($leitungCounts[3] === 2 && $leitungCounts[9] === 1 && $leitungCounts[4] === 0,
+    'teamCount Leitung zaehlt alle sichtbaren Teams inkl. inaktiver');
 
 // Personal: Stationen + alle aktiven Teams/Personen, keine inaktiven
 // Teams/Personen in der Personenliste.
@@ -82,10 +85,15 @@ orgAssert(count($personal['stations']) === 2, 'Personal sieht Stationen');
 orgAssert(count($personal['teams']) === 3, 'Personal sieht kein inaktives Team');
 orgAssert(!in_array(7, array_column($personal['persons'], 'membershipId'), true),
     'Personal sieht keine inaktive Person in der Personenliste');
-orgAssert(in_array(9, array_column($personal['persons'], 'membershipId'), true)
-    && !in_array(9, array_column(array_filter($personal['persons'],
+$personalCounts = array_column($personal['persons'], 'teamCount', 'membershipId');
+orgAssert(($personalCounts[9] ?? null) === 0 && $personalCounts[3] === 2,
+    'teamCount Personal zaehlt nur sichtbare Teams, inaktives Team wird nicht verraten');
+orgAssert(in_array(9, array_column(array_filter($personal['persons'],
         static fn(array $p): bool => $p['teamCount'] === 0), 'membershipId'), true),
-    'inaktives Team wird nicht verraten, Person gilt als zugeordnet');
+    'Person nur in inaktivem Team erscheint fuer Personal unter Nicht zugeordnet statt zu verschwinden');
+$personalNord = $personal['teams'][1];
+orgAssert(!in_array(10, array_column($personalNord['members'], 'membershipId'), true),
+    'Personal sieht keine inaktive Person auch nicht als Teammitglied');
 
 // Paeppler: nur eigene Teams, keine Stationen, keine Personenliste.
 $paeppler = hogcare_organisation_tree($db, hogcare_organisation_actor($db, 3, 1));
@@ -93,6 +101,8 @@ orgAssert($paeppler['stations'] === [] && $paeppler['persons'] === [],
     'Paeppler ohne Stationen und ohne Personenliste');
 orgAssert(array_column($paeppler['teams'], 'name') === ['Team Nord', 'Team Süd'],
     'Paeppler sieht nur eigene Teams');
+orgAssert(!in_array(10, array_column($paeppler['teams'][0]['members'], 'membershipId'), true),
+    'Paeppler sieht keine inaktive Person als Teammitglied');
 orgAssert($paeppler['scope']['canViewAllTeams'] === false, 'Scope ehrlich: nur eigene Teams');
 
 // Paeppler ohne Team: leerer eigener Zweig statt 403.
@@ -105,5 +115,7 @@ orgAssert(array_column($labor['teams'], 'name') === ['Team Nord']
     && $labor['stations'] === [] && $labor['persons'] === [],
     'Labor sieht nur eigenes Team');
 orgAssert(!str_contains(json_encode($labor), '@example.invalid'), 'Labor nie Kontakt-PII');
+orgAssert(!in_array(10, array_column($labor['teams'][0]['members'], 'membershipId'), true),
+    'Labor sieht keine inaktive Person als Teammitglied');
 
 echo "organisation tests ok\n";

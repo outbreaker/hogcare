@@ -30,9 +30,10 @@ require_once __DIR__ . '/permissions-lib.php';
  *   Labor als Teammitglied).
  * - Alle Personen (inkl. "Nicht zugeordnet") nur mit teams.view/
  *   teams.manage; inaktive Personen nur fuer Admin/Stationsleitung
- *   (wie die Mitgliederliste). In Teamzweigen bleiben inaktive
- *   Teammitglieder wie in der Teamliste sichtbar und gekennzeichnet,
- *   Offgeboardete nur mit maskiertem Label.
+ *   (wie die Mitgliederliste) - auch als Teammitglieder, sonst
+ *   wuerden sie ueber den Teamzweig doch sichtbar. Fuer diese
+ *   Rollen bleiben sie gekennzeichnet, Offgeboardete nur mit
+ *   maskiertem Label.
  * - Ohne jeden dieser Zugriffe 403, fremder/unbekannter Verein 404.
  * Keine E-Mail-, Telefon-, Finder- oder Kontakt-PII im DTO.
  */
@@ -161,7 +162,10 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
              FROM team_members tm
              JOIN tenant_memberships m ON m.id = tm.membership_id AND m.tenant_id = tm.tenant_id
              JOIN users u ON u.id = m.user_id
-             WHERE tm.tenant_id = ? AND tm.team_id IN ($marks)
+             WHERE tm.tenant_id = ? AND tm.team_id IN ($marks)" .
+            ($canViewInactivePersons ? '' :
+             ' AND m.is_active = 1 AND u.is_active = 1
+               AND m.offboarded_at IS NULL AND m.offboard_label IS NULL') . "
              ORDER BY tm.team_id,
                       CASE tm.team_role WHEN 'leader' THEN 0 WHEN 'deputy' THEN 1 ELSE 2 END,
                       display_name, tm.membership_id"
@@ -188,7 +192,9 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
                                    AND m.offboarded_at IS NULL AND m.offboard_label IS NULL
                                   THEN 1 ELSE 0 END AS person_active,
                              (SELECT COUNT(*) FROM team_members tm
-                              WHERE tm.tenant_id = m.tenant_id AND tm.membership_id = m.id) AS team_count
+                              JOIN teams t ON t.id = tm.team_id AND t.tenant_id = tm.tenant_id
+                              WHERE tm.tenant_id = m.tenant_id AND tm.membership_id = m.id
+                                AND (' . ($canManageTeams ? '1' : 't.is_active') . ' = 1)) AS team_count
                       FROM tenant_memberships m
                       JOIN users u ON u.id = m.user_id
                       WHERE m.tenant_id = ?';
@@ -198,6 +204,11 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
         }
         $personSql .= ' ORDER BY display_name, m.id';
         $stmt = $db->prepare($personSql);
+        // teamCount zaehlt nur fuer den Akteur sichtbare Teams:
+        // inaktive Teams nur mit teams.manage. So verraten weder
+        // Anzahl noch "Nicht zugeordnet" ausgeblendete Teams, und
+        // eine Person nur in einem inaktiven Team verschwindet fuer
+        // andere nicht still aus der Uebersicht.
         $stmt->execute([$tenantId]);
         foreach ($stmt->fetchAll() as $row) {
             $membershipId = (int)$row['id'];
@@ -206,9 +217,6 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
                 'membershipId' => $membershipId,
                 'displayName' => (string)$row['display_name'],
                 'isActive' => (int)$row['person_active'] === 1,
-                // Tatsaechliche Teamanzahl (auch inaktive Teams), damit
-                // "Nicht zugeordnet" ehrlich bleibt, ohne ein
-                // ausgeblendetes inaktives Team zu verraten.
                 'teamCount' => (int)$row['team_count'],
             ];
         }

@@ -2448,7 +2448,7 @@ export default function App() {
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
       {activeView === 'organisation' && <OrganisationView key={tenant.id} tenantId={tenant.id}
-        buttonDisplayMode={buttonDisplayMode} />}
+        userId={user.id} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'statistik' && (can(tenant, 'statistics.view')
         ? <StatisticsView key={tenant.id} tenantId={tenant.id} stations={tenant.stations} />

@@ -58,7 +58,7 @@ beschrieben, dann umgesetzt.
   (Stationsleitung/-personal wirken vereinsweit) – keine erfundene
   Hierarchie. Personen erscheinen mit Name und allen Rollen in jedem
   ihrer Teams, Teamleitung/Stellvertretung sind gekennzeichnet,
-  leere Stationen/Teams bleiben sichtbar. Suche zeigt Treffer mit
+  leere Stationen/Teams bleiben sichtbar und sind als leer gekennzeichnet (Stationen: keine Personen/Teams zugeordnet). Suche zeigt Treffer mit
   ihren übergeordneten Knoten, Knoten lassen sich einzeln sowie alle
   auf-/zuklappen (Zustand bleibt je Verein in der Sitzung erhalten),
   echte Tree-Semantik mit Tastaturbedienung. Sichtbarkeit folgt den
@@ -66,7 +66,10 @@ beschrieben, dann umgesetzt.
   api/organisation.php?tenantId=`): Stationen nur mit
   `stations.view`, alle Teams/Personen nur mit `teams.view`/
   `teams.manage` (inaktive Teams nur `teams.manage`, inaktive
-  Personen nur Admin/Stationsleitung), sonst nur eigene Teams;
+  Personen nur Admin/Stationsleitung, auch als Teammitglieder),
+  sonst nur eigene Teams; die Teamanzahl je Person (`teamCount`)
+  zählt nur für den Akteur sichtbare Teams, damit „Nicht
+  zugeordnet“ keine ausgeblendeten Teams verrät;
   ohne Zugang 403, fremder Verein 404. Keine E-Mail-/Telefon-/
   Finder-/Kontakt-PII im Baum, keine Schreibaktionen.
 

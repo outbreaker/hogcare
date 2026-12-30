@@ -46,11 +46,15 @@ const root = buildOrganisationTree(data);
 assert.equal(root.label, 'Demo e.V.');
 assert.deepEqual(root.children.map(branch => branch.label),
   ['Stationen', 'Teams', 'Nicht zugeordnet']);
-// Keine erfundene Hierarchie: Stationen haben keine Kinder,
-// Teams haengen nie unter einer Station.
+// Keine erfundene Hierarchie: Unter Stationen stehen keine
+// Personen/Teams, nur der Leer-Hinweis; Teams haengen nie unter
+// einer Station. Leere Stationen sind als leer gekennzeichnet.
 const stationen = root.children[0];
-assert.ok(stationen.children.every(station => station.children.length === 0));
-assert.match(stationen.children[1].meta, /inaktiv/);
+assert.ok(stationen.children.every(station =>
+  station.children.length === 1 && station.children[0].kind === 'note'));
+assert.match(stationen.children[0].meta, /leer \(keine Personen\/Teams zugeordnet\)/);
+assert.match(stationen.children[1].meta, /inaktiv · leer/);
+assert.match(stationen.children[0].children[0].label, /Keine Personen oder Teams/);
 const teams = root.children[1];
 assert.match(teams.children[0].meta, /2 Mitglieder/);
 assert.match(teams.children[2].meta, /leer/);
@@ -91,12 +95,28 @@ assert.equal(filterOrganisationTree(root, 'gibtsnicht'), null);
 assert.equal(filterOrganisationTree(root, '  '), root);
 // Umlaut-Faltung in der Suche.
 assert.ok(filterOrganisationTree(root, 'sued'));
+// Suche trifft Namen/Rollen/Kuerzel, nicht Meta-Zaehler: "team"
+// zeigt den Teams-Zweig und die Person "Ohne Team Demo" (Name),
+// aber nicht den ganzen Nicht-zugeordnet-Zweig ueber dessen Meta;
+// "1" findet nichts, Vereinsname findet die Wurzel.
+const teamHitAll = filterOrganisationTree(root, 'team');
+assert.deepEqual(teamHitAll.children.map(b => b.label), ['Teams', 'Nicht zugeordnet']);
+assert.deepEqual(teamHitAll.children[1].children.map(n => n.label), ['Ohne Team Demo']);
+assert.equal(filterOrganisationTree(root, '1'), null);
+assert.equal(filterOrganisationTree(root, 'Demo e.V.'), root);
+assert.ok(filterOrganisationTree(root, 'labor'));
+assert.ok(filterOrganisationTree(root, 'DEMO'));
+// Gefilterte Zaehler-Metas zeigen Treffer statt Gesamtzahlen.
+const multiHit = filterOrganisationTree(root, 'multi');
+assert.match(multiHit.children[0].meta, /2 Treffer/);
+assert.match(multiHit.children[0].children[0].meta, /1 Mitglied \(Treffer\)/);
 
 // Aufklappen: Standard Verein+Zweige, alle IDs fuer Alle-aufklappen,
 // Flatten fuer Tastatur (zugeklappte Teams verstecken Mitglieder).
 assert.deepEqual(defaultExpandedIds(root),
   ['verein', 'stationen', 'teams', 'nicht-zugeordnet']);
 assert.ok(expandableIds(root).includes('team:1'));
+assert.ok(expandableIds(root).includes('station:1'));
 const rows = flattenVisible(root, new Set(defaultExpandedIds(root)));
 assert.ok(rows.some(row => row.node.id === 'team:1' && !row.expanded));
 assert.ok(!rows.some(row => row.node.membershipId === 3));
@@ -114,6 +134,8 @@ for (const needle of [
   'ArrowLeft', 'Home', 'End', 'Enter', 'Alle aufklappen',
   'Alle zuklappen', 'buttonDisplayMode', 'sessionStorage',
   'api/organisation.php?tenantId=', 'data-membership-id',
+  // Aufklappzustand je Verein+Nutzer, [] bleibt erhalten.
+  'expanded:${tenantId}:${userId}', 'stored === null',
 ]) assert.ok(view.includes(needle), `OrganisationView ohne ${needle}`);
 assert.ok(!/email|telefon|finder/i.test(view.replace(/Keine Kontakt-\/Finder-PII[^.]*\./, '')),
   'keine Kontakt-/Finder-PII in der Ansicht');
@@ -125,5 +147,6 @@ const css = readFileSync(new URL(
 assert.match(css, /min-height: 44px/);
 assert.match(css, /@media \(max-width: 640px\)/);
 assert.ok(!/overflow-x:\s*(auto|scroll)/.test(css), 'kein horizontales Scrollen');
+assert.ok(!/opacity\s*:/.test(css), 'inaktive Zeilen ohne opacity (Kontrast Meta-Zeile)');
 
 console.log('organisation ui tests ok');

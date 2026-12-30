@@ -29,6 +29,7 @@ export type OrganisationNode = {
   kind: 'tenant' | 'branch' | 'station' | 'team' | 'person' | 'note';
   label: string;
   meta: string;
+  searchText: string;
   membershipId: number | null;
   isActive: boolean;
   children: OrganisationNode[];

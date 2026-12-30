@@ -25,13 +25,16 @@ const KIND_LABEL: Record<OrganisationNode['kind'], string> = {
   team: 'Team', person: 'Person', note: 'Hinweis',
 };
 
-function storageKey(tenantId: number) {
-  return `hogcare.organisation.expanded:${tenantId}`;
+// Je Verein UND Nutzer: auf geteilten Geraeten darf der naechste
+// Nutzer weder den Zustand erben noch Team-IDs sehen, die er selbst
+// nicht sehen darf.
+function storageKey(tenantId: number, userId: number) {
+  return `hogcare.organisation.expanded:${tenantId}:${userId}`;
 }
 
-function storedExpanded(tenantId: number): string[] | null {
+function storedExpanded(tenantId: number, userId: number): string[] | null {
   try {
-    const raw = window.sessionStorage.getItem(storageKey(tenantId));
+    const raw = window.sessionStorage.getItem(storageKey(tenantId, userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed)
@@ -40,8 +43,9 @@ function storedExpanded(tenantId: number): string[] | null {
   } catch { return null; }
 }
 
-export default function OrganisationView({ tenantId, buttonDisplayMode }: {
+export default function OrganisationView({ tenantId, userId, buttonDisplayMode }: {
   tenantId: number;
+  userId: number;
   buttonDisplayMode?: ButtonDisplayMode;
 }) {
   const [data, setData] = useState<OrganisationData | null>(null);
@@ -65,14 +69,18 @@ export default function OrganisationView({ tenantId, buttonDisplayMode }: {
       setError('');
       const root = buildOrganisationTree(loaded);
       const valid = new Set(expandableIds(root));
-      const stored = storedExpanded(tenantId)?.filter(id => valid.has(id));
-      setExpanded(new Set(stored?.length ? stored : defaultExpandedIds(root)));
+      const stored = storedExpanded(tenantId, userId);
+      // [] ist ein gueltiger Zustand (alles zugeklappt), kein
+      // fehlender Eintrag; nur null faellt auf den Standard zurueck.
+      setExpanded(new Set(stored === null
+        ? defaultExpandedIds(root)
+        : stored.filter(id => valid.has(id))));
       setFocusedId(root.id);
     } catch (e) {
       if (generation !== generationRef.current) return;
       setError(e instanceof Error ? e.message : 'Organisation konnte nicht geladen werden.');
     }
-  }, [tenantId]);
+  }, [tenantId, userId]);
 
   useEffect(() => {
     const generation = ++generationRef.current;
@@ -99,9 +107,9 @@ export default function OrganisationView({ tenantId, buttonDisplayMode }: {
   const applyExpanded = useCallback((next: Set<string>) => {
     setExpanded(next);
     try {
-      window.sessionStorage.setItem(storageKey(tenantId), JSON.stringify([...next]));
+      window.sessionStorage.setItem(storageKey(tenantId, userId), JSON.stringify([...next]));
     } catch { /* Storage nicht verfügbar: Zustand bleibt im State */ }
-  }, [tenantId]);
+  }, [tenantId, userId]);
 
   const toggle = useCallback((id: string) => {
     const next = new Set(expanded);
@@ -147,9 +155,10 @@ export default function OrganisationView({ tenantId, buttonDisplayMode }: {
         break;
       case 'Enter':
       case ' ':
-        if (row.hasChildren && !searching) {
-          event.preventDefault(); toggle(row.node.id);
-        }
+        // Immer abfangen, sonst scrollt Space die Seite, waehrend
+        // der Fokus im Baum steht (Blattknoten/Suche).
+        event.preventDefault();
+        if (row.hasChildren && !searching) toggle(row.node.id);
         break;
       default: break;
     }

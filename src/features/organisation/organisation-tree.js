@@ -23,6 +23,10 @@ function personNode(person, contextId, teamRole) {
     id: `${contextId}:person:${person.membershipId}`,
     kind: 'person',
     label: person.displayName,
+    // Suche nur Name/Rollen, nicht die Meta-Zeile (Zaehler/"inaktiv"
+    // wuerden sonst ganze Teilbaeume als Treffer zeigen).
+    searchText: [person.displayName, ...(person.roleLabels ?? []),
+      ...(teamRole ? [TEAM_ROLE_LABELS[teamRole] ?? teamRole] : [])].join(' '),
     meta: meta.join(' · '),
     membershipId: person.membershipId,
     isActive: person.isActive,
@@ -32,7 +36,7 @@ function personNode(person, contextId, teamRole) {
 
 function noteNode(contextId, label) {
   return {
-    id: `${contextId}:note`, kind: 'note', label, meta: '',
+    id: `${contextId}:note`, kind: 'note', label, meta: '', searchText: '',
     membershipId: null, isActive: true, children: [],
   };
 }
@@ -46,21 +50,29 @@ export function buildOrganisationTree(data) {
   const branches = [];
   if (data.scope?.canViewStations) {
     branches.push({
-      id: 'stationen', kind: 'branch', label: 'Stationen',
+      id: 'stationen', kind: 'branch', label: 'Stationen', searchText: 'Stationen',
       meta: `${data.stations.length} ${data.stations.length === 1 ? 'Station' : 'Stationen'}`,
       membershipId: null, isActive: true,
       children: data.stations.length === 0
         ? [noteNode('stationen', 'Noch keine Station angelegt.')]
         : data.stations.map(station => ({
           id: `station:${station.id}`, kind: 'station', label: station.name,
-          meta: `Kürzel ${station.code}${station.isActive ? '' : ' · inaktiv'}`,
-          membershipId: null, isActive: station.isActive, children: [],
+          searchText: `${station.name} ${station.code}`,
+          // Keine Personen/Teams unter Stationen (keine belegte
+          // Zuordnung) - als leer gekennzeichnet statt still ohne
+          // Kinder, mit Hinweis als einzigem Kind.
+          meta: `Kürzel ${station.code}${station.isActive ? '' : ' · inaktiv'}`
+            + ' · leer (keine Personen/Teams zugeordnet)',
+          membershipId: null, isActive: station.isActive,
+          children: [noteNode(`station:${station.id}`,
+            'Keine Personen oder Teams zugeordnet.')],
         })),
     });
   }
   const ownOnly = !data.scope?.canViewAllTeams;
   branches.push({
     id: 'teams', kind: 'branch', label: ownOnly ? 'Meine Teams' : 'Teams',
+    searchText: ownOnly ? 'Meine Teams' : 'Teams',
     meta: `${data.teams.length} ${data.teams.length === 1 ? 'Team' : 'Teams'}`,
     membershipId: null, isActive: true,
     children: data.teams.length === 0
@@ -68,7 +80,7 @@ export function buildOrganisationTree(data) {
         ? 'Noch keinem Team zugeordnet.'
         : 'Noch keine Teams angelegt.')]
       : data.teams.map(team => ({
-        id: `team:${team.id}`, kind: 'team', label: team.name,
+        id: `team:${team.id}`, kind: 'team', label: team.name, searchText: team.name,
         meta: [
           team.members.length === 0
             ? 'leer'
@@ -82,9 +94,10 @@ export function buildOrganisationTree(data) {
       })),
   });
   if (data.scope?.canViewAllPersons) {
-    const unassigned = data.persons.filter(person => person.teamCount === 0);
+    const unassigned = data.persons.filter(person => !person.teamCount);
     branches.push({
       id: 'nicht-zugeordnet', kind: 'branch', label: 'Nicht zugeordnet',
+      searchText: 'Nicht zugeordnet',
       meta: `${unassigned.length} ${unassigned.length === 1 ? 'Person' : 'Personen'} ohne Team`,
       membershipId: null, isActive: true,
       children: unassigned.length === 0
@@ -94,6 +107,7 @@ export function buildOrganisationTree(data) {
   }
   return {
     id: 'verein', kind: 'tenant', label: data.tenant.name, meta: 'Verein',
+    searchText: `${data.tenant.name} Verein`,
     membershipId: null, isActive: true, children: branches,
   };
 }
@@ -105,7 +119,18 @@ function normalize(text) {
 }
 
 function nodeMatches(node, needle) {
-  return normalize(`${node.label} ${node.meta}`).includes(needle);
+  return normalize(node.searchText ?? node.label).includes(needle);
+}
+
+// Zaehler-Metas (z. B. "5 Personen ohne Team") stimmen nach dem
+// Filtern nicht mehr; Trefferzahl statt Gesamtzahl zeigen.
+function filteredMeta(node, children) {
+  const hits = children.filter(child => child.kind !== 'note').length;
+  if (node.kind === 'team') {
+    return `${hits} ${hits === 1 ? 'Mitglied' : 'Mitglieder'} (Treffer)`;
+  }
+  if (node.kind === 'branch') return `${hits} Treffer`;
+  return node.meta;
 }
 
 /**
@@ -117,10 +142,13 @@ function nodeMatches(node, needle) {
 export function filterOrganisationTree(root, query) {
   const needle = normalize(query.trim());
   if (!needle) return root;
+  if (nodeMatches(root, needle)) return root;
   const filter = node => {
     if (nodeMatches(node, needle)) return node;
     const children = node.children.map(filter).filter(Boolean);
-    return children.length ? { ...node, children } : null;
+    return children.length
+      ? { ...node, meta: filteredMeta(node, children), children }
+      : null;
   };
   // Die Wurzel (Verein) bleibt als Kontext immer stehen.
   const children = root.children.map(filter).filter(Boolean);

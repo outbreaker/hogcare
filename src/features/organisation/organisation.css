@@ -78,7 +78,9 @@
   font-style: italic;
 }
 .organisation-item--inactive > .organisation-row {
-  opacity: 0.65;
+  /* Keine Transparenz: die Meta-Zeile ("inaktiv", Rollen) fiele sonst
+     unter 4,5:1 Kontrast. Gedaempfte, aber lesbare Farbe. */
+  color: #44503f;
 }
 @media (max-width: 640px) {
   .organisation-group {
