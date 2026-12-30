@@ -32,8 +32,8 @@ try {
   assert.match(matrix, /Seitlich scrollen/);
   assert.match(matrix, /Fälle zuweisen/);
   assert.match(matrix, /Laborbefunde eintragen/);
-  assert.match(matrix, /scope="colgroup"[^>]*>Fälle</);
-  assert.match(matrix, /scope="colgroup"[^>]*>Labor</);
+  assert.match(matrix, /scope="colgroup"[^>]*><span>Fälle<\/span></);
+  assert.match(matrix, /scope="colgroup"[^>]*><span>Labor<\/span></);
   assert.match(matrix, /✓/);
   assert.match(matrix, /sr-only">Ja</);
   assert.match(matrix, /sr-only">Nein</);
@@ -66,6 +66,16 @@ try {
   assert.match(view, /Nur Rechte dieser Rolle/);
   assert.match(view, /Berechtigungen werden geladen/);
   assert.match(view, /Erneut laden/);
+
+  // Mobil: klebende erste Spalte inkl. Kopfzeile schmal genug, damit
+  // Rollenspalten daneben sichtbar bleiben; Gruppenname bleibt beim
+  // Seitlichscrollen stehen statt aus dem Bild zu laufen.
+  const css = readFileSync(
+    new URL('../src/features/admin/admin.css', import.meta.url), 'utf8');
+  assert.match(css, /\.admin-matrix thead th:first-child\{[^}]*position:sticky;left:0/);
+  assert.match(css, /\.admin-matrix-group th span\{position:sticky;left:12px/);
+  assert.match(css, /@media\(max-width:640px\)\{[\s\S]*\.admin-matrix\{min-width:600px\}/);
+  assert.match(css, /thead th:first-child,\.admin-matrix tbody th\[scope=row\]\{width:148px;min-width:148px;max-width:148px/);
   console.log('permissions view ui tests ok');
 } finally {
   await server.close();
