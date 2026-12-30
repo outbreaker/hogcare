@@ -2402,18 +2402,18 @@ export default function App() {
             onNavigateCase={navigateCase}
             onCloseCase={closeCase}
             renderHistory={(caseId, closed, part) => part === 'uebersicht'
-              ? <>
+              ? <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
+                  tenantId={tenant.id} caseId={caseId} closed={closed}
+                  roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+              : <>
+                  {/* Pflege-Tab (#207): Plan, Gewichtskurve, Verlauf;
+                      die Aktionsleiste darüber kommt aus CasesView. */}
+                  <FeedingPlan key={`feeding-${tenant.id}-${caseId}`}
+                    tenantId={tenant.id} caseId={caseId} closed={closed}
+                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
                   <WeightCurveOverview key={`weights-${tenant.id}-${caseId}`}
                     tenantId={tenant.id} caseId={caseId} />
-                  <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
-                    tenantId={tenant.id} caseId={caseId} closed={closed}
-                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-                </>
-              : <>
                   <HistoryView key={`${tenant.id}-${caseId}`}
-                    tenantId={tenant.id} caseId={caseId} closed={closed}
-                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
-                  <FeedingPlan key={`feeding-${tenant.id}-${caseId}`}
                     tenantId={tenant.id} caseId={caseId} closed={closed}
                     roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
                 </>} /></div>}

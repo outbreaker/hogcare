@@ -6,6 +6,10 @@
 // Browser-Zurück/Vorwärts dieselbe Ansicht wiederherstellt.
 
 export const CASE_RETURN_VIEWS = ['faelle', 'tagesliste', 'uebersicht'];
+// Pflege-Aktionsleiste (CasesView) öffnet das Verlauf-Formular
+// (HistoryView) per Event; Name nur hier, damit beide Seiten
+// nicht auseinanderlaufen (#207).
+export const HISTORY_OPEN_EVENT = 'hogcare:case-history-open';
 export const INTAKE_RETURN_VIEWS = ['faelle', 'uebersicht'];
 
 export function caseReturnLabel(returnTo) {
@@ -138,13 +142,15 @@ export function resolveIntakePopState(state, currentTarget, currentTenantId) {
 }
 
 /**
- * Tabs der Fallakte (Issue #185, Teil A). Reine Logik ohne DOM:
+ * Tabs der Fallakte (Issue #185, Pflege-Tab #207). Reine Logik ohne DOM:
  * aktiver Tab steht als #tab=<key> im URL-Hash, andere
  * Hash-Parameter bleiben erhalten. Ungültig oder fehlend gilt als
  * Übersicht. Keine Chips/Badges an den Tabs.
  */
 export const CASE_TABS = [
   { key: 'uebersicht', label: 'Übersicht' },
+  // Pflege bewusst weit vorne (#207): tägliche Arbeit der Päppler.
+  { key: 'pflege', label: 'Pflege' },
   { key: 'stammdaten', label: 'Stammdaten' },
   { key: 'medikation', label: 'Medikation' },
   { key: 'behandlung', label: 'Behandlung' },

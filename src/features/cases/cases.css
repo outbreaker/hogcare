@@ -339,3 +339,18 @@
   body:not(.cases-printing-labels) .cases-tabs{display:none!important}
   body:not(.cases-printing-labels) .cases-tabpanel[hidden]{display:grid!important}
 }
+
+/* Pflege-Aktionsleiste (#207): direkt unter der Tab-Leiste,
+   sticky beim Scrollen im Pflege-Tab (über dem Inhalt, unter
+   Overlays), mobil eine horizontal scrollbare Zeile ohne
+   Seitenscrollen. Touch-Ziele >= 44px, Labels nie abgeschnitten
+   (Zeile scrollt stattdessen). */
+/* Flex statt Grid: Als Grid-Item wäre die Area nur so hoch wie
+   die Leiste selbst, sticky hätte keinen Laufweg. */
+.cases-tabpanel--pflege{display:flex;flex-direction:column}
+.cases-care-actions{position:sticky;top:0;z-index:5;display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;max-width:100%;min-width:0;padding:8px 2px;background:var(--cream);border:1px solid var(--sage);border-radius:12px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.cases-care-actions button{flex:0 0 auto;min-height:44px;white-space:nowrap}
+.cases-care-actions .icon-button-label{white-space:nowrap;overflow-wrap:normal}
+@media print{
+  body:not(.cases-printing-labels) .cases-care-actions{display:none!important}
+}

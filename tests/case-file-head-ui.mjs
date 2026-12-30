@@ -40,6 +40,30 @@ try {
     ['medikation', 'etikett', 'druck']);
   assert.deepEqual(mod.caseQuickActions(['admin'], 'abgeschlossen', false),
     ['etikett', 'druck']);
+  // Zuweisung-Schnellaktion (#209): nur mit serverseitigem
+  // canAssign (cases.assign: Stationsleitung/Stationspersonal/
+  // Admin), geladenen Kandidaten und nur bei aktivem Fall –
+  // exakt wie der Button in den Stammdaten. Päppler/Labor/
+  // Tierarzt und abgeschlossene Fälle bekommen sie nicht, auch
+  // nicht über eine eigene Zuweisung.
+  for (const role of ['stationsleitung', 'stationspersonal', 'admin']) {
+    assert.deepEqual(mod.caseQuickActions([role], 'aktiv', false, true, true),
+      ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'zuweisung'], role);
+    // Ohne Kandidaten kein Button: der Klick könnte kein
+    // Formular öffnen, nur den Hinweis im Abschnitt zeigen.
+    assert.deepEqual(mod.caseQuickActions([role], 'aktiv', false, true, false),
+      ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck'], role);
+  }
+  assert.deepEqual(mod.caseQuickActions(['stationsleitung'], 'aktiv', false, false, true),
+    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck']);
+  assert.deepEqual(mod.caseQuickActions(['innenpaeppler'], 'aktiv', true, false),
+    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck']);
+  assert.deepEqual(mod.caseQuickActions(['labor'], 'aktiv', false, false),
+    ['etikett', 'druck']);
+  assert.deepEqual(mod.caseQuickActions(['tierarzt'], 'aktiv', false, false),
+    ['medikation', 'etikett', 'druck']);
+  assert.deepEqual(mod.caseQuickActions(['stationspersonal'], 'abgeschlossen', false, true, true),
+    ['etikett', 'druck']);
   // Zielaktion bei offenem Verlauf-Formular: nur dasselbe neue
   // Formular fokussieren, sonst Wechsel erst nach Bestätigung.
   assert.equal(mod.historyQuickActionDecision(null, null, 'weight'), 'open');
@@ -70,6 +94,11 @@ for (const id of ['fall-verlauf', 'fall-medikation']) {
 // Boxenetikett nur als Schnellaktion oben, kein Button unten (#185).
 assert.doesNotMatch(view, /cases-label-launch|id="fall-etikett"/);
 assert.match(view, /etikett: \{ label: 'Boxenetikett', icon: 'label'/);
+// Zuweisung oben (#209): Label wie der Button in den Stammdaten,
+// Wechsel in den Stammdaten-Tab und Formular per Event öffnen.
+assert.match(view, /caseQuickActions\(roles, detail\.status, detail\.isAssignedToMe,\s*detail\.canAssign, Boolean\(candidates\)\)/);
+assert.match(view, /label: detail\.assignment \? 'Zuweisung ändern' : 'Zuweisen',\s*icon: 'assign'/);
+assert.match(view, /goToTabSection\('stammdaten', \(\) => \{\s*scrollToCaseSection\('fall-zuweisung'\);\s*window\.dispatchEvent\(new CustomEvent\(ASSIGNMENT_OPEN_EVENT/);
 assert.match(css, /\.cases-quick-actions button\{min-height:44px\}/);
 assert.doesNotMatch(view, /Stammdaten-Gewicht:/);
 // Offener Verlauf-Entwurf wird nicht verworfen, Fokus mit tabIndex.

@@ -6,26 +6,66 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { default: HistoryView, WeightCurveOverview } = await server.ssrLoadModule('/src/features/history/HistoryView.tsx');
+  const { default: HistoryView, WeightCurveOverview, historyEntryTypes,
+    periodAfterSave } =
+    await server.ssrLoadModule('/src/features/history/HistoryView.tsx');
+  // „Alle Einträge“ ('') wird nach dem Speichern nie auf einen
+  // kleineren Zeitraum zurückgesetzt, auch nicht bei einem
+  // aktuellen Eintrag (Copilot #213); nur echte Erweiterung.
+  assert.equal(periodAfterSave('', '5'), '');
+  assert.equal(periodAfterSave('', '14'), '');
+  assert.equal(periodAfterSave('', ''), '');
+  assert.equal(periodAfterSave('5', '14'), '14');
+  assert.equal(periodAfterSave('5', ''), '');
+  assert.equal(periodAfterSave('14', '5'), '14');
+  assert.equal(periodAfterSave('30', '30'), '30');
+  const { careEntryActions } =
+    await server.ssrLoadModule('/src/features/cases/CasesView.tsx');
+  // Rechte-Matrix ausführbar statt nur Regex (#209): Station und
+  // Päppler alle fünf Arten, Tierarzt nur Beobachtung, Labor und
+  // unbekannte/leere Rollen keine; Mehrfachrollen wirken als Union
+  // (Labor+Tierarzt nur Beobachtung, Labor+Päppler alle fünf).
+  const allCare = ['weight', 'feeding', 'observation', 'urine', 'feces'];
+  for (const role of ['admin', 'stationsleitung', 'stationspersonal',
+    'innenpaeppler', 'aussenpaeppler']) {
+    assert.deepEqual(historyEntryTypes([role]), allCare, role);
+    assert.deepEqual(careEntryActions([role], 'aktiv'), allCare, role);
+  }
+  assert.deepEqual(historyEntryTypes(['tierarzt']), ['observation']);
+  assert.deepEqual(careEntryActions(['tierarzt'], 'aktiv'), ['observation']);
+  for (const roles of [['labor'], [], ['unbekannt']]) {
+    assert.deepEqual(historyEntryTypes(roles), [], roles.join(','));
+    assert.deepEqual(careEntryActions(roles, 'aktiv'), [], roles.join(','));
+  }
+  assert.deepEqual(historyEntryTypes(['labor', 'tierarzt']), ['observation']);
+  assert.deepEqual(careEntryActions(['labor', 'tierarzt'], 'aktiv'),
+    ['observation']);
+  assert.deepEqual(historyEntryTypes(['tierarzt', 'innenpaeppler']), allCare);
+  assert.deepEqual(careEntryActions(['labor', 'aussenpaeppler'], 'aktiv'),
+    allCare);
+  // Abgeschlossen/anderer Status: keine Aktionsleiste, auch nicht
+  // für Admin/Päppler/Tierarzt.
+  for (const roles of [['admin'], ['innenpaeppler'], ['tierarzt']]) {
+    assert.deepEqual(careEntryActions(roles, 'abgeschlossen'), []);
+    assert.deepEqual(careEntryActions(roles, ''), []);
+  }
   const render = (roles, closed = false) => renderToStaticMarkup(React.createElement(HistoryView, {
     tenantId: 1, caseId: 2, csrfToken: 'test', onCsrfToken: () => {}, roles, closed,
   }));
+  // Erfassungs-Buttons stehen in der Pflege-Aktionsleiste
+  // (CasesView, #207), nicht mehr im Verlauf selbst.
   const care = render(['innenpaeppler']);
   for (const label of ['Gewicht', 'Fütterung', 'Beobachtung', 'Urin', 'Kot']) {
-    assert.match(care, new RegExp(`>${label}</button>`));
+    assert.doesNotMatch(care, new RegExp(`>${label}</button>`));
   }
-  const vet = render(['tierarzt']);
-  assert.match(vet, />Beobachtung<\/button>/);
-  assert.doesNotMatch(vet, />Gewicht<\/button>/);
-  assert.match(render(['tierarzt', 'innenpaeppler']), />Gewicht<\/button>/);
-  const lab = render(['labor']);
-  assert.doesNotMatch(lab, />Beobachtung<\/button>/);
-  assert.doesNotMatch(lab, />Gewicht<\/button>/);
+  assert.match(care, /Pflege-Aktionsleiste/);
   const closed = render(['stationspersonal'], true);
   assert.match(closed, /nur lesbar/);
-  assert.doesNotMatch(closed, />Gewicht<\/button>/);
+  // Zeitraumfilter Default letzte 5 Tage, aktiv sichtbar (#207).
+  assert.match(care, /Aktiver Zeitraum: letzte 5 Tage/);
+  assert.match(care, /<option value="5" selected="">Letzte 5 Tage<\/option>/);
   assert.match(care, /Verlauf wird geladen/);
-  // Gewichtskurve in der Übersicht (#185), nicht im Verlauf.
+  // Gewichtskurve im Pflege-Tab (#207), nicht im Verlauf selbst.
   assert.doesNotMatch(care, /Gewichtskurve/);
   const curve = renderToStaticMarkup(React.createElement(WeightCurveOverview, {
     tenantId: 1, caseId: 2,
@@ -51,6 +91,23 @@ try {
   assert.match(component, /form\.kind !== 'void'\) payload\.occurredAt/);
   assert.match(component, /disabled=\{saving \|\| uncertain\}/);
   assert.doesNotMatch(component, /method: '(?:PUT|PATCH|DELETE)'/);
+  // Öffnen per Event aus der Aktionsleiste, nur eigene Referenz
+  // und erlaubte Art; Zeitraumfilter clientseitig auf Wandzeiten.
+  // Event-Name nur in case-navigation.js, beide Seiten importieren.
+  const nav = readFileSync('src/features/cases/case-navigation.js', 'utf8');
+  assert.match(nav, /HISTORY_OPEN_EVENT = 'hogcare:case-history-open'/);
+  assert.match(component, /import \{ HISTORY_OPEN_EVENT \} from '..\/cases\/case-navigation\.js'/);
+  assert.match(cases, /HISTORY_OPEN_EVENT/);
+  assert.doesNotMatch(cases, /'hogcare:case-history-open'/);
+  // Zeitraum vollständig nachladen, Rückdatierung erweitert ihn.
+  assert.match(component, /periodComplete\(list, pageCursor, days\)/);
+  assert.match(component, /limit: '100'/);
+  assert.match(component, /Zeitraum wurde erweitert/);
+  assert.match(component, /periodIncomplete/);
+  assert.match(component, /detail\?\.tenantId === tenantId && detail\?\.caseId === caseId/);
+  assert.match(component, /types\.includes\(detail\.type\)/);
+  assert.match(component, /const \[periodDays, setPeriodDays\] = useState\('5'\);/);
+  assert.match(cases, /cases-care-actions/);
   console.log('history UI tests ok');
 } finally {
   await server.close();

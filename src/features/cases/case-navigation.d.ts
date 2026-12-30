@@ -1,6 +1,7 @@
 export type CaseReturnView = 'faelle' | 'tagesliste' | 'uebersicht';
 export type CaseTarget = { tenantId: number; caseId: number; returnTo: CaseReturnView };
 export const CASE_RETURN_VIEWS: CaseReturnView[];
+export const HISTORY_OPEN_EVENT: string;
 export function caseReturnLabel(returnTo: CaseReturnView): string;
 export function caseListNeighbors<T extends { id: number }>(
   cases: readonly T[], caseId: number, returnTo?: CaseReturnView,
@@ -34,7 +35,7 @@ export function resolveIntakePopState(
   { action: 'open'; target: IntakeTarget }
   | { action: 'close'; returnTo: IntakeReturnView }
   | { action: 'none' };
-export type CaseTabKey = 'uebersicht' | 'stammdaten' | 'medikation' | 'behandlung';
+export type CaseTabKey = 'uebersicht' | 'pflege' | 'stammdaten' | 'medikation' | 'behandlung';
 export const CASE_TABS: { key: CaseTabKey; label: string }[];
 export const CASE_TAB_KEYS: CaseTabKey[];
 export const DEFAULT_CASE_TAB: CaseTabKey;
