@@ -106,7 +106,7 @@ function hogcare_button_display_mode(PDO $db, int $userId): string {
         throw $e;
     }
 }
-const HOGCARE_MOBILE_NAV_VIEWS = ['uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams', 'schichten', 'statistik', 'verwaltung'];
+const HOGCARE_MOBILE_NAV_VIEWS = ['uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams', 'organisation', 'schichten', 'statistik', 'verwaltung'];
 /** Gespeicherte Reihenfolge sicher lesen: nur bekannte Schluessel, ohne Duplikate; korrupt = Standard (null). */
 function hogcare_mobile_nav_order_decode(?string $raw): ?array {
     if ($raw === null || trim($raw) === '') { return null; }

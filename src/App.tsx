@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TeamsView from './TeamsView';
+import OrganisationView from './features/organisation/OrganisationView';
 import { LabView } from './features/lab/LabView';
 import { StatisticsView } from './features/statistics/StatisticsView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
@@ -74,7 +75,7 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'fallaufnahme' | 'labor' | 'plaetze' | 'teams' | 'schichten' | 'statistik' | 'verwaltung' | 'einstellungen';
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'fallaufnahme' | 'labor' | 'plaetze' | 'teams' | 'organisation' | 'schichten' | 'statistik' | 'verwaltung' | 'einstellungen';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'cases.view_assigned' },
@@ -82,6 +83,7 @@ const NAV: { view: View; label: string; icon: string; permission?: string }[] = 
   { view: 'labor', label: 'Labor', icon: '🧪', permission: 'samples.view_pending' },
   { view: 'plaetze', label: 'Plätze', icon: '▦', permission: 'places.view_own' },
   { view: 'teams', label: 'Teams', icon: '👥', permission: 'teams.view_own' },
+  { view: 'organisation', label: 'Organisation', icon: '🌳', permission: 'teams.view_own' },
   { view: 'schichten', label: 'Schichten', icon: '🗓', permission: 'shifts.view' },
   { view: 'statistik', label: 'Statistik', icon: '📊', permission: 'statistics.view' },
   { view: 'verwaltung', label: 'Verwaltung', icon: '⚙', permission: 'stations.view' },
@@ -2065,7 +2067,7 @@ export default function App() {
   const currentUserId = user.id;
   // Eigene Teams sehen auch Rollen ohne teams.view_own (z. B. Labor als Teammitglied).
   const nav = NAV.filter(item => can(tenant, item.permission)
-    || (item.view === 'teams' && tenant.teams.length > 0));
+    || ((item.view === 'teams' || item.view === 'organisation') && tenant.teams.length > 0));
   // Nur mobile Navigation persoenlich sortiert (#121); Sidebar bleibt Standard.
   const mobileNav = orderMobileNavItems(nav, tenant.mobileNavOrder);
   async function saveMobileNavOrder(nextOrder: string[] | null) {
@@ -2446,6 +2448,8 @@ export default function App() {
           onTargetOpened={clearSampleLabelTarget} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
       {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
+      {activeView === 'organisation' && <OrganisationView key={tenant.id} tenantId={tenant.id}
+        userId={user.id} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'statistik' && (can(tenant, 'statistics.view')
         ? <StatisticsView key={tenant.id} tenantId={tenant.id} stations={tenant.stations} />
