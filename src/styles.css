@@ -117,11 +117,10 @@ label.check input{width:20px;height:20px;flex:none}
 .badge-revoked,.badge-expired{background:#f3e2e2}
 .confirm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
-.team-form{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
-.team-form label{display:grid;gap:6px}
+.team-admin-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .team-member-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media (max-width:640px){.rows li{flex-wrap:wrap}.team-form>*{flex:1 1 100%}}
+@media (max-width:640px){.rows li{flex-wrap:wrap}}
 .station-rows li{align-items:center;flex-wrap:wrap}
 .station-main{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
 .station-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -143,8 +142,6 @@ label.check input{width:20px;height:20px;flex:none}
 textarea{font:inherit;padding:11px 12px;border:1px solid #9db29d;border-radius:10px;background:#fff;color:inherit;resize:vertical}
 textarea:focus{outline:3px solid var(--lime);outline-offset:2px}
 .place-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:14px}
-.place-dialog{border:1px solid var(--sage);border-radius:18px;padding:22px;width:min(720px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:#fff;color:inherit}
-.place-dialog::backdrop{background:rgba(20,40,25,.45)}
 .place-kind{display:grid;gap:6px;margin:0}.place-kind span{font-weight:700}
 .place-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:14px}
 .place-card{border:1px solid var(--sage);border-radius:14px;padding:16px;background:var(--cream);display:grid;gap:8px;align-content:start}
@@ -170,7 +167,6 @@ textarea:focus{outline:3px solid var(--lime);outline-offset:2px}
 .purposes label.check input{width:20px;height:20px;accent-color:var(--green);flex:none}
 @media(max-width:640px){
   .place-grid,.place-summary{grid-template-columns:1fr}
-  .place-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;margin:0}
   .form-grid{grid-template-columns:1fr}
   .purpose-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .purposes{padding:10px}

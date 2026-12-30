@@ -37,6 +37,7 @@ import { isDeadFormSheetEntry } from './form-sheet-history.js';
 import { SESSION_EXPIRED_EVENT } from './session.js';
 import { berlinDateTimeInput, formatGermanDate } from './date-time';
 import IconButton, { ButtonIcon, normalizeButtonDisplayMode, type ButtonDisplayMode } from './IconButton';
+import FormSheet from './FormSheet';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -177,7 +178,9 @@ type PlacesResponse = {
   caregiverSummary?: CaregiverSummary[];
 };
 
-function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }) {
+function PlacesView({ tenant, csrfToken, buttonDisplayMode }: {
+  tenant: Tenant; csrfToken: string; buttonDisplayMode?: ButtonDisplayMode;
+}) {
   const [data, setData] = useState<PlacesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -198,7 +201,7 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
   const [notes, setNotes] = useState('');
   const [ownerMembershipId, setOwnerMembershipId] = useState<string>('');
   const [isActive, setIsActive] = useState(true);
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [initialForm, setInitialForm] = useState('');
 
   // Rollen der Person, der der Platz gehoert (#184): Stationsplatz
   // (keine Person) behaelt alle Zwecke, Paeppler nur ihre Art.
@@ -219,12 +222,22 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
     && (!allowedKinds.includes(locationKind)
       || purposes.some(purpose => !(allowedPurposes ?? []).includes(purpose)));
 
+  // Ausgangsstand beim Oeffnen festhalten: FormSheet fragt vor dem
+  // Verwerfen ungespeicherter Eingaben zurueck (#176/#206).
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (formOpen && !dialog.open) dialog.showModal();
-    if (!formOpen && dialog.open) dialog.close();
-  }, [formOpen, data]);
+    if (formOpen) {
+      setInitialForm(JSON.stringify({
+        editingId, name, stationId, locationKind, purposes, capacity,
+        notes, ownerMembershipId, isActive,
+      }));
+    }
+    // Nur beim Oeffnen, nicht bei jeder Eingabe.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formOpen]);
+  const formDirty = formOpen && initialForm !== '' && JSON.stringify({
+    editingId, name, stationId, locationKind, purposes, capacity,
+    notes, ownerMembershipId, isActive,
+  }) !== initialForm;
 
   async function load() {
     setLoading(true);
@@ -422,8 +435,8 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
       {notice && <p className="ok" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="place-actions">
-        <button type="button" disabled={saving || data.stations.length === 0} onClick={openCreate}>
-          Platz anlegen</button>
+        <IconButton icon="plus" label="Platz anlegen" mode={buttonDisplayMode}
+          disabled={saving || data.stations.length === 0} onClick={openCreate} />
       </div>
       {data.stations.length === 0 &&
         <p className="error" role="alert">Für diesen Verein ist keine aktive Station verfügbar.</p>}
@@ -471,18 +484,24 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
               {' · '}{place.ownerName ?? 'Stationsplatz'}</p>
             {place.notes && <p>{place.notes}</p>}
             {place.canEdit && <div className="place-actions">
-              <button type="button" className="ghost" disabled={saving} onClick={() => edit(place)}
-                aria-label={`Platz ${place.name} bearbeiten`}>✎ Bearbeiten</button>
-              <button type="button" className="ghost" disabled={saving} onClick={() => void toggleActive(place)}>
-                {place.isActive ? 'Deaktivieren' : 'Aktivieren'}</button>
+              <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
+                disabled={saving} onClick={() => edit(place)}
+                label={`Platz ${place.name} bearbeiten`} visibleLabel="Bearbeiten" />
+              <IconButton icon={place.isActive ? 'void' : 'check'} className="ghost"
+                mode={buttonDisplayMode} disabled={saving}
+                onClick={() => void toggleActive(place)}
+                label={place.isActive ? `Platz ${place.name} deaktivieren` : `Platz ${place.name} aktivieren`}
+                visibleLabel={place.isActive ? 'Deaktivieren' : 'Aktivieren'} />
             </div>}
           </article>)}
         </div>}
     </section>
-    <dialog ref={dialogRef} className="place-dialog" aria-labelledby="place-dialog-title"
-      onCancel={() => setFormOpen(false)} onClose={() => setFormOpen(false)}>
+    {formOpen && <FormSheet open
+      title={editingId === null ? 'Platz anlegen' : 'Platz bearbeiten'}
+      subtitle="Nach dem Speichern geht es zurück in dieselbe Plätze-Liste mit Filter und Suche."
+      dirty={formDirty} busy={saving} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setFormOpen(false)}>
       <form className="place-form" onSubmit={save}>
-        <h2 id="place-dialog-title">{editingId === null ? 'Platz anlegen' : 'Platz bearbeiten'}</h2>
         {formError && <p className="error" role="alert">{formError}</p>}
         <div className="form-grid">
           <label>{isCaregiverPlace ? 'Persönlicher Name (optional)' : 'Name (optional)'}
@@ -505,7 +524,7 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
               </select></label>
             : <p className="place-kind"><span>Art</span>
                 <strong>{locationKind === 'aussen' ? 'Außenplatz' : 'Innenplatz'}</strong></p>}
-          <label>Kapazität<input type="number" required min={1} max={1000} step={1}
+          <label>Kapazität<input type="number" inputMode="numeric" required min={1} max={1000} step={1}
             value={capacity} onChange={e => setCapacity(e.target.value)} /></label>
           {data.canManageAll && <label>Gehört zu<select value={ownerMembershipId}
             onChange={e => chooseOwner(e.target.value)}>
@@ -562,15 +581,21 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
           value={notes} onChange={e => setNotes(e.target.value)} /></label>
         <label className="check"><input type="checkbox" checked={isActive}
           onChange={e => setIsActive(e.target.checked)} /> Aktiv (belegbar)</label>
-        <div className="place-actions">
-          <button type="submit" disabled={saving || purposes.length === 0}>
-            {saving ? 'Speichern läuft …' : editingId === null ? 'Platz anlegen' : 'Änderungen speichern'}</button>
-          <button type="button" className="ghost" disabled={saving}
-            onClick={() => setFormOpen(false)}>Abbrechen</button>
+        {purposes.length === 0 && <p className="error" role="alert">Bitte mindestens einen Zweck auswählen.</p>}
+        <div className="form-sheet-actions">
+          <IconButton type="submit" icon="save" mode={buttonDisplayMode}
+            disabled={saving || purposes.length === 0}
+            label={saving ? 'Speichern läuft …'
+              : editingId === null ? 'Platz anlegen' : 'Änderungen speichern'} />
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
+            mode={buttonDisplayMode} label="Abbrechen" disabled={saving}
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
         </div>
-        {purposes.length === 0 && <p className="error">Bitte mindestens einen Zweck auswählen.</p>}
       </form>
-    </dialog>
+    </FormSheet>}
   </>;
 }
 
@@ -2526,8 +2551,8 @@ export default function App() {
           linkedSampleId={sampleLabelTarget?.tenantId === tenant.id ? sampleLabelTarget.sampleId : null}
           focusSampleId={labFocusSampleId} onFocusOpened={() => setLabFocusSampleId(null)}
           onTargetOpened={clearSampleLabelTarget} />}
-      {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
-      {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} />}
+      {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
+      {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'organisation' && <OrganisationView key={tenant.id} tenantId={tenant.id}
         userId={user.id} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
