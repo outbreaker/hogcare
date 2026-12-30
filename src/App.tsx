@@ -30,6 +30,7 @@ import {
   isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
   parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
   caseTabHashSuffix, deepLinkCaseTabHashSuffix, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
+  MEDICATION_EVENT_OPEN_EVENT,
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
 import { isDeadFormSheetEntry } from './form-sheet-history.js';
@@ -1497,17 +1498,22 @@ export default function App() {
     const targetTenantId = tenantIdRef.current;
     if (!targetTenantId) return;
     openCase(targetTenantId, caseId, 'uebersicht', `#tab=${tab}`);
-    if (action === 'open' || action === 'history' || action === 'decline'
-      || action === 'medication') return;
-    const eventName = action === 'contact'
-      ? ALERT_REPORT_OPEN_EVENT : HISTORY_OPEN_EVENT;
-    const detail = action === 'contact'
+    if (action === 'open' || action === 'history' || action === 'decline') return;
+    // Gabe dokumentieren öffnet das Gabe-Formular im
+    // Medikation-Tab per Event statt nur den Tab zu zeigen
+    // (Copilot #231); MedicationSection prüft Freigabe und
+    // offene Fälligkeit selbst.
+    const eventName = action === 'contact' ? ALERT_REPORT_OPEN_EVENT
+      : action === 'medication' ? MEDICATION_EVENT_OPEN_EVENT
+      : HISTORY_OPEN_EVENT;
+    const detail = action === 'contact' || action === 'medication'
       ? { tenantId: targetTenantId, caseId }
       : { tenantId: targetTenantId, caseId, type: action };
     let tries = 0;
     const timer = window.setInterval(() => {
       tries += 1;
-      if (document.querySelector('form.history-form, form.alerts-form')
+      if (document.querySelector(
+        'form.history-form, form.alerts-form, form.cases-medication-form')
         || tries > 20) { window.clearInterval(timer); return; }
       window.dispatchEvent(new CustomEvent(eventName, { detail }));
     }, 300);

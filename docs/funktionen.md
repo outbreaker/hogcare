@@ -469,13 +469,18 @@ beschrieben, dann umgesetzt.
   sehen die „Stationsrunde“, Außenpäppler „Meine Pflegefälle“ –
   jeweils nur die eigenen, aktiv zugeteilten Fälle der Pflegeart
   (serverseitig `assignment=mine` plus Phase, Aufgaben
-  `scope=eigene`), als Karten mit Tiername/Fallnummer, Box bzw.
+  `scope=eigene`; alle Seiten werden per Cursor nachgeladen,
+  auch über 200 Fälle hinaus), als Karten mit
+  Tiername/Fallnummer, Box bzw.
   Platz mit Belegung/Kapazität, nächster Aufgabe heute und
   sichtbarem „Übergabe bestätigt · Ihnen zugewiesen“. Große
   Schnellaktionen (mind. 48 px) öffnen die bestehenden Formulare
   in der Fallakte: Gewicht, Fütterung, Beobachtung (Pflege-Tab),
-  Gabe dokumentieren (Medikation-Tab, nur nach Anordnung und
-  Freigabe, keine Anordnung/Korrektur durch Päppler), Station
+  Gabe dokumentieren (öffnet im Medikation-Tab direkt das
+  Gabe-Formular für die früheste offene Fälligkeit, nur nach
+  Anordnung und Freigabe, keine Anordnung/Korrektur durch
+  Päppler; ohne offene Gabe oder Freigabe erscheint ein
+  Hinweis), Station
   kontaktieren (Meldungsformular, Entscheidung anfordern möglich),
   Vorgeschichte lesen (Verlauf, append-only, alte Einträge nicht
   änderbar) und Ablehnung melden (mit Grund, geht an die Station

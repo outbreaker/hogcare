@@ -27,6 +27,37 @@ export function taskLabel(task) {
   return task.type === 'medication' && task.medication?.name
     ? `${base}: ${task.medication.name}` : base;
 }
+/**
+ * Alle eigenen Fälle einer Pflegeart laden (Copilot #231): Die
+ * Fallliste deckelt eine Seite auf 200 Zeilen und liefert einen
+ * Keyset-Cursor (nextCursor); ohne Nachladen verschwänden Fälle
+ * ab 201 still aus Stationsrunde/Meine Pflegefälle. loadPage
+ * liefert eine Seite zum Cursor (null = erste Seite); gestoppt
+ * wird erst ohne weiteren Cursor. Überlappende Seiten werden per
+ * Fall-ID dedupliziert, ein nicht fortschreitender Cursor ist
+ * ein Fehler statt einer Endlosschleife.
+ */
+export async function collectCaregiverCases(loadPage) {
+  const cases = [];
+  const seenIds = new Set();
+  const seenCursors = new Set();
+  let cursor = null;
+  do {
+    const page = await loadPage(cursor);
+    for (const item of page?.cases ?? []) {
+      if (!seenIds.has(item.id)) { seenIds.add(item.id); cases.push(item); }
+    }
+    cursor = page?.nextCursor ?? null;
+    if (cursor) {
+      const key = `${cursor.cursorIntakeAt}|${cursor.cursorCaseId}`;
+      if (seenCursors.has(key)) {
+        throw new Error('Die eigenen Fälle konnten nicht vollständig geladen werden.');
+      }
+      seenCursors.add(key);
+    }
+  } while (cursor);
+  return cases;
+}
 export const CAREGIVER_QUICK_ACTIONS = [
   { key: 'weight', label: 'Gewicht', tab: 'pflege' },
   { key: 'feeding', label: 'Fütterung', tab: 'pflege' },

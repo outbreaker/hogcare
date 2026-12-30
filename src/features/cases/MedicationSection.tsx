@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
+import { MEDICATION_EVENT_OPEN_EVENT } from './case-navigation.js';
 
 type Data = {
   name: string; dosage: string; unit: string; application: string; intervalMinutes: number;
@@ -173,6 +174,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
   const [saving, setSaving] = useState(false);
   const [initialForm, setInitialForm] = useState('');
   const generation = useRef(0);
+  const pendingGabeOpenRef = useRef(false);
   const staff = roles.some(role => ['admin', 'stationsleitung', 'stationspersonal'].includes(role));
   const prescriber = staff || roles.includes('tierarzt');
   const writable = status === 'aktiv';
@@ -206,6 +208,9 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       }
       if (id === generation.current) { setData(all); setError(''); }
     } catch (e) {
+      // Vorgemerktes Gabe-Öffnen bei Ladefehler verwerfen, sonst
+      // öffnete ein späterer Reload das Formular unerwartet.
+      pendingGabeOpenRef.current = false;
       if (id === generation.current) setError(e instanceof Error ? e.message : 'Medikation konnte nicht geladen werden.');
     } finally { if (id === generation.current) setLoading(false); }
   }, [tenantId, caseId, windowRange, rangeOffsets]);
@@ -244,6 +249,52 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
       void load();
     }
   }
+  // Schnellaktion „Gabe dokumentieren“ (#168, Copilot #231):
+  // öffnet das Gabe-Formular für die früheste offene, bereits
+  // fällige Gabe statt nur den Medikation-Tab zu zeigen. Nur
+  // eigener Fall/Verein, nur mit Dokumentationsrecht (Station
+  // oder freigegebene zugewiesene Pflegeperson, serverseitig
+  // erneut geprüft), ein offenes Formular wird nicht ersetzt.
+  // Lädt die Medikation noch, wird das Öffnen vorgemerkt.
+  const openGabeRef = useRef<() => void>(() => {});
+  openGabeRef.current = () => {
+    if (mode) return;
+    if (!data) { pendingGabeOpenRef.current = true; return; }
+    pendingGabeOpenRef.current = false;
+    if (!writable) {
+      setNotice('Der Fall ist abgeschlossen; eine Gabe kann nicht mehr dokumentiert werden.');
+      return;
+    }
+    if (!canDocument) {
+      setNotice('Die Gabe ist für Sie nicht freigegeben. Bitte die Station kontaktieren.');
+      return;
+    }
+    const now = Date.now();
+    const due = data.due
+      .filter(item => !item.eventId && new Date(item.dueAt).getTime() <= now
+        && !data.orders.find(order => order.id === item.orderId)?.stopped)
+      .sort((a, b) => String(a.dueAt).localeCompare(String(b.dueAt)))[0];
+    const order = due && data.orders.find(item => item.id === due.orderId);
+    if (!due || !order) {
+      setNotice('Keine offene Gabe ist aktuell fällig.');
+      return;
+    }
+    open({ kind: 'event', order, due,
+      version: order.history.find(item => item.id === due.versionId) });
+  };
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ tenantId: number; caseId: number }>).detail;
+      if (detail?.tenantId === tenantId && detail?.caseId === caseId) {
+        openGabeRef.current();
+      }
+    };
+    window.addEventListener(MEDICATION_EVENT_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(MEDICATION_EVENT_OPEN_EVENT, onOpen);
+  }, [tenantId, caseId]);
+  useEffect(() => {
+    if (pendingGabeOpenRef.current && data) openGabeRef.current();
+  }, [data]);
   async function send(payload: Record<string, unknown>, warnings: Warning[] = []) {
     setSaving(true); setFormError('');
     const request = (token: string) => fetch('api/medication.php', {

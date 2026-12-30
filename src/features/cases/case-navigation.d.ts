@@ -3,6 +3,7 @@ export type CaseTarget = { tenantId: number; caseId: number; returnTo: CaseRetur
 export const CASE_RETURN_VIEWS: CaseReturnView[];
 export const HISTORY_OPEN_EVENT: string;
 export const ALERT_REPORT_OPEN_EVENT: string;
+export const MEDICATION_EVENT_OPEN_EVENT: string;
 export function caseReturnLabel(returnTo: CaseReturnView): string;
 export function caseListNeighbors<T extends { id: number }>(
   cases: readonly T[], caseId: number, returnTo?: CaseReturnView,

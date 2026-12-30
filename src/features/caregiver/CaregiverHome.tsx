@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import './caregiver.css';
 import { formatGermanTime } from '../../date-time';
 import {
-  caregiverSections, nextTaskByCase, taskLabel, CAREGIVER_QUICK_ACTIONS,
+  caregiverSections, collectCaregiverCases, nextTaskByCase, taskLabel,
+  CAREGIVER_QUICK_ACTIONS,
 } from './caregiver.js';
 
 type OwnCase = {
@@ -50,10 +51,15 @@ export default function CaregiverHome({ tenantId, roles, onOpenCase }: {
       return data;
     };
     Promise.all([
-      ...sections.map(section => loadJson(
+      // Alle Seiten laden (Copilot #231): Die API deckelt auf
+      // 200 Fälle je Seite, der Keyset-Cursor führt zu den
+      // übrigen eigenen Fällen statt sie still wegzulassen.
+      ...sections.map(section => collectCaregiverCases(cursor => loadJson(
         `api/case-assignments.php?tenantId=${tenantId}&assignment=mine&status=aktiv`
-        + `&phase=${section.phase}&limit=200`)
-        .then(data => [section.phase, data.cases ?? []] as const)),
+        + `&phase=${section.phase}&limit=200`
+        + (cursor ? `&cursorIntakeAt=${encodeURIComponent(cursor.cursorIntakeAt)}`
+          + `&cursorCaseId=${cursor.cursorCaseId}` : '')))
+        .then(cases => [section.phase, cases] as const)),
       loadJson(`api/tasks.php?tenantId=${tenantId}&scope=eigene`)
         .then(data => ['__tasks', data.tasks ?? []] as const),
     ]).then(entries => {
