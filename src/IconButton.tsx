@@ -21,7 +21,8 @@ export type IconName =
   | 'observation' | 'urine' | 'feces'
   | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash'
   | 'assign'
-  | 'today' | 'week' | 'day';
+  | 'today' | 'week' | 'day'
+  | 'expand-all' | 'collapse-all';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -64,6 +65,9 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   today: <><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" /><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none" /></>,
   week: <><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9.3 10v10M14.7 10v10" /></>,
   day: <><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" /><circle cx="12" cy="15" r="2.4" /><path d="M12 11.4v.01M12 18.6v.01M8.4 15h.01M15.6 15h.01" /></>,
+  // Doppel-Chevrons: Baum komplett auf-/zuklappen (#208).
+  'expand-all': <path d="M6 5l6 6 6-6M6 12l6 6 6-6" />,
+  'collapse-all': <path d="M6 12l6-6 6 6M6 19l6-6 6 6" />,
 };
 
 export function ButtonIcon({ name }: { name: IconName }) {
