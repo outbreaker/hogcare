@@ -572,6 +572,15 @@ beschrieben, dann umgesetzt.
   je Päppler die Anzahl der Innen-/Außenplätze sowie deren Kapazität
   gesamt, frei und belegt; Labor keine
   Platzsicht. Anlage/Bearbeitung als Overlay, mobil Vollbild.
+  Team- und Platzkarten (#166): Teamkarten mit Avatar, Mitgliederzahl,
+  Leitung/Stellvertretung (fett) und Kapazitätsbalken Innen/Außen aus
+  echten Zahlen (Team-Summen nur mit `places.view_all`, je Mitglied nur
+  eigene mit `places.view_own` oder alle mit `places.view_all`; Labor/Tierarzt erhalten keine
+  Platz-Zahlen), Mitglieder ohne aktives Team nur für Leitung/Admin
+  sichtbar, Team-/Personensuche. Platzkarten mit Status-Chip
+  Frei/Voll belegt/Deaktiviert und Kapazitätsbalken, Filter Ort
+  (Innen/Außen), Team und „Nur freie Plätze“; dieselben
+  Kapazitätszahlen wie Backend/Zuweisung, keine erfundenen Werte.
   In der Zuweisungs-Auswahl stehen Name, Art, Zweck, interne
   Kennung sowie freie Kapazität/Belegung, damit gleiche persönliche
   Namen sicher unterscheidbar bleiben.
@@ -1105,4 +1114,4 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `statistics-settings.php` | GET, POST | – | statistics.configure | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics-settings.php` |
 | `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
-| `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
+| `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, places.view_all, places.view_own, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |

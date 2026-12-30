@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import TeamsView from './TeamsView';
+import TeamsView, { CapacityBar } from './TeamsView';
 import OrganisationView from './features/organisation/OrganisationView';
 import { LabView } from './features/lab/LabView';
 import { StatisticsView } from './features/statistics/StatisticsView';
@@ -159,6 +159,7 @@ type Place = {
   capacity: number; occupied: number; free: number; isActive: boolean;
   stationId: number; stationName: string | null;
   ownerMembershipId: number | null; ownerName: string | null; canEdit: boolean;
+  ownerTeams?: { id: number; name: string }[];
 };
 type PlaceOption = { key: string; label: string };
 type PlaceMember = { membershipId: number; displayName: string; roles?: string[] };
@@ -183,6 +184,9 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
   const [saving, setSaving] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [placeKindFilter, setPlaceKindFilter] = useState('');
+  const [placeTeamFilter, setPlaceTeamFilter] = useState('');
+  const [onlyFree, setOnlyFree] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [stationId, setStationId] = useState<number | ''>('');
@@ -380,6 +384,12 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
     person.displayName.toLowerCase().includes(search.trim().toLowerCase()));
   const counts = (value: PlaceCounts) =>
     `${value.places} ${value.places === 1 ? 'Platz' : 'Plätze'} · Kapazität ${value.capacity} gesamt · ${value.free} frei · ${value.occupied} belegt`;
+  const placeTeams = [...new Map(data.places.flatMap(place => place.ownerTeams ?? [])
+    .map(team => [team.id, team])).values()].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const visiblePlaces = data.places.filter(place =>
+    (placeKindFilter === '' || place.locationKind === placeKindFilter)
+    && (placeTeamFilter === '' || (place.ownerTeams ?? []).some(team => String(team.id) === placeTeamFilter))
+    && (!onlyFree || (place.isActive && place.free > 0)));
 
   return <>
     {(data.caregiverSummary?.length ?? 0) > 0 && <section className="card">
@@ -393,7 +403,9 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
         {summary.map(person => <article key={person.membershipId} className="place-card">
           <strong>{person.displayName}</strong>
           <p>Innen: {counts(person.innen)}</p>
+          {person.innen.capacity > 0 && <CapacityBar label="Innen" counts={person.innen} />}
           <p>Außen: {counts(person.aussen)}</p>
+          {person.aussen.capacity > 0 && <CapacityBar label="Außen" counts={person.aussen} />}
         </article>)}
         {summary.length === 0 && <p>Keine Person gefunden.</p>}
       </div>
@@ -413,14 +425,35 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
       </div>
       {data.stations.length === 0 &&
         <p className="error" role="alert">Für diesen Verein ist keine aktive Station verfügbar.</p>}
+      <div className="place-filters">
+        <label>Ort<select value={placeKindFilter} onChange={e => setPlaceKindFilter(e.target.value)}>
+          <option value="">Alle Orte</option>
+          <option value="innen">Innen</option>
+          <option value="aussen">Außen</option>
+        </select></label>
+        {placeTeams.length > 0 && <label>Team<select value={placeTeamFilter}
+          onChange={e => setPlaceTeamFilter(e.target.value)}>
+          <option value="">Alle Teams</option>
+          {placeTeams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+        </select></label>}
+        <label className="check place-free-filter">
+          <input type="checkbox" checked={onlyFree} onChange={e => setOnlyFree(e.target.checked)} />
+          Nur freie Plätze</label>
+      </div>
       {data.places.length === 0
         ? <p>Noch keine Plätze angelegt.</p>
-        : <div className="place-grid">
-          {data.places.map(place => <article key={place.id} className={place.isActive ? 'place-card' : 'place-card inactive'}>
+        : visiblePlaces.length === 0
+          ? <p>Keine Plätze für diese Auswahl.</p>
+          : <div className="place-grid">
+          {visiblePlaces.map(place => <article key={place.id} className={place.isActive ? 'place-card' : 'place-card inactive'}>
             <div className="place-head">
               <strong>{data.canManageAll && place.ownerName ? place.ownerName : place.name}</strong>
               <span className="badge">{place.locationLabel}</span>
-              {!place.isActive && <span className="badge muted-badge">Deaktiviert</span>}
+              {!place.isActive
+                ? <span className="badge muted-badge">Deaktiviert</span>
+                : place.free > 0
+                  ? <span className="badge place-status-free">Frei</span>
+                  : <span className="badge place-status-full">Voll belegt</span>}
             </div>
             {data.canManageAll && place.ownerName && <p className="muted">Persönlicher Name: {place.name}</p>}
             <p className="badges">{place.purposeLabels.map(label =>
@@ -429,6 +462,9 @@ function PlacesView({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }
               ? <><strong>{place.free}</strong> frei
                 <span> von {place.capacity} · {place.occupied} belegt</span></>
               : 'Deaktiviert – nicht belegbar'}</p>
+            {place.isActive && <CapacityBar label="Kapazität" counts={place} />}
+            {(place.ownerTeams?.length ?? 0) > 0 &&
+              <p className="muted">Team: {place.ownerTeams!.map(team => team.name).join(', ')}</p>}
             <p className="muted">{place.stationName ?? 'Station'}
               {' · '}{place.ownerName ?? 'Stationsplatz'}</p>
             {place.notes && <p>{place.notes}</p>}

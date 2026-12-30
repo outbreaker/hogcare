@@ -174,6 +174,16 @@ assertTrue(hogcare_places_list($db, 2, 21, false) === [], 'cross-tenant list emp
 // Labor hat keine Rechte (Matrix oben); selbst mit Mitgliedschaft
 // liefert die eigene Sicht keine fremden Plaetze.
 assertTrue(hogcare_places_list($db, 1, 13, false) === [], 'labor membership sees no places');
+// Team-Zuordnung fuer den Team-Filter (#166), nur aktive Teams.
+$db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE team_members (tenant_id INTEGER, team_id INTEGER, membership_id INTEGER, team_role TEXT)');
+$db->exec("INSERT INTO teams VALUES (1,1,'Team Nord',1),(2,1,'Team Alt',0)");
+$db->exec("INSERT INTO team_members VALUES (1,1,12,'member'),(1,2,12,'member'),(1,1,14,'leader')");
+$teamList = hogcare_places_list($db, 1, 11, true, true, true);
+$byOwner = [];
+foreach ($teamList as $place) { $byOwner[$place['ownerMembershipId'] ?? 0] = $place['ownerTeams']; }
+assertTrue($byOwner[12] === [['id' => 1, 'name' => 'Team Nord']], 'owner teams active only');
+assertTrue($byOwner[0] === [], 'station place has no owner teams');
 
 // Fremder Platz gleicher Verein und fremder Verein: 404.
 assertPlaceError(fn() => hogcare_place_get($db, 1, $stationPlace['id'], 12, false),

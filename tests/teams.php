@@ -75,6 +75,35 @@ $list = hogcare_teams_list($db, $leitung);
 assertTrue($list['canCreate'] === true && count($list['candidates']) === 4, 'Leitung sieht Kandidaten ohne Inaktive/Fremde');
 assertTrue($list['teams'][0]['members'][0]['teamRole'] === 'leader', 'Leiter zuerst gelistet');
 assertTrue($list['teams'][0]['members'][0]['isRoleActive'] === true, 'active team role marked effective');
+// Platz-Zahlen (#166): Leitung sieht alle, Mitglied nur eigene, ohne Team nur Leitung.
+$db->exec('CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER, owner_membership_id INTEGER, location_kind TEXT, capacity INTEGER, occupied_count INTEGER, is_active INTEGER)');
+$db->exec("INSERT INTO places VALUES (1,1,3,'innen',4,1,1),(2,1,4,'aussen',6,6,1),(3,1,4,'aussen',2,0,0),(4,2,5,'innen',9,0,1)");
+$leitungList = hogcare_teams_list($db, $leitung);
+assertTrue($leitungList['teams'][0]['capacity'] === [
+    'innen' => ['capacity' => 4, 'occupied' => 1, 'free' => 3],
+    'aussen' => ['capacity' => 6, 'occupied' => 6, 'free' => 0],
+], 'team capacity sums active places only');
+assertTrue($leitungList['withoutTeam'] === [['membershipId' => 1, 'displayName' => 'Person 1'],
+    ['membershipId' => 2, 'displayName' => 'Person 2']], 'without team only leitung list');
+$memberList = hogcare_teams_list($db, hogcare_teams_actor($db, 4, 1));
+assertTrue($memberList['teams'][0]['capacity'] === null, 'member sees no team capacity');
+assertTrue($memberList['withoutTeam'] === [], 'member sees no without-team list');
+foreach ($memberList['teams'][0]['members'] as $member) {
+    if ($member['membershipId'] === 4) {
+        assertTrue($member['places']['aussen'] === ['capacity' => 6, 'occupied' => 6, 'free' => 0],
+            'member sees own place counts');
+    } else {
+        assertTrue($member['places'] === null, 'member sees no foreign place counts');
+    }
+}
+// Labor/Tierarzt ohne places.view_own erhalten auch eigene Zahlen nicht.
+$db->exec("UPDATE membership_roles SET role_key = 'labor' WHERE membership_id = 4");
+$laborList = hogcare_teams_list($db, hogcare_teams_actor($db, 4, 1));
+assertTrue($laborList['teams'][0]['capacity'] === null, 'labor sees no team capacity');
+foreach ($laborList['teams'][0]['members'] as $member) {
+    assertTrue($member['places'] === null, 'labor sees no place counts, not even own');
+}
+$db->exec("UPDATE membership_roles SET role_key = 'aussenpaeppler' WHERE membership_id = 4");
 $db->exec("UPDATE tenant_memberships SET is_active = 0 WHERE id = 4");
 $inactiveList = hogcare_teams_list($db, $leitung);
 assertTrue(end($inactiveList['teams'][0]['members'])['displayName'] === 'Person 4', 'deactivated team member retains name');

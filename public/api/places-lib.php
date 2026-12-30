@@ -219,17 +219,17 @@ function hogcare_places_caregiver_summary(PDO $db, int $tenantId): array {
     return array_values($summary);
 }
 
-function hogcare_place_payload(array $row, array $purposes, bool $canEdit): array {
+function hogcare_place_payload(array $row, array $purposes, bool $canEdit, array $ownerTeams = []): array {
     $capacity = (int)$row['capacity'];
     $occupied = (int)$row['occupied_count'];
     return [
         'id' => (int)$row['id'],
         'name' => (string)$row['name'],
         'locationKind' => (string)$row['location_kind'],
-        'locationLabel' => HOGCARE_PLACE_LOCATIONS[(string)$row['location_kind']] ?? (string)$row['location_kind'],
+        'locationLabel' => HOGCARE_PLACE_LOCATIONS[(string)$row['location_kind']] ?? 'Platz',
         'purposes' => $purposes,
         'purposeLabels' => array_map(
-            static fn(string $purpose): string => HOGCARE_PLACE_PURPOSES[$purpose] ?? $purpose,
+            static fn(string $purpose): string => HOGCARE_PLACE_PURPOSES[$purpose] ?? 'Weiterer Zweck',
             $purposes
         ),
         'notes' => $row['notes'] === null ? null : (string)$row['notes'],
@@ -244,6 +244,7 @@ function hogcare_place_payload(array $row, array $purposes, bool $canEdit): arra
         'ownerName' => isset($row['owner_name']) && $row['owner_name'] !== null
             ? (string)$row['owner_name'] : null,
         'canEdit' => $canEdit,
+        'ownerTeams' => $ownerTeams,
     ];
 }
 
@@ -362,11 +363,39 @@ function hogcare_places_list(
         $tenantId,
         array_map(static fn(array $row): int => (int)$row['id'], $rows)
     );
+    // Aktive Teams der Platzbesitzer fuer den Team-Filter (#166); die
+    // Liste enthaelt ohnehin nur eigene oder (view_all) alle Plaetze.
+    $ownerTeams = [];
+    $ownerIds = array_values(array_unique(array_filter(array_map(
+        static fn(array $row): ?int => $row['owner_membership_id'] === null
+            ? null : (int)$row['owner_membership_id'],
+        $rows
+    ))));
+    $teamsExist = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+        ? (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'teams'")->fetchColumn() > 0
+        : (int)$db->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'teams'")->fetchColumn() > 0;
+    if ($ownerIds !== [] && $teamsExist) {
+        $placeholders = implode(',', array_fill(0, count($ownerIds), '?'));
+        $teamStmt = $db->prepare(
+            "SELECT tm.membership_id, t.id, t.name FROM team_members tm
+             JOIN teams t ON t.id = tm.team_id AND t.tenant_id = tm.tenant_id AND t.is_active = 1
+             WHERE tm.tenant_id = ? AND tm.membership_id IN ($placeholders)
+             ORDER BY t.name, t.id"
+        );
+        $teamStmt->execute(array_merge([$tenantId], $ownerIds));
+        foreach ($teamStmt->fetchAll(PDO::FETCH_ASSOC) as $teamRow) {
+            $ownerTeams[(int)$teamRow['membership_id']][] = [
+                'id' => (int)$teamRow['id'], 'name' => (string)$teamRow['name'],
+            ];
+        }
+    }
     return array_map(
         static fn(array $row): array => hogcare_place_payload(
             $row,
             $purposes[(int)$row['id']] ?? [],
-            hogcare_place_can_edit($row, $viewerMembershipId, $canManageAll, $canManageOwn)
+            hogcare_place_can_edit($row, $viewerMembershipId, $canManageAll, $canManageOwn),
+            $row['owner_membership_id'] === null
+                ? [] : ($ownerTeams[(int)$row['owner_membership_id']] ?? [])
         ),
         $rows
     );
