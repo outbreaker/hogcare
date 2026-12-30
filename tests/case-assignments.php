@@ -50,7 +50,8 @@ foreach (['CREATE TABLE IF NOT EXISTS veterinarians', 'station_id', 'veterinaria
     'target_type', 'MODIFY membership_id BIGINT UNSIGNED NULL', 'chk_assignment_target',
     'information_schema.COLUMNS', 'idx_assignment_tenant_station',
     'fk_assignment_vet_tenant', 'SET target_type = phase',
-    'target_type = phase'] as $needle) {
+    'target_type = phase', "phase = 'winterschlaf'",
+    "target_type = 'winterschlaf'"] as $needle) {
     assertTrue(str_contains($m041, $needle), "041 contains $needle");
 }
 assertTrue(!str_contains($m041, 'DROP TABLE') && !str_contains($m041, 'DROP COLUMN'), '041 additive');
@@ -929,5 +930,30 @@ $db->exec('UPDATE places SET occupied_count = capacity WHERE owner_membership_id
 expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>6,'targetType'=>'innen','membershipId'=>3,'placeId'=>null,
     'expectedCurrentAssignmentId'=>null]), 422,'place_unavailable','full carer rejected');
+
+// Altbestand Vorschau: target_type/phase 'winterschlaf' wird in
+// Detail und Liste auf 'aussen' normalisiert (kein Zieltyp).
+$db->exec("UPDATE case_assignments SET target_type='winterschlaf', phase='winterschlaf'
+  WHERE id = " . (int)$autoAssign2['assignmentId']);
+$legacyWinter = hogcare_case_detail($db,1,2,$roles(2),5);
+assertTrue($legacyWinter['assignment']['targetType'] === 'aussen'
+    && $legacyWinter['assignment']['phase'] === 'aussen'
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),[])['cases'],
+        static fn(array $row): bool => $row['id'] === 5
+            && $row['targetType'] === 'aussen' && $row['phase'] === 'aussen') !== [],
+    'legacy winterschlaf normalized to aussen');
+// Legacy-Station-Zuweisung mit Person: unveraendertes Speichern als
+// Station behaelt die Person (Replay, kein neuer Eintrag).
+$db->exec("INSERT INTO case_assignments
+  (tenant_id,case_id,membership_id,place_id,phase,assigned_by_membership_id,station_id,target_type)
+  VALUES (1,6,2,NULL,'station',1,NULL,'station')");
+$legacyStationId = (int)$db->lastInsertId();
+$legacyReplay = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>6,'targetType'=>'station','stationId'=>1,'membershipId'=>null,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>$legacyStationId]);
+assertTrue($legacyReplay['replayed'] === true
+    && $legacyReplay['assignmentId'] === $legacyStationId
+    && hogcare_case_detail($db,1,2,$roles(2),6)['assignment']['membershipId'] === 2,
+    'legacy station person preserved on unchanged save');
 
 echo "case assignment tests ok\n";

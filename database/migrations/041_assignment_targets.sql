@@ -50,8 +50,14 @@ SET @q=IF(@s=0,'ALTER TABLE case_assignments ADD COLUMN target_type VARCHAR(16) 
 PREPARE st FROM @q; EXECUTE st; DEALLOCATE PREPARE st;
 -- Person darf bei Station/Tierarzt-Kontakt leer sein.
 ALTER TABLE case_assignments MODIFY membership_id BIGINT UNSIGNED NULL;
--- Altbestand angleichen: Zieltyp = Phase, Station aus dem Fall.
-UPDATE case_assignments SET target_type = phase WHERE target_type IS NULL;
+-- Altbestand angleichen: Winterschlaf war in der Vorschau kurz ein
+-- Zieltyp/eine Phase, ist aber nur Zweck des Aussenplatzes. Vor dem
+-- CHECK normalisieren, sonst scheitert er an solchen Zeilen.
+UPDATE case_assignments SET phase = 'aussen' WHERE phase = 'winterschlaf';
+UPDATE case_assignments SET target_type = phase
+  WHERE target_type IS NULL OR target_type = 'winterschlaf';
+-- Zieltyp = Phase, Station aus dem Fall. Eine Legacy-Station-
+-- Zuweisung mit Person behaelt ihre Person (membership_id bleibt).
 UPDATE case_assignments a JOIN cases c ON c.tenant_id = a.tenant_id AND c.id = a.case_id
   SET a.station_id = c.station_id
   WHERE a.phase = 'station' AND a.station_id IS NULL;

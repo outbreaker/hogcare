@@ -151,7 +151,19 @@ function hogcare_case_access(
     ];
 }
 
+function hogcare_case_assignment_target_type(?string $targetType, string $phase): string {
+    // Altbestand aus der Vorschau: Winterschlaf war kurz ein Zieltyp,
+    // ist aber nur ein Zweck des Aussenplatzes. Nach aussen immer
+    // auf die kanonische Phase normalisieren (innen bleibt innen).
+    $normalizedPhase = $phase === 'winterschlaf' ? 'aussen' : $phase;
+    if ($targetType === null || $targetType === 'winterschlaf') {
+        return $normalizedPhase;
+    }
+    return $targetType;
+}
+
 function hogcare_case_assignment_dto(array $row): array {
+    $phase = (string)$row['phase'] === 'winterschlaf' ? 'aussen' : (string)$row['phase'];
     return [
         'id' => (int)$row['id'],
         'membershipId' => ($row['membership_id'] ?? null) === null ? null : (int)$row['membership_id'],
@@ -159,14 +171,15 @@ function hogcare_case_assignment_dto(array $row): array {
         'stationName' => isset($row['assignment_station_name']) && $row['assignment_station_name'] !== null ? (string)$row['assignment_station_name'] : null,
         'veterinarianId' => ($row['veterinarian_id'] ?? null) === null ? null : (int)$row['veterinarian_id'],
         'veterinarianName' => isset($row['veterinarian_name']) && $row['veterinarian_name'] !== null ? (string)$row['veterinarian_name'] : null,
-        'targetType' => ($row['target_type'] ?? null) !== null ? (string)$row['target_type'] : (string)$row['phase'],
+        'targetType' => hogcare_case_assignment_target_type(
+            ($row['target_type'] ?? null) === null ? null : (string)$row['target_type'], (string)$row['phase']),
         'memberName' => isset($row['member_name']) && $row['member_name'] !== null
             ? (string)$row['member_name'] : null,
         'placeId' => $row['place_id'] === null ? null : (int)$row['place_id'],
         'placeName' => isset($row['place_name']) && $row['place_name'] !== null
             ? (string)$row['place_name'] : null,
-        'phase' => (string)$row['phase'],
-        'phaseLabel' => HOGCARE_CASE_PHASES[(string)$row['phase']] ?? (string)$row['phase'],
+        'phase' => $phase,
+        'phaseLabel' => HOGCARE_CASE_PHASES[$phase] ?? $phase,
         'assignedByMembershipId' => (int)$row['assigned_by_membership_id'],
         'assignedByName' => isset($row['assigned_by_name']) && $row['assigned_by_name'] !== null
             ? (string)$row['assigned_by_name'] : null,
@@ -842,9 +855,11 @@ function hogcare_case_list(
             'stationId' => (int)$row['station_id'],
             'stationName' => (string)$row['station_name'],
             'stationCode' => (string)$row['station_code'],
-            'phase' => $row['phase'] === null ? null : (string)$row['phase'],
+            'phase' => $row['phase'] === null ? null
+                : ((string)$row['phase'] === 'winterschlaf' ? 'aussen' : (string)$row['phase']),
             'phaseLabel' => $row['phase'] === null ? null
-                : (HOGCARE_CASE_PHASES[(string)$row['phase']] ?? (string)$row['phase']),
+                : (HOGCARE_CASE_PHASES[(string)$row['phase'] === 'winterschlaf' ? 'aussen' : (string)$row['phase']]
+                    ?? (string)$row['phase']),
             'assignmentId' => $row['assignment_id'] === null ? null : (int)$row['assignment_id'],
             'membershipId' => $row['membership_id'] === null ? null : (int)$row['membership_id'],
             // Station ohne Person / Tierarzt-Kontakt (#204): kein
@@ -853,7 +868,8 @@ function hogcare_case_list(
                 : (($row['veterinarian_name'] ?? null) !== null ? (string)$row['veterinarian_name']
                 : ($row['phase'] === 'station' && $row['assignment_id'] !== null
                     ? (string)$row['station_name'] : null)),
-            'targetType' => ($row['target_type'] ?? null) === null ? (string)$row['phase'] : (string)$row['target_type'],
+            'targetType' => $row['phase'] === null ? null : hogcare_case_assignment_target_type(
+                ($row['target_type'] ?? null) === null ? null : (string)$row['target_type'], (string)$row['phase']),
             'placeId' => $row['place_id'] === null ? null : (int)$row['place_id'],
             'placeName' => $row['place_name'] === null ? null : (string)$row['place_name'],
             'placeCapacity' => $row['place_capacity'] === null ? null : (int)$row['place_capacity'],
@@ -1344,11 +1360,18 @@ function hogcare_case_assign_tx(
             ? null : (int)$current['station_id'];
         $currentVetId = $current === null || ($current['veterinarian_id'] ?? null) === null
             ? null : (int)$current['veterinarian_id'];
+        // Legacy-Station-Zuweisung mit Person: unveraendertes
+        // Speichern (gleiche Station/gleicher Platz) ist ein Replay
+        // und behaelt die Person, statt sie still zu entfernen.
+        $legacyStationPerson = $current !== null && $targetType === 'station'
+            && $targetId === null && $currentMemberId !== null
+            && (string)$current['phase'] === 'station';
         $possibleReplay = $current !== null
-            && $currentMemberId === $targetId
+            && ($currentMemberId === $targetId || $legacyStationPerson)
             && ($currentPlaceId === $placeId
                 || ($placeId === null && in_array($targetType, ['innen', 'aussen'], true)))
-            && ($targetType !== 'station' || $currentStationId === ($stationId ?? (int)$case['station_id']))
+            && ($targetType !== 'station'
+                || ($currentStationId ?? (int)$case['station_id']) === ($stationId ?? (int)$case['station_id']))
             && ($targetType !== 'tierarzt' || $currentVetId === $veterinarianId);
         if ($expectedMismatch && !$possibleReplay) {
             throw new HogcareCaseAssignmentException(
@@ -1579,7 +1602,9 @@ function hogcare_case_assign_tx(
             'type' => $phase,
             'target_type' => $targetType ?? $phase,
             'previous_target_type' => $current === null ? null
-                : (($current['target_type'] ?? null) !== null ? (string)$current['target_type'] : (string)$current['phase']),
+                : hogcare_case_assignment_target_type(
+                    ($current['target_type'] ?? null) === null ? null : (string)$current['target_type'],
+                    (string)$current['phase']),
         ]);
         return ['assignmentId' => $assignmentId, 'replayed' => false, 'noteUpdated' => false];
 }
