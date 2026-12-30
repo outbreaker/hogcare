@@ -269,3 +269,140 @@ function hogcare_can(PDO $db, int $userId, int $tenantId, string $permission): b
     }
     return false;
 }
+
+/**
+ * Anzeigekatalog der Berechtigungen (Issue #165): deutsche Labels,
+ * Gruppen und kurze Erklaerungen fuer die Matrix-UI. Die Schluessel
+ * muessen exakt den Permissions aus HOGCARE_PERMISSIONS entsprechen
+ * (Test in tests/permissions-ui.php); die Matrix selbst bleibt die
+ * einzige Rechte-Quelle, hier steht keine zweite Vergabe-Logik.
+ */
+const HOGCARE_PERMISSION_CATALOG = [
+    'dashboard.view' => ['Übersicht', 'Übersicht sehen', 'Startseite mit den eigenen Bereichen öffnen.'],
+    'stations.view' => ['Stationen', 'Stationen sehen', 'Stationen des Vereins und die Verwaltung lesend öffnen.'],
+    'stations.manage' => ['Stationen', 'Stationsbetrieb verwalten', 'Für den späteren Stationsbetrieb vorgesehen.'],
+    'stations.admin' => ['Stationen', 'Stationen anlegen und ändern', 'Stationen anlegen, bearbeiten, deaktivieren und Kürzel ändern.'],
+    'cases.view_all' => ['Fälle', 'Alle Fälle sehen', 'Alle Fälle des Vereins sehen, nicht nur eigene.'],
+    'cases.view_assigned' => ['Fälle', 'Zugeordnete Fälle sehen', 'Nur Fälle sehen, die der eigenen Person zugeordnet sind.'],
+    'cases.create' => ['Fälle', 'Fälle aufnehmen', 'Neue Fälle mit Aufnahme- und Funddaten anlegen.'],
+    'cases.assign' => ['Fälle', 'Fälle zuweisen', 'Fälle an Station, Päppler oder Tierarzt übergeben.'],
+    'cases.close' => ['Fälle', 'Fälle abschließen', 'Fälle mit Abschlussart beenden.'],
+    'finder.view' => ['Fälle', 'Finder- und Kontaktdaten sehen', 'Personenbezogene Finder-, Kontakt- und Überbringerdaten sehen. Labor erhält diese Daten nie.'],
+    'care.document' => ['Pflege und Behandlung', 'Pflege dokumentieren', 'Gewicht, Fütterung und Beobachtungen an zugeordneten Fällen eintragen.'],
+    'vet.document' => ['Pflege und Behandlung', 'Tierärztlich dokumentieren', 'Diagnosen, Behandlung und Kontrollen eintragen.'],
+    'medication.order' => ['Pflege und Behandlung', 'Medikation anordnen', 'Medikamente anordnen, ändern und absetzen. Päppler geben nur freigegebene Gaben.'],
+    'tasks.assign' => ['Pflege und Behandlung', 'Aufgaben zuweisen', 'Aufgaben an andere Personen vergeben.'],
+    'samples.submit' => ['Labor', 'Proben einreichen', 'Proben zu eigenen Fällen an das Labor geben.'],
+    'samples.view_pending' => ['Labor', 'Offene Proben sehen', 'Eingereichte Proben ohne Finder- und Kontaktdaten sehen.'],
+    'samples.result' => ['Labor', 'Laborbefunde eintragen', 'Ergebnisse zu Proben dokumentieren.'],
+    'samples.manage' => ['Labor', 'Proben verwalten', 'Proben anlegen, annehmen, ablehnen und stornieren.'],
+    'places.view_own' => ['Plätze', 'Eigene Plätze sehen', 'Die eigenen Pflegeplätze und ihre Belegung sehen.'],
+    'places.manage_own' => ['Plätze', 'Eigene Plätze pflegen', 'Eigene Pflegeplätze anlegen und ändern.'],
+    'places.view_all' => ['Plätze', 'Alle Plätze sehen', 'Plätze aller Personen des Vereins sehen.'],
+    'places.manage_all' => ['Plätze', 'Alle Plätze pflegen', 'Plätze aller Personen anlegen und ändern.'],
+    'teams.view' => ['Teams', 'Alle Teams sehen', 'Alle Teams des Vereins sehen.'],
+    'teams.view_own' => ['Teams', 'Eigene Teams sehen', 'Nur Teams sehen, in denen die eigene Person Mitglied ist.'],
+    'teams.manage' => ['Teams', 'Teams verwalten', 'Teams anlegen, umbenennen und Mitglieder pflegen.'],
+    'shifts.view' => ['Schichten', 'Schichtplan sehen', 'Den Schichtplan der Stationen sehen.'],
+    'shifts.manage' => ['Schichten', 'Schichten verwalten', 'Schichten und Serien anlegen, ändern und löschen.'],
+    'shifts.assign' => ['Schichten', 'Personen eintragen', 'Personen in Schichten eintragen oder austragen.'],
+    'shifts.participate' => ['Schichten', 'Selbst eintragen', 'Sich selbst in offene Schichten eintragen und wieder austragen.'],
+    'members.invite' => ['Verwaltung', 'Mitglieder einladen', 'Einladungslinks mit Rollen erstellen und widerrufen.'],
+    'members.manage' => ['Verwaltung', 'Mitglieder verwalten', 'Mitglieder deaktivieren, reaktivieren und offboarden.'],
+    'roles.assign' => ['Verwaltung', 'Rollen vergeben', 'Rollen bei Einladungen und Mitgliedern vergeben.'],
+    'branding.manage' => ['Verwaltung', 'Vereinsauftritt ändern', 'Name, Logo und Farben des Vereins pflegen.'],
+    'audit.view' => ['Verwaltung', 'Änderungsverlauf sehen', 'Das Audit-Log des Vereins lesen. Historie wird nie geändert.'],
+    'privacy.retention' => ['Verwaltung', 'Datenschutz und Löschung', 'Aufbewahrungsfristen sehen und fällige Daten löschen.'],
+    'statistics.view' => ['Statistik und Export', 'Statistik sehen', 'Je Verein einstellbar; Standard ist Admin und Stationsleitung.'],
+    'statistics.configure' => ['Statistik und Export', 'Statistik-Sichtbarkeit einstellen', 'Festlegen, welche Rollen die Statistik sehen.'],
+    'export.run' => ['Statistik und Export', 'Daten exportieren', 'Falldaten als Datei herunterladen.'],
+];
+
+const HOGCARE_ROLE_DESCRIPTIONS = [
+    'admin' => 'Voller Zugriff im eigenen Verein, inklusive Stationen, Rollen und Einstellungen.',
+    'stationsleitung' => 'Leitet die Station: Fälle zuweisen und abschließen, Mitglieder und Teams verwalten.',
+    'stationspersonal' => 'Arbeitet in der Station: Fälle aufnehmen, zuweisen, pflegen und Schichten planen.',
+    'innenpaeppler' => 'Pflegt zugeordnete Igel innen und dokumentiert Gewicht, Fütterung und Beobachtungen.',
+    'aussenpaeppler' => 'Pflegt zugeordnete Igel außen und dokumentiert Gewicht, Fütterung und Beobachtungen.',
+    'labor' => 'Untersucht Proben und trägt Befunde ein, ohne Finder- oder Kontaktdaten zu sehen.',
+    'tierarzt' => 'Sieht alle Fälle, ordnet Medikation an und dokumentiert Behandlung.',
+];
+
+final class HogcarePermissionsException extends RuntimeException {
+    public function __construct(string $message, public readonly int $status) { parent::__construct($message); }
+}
+
+/** Matrix-Ansicht (#165): nur aktive Mitgliedschaft mit stations.view
+ * (Admin, Stationsleitung, Stationspersonal). Fremder Verein 404,
+ * eigene Mitgliedschaft ohne Recht 403, Labor/Päppler nie. */
+function hogcare_permissions_actor(PDO $db, int $userId, int $tenantId): array {
+    $stmt = $db->prepare('SELECT m.id FROM tenant_memberships m
+        JOIN users u ON u.id = m.user_id
+        WHERE m.tenant_id = ? AND m.user_id = ?
+          AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL
+          AND u.is_active = 1');
+    $stmt->execute([$tenantId, $userId]);
+    $id = $stmt->fetchColumn();
+    if ($id === false) { throw new HogcarePermissionsException('Verein nicht gefunden.', 404); }
+    $roles = hogcare_membership_roles($db, (int)$id);
+    $can = false;
+    foreach ($roles as $role) { $can = $can || hogcare_role_can($role, 'stations.view'); }
+    if (!$can) { throw new HogcarePermissionsException('Dafür fehlt die Berechtigung.', 403); }
+    return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id, 'roles' => $roles];
+}
+
+/**
+ * Matrix-Payload aus derselben Quelle wie die serverseitige Prüfung:
+ * HOGCARE_PERMISSIONS plus dynamischer Statistik-Sichtbarkeit (#160).
+ * Admin erhält alle Katalog-Rechte (Matrix '*'), nur im eigenen
+ * Verein. Mitgliedszahlen sind reine Aggregate aktiver Mitglieder,
+ * keine Namen oder E-Mail-Adressen.
+ */
+function hogcare_permission_matrix_payload(PDO $db, int $tenantId): array {
+    $statisticsRoles = hogcare_statistics_allowed_roles($db, $tenantId);
+    $counts = array_fill_keys(array_keys(HOGCARE_ROLES), 0);
+    $stmt = $db->prepare('SELECT r.role_key, COUNT(DISTINCT m.id) AS member_count
+        FROM tenant_memberships m
+        JOIN users u ON u.id = m.user_id AND u.is_active = 1
+        JOIN membership_roles r ON r.membership_id = m.id
+        WHERE m.tenant_id = ? AND m.is_active = 1
+          AND m.offboarded_at IS NULL AND m.offboard_label IS NULL
+        GROUP BY r.role_key');
+    $stmt->execute([$tenantId]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        if (isset($counts[(string)$row['role_key']])) {
+            $counts[(string)$row['role_key']] = (int)$row['member_count'];
+        }
+    }
+    $grants = [];
+    foreach (array_keys(HOGCARE_ROLES) as $role) {
+        $grants[$role] = [];
+        foreach (array_keys(HOGCARE_PERMISSION_CATALOG) as $permission) {
+            $allowed = $permission === HOGCARE_STATISTICS_VIEW_PERMISSION
+                ? hogcare_statistics_roles_can([$role], $statisticsRoles)
+                : hogcare_role_can($role, $permission);
+            if ($allowed) { $grants[$role][] = $permission; }
+        }
+    }
+    $roles = [];
+    foreach (HOGCARE_ROLES as $key => $label) {
+        $roles[] = [
+            'key' => $key, 'label' => $label,
+            'description' => HOGCARE_ROLE_DESCRIPTIONS[$key] ?? '',
+            'memberCount' => $counts[$key],
+            'permissions' => $grants[$key],
+        ];
+    }
+    $permissions = [];
+    foreach (HOGCARE_PERMISSION_CATALOG as $key => [$group, $label, $description]) {
+        $allowedRoles = [];
+        foreach (array_keys(HOGCARE_ROLES) as $role) {
+            if (in_array($key, $grants[$role], true)) { $allowedRoles[] = $role; }
+        }
+        $permissions[] = [
+            'key' => $key, 'group' => $group, 'label' => $label,
+            'description' => $description, 'roles' => $allowedRoles,
+        ];
+    }
+    return ['roles' => $roles, 'permissions' => $permissions];
+}

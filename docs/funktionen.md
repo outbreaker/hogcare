@@ -84,6 +84,17 @@ beschrieben, dann umgesetzt.
   Die Mitgliederliste in der Verwaltung zeigt Karten standardmäßig
   eingeklappt mit Name, Rollen, Status und Team; Details und
   „Übergabe prüfen“ erscheinen erst nach dem Aufklappen.
+- Rechteverwaltung (Issue #165): Die Verwaltung hat eine
+  Abschnitts-Navigation (Mitglieder, Einladungen, Rollen und
+  Berechtigungen, Statistik-Sichtbarkeit). Rollen-Karten zeigen
+  aktive Mitgliedszahlen (nur Aggregate, keine Namen/E-Mails) und
+  die Berechtigungsmatrix kommt aus derselben serverseitigen
+  Quelle wie die Prüfung (`permissions-lib.php`, Statistik
+  dynamisch je Verein), deutsch gruppiert, durchsuchbar und nach
+  Rolle filterbar, mobil seitlich scrollbar mit Scroll-Hinweis.
+  Lesen dürfen Admin, Stationsleitung und Stationspersonal;
+  geändert wird nur über Einladungen/Mitglieder bzw. die
+  Statistik-Sichtbarkeit. Einladungen erscheinen als Karten.
   Ältere App-Versionen auf derselben Datenbank kennen das Pseudonym
   nicht und dürfen nach vollständigem Offboarding keinen Zugriff auf
   diese Datenbank behalten.
@@ -905,6 +916,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `medication.php` | GET, POST | correct, event, grant, order, revise, revoke, stop | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; Rollen-Check medication-lib (Station/Tierarzt anordnen, Paeppler nur geben) → medication.order | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/medication.php` |
 | `members.php` | GET, POST | deactivate, offboard, password_reset_link, reactivate | – | hogcare_members_actor (Rollen: admin/stationsleitung) → members.manage, roles.assign | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/members.php` |
 | `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/password-reset.php` |
+| `permissions.php` | GET | – | stations.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/permissions-ui.php` |
 | `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/places.php` |
 | `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
 | `shifts.php` | GET, POST | assign, create, deactivate, join, leave, reactivate, remove, update | shifts.assign, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
