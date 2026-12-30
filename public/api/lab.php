@@ -8,6 +8,8 @@ require_once __DIR__ . '/lab-lib.php';
  * GET  ?tenantId=&limit=&cursor=  sichtbare Proben (finderfreies DTO,
  *       offene zuerst, stabiler Keyset-Cursor statt stillem Abschneiden)
  * GET  ?tenantId=&sampleId=&label=1  minimales, serverseitig berechtigtes Etikett-DTO
+ * GET  ?tenantId=&sampleId=&caseFile=1  finderfreie Fallakte zur sichtbaren
+ *       Probe (#167: Fallbasis, Pflegeaktivitaeten, Diagnose/Befund)
  * POST {action:create, tenantId, caseId, targetKind, sampleType,
  *       collectedAt?, idempotencyKey}
  * POST {action:receive|finding|reject|cancel, tenantId, sampleId, ...}
@@ -58,6 +60,15 @@ $actor = [
 
 try {
     if ($method === 'GET') {
+        if (filter_input(INPUT_GET, 'caseFile', FILTER_UNSAFE_RAW) === '1') {
+            $sampleId = filter_input(INPUT_GET, 'sampleId', FILTER_VALIDATE_INT);
+            if (!is_int($sampleId) || $sampleId < 1) {
+                hogcare_respond(['error' => 'Probe nicht gefunden.', 'code' => 'sample_not_found'], 404);
+            }
+            hogcare_respond([
+                'caseFile' => hogcare_lab_case_file($db, $tenantId, $sampleId, $actor),
+            ]);
+        }
         if (filter_input(INPUT_GET, 'label', FILTER_UNSAFE_RAW) === '1') {
             $sampleId = filter_input(INPUT_GET, 'sampleId', FILTER_VALIDATE_INT);
             if (!is_int($sampleId) || $sampleId < 1) {

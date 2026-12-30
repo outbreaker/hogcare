@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { buildSampleQrUrl } from './sample-label-url.js';
 import './lab.css';
@@ -58,9 +58,73 @@ export function visibilityHint(sample: Pick<LabSample, 'visibilityReasons'>): st
 }
 
 /** Statusklasse fuer Badge/Kartenakzent; der Statustext bleibt immer sichtbar. */
+/** Offen = erstellt/angenommen (noch kein Befund/Ablehnung/Storno). */
+export function isOpenLabSample(sample: Pick<LabSample, 'status'>): boolean {
+  return sample.status === 'erstellt' || sample.status === 'angenommen';
+}
+
+/** Split-Listen (#167): offene Proben zuerst, Rest bleibt erreichbar. */
+export function splitLabSamples<T extends Pick<LabSample, 'status'>>(samples: T[]) {
+  return {
+    open: samples.filter(isOpenLabSample),
+    other: samples.filter(sample => !isOpenLabSample(sample)),
+  };
+}
+
+const ANIMAL_VALUE_LABELS: Record<string, string> = {
+  adult: 'Ausgewachsen', juvenile: 'Jungtier', young: 'Jungtier', baby: 'Baby',
+  male: 'Männlich', female: 'Weiblich', maennlich: 'Männlich',
+  weiblich: 'Weiblich', unbekannt: 'Unbekannt',
+};
+/** Keine Roh-Codes (adult/male) in der Labor-UI (#167). */
+export function labAnimalLabel(value: string | null): string | null {
+  if (!value) return value;
+  return ANIMAL_VALUE_LABELS[value.trim().toLowerCase()] ?? value;
+}
+
 export function labStatusClass(status: string): string {
   return ['erstellt', 'angenommen', 'befundet', 'abgelehnt', 'storniert'].includes(status)
     ? `lab-status-${status}` : 'lab-status-erstellt';
+}
+
+// Nur strukturierte Felder, keine Freitexte (PII-Schutz, #167).
+export type LabCaseActivity = {
+  id: number;
+  typeLabel: string;
+  occurredAt: string | null;
+  phaseLabel: string | null;
+  weightGrams: number | null;
+  amountValue: string | null;
+  amountUnitLabel: string | null;
+  excretionLabel: string | null;
+};
+
+export type LabCaseFile = {
+  caseNumber: string;
+  animalName: string | null;
+  stationName: string;
+  statusLabel: string;
+  phaseLabel: string | null;
+  intakeAt: string | null;
+  intakeWeightGrams: number | null;
+  activities: LabCaseActivity[];
+  hasMoreActivities: boolean;
+  clinical: {
+    id: number; typeLabel: string;
+    occurredAt: string | null; label: string | null;
+  }[];
+  hasMoreClinical: boolean;
+};
+
+/** Pflegeaktivitaet als deutscher Text, Menge mit Dezimalkomma. */
+export function labActivityText(activity: LabCaseActivity): string {
+  const parts: string[] = [];
+  if (activity.weightGrams !== null) parts.push(`${activity.weightGrams} g`);
+  if (activity.amountValue) {
+    parts.push(`${activity.amountValue.replace('.', ',')}${activity.amountUnitLabel ? ` ${activity.amountUnitLabel}` : ''}`);
+  }
+  if (activity.excretionLabel) parts.push(activity.excretionLabel);
+  return parts.join(' · ');
 }
 
 type CaseOption = {
@@ -143,6 +207,12 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const [labelCopies, setLabelCopies] = useState('1');
   const [labelSize, setLabelSize] = useState<LabelSize>('gross');
   const [labelQrAttempt, setLabelQrAttempt] = useState(0);
+  const [selectedSampleId, setSelectedSampleId] = useState<number | null>(null);
+  const [caseFile, setCaseFile] = useState<LabCaseFile | null>(null);
+  const [caseFileFor, setCaseFileFor] = useState<number | null>(null);
+  const [caseFileLoading, setCaseFileLoading] = useState(false);
+  const [caseFileError, setCaseFileError] = useState('');
+  const detailRef = useRef<HTMLElement | null>(null);
   // Idempotency-Key bleibt ueber einen fehlgeschlagenen Versuch hinweg
   // stabil (Retry = Replay statt Doppel-Probe); erst Erfolg oder eine
   // Aenderung der Anlage-Felder erzeugt einen neuen Key.
@@ -155,6 +225,8 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const saveSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
   const labelSeqRef = useRef(0);
+  const caseFileSeqRef = useRef(0);
+  const caseFileForRef = useRef<number | null>(null);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
   async function fetchPage(cursor: string | null): Promise<LabResponse> {
@@ -284,6 +356,40 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     }
   }
 
+  const loadCaseFile = useCallback(async (sampleId: number) => {
+    const seq = ++caseFileSeqRef.current;
+    const generation = generationRef.current;
+    // Nur bei Probenwechsel leeren (fail-closed); Reload derselben
+    // Probe laesst die Akte stehen statt zu flackern.
+    if (caseFileForRef.current !== sampleId) {
+      caseFileForRef.current = sampleId;
+      setCaseFileFor(sampleId);
+      setCaseFile(null);
+    }
+    setCaseFileError('');
+    setCaseFileLoading(true);
+    try {
+      const params = new URLSearchParams({
+        tenantId: String(tenantId), sampleId: String(sampleId), caseFile: '1',
+      });
+      const response = await fetch(`api/lab.php?${params.toString()}`);
+      const body = await response.json().catch(() => ({}));
+      if (seq !== caseFileSeqRef.current || generation !== generationRef.current) return;
+      if (!response.ok) throw new Error(body.error || 'Fallakte konnte nicht geladen werden.');
+      setCaseFile(body.caseFile as LabCaseFile);
+    } catch (requestError) {
+      if (seq !== caseFileSeqRef.current || generation !== generationRef.current) return;
+      // Fail-closed: keine Akte einer anderen Probe stehen lassen.
+      setCaseFile(null);
+      setCaseFileError(requestError instanceof Error
+        ? requestError.message : 'Fallakte konnte nicht geladen werden.');
+    } finally {
+      if (seq === caseFileSeqRef.current && generation === generationRef.current) {
+        setCaseFileLoading(false);
+      }
+    }
+  }, [tenantId]);
+
   useEffect(() => {
     let cancelled = false;
     setLabelQr('');
@@ -307,7 +413,9 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     setData(null);
     setCases([]); setCaseId(''); setCaseSearch('');
     setTargetKind(canManage ? 'labor' : 'station');
-    setFindingFor(null); setRejectFor(null); setCancelFor(null);
+    setFindingFor(null); setRejectFor(null); setCancelFor(null); setSelectedSampleId(null);
+    caseFileSeqRef.current += 1; caseFileForRef.current = null;
+    setCaseFile(null); setCaseFileFor(null); setCaseFileLoading(false); setCaseFileError('');
     labelSeqRef.current += 1;
     setLabelFor(null); setLabel(null); setLabelQr(''); setLabelQrError(''); setLabelError('');
     setFinding(''); setRecommendation(''); setRejectReason('');
@@ -319,6 +427,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     return () => {
       generationRef.current += 1;
       labelSeqRef.current += 1;
+      caseFileSeqRef.current += 1;
     };
   }, [tenantId, canManage, canSubmit]);
 
@@ -326,10 +435,9 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   // Etikett-Vorschau; bei Bedarf weitere Seiten nachladen.
   useEffect(() => {
     if (focusSampleId === null || !data) return;
-    const el = document.getElementById(`lab-sample-${focusSampleId}`);
-    if (el) {
-      el.scrollIntoView({ block: 'center' });
-      el.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+    if (data.samples.some(sample => sample.id === focusSampleId)) {
+      setSelectedSampleId(focusSampleId);
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: 'start' }));
       onFocusOpened?.();
     } else if (data.hasMore && !loading) {
       void loadMore();
@@ -408,6 +516,49 @@ if (generation !== generationRef.current) return null;
       setCollectedAt('');
     }
   }
+
+  const { open: openSamples, other: otherSamples } = splitLabSamples(data?.samples ?? []);
+  const selectedSample = (data?.samples ?? []).find(sample => sample.id === selectedSampleId)
+    ?? openSamples[0] ?? otherSamples[0] ?? null;
+  const selectedSampleIdForFile = selectedSample?.id ?? null;
+  // data in den Dependencies: Nach Speichern/Listen-Reload wird die
+  // Akte derselben Probe frisch geladen statt veraltet stehen zu
+  // bleiben (loadCaseFile setzt data nicht, also kein Loop).
+  useEffect(() => {
+    if (selectedSampleIdForFile === null) return;
+    void loadCaseFile(selectedSampleIdForFile);
+  }, [selectedSampleIdForFile, data, loadCaseFile]);
+  // Verschwindet die gewaehlte Probe aus der Liste, Auswahl auf den
+  // Fallback synchronisieren statt spaeter ungefragt zurueckzuspringen.
+  useEffect(() => {
+    if (!data || selectedSampleId === null) return;
+    if (!data.samples.some(sample => sample.id === selectedSampleId)) {
+      setSelectedSampleId(null);
+    }
+  }, [data, selectedSampleId]);
+
+  const selectSample = (sampleId: number) => {
+    setSelectedSampleId(sampleId);
+    // Mobil gestapelt: Auswahl fuehrt zur Akte darunter; Desktop bleibt stehen.
+    if (typeof window !== 'undefined' && window.innerWidth < 900) {
+      requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: 'start' }));
+    }
+  };
+  const sampleListButton = (sample: LabSample) => (
+    <button type="button" key={sample.id}
+      className={`lab-sample-item ${labStatusClass(sample.status)}${selectedSample?.id === sample.id ? ' lab-sample-item--selected' : ''}`}
+      aria-pressed={selectedSample?.id === sample.id}
+      aria-label={`Probe ${sample.labelCode}, Fall ${sample.caseNumber}, Status ${sample.statusLabel} auswählen`}
+      onClick={() => selectSample(sample.id)}>
+      <span className="lab-sample-item-main">
+        <strong>{sample.labelCode}</strong>
+        <span>{sample.caseNumber} · {sample.sampleTypeLabel}</span>
+      </span>
+      <span className={`badge lab-status-badge ${labStatusClass(sample.status)}`}>
+        <span className="lab-status-dot" aria-hidden="true" />{sample.statusLabel}
+      </span>
+    </button>
+  );
 
   if (loading && !data) return <section className="card"><p>Proben werden geladen …</p></section>;
 
@@ -500,12 +651,21 @@ if (generation !== generationRef.current) return null;
         </form>
       )}
 
-      {(data?.samples.length ?? 0) === 0 && (
-        <div className="card empty"><p>Keine Proben sichtbar.</p></div>
-      )}
-      <div className="cards lab-cards">
-        {(data?.samples ?? []).map(sample => (
-          <article id={`lab-sample-${sample.id}`} className={`card lab-sample-card ${labStatusClass(sample.status)}`} key={sample.id}>
+      <div className="lab-split">
+        <nav className="card lab-sample-list" aria-label="Probenauswahl">
+          <h3>Offene Proben ({openSamples.length})</h3>
+          {openSamples.length === 0
+            ? <p className="muted">Keine offenen Proben.</p>
+            : <div className="lab-sample-items">{openSamples.map(sampleListButton)}</div>}
+          {otherSamples.length > 0 && <>
+            <h3>Weitere sichtbare Proben ({otherSamples.length})</h3>
+            <div className="lab-sample-items">{otherSamples.map(sampleListButton)}</div>
+          </>}
+          {(data?.samples.length ?? 0) === 0 && <p className="muted">Keine Proben sichtbar.</p>}
+        </nav>
+        <div className="lab-split-detail">
+        {selectedSample && (() => { const sample = selectedSample; return (
+          <article ref={detailRef} id={`lab-sample-${sample.id}`} className={`card lab-sample-card ${labStatusClass(sample.status)}`} key={sample.id} aria-label={`Akte und Befund zur Probe ${sample.labelCode}`}>
             <div className="lab-sample-head">
               <div>
                 <p className="eyebrow">{sample.caseNumber}</p>
@@ -523,9 +683,70 @@ if (generation !== generationRef.current) return null;
             <dl className="lab-sample-meta">
               <div><dt>Entnommen</dt><dd>{formatDateTime(sample.collectedAt)}</dd></div>
               <div><dt>Angenommen</dt><dd>{formatDateTime(sample.receivedAt)}</dd></div>
-              {sample.sex && <div><dt>Geschlecht</dt><dd>{sample.sex}</dd></div>}
-              {sample.ageClass && <div><dt>Alter</dt><dd>{sample.ageClass}</dd></div>}
+              {sample.sex && <div><dt>Geschlecht</dt><dd>{labAnimalLabel(sample.sex)}</dd></div>}
+              {sample.ageClass && <div><dt>Alter</dt><dd>{labAnimalLabel(sample.ageClass)}</dd></div>}
             </dl>
+            <h4>Fallakte</h4>
+            {caseFileFor !== sample.id || caseFileLoading
+              ? <p className="muted" role="status">Fallakte wird geladen …</p>
+              : caseFileError
+                ? <div>
+                    <p className="error" role="alert">{caseFileError}</p>
+                    <button type="button" className="ghost"
+                      onClick={() => void loadCaseFile(sample.id)}>
+                      Fallakte erneut laden
+                    </button>
+                  </div>
+                : caseFile && <>
+                    <dl className="lab-sample-meta">
+                      {caseFile.animalName && <div><dt>Tiername</dt><dd>{caseFile.animalName}</dd></div>}
+                      <div><dt>Station</dt><dd>{caseFile.stationName}</dd></div>
+                      <div><dt>Fallstatus</dt><dd>{caseFile.statusLabel}</dd></div>
+                      {caseFile.phaseLabel && <div><dt>Phase</dt><dd>{caseFile.phaseLabel}</dd></div>}
+                      <div><dt>Aufnahme</dt><dd>{formatDateTime(caseFile.intakeAt)}</dd></div>
+                      {caseFile.intakeWeightGrams !== null
+                        && <div><dt>Aufnahmegewicht</dt><dd>{caseFile.intakeWeightGrams} g</dd></div>}
+                    </dl>
+                    <h5>Pflegeaktivitäten</h5>
+                    <p className="muted">Freitext-Notizen werden aus Datenschutzgründen nicht angezeigt.</p>
+                    {caseFile.activities.length === 0
+                      ? <p className="muted">Keine Pflegeaktivitäten dokumentiert.</p>
+                      : <ol className="lab-activities">
+                          {caseFile.activities.map(activity => (
+                            <li key={activity.id}>
+                              <strong>{activity.typeLabel}</strong>
+                              {' · '}{formatDateTime(activity.occurredAt)}
+                              {activity.phaseLabel ? ` · ${activity.phaseLabel}` : ''}
+                              {labActivityText(activity) && <span style={{ whiteSpace: 'pre-wrap' }}>
+                                <br />{labActivityText(activity)}</span>}
+                            </li>
+                          ))}
+                        </ol>}
+                    {caseFile.hasMoreActivities
+                      && <p className="muted">Nur die 50 neuesten Pflegeaktivitäten werden gezeigt.</p>}
+                    {caseFile.clinical.length > 0 && <>
+                      <h5>Diagnosen und Befunde</h5>
+                      <ol className="lab-activities">
+                        {caseFile.clinical.map(entry => (
+                          <li key={entry.id}>
+                            <strong>{entry.typeLabel}</strong>
+                            {' · '}{formatDateTime(entry.occurredAt)}
+                            {entry.label && <span><br />{entry.label}</span>}
+                          </li>
+                        ))}
+                      </ol>
+                      {caseFile.hasMoreClinical
+                        && <p className="muted">Nur die 50 neuesten Diagnosen und Befunde werden gezeigt.</p>}
+                    </>}
+                  </>}
+            <h4>Laborverlauf</h4>
+            <ol className="lab-timeline">
+              <li>Probe erstellt: {formatDateTime(sample.createdAt)}</li>
+              {sample.collectedAt && <li>Entnommen: {formatDateTime(sample.collectedAt)}</li>}
+              {sample.receivedAt && <li>Angenommen: {formatDateTime(sample.receivedAt)}</li>}
+              {sample.findingAt && <li>Befundet: {formatDateTime(sample.findingAt)}</li>}
+              {sample.rejectedAt && <li>Abgelehnt: {formatDateTime(sample.rejectedAt)}</li>}
+            </ol>
             {sample.finding && (
               <p className="lab-result" style={{ whiteSpace: 'pre-wrap' }}><strong>Befund</strong> ({formatDateTime(sample.findingAt)}): {sample.finding}</p>
             )}
@@ -616,7 +837,9 @@ if (generation !== generationRef.current) return null;
               </form>
             )}
           </article>
-        ))}
+        ); })()}
+        {!selectedSample && <div className="card empty"><p>Keine Probe ausgewählt.</p></div>}
+        </div>
       </div>
       {data?.hasMore && (
         <p>

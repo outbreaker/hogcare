@@ -97,6 +97,20 @@ beschrieben, dann umgesetzt.
 - Labor: nur Fälle mit ausstehender Probe, Ergebnisse eintragen, keine
   Finder-Personendaten außer über Zusatzrolle, keine Fall-Herausgabe,
   keine Aufgabenvergabe, keine Platzdaten.
+  Die Laboransicht ist eine Split-Ansicht: links offene Proben
+  (weitere sichtbare Proben darunter), rechts Akte der gewählten Probe
+  mit Fallakte (Fallbasis, wirksame Pflegeaktivitäten der
+  Innen-/Außenpflege und Diagnose-/Befundeinträge, neueste zuerst),
+  Laborverlauf und Befundformular; mobil gestapelt, Auswahl führt
+  zur Akte. Die Fallakte ist nur über eine für die Rolle sichtbare
+  Probe erreichbar (Labor: ausstehend oder 14-Tage-Lesefenster) und
+  ein finderfreies Whitelist-DTO ohne Finder-/Kontakt-/Überbringer-,
+  Personen-, Platz- und Medikamentendaten. Es enthält nur
+  strukturierte Felder und keinerlei Freitexte (Notizen, Futtertext,
+  Aufnahmegrund, klinischer Freitext), weil Freitext Finder-/
+  Kontakt-PII enthalten kann; die Ansicht weist darauf hin.
+  Sichtbarkeitsgrund und Tierangaben stehen deutsch in der UI,
+  keine Roh-Codes; das DTO bleibt finderfrei.
 - Tierarzt: Doku, Medikation, OP-Bericht; direkte Arbeit in der App ist
   möglich, wird aktuell aber nicht genutzt (später).
 - Mehrfachrollen sind möglich. Im Pilot wirken sie als Rollen-Union,

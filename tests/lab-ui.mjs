@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 // Finder-Daten oder neue Rechte.
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { visibilityHint, labStatusClass } = await server.ssrLoadModule('/src/features/lab/LabView.tsx');
+  const { visibilityHint, labStatusClass, isOpenLabSample, splitLabSamples, labAnimalLabel, labActivityText } = await server.ssrLoadModule('/src/features/lab/LabView.tsx');
   assert.equal(visibilityHint({ visibilityReasons: ['labor'] }),
     'Sichtbar als: Labor (ausstehende Probe oder 14-Tage-Lesefenster)');
   assert.equal(visibilityHint({ visibilityReasons: ['station', 'labor'] }),
@@ -22,6 +22,23 @@ try {
   }
   assert.equal(labStatusClass('unbekannt'), 'lab-status-erstellt');
 
+  // Split (#167): offen = erstellt/angenommen, Rest erreichbar, keine Roh-Codes.
+  assert.equal(isOpenLabSample({ status: 'erstellt' }), true);
+  assert.equal(isOpenLabSample({ status: 'angenommen' }), true);
+  assert.equal(isOpenLabSample({ status: 'befundet' }), false);
+  const split = splitLabSamples([{status:'befundet'},{status:'erstellt'},{status:'storniert'}]);
+  assert.deepEqual(split.open.map(x=>x.status), ['erstellt']);
+  assert.deepEqual(split.other.map(x=>x.status), ['befundet','storniert']);
+  assert.equal(labAnimalLabel('adult'), 'Ausgewachsen');
+  assert.equal(labAnimalLabel('female'), 'Weiblich');
+  assert.equal(labAnimalLabel(null), null);
+  // Fallakte (#167): Aktivitaet deutsch, Dezimalkomma, keine Roh-Codes.
+  assert.equal(labActivityText({ weightGrams: 450, amountValue: null,
+    amountUnitLabel: null, excretionLabel: null }), '450 g');
+  assert.equal(labActivityText({ weightGrams: null, amountValue: '1.5',
+    amountUnitLabel: 'Stück', excretionLabel: 'auffällig' }),
+    '1,5 Stück · auffällig');
+
   const view = readFileSync(new URL('../src/features/lab/LabView.tsx', import.meta.url), 'utf8');
   assert.match(view, /visibilityHint\(sample\)/);
   assert.doesNotMatch(view, /finderName|findLocation|finderContact/);
@@ -30,7 +47,27 @@ try {
   assert.match(view, /<legend>Fall auswählen<\/legend>/);
   assert.match(view, /<legend>Probendaten<\/legend>/);
   assert.match(view, /Status: \{sample\.statusLabel\}/);
-  assert.match(view, /lab-cards/);
+  assert.match(view, /lab-split/);
+  assert.match(view, /Offene Proben/);
+  assert.match(view, /Keine offenen Proben\./);
+  assert.match(view, /Laborverlauf/);
+  assert.match(view, /Fallakte/);
+  assert.match(view, /Pflegeaktivitäten/);
+  assert.match(view, /Keine Pflegeaktivitäten dokumentiert\./);
+  assert.match(view, /caseFile: '1'/);
+  assert.match(view, /Fallakte wird geladen/);
+  assert.match(view, /Fallakte erneut laden/);
+  assert.doesNotMatch(view, /authorDisplayName|authorMembershipId|medicationName|dosage/);
+  // PII: keine Freitext-Felder aus der Fallakte in der Labor-UI.
+  assert.doesNotMatch(view, /foodText|intakeReason|entry\.text|activity\.note/);
+  assert.match(view, /Freitext-Notizen werden aus Datenschutzgründen nicht angezeigt/);
+  // Hooks: Akte laedt nach Listen-Reload neu, Auswahl wird synchronisiert.
+  assert.match(view, /\[selectedSampleIdForFile, data, loadCaseFile\]/);
+  assert.match(view, /useCallback\(async \(sampleId/);
+  assert.ok((view.match(/requestAnimationFrame\(\(\) => detailRef/g) ?? []).length >= 2,
+    'fokus- und auswahl-scroll erst nach render');
+  assert.match(view, /aria-pressed/);
+  assert.doesNotMatch(view, /finderName|findLocation|finderContact|contactPerson/);
   const css = readFileSync(new URL('../src/features/lab/lab.css', import.meta.url), 'utf8');
   assert.match(css, /\.lab-create-form\{max-width:none/);
   assert.match(css, /@media\(max-width:640px\)[\s\S]*\.lab-sample-fields\{grid-template-columns:1fr\}/);
@@ -42,10 +79,12 @@ try {
   // Spezifität (#142): styles.css lädt nach lab.css, globales
   // .cards .card{border-top:…} darf den Status-Akzent nicht überschreiben.
   for (const status of ['erstellt', 'angenommen', 'befundet', 'abgelehnt', 'storniert']) {
-    assert.match(css, new RegExp(`\\.lab-cards \\.lab-sample-card\\.lab-status-${status}[,{]`));
+    assert.match(css, new RegExp(`\\.lab-sample-card\\.lab-status-${status}[,{]`));
   }
-  assert.doesNotMatch(css, /^\.lab-sample-card\.lab-status-/m);
-  assert.match(css, /\.cards\.lab-cards\{grid-template-columns:repeat\(auto-fit,minmax\(min\(340px,100%\),1fr\)\)/);
+  assert.match(css, /\.lab-split\{display:grid;grid-template-columns:minmax\(260px,360px\) minmax\(0,1fr\)/);
+  assert.match(css, /@media\(max-width:900px\)[\s\S]*\.lab-split\{grid-template-columns:1fr\}/);
+  assert.match(css, /\.lab-sample-item\{[^}]*min-height:44px/);
+  assert.match(css, /\.lab-activities\{[^}]*overflow-wrap:anywhere/);
   console.log('lab ui tests ok');
 } finally {
   await server.close();
