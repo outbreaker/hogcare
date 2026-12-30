@@ -315,6 +315,11 @@ function hogcare_history_dto(array $row): array {
         // Kettenkopf = kein Nachfolger. Effektiv = Kopf und nicht void;
         // nur effektive Eintraege zaehlen fuer Kurve/Tageswerte (#26).
         'supersededById' => $supersededBy,
+        'supersededByKind' => $row['superseded_by_kind'] ?? null,
+        'supersededByAuthor' => $row['superseded_by_author'] ?? null,
+        'supersededByRecordedAt' => isset($row['superseded_by_recorded_at'])
+            ? str_replace(' ', 'T', (string)$row['superseded_by_recorded_at']) : null,
+        'supersededByReason' => $row['superseded_by_reason'] ?? null,
         'isHead' => $supersededBy === null,
         'isEffective' => $supersededBy === null && (string)$row['entry_kind'] !== 'void',
     ];
@@ -323,12 +328,18 @@ function hogcare_history_dto(array $row): array {
 function hogcare_history_fetch(PDO $db, int $tenantId, int $entryId): ?array {
     $stmt = $db->prepare(
         'SELECT e.*, COALESCE(m.offboard_label, u.display_name) AS author_display_name,
-                (SELECT x.id FROM case_history_entries x
-                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
-                  LIMIT 1) AS superseded_by_id
+                x.id AS superseded_by_id, x.entry_kind AS superseded_by_kind,
+                COALESCE(xm.offboard_label, xu.display_name) AS superseded_by_author,
+                x.recorded_at AS superseded_by_recorded_at,
+                x.correction_reason AS superseded_by_reason
          FROM case_history_entries e
          JOIN tenant_memberships m ON m.tenant_id = e.tenant_id AND m.id = e.author_membership_id
          JOIN users u ON u.id = m.user_id
+         LEFT JOIN case_history_entries x
+           ON x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+         LEFT JOIN tenant_memberships xm
+           ON xm.tenant_id = x.tenant_id AND xm.id = x.author_membership_id
+         LEFT JOIN users xu ON xu.id = xm.user_id
          WHERE e.tenant_id = ? AND e.id = ? LIMIT 1'
     );
     $stmt->execute([$tenantId, $entryId]);
@@ -552,12 +563,18 @@ function hogcare_history_list(
     }
     $stmt = $db->prepare(
         'SELECT e.*, COALESCE(m.offboard_label, u.display_name) AS author_display_name,
-                (SELECT x.id FROM case_history_entries x
-                  WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
-                  LIMIT 1) AS superseded_by_id
+                x.id AS superseded_by_id, x.entry_kind AS superseded_by_kind,
+                COALESCE(xm.offboard_label, xu.display_name) AS superseded_by_author,
+                x.recorded_at AS superseded_by_recorded_at,
+                x.correction_reason AS superseded_by_reason
          FROM case_history_entries e
          JOIN tenant_memberships m ON m.tenant_id = e.tenant_id AND m.id = e.author_membership_id
          JOIN users u ON u.id = m.user_id
+         LEFT JOIN case_history_entries x
+           ON x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id
+         LEFT JOIN tenant_memberships xm
+           ON xm.tenant_id = x.tenant_id AND xm.id = x.author_membership_id
+         LEFT JOIN users xu ON xu.id = xm.user_id
          WHERE ' . implode(' AND ', $where) . "
          ORDER BY e.occurred_at $sort, e.id $sort LIMIT $limit"
     );
