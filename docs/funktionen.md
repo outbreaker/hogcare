@@ -207,7 +207,11 @@ beschrieben, dann umgesetzt.
   Medikation – auch
   für Tierarzt als Verordner – springen zum Abschnitt,
   Boxenetikett öffnet die Druckvorschau als Overlay, Druck wie
-  bisher).
+  bisher, Zuweisung nur für Stationsleitung/Stationspersonal
+  (und Admin, serverseitiges `canAssign`) bei aktivem Fall und
+  geladenen Kandidaten – wie der Button in den Stammdaten:
+  wechselt in den Stammdaten-Tab und öffnet dort direkt das
+  Zuweisungs-Formular).
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
   Schnellaktion „Probe“ und keinen Labor-Schritt in der
   Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
@@ -216,12 +220,24 @@ beschrieben, dann umgesetzt.
   nicht als Fallphase führt. Eine Attrappe ohne Backend wird nicht
   gebaut. Keine
   Fake-Funktionen, Labor erhält über den Kopf keine Finder-Daten.
-- Umgesetzt (#185, Teil A): Unter dem Kartenkopf gliedern vier Tabs
-  die Fallakte – Übersicht (kompakte Zusammenfassung mit Status/Phase/
-  Verantwortlich/Platz/Station/Aufnahme/Gewicht, Gewichtskurve,
-  Auffälligkeiten), Stammdaten
-  (Zuweisung und Stammdaten), Medikation
-  und Behandlung (Diagnose/Klinik, Verlauf, Fütterungsplan). Echte
+- Umgesetzt (#185, Teil A; Pflege-Tab #207): Unter dem Kartenkopf
+  gliedern fünf Tabs die Fallakte – Übersicht (kompakte
+  Zusammenfassung mit Status/Phase/Verantwortlich/Platz/Station/
+  Aufnahme/Gewicht, Auffälligkeiten), Pflege (Fütterungsplan,
+  Gewichtskurve/-liste, Verlauf mit Gewicht/Fütterung/Beobachtung/
+  Urin/Kot), Stammdaten (Zuweisung und Stammdaten), Medikation
+  und Behandlung (Diagnose/Klinik, Pflege-Einträge nur kompakt in
+  den Pflege-Tab verlinkt). Direkt unter der Tab-Leiste steht im
+  Pflege-Tab eine sticky Aktionsleiste mit den Erfassungs-Buttons
+  Gewicht, Fütterung, Beobachtung, Urin und Kot (rechteabhängig:
+  Station/Päppler alle, Tierarzt nur Beobachtung, Labor keine;
+  Darstellung folgt der persönlichen Button-Einstellung, mobil
+  eine horizontal scrollbare Zeile), die die bestehenden
+  Formular-Overlays öffnet. Der Verlauf hat einen Zeitraumfilter
+  (Default letzte 5 Tage, aktiver Zeitraum sichtbar, 14/30 Tage
+  oder alle wählbar; Seiten werden nachgeladen, bis der Zeitraum
+  vollständig ist, und ein rückdatierter Eintrag erweitert den
+  Zeitraum nach dem Speichern, statt unsichtbar zu bleiben). Echte
   Tablist mit Pfeiltasten/Home/End, mobil horizontal scrollbar,
   ohne Chips/Badges. Alle Panels bleiben gemountet, sodass
   Entwürfe und Kontext beim Tabwechsel erhalten bleiben; der
@@ -231,11 +247,12 @@ beschrieben, dann umgesetzt.
   erhalten, Tabwechsel ohne neuen History-Eintrag); Öffnen,
   Reload über den Fall-Link und Vorherige/Nächste Akte behalten
   den Tab. Schnellaktionen wechseln in den Ziel-Tab (Gewicht/
-  Fütterung öffnen das bestehende Verlaufsformular in Behandlung,
+  Fütterung öffnen das bestehende Verlaufsformular im Pflege-Tab,
   Medikation springt zum Abschnitt, Boxenetikett öffnet die
-  Druckvorschau als Overlay, Druck wie bisher). Die Gewichtskurve
-  steht in der Übersicht (nicht mehr im Verlauf in Behandlung) und
-  aktualisiert sich nach gespeicherten Verlaufseinträgen. Keine
+  Druckvorschau als Overlay, Druck wie bisher, Zuweisung
+  wechselt in den Stammdaten-Tab und öffnet das Formular). Die Gewichtskurve
+  steht im Pflege-Tab und aktualisiert sich nach gespeicherten
+  Verlaufseinträgen. Keine
   Änderung an Daten oder Rechten; Labor erhält
   weiter keine Finder-Daten (serverseitiges DTO).
 - Erfassungsformulare folgen dem Formularmuster (#176, Scheibe 1):
@@ -304,7 +321,7 @@ beschrieben, dann umgesetzt.
   chronologischen Verlauf dokumentierbar. Korrekturen und Ungültig-Markierungen
   erfordern einen Grund und erhalten die ursprünglichen Einträge sichtbar.
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
-- Die Fallakte zeigt im Übersicht-Tab eine Gewichtskurve aus den
+- Die Fallakte zeigt im Pflege-Tab eine Gewichtskurve aus den
   wirksamen Gewichtseinträgen (mit Werteliste als Textalternative),
   ohne Warnschwellen oder Empfehlungen; sie aktualisiert sich nach
   gespeicherten Verlaufseinträgen.
@@ -654,7 +671,8 @@ beschrieben, dann umgesetzt.
   Listenkontext bleibt erhalten; aus der Tagesliste geöffnet sind
   die Pfeile deaktiviert, weil deren Bereiche keine gemeinsame
   Aktenreihenfolge haben –, Fall erneut laden,
-  Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck;
+  Schnellaktionen Gewicht/Fütterung/Medikation/Boxenetikett/Druck
+  und Zuweisung (nur Stationsleitung/Stationspersonal/Admin);
   Drucken nur dort, nicht doppelt über dem Titel)
   über die zentrale Komponente `src/IconButton.tsx` mit eigenen
   SVG-Symbolen (keine Emoji, keine externe Bibliothek).
