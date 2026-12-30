@@ -61,13 +61,19 @@ assert.match(stationen.children[0].meta, /leer \(keine Personen\/Teams zugeordne
 assert.match(stationen.children[1].meta, /inaktiv · leer/);
 assert.match(stationen.children[0].children[0].label, /Keine Personen oder Teams/);
 const teams = root.children[1];
-assert.match(teams.children[0].meta, /2 Mitglieder/);
+assert.match(teams.children[0].meta, /2 Mitglieder · Leitung: Multi Demo/);
 assert.match(teams.children[2].meta, /leer/);
 assert.equal(teams.children[2].children[0].kind, 'note');
+// Rollen unter dem Team: Mitglieder je Rolle aufklappbar
+// gruppiert, Mehrfachrollen unter jeder Rolle.
+assert.deepEqual(teams.children[0].children.map(node => node.label),
+  ['Innenpäppler', 'Außenpäppler', 'Labor']);
+assert.deepEqual(teams.children[0].children[2].children.map(node => node.label),
+  ['Labor Demo']);
 // Mehrfachmitgliedschaft/-rollen: dieselbe membershipId, Teamrollen
 // Teamleitung/Stellvertretung gekennzeichnet.
-const nordLeader = teams.children[0].children[0];
-const suedDeputy = teams.children[1].children[0];
+const nordLeader = teams.children[0].children[0].children[0];
+const suedDeputy = teams.children[1].children[0].children[0];
 assert.equal(nordLeader.membershipId, suedDeputy.membershipId);
 assert.match(nordLeader.meta, /Teamleitung · Innenpäppler, Außenpäppler/);
 assert.match(suedDeputy.meta, /Stellvertretung/);
@@ -117,9 +123,11 @@ const personHit = filterOrganisationTree(root, 'multi');
 assert.deepEqual(personHit.children.map(branch => branch.label), ['Teams', 'Rollen']);
 assert.deepEqual(personHit.children[0].children.map(team => team.label),
   ['Team Nord', 'Team Süd']);
-assert.equal(personHit.children[0].children[0].children.length, 1);
+assert.deepEqual(personHit.children[0].children[0].children.map(n => n.label),
+  ['Innenpäppler', 'Außenpäppler']);
 const teamHit = filterOrganisationTree(root, 'team nord');
-assert.equal(teamHit.children[0].children[0].children.length, 2);
+assert.equal(teamHit.children[0].children[0].children.length, 3,
+  'Team-Treffer behaelt alle Rollen-Gruppen');
 assert.equal(filterOrganisationTree(root, 'gibtsnicht'), null);
 assert.equal(filterOrganisationTree(root, '  '), root);
 // Umlaut-Faltung in der Suche.
@@ -146,16 +154,20 @@ assert.match(multiHit.children[0].children[0].meta, /1 Mitglied \(Treffer\)/);
 assert.deepEqual(defaultExpandedIds(root),
   ['verein', 'stationen', 'teams', 'rollen', 'nicht-zugeordnet']);
 assert.ok(expandableIds(root).includes('team:1'));
-assert.ok(expandableIds(root).includes('rolle:labor'),
+assert.ok(expandableIds(root).includes('rollen:rolle:labor'),
   'Rollen einzeln aufklappbar');
 assert.ok(expandableIds(root).includes('station:1'));
+assert.ok(expandableIds(root).includes('team:1:rolle:labor'),
+  'Rollen im Team einzeln aufklappbar');
 const rows = flattenVisible(root, new Set(defaultExpandedIds(root)));
 assert.ok(rows.some(row => row.node.id === 'team:1' && !row.expanded));
 assert.ok(!rows.some(row => row.node.membershipId === 3));
 const allRows = flattenVisible(root, null);
-assert.equal(allRows.filter(row => row.node.membershipId === 3).length, 4,
-  'Multi Demo: 2 Teams + 2 Rollen');
-assert.equal(allRows.find(row => row.node.id === 'team:1:person:3').parentId, 'team:1');
+assert.equal(allRows.filter(row => row.node.membershipId === 3).length, 6,
+  'Multi Demo: 2 Teams x 2 Rollen + 2 Rollen im Rollen-Zweig');
+assert.equal(
+  allRows.find(row => row.node.id === 'team:1:rolle:innenpaeppler:person:3').parentId,
+  'team:1:rolle:innenpaeppler');
 
 // Verdrahtung: echte Tree-Semantik, Tastatur, Button-Modus, Suche,
 // Aufklappzustand je Verein, keine Schreibaktionen/PII-Felder.

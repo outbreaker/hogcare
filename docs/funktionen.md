@@ -60,8 +60,11 @@ beschrieben, dann umgesetzt.
   keine Personen, weil Personen keiner Station fest zugeordnet sind
   (Stationsleitung/-personal wirken vereinsweit) – keine erfundene
   Hierarchie. Personen erscheinen mit Name und allen Rollen in jedem
-  ihrer Teams, Teamleitung (fett hervorgehoben) und Stellvertretung
-  sind gekennzeichnet,
+  ihrer Teams; innerhalb eines Teams sind die Mitglieder zusätzlich
+  nach Rolle gruppiert (jede Rolle aufklappbar, Mehrfachrollen unter
+  jeder Rolle). Die Teamleitung steht in der Teamzeile, ist fett
+  hervorgehoben und darf (wie die Stellvertretung) die Mitglieder
+  ihres Teams pflegen; Stellvertretung ist gekennzeichnet,
   leere Stationen/Teams bleiben sichtbar und sind als leer gekennzeichnet (Stationen: keine Personen/Teams zugeordnet). Suche zeigt Treffer mit
   ihren übergeordneten Knoten, Knoten lassen sich einzeln sowie alle
   auf-/zuklappen (Zustand bleibt je Verein in der Sitzung erhalten),

@@ -228,7 +228,9 @@ export default function OrganisationView({ tenantId, userId, buttonDisplayMode }
       zugeordnet (Stationsleitung und Stationspersonal wirken
       vereinsweit). Eine Person kann in mehreren Teams stehen und
       mehrere Rollen haben; sie erscheint dann in jedem davon.
-      Teamleitungen sind fett hervorgehoben.</p>
+      In einem Team sind die Mitglieder nach Rolle gruppiert.
+      Teamleitungen sind fett hervorgehoben und dürfen die
+      Mitglieder ihres Teams pflegen.</p>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="organisation-tools">
       <label className="organisation-search">Suche

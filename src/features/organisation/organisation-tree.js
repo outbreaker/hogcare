@@ -5,9 +5,13 @@
 // Zweige unter dem Verein. Teams sind stationsübergreifend und
 // werden nie unter eine Station gehängt; Personen sind keiner
 // Station fest zugeordnet, deshalb stehen unter Stationen keine
-// Personen. Personen erscheinen in jedem ihrer Teams, unter jeder
-// ihrer Rollen und ggf. unter „Nicht zugeordnet“ (ohne Team), immer
-// mit derselben membershipId.
+// Personen. Innerhalb eines Teams sind die Mitglieder zusaetzlich
+// nach Rolle gruppiert (aufklappbar), und im Rollen-Zweig stehen
+// alle Personen je Rolle. Personen erscheinen in jedem ihrer
+// Teams, unter jeder ihrer Rollen und ggf. unter „Nicht
+// zugeordnet“ (ohne Team), immer mit derselben membershipId.
+// Teamleitung/Stellvertretung duerfen die Mitglieder ihres Teams
+// pflegen (Backend teams-lib); die Teamleitung ist fett markiert.
 
 export const TEAM_ROLE_LABELS = {
   leader: 'Teamleitung',
@@ -41,8 +45,60 @@ function personNode(person, contextId, teamRole) {
 function noteNode(contextId, label) {
   return {
     id: `${contextId}:note`, kind: 'note', label, meta: '', searchText: '',
-    isTeamLeader: false, isTeamLeader: false, membershipId: null, isActive: true, children: [],
+    isTeamLeader: false, membershipId: null, isActive: true, children: [],
   };
+}
+
+// Reihenfolge wie HOGCARE_ROLES im Backend, unbekannte Rollen danach.
+const ROLE_ORDER = ['admin', 'stationsleitung', 'stationspersonal',
+  'innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'];
+
+/**
+ * Gruppiert Personen nach Rolle: Mehrfachrollen erscheinen unter
+ * jeder Rolle, Personen ohne Rolle ehrlich unter „Ohne Rolle“.
+ * Liefert aufklappbare Rollen-Knoten unterhalb von contextId;
+ * teamRoleOf liefert im Team-Kontext leader/deputy/member (fuer
+ * fette Teamleitung), sonst null.
+ */
+function roleNodes(persons, contextId, teamRoleOf) {
+  const byRole = new Map();
+  const withoutRole = [];
+  for (const person of persons) {
+    const entries = (person.roles?.length ? person.roles : person.roleLabels ?? [])
+      .map((role, index) => ({ key: role, label: person.roleLabels?.[index] ?? role }));
+    if (entries.length === 0) { withoutRole.push(person); continue; }
+    for (const entry of entries) {
+      if (!byRole.has(entry.key)) byRole.set(entry.key, { ...entry, persons: [] });
+      byRole.get(entry.key).persons.push(person);
+    }
+  }
+  const nodes = [...byRole.values()]
+    .sort((a, b) => {
+      const rank = key => {
+        const index = ROLE_ORDER.indexOf(key);
+        return index === -1 ? ROLE_ORDER.length : index;
+      };
+      return rank(a.key) - rank(b.key) || a.label.localeCompare(b.label, 'de-DE');
+    })
+    .map(role => ({
+      id: `${contextId}:rolle:${role.key}`, kind: 'role', label: role.label,
+      searchText: role.label,
+      meta: `${role.persons.length} ${role.persons.length === 1 ? 'Person' : 'Personen'}`,
+      isTeamLeader: false, membershipId: null, isActive: true,
+      children: role.persons.map(person =>
+        personNode(person, `${contextId}:rolle:${role.key}`, teamRoleOf(person))),
+    }));
+  if (withoutRole.length) {
+    nodes.push({
+      id: `${contextId}:rolle:ohne`, kind: 'role', label: 'Ohne Rolle',
+      searchText: 'Ohne Rolle',
+      meta: `${withoutRole.length} ${withoutRole.length === 1 ? 'Person' : 'Personen'}`,
+      isTeamLeader: false, membershipId: null, isActive: true,
+      children: withoutRole.map(person =>
+        personNode(person, `${contextId}:rolle:ohne`, teamRoleOf(person))),
+    });
+  }
+  return nodes;
 }
 
 /**
@@ -83,73 +139,42 @@ export function buildOrganisationTree(data) {
       ? [noteNode('teams', ownOnly
         ? 'Noch keinem Team zugeordnet.'
         : 'Noch keine Teams angelegt.')]
-      : data.teams.map(team => ({
-        id: `team:${team.id}`, kind: 'team', label: team.name, searchText: team.name,
-        meta: [
-          team.members.length === 0
-            ? 'leer'
-            : `${team.members.length} ${team.members.length === 1 ? 'Mitglied' : 'Mitglieder'}`,
-          ...(team.isActive ? [] : ['inaktiv']),
-        ].join(' · '),
-        isTeamLeader: false, membershipId: null, isActive: team.isActive,
-        children: team.members.length === 0
-          ? [noteNode(`team:${team.id}`, 'Noch keine Mitglieder.')]
-          : team.members.map(member => personNode(member, `team:${team.id}`, member.teamRole)),
-      })),
+      : data.teams.map(team => {
+        // Teamleitung schon in der Teamzeile nennen (auch
+        // zugeklappt sichtbar); sie darf die Mitglieder des Teams
+        // pflegen und ist im Baum fett hervorgehoben.
+        const leaders = team.members
+          .filter(member => member.teamRole === 'leader')
+          .map(member => member.displayName);
+        return {
+          id: `team:${team.id}`, kind: 'team', label: team.name, searchText: team.name,
+          meta: [
+            team.members.length === 0
+              ? 'leer'
+              : `${team.members.length} ${team.members.length === 1 ? 'Mitglied' : 'Mitglieder'}`,
+            ...(leaders.length ? [`Leitung: ${leaders.join(', ')}`] : []),
+            ...(team.isActive ? [] : ['inaktiv']),
+          ].join(' · '),
+          isTeamLeader: false, membershipId: null, isActive: team.isActive,
+          // Mitglieder nach Rolle gruppiert, jede Rolle aufklappbar.
+          children: team.members.length === 0
+            ? [noteNode(`team:${team.id}`, 'Noch keine Mitglieder.')]
+            : roleNodes(team.members, `team:${team.id}`, member => member.teamRole),
+        };
+      }),
   });
 
   if (data.scope?.canViewAllPersons) {
-    // Rollen-Zweig zwischen Teams und „Nicht zugeordnet“: jede Rolle
-    // laesst sich aufklappen und zeigt ihre Personen. Mehrfachrollen
-    // erscheinen unter jeder Rolle; Personen ohne Rolle ehrlich unter
-    // „Ohne Rolle“ statt zu verschwinden. Reihenfolge wie
-    // HOGCARE_ROLES im Backend, unbekannte Rollen danach.
-    const ROLE_ORDER = ['admin', 'stationsleitung', 'stationspersonal',
-      'innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'];
-    const byRole = new Map();
-    const withoutRole = [];
-    for (const person of data.persons) {
-      const entries = (person.roles?.length ? person.roles : person.roleLabels ?? [])
-        .map((role, index) => ({
-          key: role, label: person.roleLabels?.[index] ?? role,
-        }));
-      if (entries.length === 0) { withoutRole.push(person); continue; }
-      for (const entry of entries) {
-        if (!byRole.has(entry.key)) byRole.set(entry.key, { ...entry, persons: [] });
-        byRole.get(entry.key).persons.push(person);
-      }
-    }
-    const roleNodes = [...byRole.values()]
-      .sort((a, b) => {
-        const rank = key => {
-          const index = ROLE_ORDER.indexOf(key);
-          return index === -1 ? ROLE_ORDER.length : index;
-        };
-        return rank(a.key) - rank(b.key) || a.label.localeCompare(b.label, 'de-DE');
-      })
-      .map(role => ({
-        id: `rolle:${role.key}`, kind: 'role', label: role.label,
-        searchText: role.label,
-        meta: `${role.persons.length} ${role.persons.length === 1 ? 'Person' : 'Personen'}`,
-        isTeamLeader: false, membershipId: null, isActive: true,
-        children: role.persons.map(person => personNode(person, `rolle:${role.key}`, null)),
-      }));
-    if (withoutRole.length) {
-      roleNodes.push({
-        id: 'rolle:ohne', kind: 'role', label: 'Ohne Rolle',
-        searchText: 'Ohne Rolle',
-        meta: `${withoutRole.length} ${withoutRole.length === 1 ? 'Person' : 'Personen'}`,
-        isTeamLeader: false, membershipId: null, isActive: true,
-        children: withoutRole.map(person => personNode(person, 'rolle:ohne', null)),
-      });
-    }
+    // Rollen-Zweig zwischen Teams und „Nicht zugeordnet“: jede
+    // Rolle laesst sich aufklappen und zeigt ihre Personen.
+    const nodes = roleNodes(data.persons, 'rollen', () => null);
     branches.push({
       id: 'rollen', kind: 'branch', label: 'Rollen', searchText: 'Rollen',
-      meta: `${roleNodes.length} ${roleNodes.length === 1 ? 'Rolle' : 'Rollen'}`,
+      meta: `${nodes.length} ${nodes.length === 1 ? 'Rolle' : 'Rollen'}`,
       isTeamLeader: false, membershipId: null, isActive: true,
-      children: roleNodes.length === 0
+      children: nodes.length === 0
         ? [noteNode('rollen', 'Noch keine Personen angelegt.')]
-        : roleNodes,
+        : nodes,
     });
   }
   if (data.scope?.canViewAllPersons) {
@@ -186,7 +211,16 @@ function nodeMatches(node, needle) {
 function filteredMeta(node, children) {
   const hits = children.filter(child => child.kind !== 'note').length;
   if (node.kind === 'team') {
-    return `${hits} ${hits === 1 ? 'Mitglied' : 'Mitglieder'} (Treffer)`;
+    // Kinder sind Rollen; Mitglieder zaehlen (Mehrfachrollen nur
+    // einmal), nicht die Rollen-Knoten.
+    const memberIds = new Set();
+    const collect = child => {
+      if (child.kind === 'person') memberIds.add(child.membershipId);
+      child.children.forEach(collect);
+    };
+    children.forEach(collect);
+    const members = memberIds.size;
+    return `${members} ${members === 1 ? 'Mitglied' : 'Mitglieder'} (Treffer)`;
   }
   if (node.kind === 'role') {
     return `${hits} ${hits === 1 ? 'Person' : 'Personen'} (Treffer)`;
