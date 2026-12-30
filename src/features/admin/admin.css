@@ -59,3 +59,39 @@
 .admin-statistics-role input{width:22px;height:22px;flex:0 0 auto}
 .admin-statistics-settings .admin-actions button{min-height:44px}
 @media(max-width:640px){.admin-statistics-settings fieldset{grid-template-columns:1fr}}
+.admin-anchor-nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 0}
+.admin-anchor-nav button{min-height:44px;background:#fff}
+.admin-anchor{scroll-margin-top:16px}
+.admin-role-cards{list-style:none;padding:0;margin:16px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}
+.admin-role-card{border:1px solid var(--sage);border-radius:14px;padding:16px;min-width:0;background:var(--cream)}
+.admin-role-card h3{margin:0}
+.admin-role-card p{margin:8px 0 0}
+.admin-matrix-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;align-items:end;margin:16px 0}
+.admin-matrix-filters label{display:grid;gap:6px;min-width:0}
+.admin-matrix-filters input,.admin-matrix-filters select{min-width:0;min-height:44px}
+.admin-matrix-hint{font-size:.92rem}
+.admin-matrix-scroll{overflow-x:auto;max-width:100%;border:1px solid var(--sage);border-radius:14px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.admin-matrix-scroll:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.admin-matrix{border-collapse:collapse;width:100%;min-width:720px}
+.admin-matrix th,.admin-matrix td{padding:10px 12px;border-bottom:1px solid var(--sage);text-align:center;vertical-align:top}
+.admin-matrix thead th{background:var(--cream);overflow-wrap:anywhere;hyphens:auto}
+.admin-matrix thead th:first-child{text-align:left;position:sticky;left:0;z-index:2;box-shadow:1px 0 var(--sage)}
+.admin-matrix tbody th[scope=row]{text-align:left;min-width:220px;max-width:340px;position:sticky;left:0;z-index:1;background:#fff;box-shadow:1px 0 var(--sage);overflow-wrap:anywhere}
+.admin-matrix tbody th[scope=row] span{display:block}
+.admin-matrix tbody th[scope=row] small{display:block;font-weight:400;margin-top:2px}
+.admin-matrix-group th{background:var(--cream);text-align:left}
+.admin-matrix-group th span{position:sticky;left:12px;display:inline-block}
+.admin-matrix td{font-size:1.1rem}
+.admin-matrix-yes{color:var(--green);font-weight:700}
+@media(max-width:640px){
+.card.admin-page{padding:14px}
+.admin-role-cards,.admin-matrix-filters{grid-template-columns:1fr}
+.admin-role-card .badge{white-space:normal;text-align:center}
+.admin-matrix-filters input,.admin-matrix-filters select{width:100%}
+.admin-matrix{min-width:600px}
+.admin-matrix th,.admin-matrix td{padding:8px 6px}
+.admin-matrix thead th{font-size:.88rem;line-height:1.25}
+.admin-matrix thead th:first-child,.admin-matrix tbody th[scope=row]{width:148px;min-width:148px;max-width:148px;padding-inline:10px}
+.admin-matrix tbody th[scope=row] small{font-size:.82rem;line-height:1.3}
+.admin-matrix-group th span{left:10px}
+}

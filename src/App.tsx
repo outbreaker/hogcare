@@ -4,6 +4,7 @@ import { LabView } from './features/lab/LabView';
 import { StatisticsView } from './features/statistics/StatisticsView';
 import ShiftCalendar from './features/shifts/ShiftCalendar';
 import MembersView from './features/admin/MembersView';
+import PermissionsView from './features/admin/PermissionsView';
 import RetentionView from './features/admin/RetentionView';
 import AuditView from './features/admin/AuditView';
 import ExportView from './features/admin/ExportView';
@@ -2455,11 +2456,29 @@ export default function App() {
               Verwaltung einstellen.</p>
           </section>)}
       {activeView === 'verwaltung' && <>
+        <nav className="admin-anchor-nav" aria-label="Abschnitte der Verwaltung">
+          {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
+            <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-mitglieder')?.scrollIntoView({ behavior: 'smooth' })}>Mitglieder</button>}
+          {can(tenant, 'members.invite') &&
+            <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-einladungen')?.scrollIntoView({ behavior: 'smooth' })}>Einladungen</button>}
+          {can(tenant, 'stations.view') &&
+            <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-rechte')?.scrollIntoView({ behavior: 'smooth' })}>Rollen und Berechtigungen</button>}
+          {can(tenant, 'statistics.configure') &&
+            <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-statistik')?.scrollIntoView({ behavior: 'smooth' })}>Statistik-Sichtbarkeit</button>}
+        </nav>
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
-          <MembersView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
-            viewerId={user.id} isAdmin={tenant.roles.includes('admin')} />}
+          <div id="verwaltung-mitglieder" className="admin-anchor">
+            <MembersView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
+              viewerId={user.id} isAdmin={tenant.roles.includes('admin')} />
+          </div>}
         {can(tenant, 'members.invite') &&
-          <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
+          <div id="verwaltung-einladungen" className="admin-anchor">
+            <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />
+          </div>}
+        {can(tenant, 'stations.view') &&
+          <div id="verwaltung-rechte" className="admin-anchor">
+            <PermissionsView key={`permissions-${tenant.id}`} tenantId={tenant.id} />
+          </div>}
         {can(tenant, 'privacy.retention') &&
           <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken} />}
         {can(tenant, 'audit.view') &&
@@ -2477,9 +2496,11 @@ export default function App() {
               void refreshUser();
             }} />}
         {can(tenant, 'statistics.configure') &&
-          <StatisticsSettingsView key={`statistics-settings-${tenant.id}`}
-            tenantId={tenant.id} csrfToken={csrfToken}
-            onSaved={() => void refreshUser()} />}
+          <div id="verwaltung-statistik" className="admin-anchor">
+            <StatisticsSettingsView key={`statistics-settings-${tenant.id}`}
+              tenantId={tenant.id} csrfToken={csrfToken}
+              onSaved={() => void refreshUser()} />
+          </div>}
         {can(tenant, 'export.run') &&
           <ExportView key={`export-${tenant.id}`} tenantId={tenant.id}
             stations={tenant.stations} canFinder={can(tenant, 'finder.view')} />}
@@ -2498,9 +2519,6 @@ export default function App() {
               <p>Stationen anlegen, bearbeiten und deaktivieren darf nur ein
                 Admin dieses Vereins. Sie sehen die Stationen hier nur lesend.</p>
             </section>}
-        <section className="card"><h2>Rollen</h2>
-          <p>Admin, Stationsleitung, Stationspersonal, Innenpäppler, Außenpäppler, Labor und Tierarzt.
-          Die Berechtigungsmatrix wird serverseitig geprüft.</p></section>
       </>}
     </div>
     <MobileNavigation items={mobileNav} activeView={navView} onNavigate={nextView => {

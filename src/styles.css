@@ -108,7 +108,7 @@ label.check input{width:20px;height:20px;flex:none}
 .invite-link{display:grid;gap:10px;margin-top:16px;max-width:560px}
 .invite-link input{width:100%}
 .invite-link button{justify-self:start}
-.invite-rows li{align-items:center;flex-wrap:wrap}
+.invite-rows li{align-items:center;flex-wrap:wrap;border:1px solid var(--sage);border-radius:14px;padding:14px 16px;background:var(--cream)}
 .invite-rows li>div{display:grid;gap:2px;min-width:min(260px,100%);overflow-wrap:anywhere}
 .invite-rows li>div span{opacity:.85;font-size:.92rem}
 .badge{font-size:.82rem;font-weight:700;border:1px solid var(--sage);border-radius:999px;padding:4px 10px;white-space:nowrap}
