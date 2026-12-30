@@ -215,9 +215,21 @@
 .cases-assignment-targets input[type=radio]{width:20px;height:20px;margin:0;padding:0;accent-color:var(--green);flex:none}
 .cases-assignment-targets input[type=radio]:focus{outline:none}
 .cases-assignment-targets input[type=radio]:focus-visible{outline:2px solid var(--green);outline-offset:2px}
-.cases-assignment-list{display:grid;gap:6px;max-height:240px;overflow:auto}
+.cases-assignment-list{display:grid;gap:4px;max-height:320px;overflow:auto}
 .cases-assignment-list button{min-height:44px;text-align:left;overflow-wrap:anywhere}
 .cases-assignment-list button.selected{outline:2px solid var(--forest,#2f5233);font-weight:700}
+.cases-assignment-filters{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+.cases-assignment-filters label{display:grid;gap:4px;min-width:0}
+.cases-assignment-filters select{min-height:44px;max-width:180px}
+.cases-assignment-showfull{display:flex;align-items:center;gap:8px;min-height:44px;overflow-wrap:normal}
+.cases-assignment-showfull input{width:20px;height:20px;margin:0;accent-color:var(--green);flex:none}
+.cases-assignment-person{display:grid;grid-template-columns:1fr auto;gap:4px;align-items:stretch}
+.cases-assignment-person>button:first-child{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 12px}
+.cases-assignment-person>button:first-child span{min-width:0}
+.cases-assignment-person>button:first-child .muted{flex:none;overflow-wrap:normal}
+.cases-assignment-info-toggle{padding:6px 10px;white-space:nowrap}
+.cases-assignment-info{grid-column:1/-1;display:grid;gap:2px;padding:8px 12px;border:1px solid var(--sage);border-radius:8px;overflow-wrap:anywhere}
+@media(max-width:640px){.cases-assignment-filters{grid-template-columns:1fr}.cases-assignment-filters select{max-width:none}}
 .cases-assignment-actions{justify-content:flex-end}
 .cases-assignment-actions .cases-assignment-cancel{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0}
 .cases-assignment-form input[type=search],.cases-assignment-fields input{width:100%;min-width:0;min-height:44px}

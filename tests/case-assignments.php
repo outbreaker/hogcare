@@ -105,6 +105,8 @@ $db->exec('CREATE TABLE case_master_data_changes (id INTEGER PRIMARY KEY AUTOINC
   changed_fields TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   change_kind TEXT NOT NULL DEFAULT \'update\', previous_values TEXT, new_values TEXT,
   result_version INTEGER, rolled_back_change_id INTEGER)');
+$db->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, is_active INTEGER NOT NULL DEFAULT 1)');
+$db->exec('CREATE TABLE team_members (tenant_id INTEGER, team_id INTEGER, membership_id INTEGER, team_role TEXT)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)');
 
 $db->exec("INSERT INTO tenants VALUES (1,'demo-ev','Demo e.V.'),(2,'anderer','Anderer e.V.')");
@@ -885,4 +887,47 @@ assertTrue($winterDetail['assignment']['targetType'] === 'aussen'
     && $winterDetail['assignment']['phase'] === 'aussen', 'winter place assignment is aussen');
 assertTrue(array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'winterschlaf'])['cases'],
     static fn(array $row): bool => $row['id'] === 4) !== [], 'winter filter');
+// Kompakte Personenliste + keine Platzwahl bei Paepplern (#204):
+// Teams in den Kandidaten, Server belegt ohne placeId einen freien
+// eigenen Platz (Anzahl), voller Paeppler wird abgelehnt.
+$db->exec("INSERT INTO teams VALUES (1,1,'Demo Team Nord',1),(2,1,'Demo Team Aus',0)");
+$db->exec("INSERT INTO team_members VALUES (1,1,4,'member'),(1,2,4,'member')");
+$candidatesTeam = hogcare_case_assignment_candidates($db,1,$roles(2));
+$member4 = array_values(array_filter($candidatesTeam['members'],
+    static fn(array $m): bool => $m['membershipId'] === 4))[0];
+assertTrue($member4['teams'] === [['id'=>1,'name'=>'Demo Team Nord']]
+    && array_column($candidatesTeam['teams'], 'id') === [1],
+    'candidates teams, inactive team hidden');
+$occupiedBefore = (int)$db->query('SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind=\'aussen\'')->fetchColumn();
+$autoAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>4,'targetType'=>'aussen','membershipId'=>4,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>$winterAssign['assignmentId']]);
+$autoDetail = hogcare_case_detail($db,1,2,$roles(2),4);
+assertTrue($autoDetail['assignment']['membershipId'] === 4
+    && $autoDetail['assignment']['placeId'] === 20
+    && (int)$db->query('SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind=\'aussen\'')->fetchColumn() === $occupiedBefore,
+    'auto place keeps current place, occupancy count unchanged');
+// Neuer Fall ohne placeId: ein freier Platz wird belegt (Anzahl +1).
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,created_by_membership_id)
+  VALUES (5,1,1,'2026-12-29 11:00:00',2026,5,'2026-DEMO-0005',2)");
+$autoAssign2 = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>5,'targetType'=>'aussen','membershipId'=>4,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>null]);
+assertTrue(hogcare_case_detail($db,1,2,$roles(2),5)['assignment']['placeId'] !== null
+    && (int)$db->query('SELECT SUM(occupied_count) FROM places WHERE owner_membership_id=4 AND location_kind=\'aussen\'')->fetchColumn() === $occupiedBefore + 1,
+    'auto place reserves one free place');
+// Replay ohne placeId ist kein neuer Historien-Eintrag.
+$replayAuto = hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>5,'targetType'=>'aussen','membershipId'=>4,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>null]);
+assertTrue($replayAuto['replayed'] === true
+    && $replayAuto['assignmentId'] === $autoAssign2['assignmentId'], 'auto place replay');
+// Voller Paeppler ohne freien Platz: 422 statt Ueberbuchung.
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year,case_number_seq,case_number,created_by_membership_id)
+  VALUES (6,1,1,'2026-12-29 12:00:00',2026,6,'2026-DEMO-0006',2)");
+$db->exec('UPDATE places SET occupied_count = capacity WHERE owner_membership_id = 3 AND location_kind = \'innen\' AND station_id = 1');
+expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
+    'caseId'=>6,'targetType'=>'innen','membershipId'=>3,'placeId'=>null,
+    'expectedCurrentAssignmentId'=>null]), 422,'place_unavailable','full carer rejected');
+
 echo "case assignment tests ok\n";

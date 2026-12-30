@@ -1056,7 +1056,30 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
             'membershipId' => (int)$row['id'],
             'displayName' => (string)$row['display_name'],
             'roles' => $memberRoles,
+            'teams' => [],
         ];
+    }
+    // Teams je Person + Teamliste fuer den Filter in der kompakten
+    // Personenliste (#204); nur aktive Teams des Vereins.
+    $teams = [];
+    $teamStmt = $db->prepare(
+        'SELECT t.id, t.name, tm.membership_id FROM teams t
+         LEFT JOIN team_members tm ON tm.team_id = t.id AND tm.tenant_id = t.tenant_id
+         WHERE t.tenant_id = ? AND t.is_active = 1 ORDER BY t.name, t.id');
+    $teamStmt->execute([$tenantId]);
+    $memberIndex = [];
+    foreach ($members as $index => $member) {
+        $memberIndex[$member['membershipId']] = $index;
+    }
+    foreach ($teamStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        if (!isset($teams[(int)$row['id']])) {
+            $teams[(int)$row['id']] = ['id' => (int)$row['id'], 'name' => (string)$row['name']];
+        }
+        $membershipId = $row['membership_id'] === null ? null : (int)$row['membership_id'];
+        if ($membershipId !== null && isset($memberIndex[$membershipId])) {
+            $members[$memberIndex[$membershipId]]['teams'][] =
+                ['id' => (int)$row['id'], 'name' => (string)$row['name']];
+        }
     }
     $placeStmt = $db->prepare(
         'SELECT p.id, p.name, p.station_id, p.owner_membership_id, p.location_kind,
@@ -1100,7 +1123,7 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
     $totals = [];
     $totalStmt = $db->prepare(
         'SELECT p.owner_membership_id, p.station_id, p.location_kind,
-                SUM(p.capacity) AS total, SUM(CASE WHEN p.capacity > p.occupied_count THEN p.capacity - p.occupied_count ELSE 0 END) AS free
+                SUM(p.capacity) AS total, SUM(p.occupied_count) AS occupied, SUM(CASE WHEN p.capacity > p.occupied_count THEN p.capacity - p.occupied_count ELSE 0 END) AS free
          FROM places p WHERE p.tenant_id = ? AND p.is_active = 1
            AND p.owner_membership_id IS NOT NULL
          GROUP BY p.owner_membership_id, p.station_id, p.location_kind'
@@ -1109,7 +1132,8 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
     foreach ($totalStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $totals[] = ['ownerMembershipId' => (int)$row['owner_membership_id'],
             'stationId' => (int)$row['station_id'], 'locationKind' => (string)$row['location_kind'],
-            'purpose' => null, 'free' => max(0, (int)$row['free']), 'total' => (int)$row['total']];
+            'purpose' => null, 'free' => max(0, (int)$row['free']), 'total' => (int)$row['total'],
+            'occupied' => (int)$row['occupied']];
     }
     $stations = [];
     $stationStmt = $db->prepare(
@@ -1129,7 +1153,8 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
             $veterinarians[] = hogcare_veterinarian_dto($row);
         }
     }
-    return ['members' => $members, 'places' => $places, 'placeTotals' => $totals,
+    return ['members' => $members, 'teams' => array_values($teams),
+        'places' => $places, 'placeTotals' => $totals,
         'stations' => $stations, 'veterinarians' => $veterinarians];
 }
 
@@ -1321,7 +1346,8 @@ function hogcare_case_assign_tx(
             ? null : (int)$current['veterinarian_id'];
         $possibleReplay = $current !== null
             && $currentMemberId === $targetId
-            && $currentPlaceId === $placeId
+            && ($currentPlaceId === $placeId
+                || ($placeId === null && in_array($targetType, ['innen', 'aussen'], true)))
             && ($targetType !== 'station' || $currentStationId === ($stationId ?? (int)$case['station_id']))
             && ($targetType !== 'tierarzt' || $currentVetId === $veterinarianId);
         if ($expectedMismatch && !$possibleReplay) {
@@ -1389,8 +1415,37 @@ function hogcare_case_assign_tx(
                     'Die Person hat nicht die zum Zieltyp passende Rolle.', 422, 'target_role_mismatch');
             }
             if (in_array($targetType, ['innen', 'aussen'], true) && $placeId === null) {
-                throw new HogcareCaseAssignmentException(
-                    'Bitte einen freien passenden Platz auswählen.', 422, 'place_required');
+                // Welcher konkrete Platz belegt wird, ist bei der
+                // Zuweisung egal (#204): nur die Anzahl zaehlt. Der
+                // Server belegt einen freien eigenen Platz der Art;
+                // die Person kann ihn spaeter selbst umstellen.
+                // Gleiches Ziel wie bisher: Platz bleibt, kein Wechsel.
+                $keepPlace = false;
+                if ($currentMemberId === $targetId && $currentPlaceId !== null) {
+                    $stmt = $db->prepare(
+                        'SELECT 1 FROM places WHERE tenant_id = ? AND id = ?
+                           AND station_id = ? AND owner_membership_id = ?
+                           AND location_kind = ? AND is_active = 1 LIMIT 1');
+                    $stmt->execute([$tenantId, $currentPlaceId, $effectiveStationId,
+                        $targetId, $targetType]);
+                    $keepPlace = $stmt->fetchColumn() !== false;
+                }
+                if ($keepPlace) {
+                    $placeId = $currentPlaceId;
+                } else {
+                    $stmt = $db->prepare(
+                        'SELECT id FROM places WHERE tenant_id = ? AND station_id = ?
+                           AND owner_membership_id = ? AND location_kind = ?
+                           AND is_active = 1 AND occupied_count < capacity
+                         ORDER BY id LIMIT 1');
+                    $stmt->execute([$tenantId, $effectiveStationId, $targetId, $targetType]);
+                    $autoPlaceId = $stmt->fetchColumn();
+                    if ($autoPlaceId === false) {
+                        throw new HogcareCaseAssignmentException(
+                            'Kein freier Platz bei dieser Person.', 422, 'place_unavailable');
+                    }
+                    $placeId = (int)$autoPlaceId;
+                }
             }
             if ($targetType === 'tierarzt' && $placeId !== null) {
                 throw new HogcareCaseAssignmentException('Tierarzt ist eine Phase ohne Platz.', 422, 'target_invalid');

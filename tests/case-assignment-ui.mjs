@@ -55,6 +55,26 @@ try {
   assert.deepEqual(Object.keys(TARGET_LABELS), ['innen', 'aussen', 'station', 'tierarzt']);
   assert.deepEqual(targetPersons(candidates, 'innen', 1, 'demo').map(p => [p.membershipId, p.free, p.total]), [[3, 2, 4]]);
   assert.deepEqual(targetPersons(candidates, 'aussen', 1, '').map(p => [p.membershipId, p.free, p.total]), [[4, 1, 2]]);
+  // Kompakte Liste (#204): Team-Filter, volle default ausgeblendet,
+  // aktuell zugewiesene Person bleibt sichtbar, Sortierung frei absteigend.
+  candidates.members.push(
+    { membershipId: 5, displayName: 'Demo Voll', roles: ['aussenpaeppler'],
+      teams: [{ id: 1, name: 'Demo Team Nord' }] },
+    { membershipId: 6, displayName: 'Demo Viel', roles: ['aussenpaeppler'],
+      teams: [{ id: 2, name: 'Demo Team Süd' }] });
+  candidates.members[1].teams = [{ id: 1, name: 'Demo Team Nord' }];
+  candidates.teams = [{ id: 1, name: 'Demo Team Nord' }, { id: 2, name: 'Demo Team Süd' }];
+  candidates.placeTotals.push(
+    { ownerMembershipId: 5, stationId: 1, locationKind: 'aussen', purpose: null, free: 0, total: 2, occupied: 2 },
+    { ownerMembershipId: 6, stationId: 1, locationKind: 'aussen', purpose: null, free: 3, total: 3, occupied: 0 });
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '').map(p => p.membershipId), [6, 4],
+    'full hidden by default, most free first');
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '', { showFull: true }).map(p => p.membershipId), [6, 4, 5]);
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '', { currentMembershipId: 5 }).map(p => p.membershipId), [6, 4, 5],
+    'current assignee stays visible when full');
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, '', { teamId: 1 }).map(p => p.membershipId), [4]);
+  assert.deepEqual(targetPersons(candidates, 'aussen', 1, 'süd').map(p => p.membershipId), [6],
+    'search matches team name');
   assert.deepEqual(targetPlaces(candidates, 'innen', 1, 3).map(p => p.id), [4, 6]);
   assert.deepEqual(targetPlaces(candidates, 'aussen', 1, 4).map(p => p.id), [7]);
   assert.match(placeOptionLabel(candidates.places.at(-1)), /Winterschlafplatz/);
@@ -135,12 +155,19 @@ try {
   // Zusammenfassung, Button-Modus und hellrotem Abbrechen.
   for (const needle of ['1. Zieltyp', 'Innenpäppler', 'Außenpäppler',
     'kein freier Platz', 'frei von', 'Ohne bestimmte Person',
+    'Alle Teams', 'Volle anzeigen', 'Infos ▾', 'aria-expanded',
+    'Ein freier Platz wird belegt',
     'Neuen Tierarzt anlegen', 'createVeterinarian', 'confirmDuplicate',
     'Zusammenfassung:', 'targetType: target', 'buttonDisplayMode',
     'cases-assignment-cancel']) {
     assert.ok(component.includes(needle), `assignment target UI: ${needle}`);
   }
   assert.doesNotMatch(component, /winterschlaf: 'Winterschlaf'/);
+  // Kein Platzwahl-Schritt bei Paepplern (#204): nur Anzahl, Server
+  // belegt einen freien Platz; Stationsplatz bleibt optional.
+  assert.doesNotMatch(component, /3\. Platz/);
+  assert.match(component, /placeId: target === 'station' && placeId/);
+  assert.match(component, /3\. Stationsplatz \(optional\)/);
   // Copilot-Funde #210: Notiz nur ans Originalziel, aktueller
   // (voller) Stationsplatz sichtbar, Duplikatbestaetigung erlischt
   // bei Feldänderung, Enter in Suche speichert nicht, kritische

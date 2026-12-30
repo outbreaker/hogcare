@@ -15,13 +15,16 @@ export type Assignment = {
   endReason: string | null; declineReason: string | null; isActive: boolean;
 };
 export type Candidates = {
-  members: { membershipId: number; displayName: string; roles: string[] }[];
+  members: { membershipId: number; displayName: string; roles: string[];
+    teams?: { id: number; name: string }[] }[];
+  teams?: { id: number; name: string }[];
   places: { id: number; name: string; stationId: number;
     ownerMembershipId: number | null; locationKind: string;
     locationLabel?: string; purposes?: string[]; purposeLabels?: string[];
     capacity: number; occupied: number; free: number }[];
   placeTotals?: { ownerMembershipId: number; stationId: number;
-    locationKind: string; purpose: string | null; free: number; total: number }[];
+    locationKind: string; purpose: string | null; free: number; total: number;
+    occupied?: number }[];
   stations?: { id: number; name: string; code: string }[];
   veterinarians?: { id: number; name: string; contactPerson: string | null;
     phone: string | null; email: string | null; city: string | null }[];
@@ -69,27 +72,47 @@ export function placeOptionLabel(place: NonNullable<Candidates>['places'][number
 }
 
 /** Personen zum Zieltyp (#204): passende Rolle, frei/gesamt aus den
- *  Platzsummen der Fall-Station; ohne freien Platz deaktiviert. */
+ *  Platzsummen der Fall-Station. Kompakt fuer 50-100 Personen:
+ *  Team-Filter, volle Personen standardmaessig ausgeblendet
+ *  (aktuell zugewiesene Person bleibt sichtbar), Sortierung
+ *  meiste freie Plaetze zuerst, dann Name. */
 export function targetPersons(candidates: Candidates, target: TargetType,
-  stationId: number, query: string) {
+  stationId: number, query: string,
+  options: { teamId?: number | null; showFull?: boolean;
+    currentMembershipId?: number | null } = {}) {
   if (!candidates) return [];
   const role = target === 'innen' ? 'innenpaeppler'
     : target === 'aussen' ? 'aussenpaeppler' : null;
   const q = query.trim().toLocaleLowerCase('de-DE');
   return candidates.members
     .filter(member => role !== null && member.roles.includes(role))
+    .filter(member => !options.teamId
+      || (member.teams ?? []).some(team => team.id === options.teamId))
     .filter(member => q === ''
-      || member.displayName.toLocaleLowerCase('de-DE').includes(q))
+      || member.displayName.toLocaleLowerCase('de-DE').includes(q)
+      || (member.teams ?? []).some(team =>
+        team.name.toLocaleLowerCase('de-DE').includes(q)))
     .map(member => {
       const totals = (candidates.placeTotals ?? []).filter(total =>
         total.ownerMembershipId === member.membershipId
         && total.stationId === stationId
         && total.purpose === null && total.locationKind === target);
-      return { ...member,
-        free: totals.reduce((sum, total) => sum + total.free, 0),
-        total: totals.reduce((sum, total) => sum + total.total, 0) };
-    });
+      const total = totals.reduce((sum, item) => sum + item.total, 0);
+      const free = totals.reduce((sum, item) => sum + item.free, 0);
+      return { ...member, free, total,
+        occupied: totals.reduce((sum, item) => sum + (item.occupied ?? 0), 0) };
+    })
+    .filter(person => options.showFull || person.free > 0
+      || person.membershipId === options.currentMembershipId)
+    .sort((a, b) => b.free - a.free
+      || a.displayName.localeCompare(b.displayName, 'de-DE'));
 }
+
+export const ROLE_LABELS: Record<string, string> = {
+  admin: 'Admin', stationsleitung: 'Stationsleitung',
+  stationspersonal: 'Stationspersonal', innenpaeppler: 'Innenpäppler',
+  aussenpaeppler: 'Außenpäppler', labor: 'Labor', tierarzt: 'Tierarzt',
+};
 
 /** Freie eigene Plätze der Person zum Zieltyp. */
 export function targetPlaces(candidates: Candidates, target: TargetType,
@@ -132,6 +155,9 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
 }) {
   const [target, setTarget] = useState<TargetType>(assignmentTarget(assignment));
   const [search, setSearch] = useState('');
+  const [teamId, setTeamId] = useState('');
+  const [showFull, setShowFull] = useState(false);
+  const [infoId, setInfoId] = useState<number | null>(null);
   const [memberId, setMemberId] = useState(
     assignment?.membershipId ? String(assignment.membershipId) : '');
   const [placeId, setPlaceId] = useState(assignment?.placeId ? String(assignment.placeId) : '');
@@ -210,12 +236,14 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   function openAssign() {
     const nextTarget = assignmentTarget(assignment);
     const member = assignment?.membershipId ? String(assignment.membershipId) : '';
-    const place = assignment?.placeId ? String(assignment.placeId) : '';
+    const place = nextTarget === 'station' && assignment?.placeId
+      ? String(assignment.placeId) : '';
     const station = String(assignment?.stationId ?? stationId);
     const vet = assignment?.veterinarianId ? String(assignment.veterinarianId) : '';
     const note = assignment?.handoverNote ?? '';
     setTarget(nextTarget); setMemberId(member); setPlaceId(place);
     setStationSel(station); setVetId(vet); setSearch('');
+    setTeamId(''); setShowFull(false); setInfoId(null);
     setVetCreate(false); setVetDuplicates([]);
     setVetFields({ name: '', contactPerson: '', phone: '', email: '',
       street: '', postalCode: '', city: '', note: '' });
@@ -235,9 +263,17 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
         ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
     }} />;
 
-  const persons = targetPersons(candidates, target, stationId, search);
-  const places = targetPlaces(candidates, target, stationId,
-    memberId ? Number(memberId) : null);
+  const personOptions = { teamId: teamId ? Number(teamId) : null,
+    currentMembershipId: assignment?.membershipId ?? null };
+  const persons = targetPersons(candidates, target, stationId, search,
+    { ...personOptions, showFull });
+  const fullCount = targetPersons(candidates, target, stationId, search,
+    { ...personOptions, showFull: true })
+    .filter(person => person.free === 0
+      && person.membershipId !== assignment?.membershipId).length;
+  const teamOptions = (candidates?.teams ?? []).filter(team =>
+    targetPersons(candidates, target, stationId, '',
+      { teamId: team.id, showFull: true }).length > 0);
   const stationPlaces = (candidates?.places ?? []).filter(place =>
     place.stationId === Number(stationSel) && place.ownerMembershipId === null
     && place.free > 0);
@@ -250,9 +286,11 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
   const vetMembers = (candidates?.members ?? []).filter(member =>
     member.roles.includes('tierarzt')
     && (vetQuery === '' || member.displayName.toLocaleLowerCase('de-DE').includes(vetQuery)));
-  const selectedPerson = persons.find(person => String(person.membershipId) === memberId)
+  const selectedPerson = targetPersons(candidates, target, stationId, '',
+      { showFull: true })
+      .find(person => String(person.membershipId) === memberId)
     ?? candidates?.members.find(member => String(member.membershipId) === memberId);
-  const selectedPlace = [...places, ...stationPlaces]
+  const selectedPlace = stationPlaces
     .find(place => String(place.id) === placeId)
     ?? (assignment?.placeId && String(assignment.placeId) === placeId
       ? { id: assignment.placeId, name: assignment.placeName ?? 'Aktueller Platz' } as
@@ -266,7 +304,9 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     : target === 'tierarzt'
       ? `Tierarzt: ${selectedVet?.name ?? selectedPerson?.displayName ?? '—'}`
       : `${TARGET_LABELS[target]}: ${selectedPerson?.displayName ?? '—'}`
-        + `${selectedPlace ? ` · ${placeOptionLabel(selectedPlace)}` : ''}`;
+        + `${selectedPerson && 'free' in selectedPerson && 'total' in selectedPerson
+          ? ` · ${selectedPerson.free} frei von ${selectedPerson.total} Plätzen, 1 wird belegt`
+          : ''}`;
 
   // Uebergabe-Info gehoert zum urspruenglichen Ziel: nur bei exakt
   // diesem Ziel (Typ + ID) wiederherstellen, sonst leeren, damit
@@ -283,17 +323,16 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     setHandoverNote(isOriginal ? assignment?.handoverNote ?? '' : '');
   }
   function chooseTarget(next: TargetType) {
-    setTarget(next); setSearch(''); setError('');
+    setTarget(next); setSearch(''); setTeamId(''); setShowFull(false);
+    setInfoId(null); setError('');
     setMemberId(''); setPlaceId(''); setVetId(''); setVetCreate(false);
     setVetDuplicates([]);
     noteFor(next, '', stationSel, '');
   }
   function choosePerson(id: string) {
-    setMemberId(id); setVetId('');
-    const own = targetPlaces(candidates, target, stationId, Number(id));
-    setPlaceId(own.length === 1 ? String(own[0].id)
-      : assignment && Number(id) === assignment.membershipId && assignment.placeId
-        ? String(assignment.placeId) : '');
+    // Kein Platzwahl-Schritt bei Paepplern (#204): nur die Anzahl
+    // zaehlt, der Server belegt einen freien Platz.
+    setMemberId(id); setVetId(''); setPlaceId('');
     noteFor(target, id, stationSel, '');
   }
   function chooseStation(id: string) {
@@ -347,15 +386,14 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     </div>}
     {!closed && canAssign && candidates && sheet === 'assign' &&
     <FormSheet open title={assignment ? 'Zuweisung ändern' : 'Fall zuweisen'}
-      subtitle="Zuerst Zieltyp wählen, dann Ziel und ggf. Platz. Die Zuweisung gilt sofort."
+      subtitle="Zuerst Zieltyp wählen, dann Ziel. Die Zuweisung gilt sofort."
       dirty={stateKey !== initialAssign}
       busy={busy} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-assignment-form"
       onSubmit={event => {
         event.preventDefault();
-        if ((target === 'innen' || target === 'aussen')
-          && (!memberId || !placeId)) {
-          setError('Bitte Person und freien passenden Platz auswählen.'); return;
+        if ((target === 'innen' || target === 'aussen') && !memberId) {
+          setError('Bitte eine Person mit freiem Platz auswählen.'); return;
         }
         if (target === 'tierarzt' && !vetId && !memberId) {
           setError('Bitte einen Tierarzt auswählen oder neu anlegen.'); return;
@@ -366,7 +404,9 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
             ? null : Number(memberId),
           stationId: target === 'station' ? Number(stationSel) : null,
           veterinarianId: target === 'tierarzt' && vetId ? Number(vetId) : null,
-          placeId: placeId && target !== 'tierarzt' ? Number(placeId) : null,
+          // Paeppler: kein konkreter Platz, Server belegt einen
+          // freien Platz (Anzahl). Nur Station optional konkret.
+          placeId: target === 'station' && placeId ? Number(placeId) : null,
           expectedCurrentAssignmentId: assignment?.id ?? null,
           handoverNote: handoverNote.trim() || null,
           ...(assignment ? { expectedHandoverNote: assignment.handoverNote } : {}),
@@ -384,36 +424,67 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
       </fieldset>
 
       {(target === 'innen' || target === 'aussen') && <>
-        <label>2. Person suchen
-          <input type="search" value={search} disabled={busy}
-            placeholder="Name" aria-label="Person suchen"
-            onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
-            onChange={event => setSearch(event.target.value)} /></label>
-        <div className="cases-assignment-list" role="group" aria-label="Personen">
-          {persons.map(person =>
-            <button key={person.membershipId} type="button" aria-pressed={String(person.membershipId) === memberId}
-              className={String(person.membershipId) === memberId ? 'selected' : 'ghost'}
-              disabled={busy || (person.free === 0 && String(person.membershipId) !== String(assignment?.membershipId ?? ''))}
-              onClick={() => choosePerson(String(person.membershipId))}>
-              {person.displayName} · {person.free > 0
-                ? `${person.free} frei von ${person.total}`
-                : String(person.membershipId) === String(assignment?.membershipId ?? '')
-                  ? 'aktuell zugewiesen' : 'kein freier Platz'}
-            </button>)}
-          {persons.length === 0 &&
-            <p className="muted">Keine passende Person gefunden.</p>}
+        <div className="cases-assignment-filters">
+          <label>2. Person suchen
+            <input type="search" value={search} disabled={busy}
+              placeholder="Name oder Team" aria-label="Person suchen"
+              onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
+              onChange={event => setSearch(event.target.value)} /></label>
+          {teamOptions.length > 0 && <label>Team
+            <select value={teamId} disabled={busy} aria-label="Team filtern"
+              onChange={event => setTeamId(event.target.value)}>
+              <option value="">Alle Teams</option>
+              {teamOptions.map(team =>
+                <option key={team.id} value={team.id}>{team.name}</option>)}
+            </select></label>}
         </div>
-        <label>3. Platz
-          <select required value={placeId} disabled={busy || !memberId}
-            onChange={event => setPlaceId(event.target.value)}>
-            <option value="">Bitte auswählen</option>
-            {assignment?.placeId && String(assignment.membershipId) === memberId
-              && !places.some(place => place.id === assignment.placeId) &&
-              <option value={assignment.placeId}>
-                {assignment.placeName} (#{assignment.placeId}, aktuell)</option>}
-            {places.map(place =>
-              <option key={place.id} value={place.id}>{placeOptionLabel(place)}</option>)}
-          </select></label>
+        {fullCount > 0 && <label className="cases-assignment-showfull">
+          <input type="checkbox" checked={showFull} disabled={busy}
+            onChange={event => setShowFull(event.target.checked)} />
+          {' '}Volle anzeigen ({fullCount} ohne freien Platz)
+        </label>}
+        <div className="cases-assignment-list" role="group" aria-label="Personen">
+          {persons.map(person => {
+            const isCurrent = person.membershipId === assignment?.membershipId;
+            const infoOpen = infoId === person.membershipId;
+            const purposes = [...new Set(targetPlaces(candidates, target,
+              stationId, person.membershipId)
+              .flatMap(place => place.purposeLabels ?? []))];
+            return <div key={person.membershipId} className="cases-assignment-person">
+              <button type="button" aria-pressed={String(person.membershipId) === memberId}
+                className={String(person.membershipId) === memberId ? 'selected' : 'ghost'}
+                disabled={busy || (person.free === 0 && !isCurrent)}
+                onClick={() => choosePerson(String(person.membershipId))}>
+                <span>{person.displayName}</span>
+                <span className="muted">{person.free > 0
+                  ? `${person.free} frei von ${person.total}`
+                  : isCurrent ? 'aktuell zugewiesen' : 'kein freier Platz'}</span>
+              </button>
+              <button type="button" className="ghost cases-assignment-info-toggle"
+                aria-expanded={infoOpen} disabled={busy}
+                aria-label={`Infos zu ${person.displayName}`}
+                onClick={() => setInfoId(infoOpen ? null : person.membershipId)}>
+                {infoOpen ? 'Infos ▴' : 'Infos ▾'}
+              </button>
+              {infoOpen && <div className="cases-assignment-info">
+                <span>Teams: {(person.teams ?? []).length > 0
+                  ? (person.teams ?? []).map(team => team.name).join(', ')
+                  : 'kein Team'}</span>
+                <span>Rollen: {person.roles
+                  .map(role => ROLE_LABELS[role] ?? role).join(', ')}</span>
+                <span>Plätze: {person.free} frei, {person.occupied} belegt
+                  von {person.total}{purposes.length > 0
+                    ? ` · ${purposes.join(', ')}` : ''}</span>
+              </div>}
+            </div>;
+          })}
+          {persons.length === 0 &&
+            <p className="muted">Keine passende Person gefunden.
+              {fullCount > 0 && !showFull
+                ? ' Volle Personen sind ausgeblendet.' : ''}</p>}
+        </div>
+        <p className="muted">Ein freier Platz wird belegt; welcher konkrete
+          Platz ist bei der Zuweisung egal – nur die Anzahl zählt.</p>
       </>}
 
       {target === 'station' && <>

@@ -461,13 +461,22 @@ beschrieben, dann umgesetzt.
   Zieltyp zuerst (#204): Innenpäppler, Außenpäppler, Station oder
   Tierarzt wählen, darunter nur passende Ziele. Winterschlaf ist
   kein Zieltyp, sondern ein Zweck eines Außenplatzes.
-  Päppler-Listen sind durchsuchbar und zeigen frei/gesamt; ohne
-  freien passenden eigenen Platz ist die Person deaktiviert
-  („kein freier Platz“), der konkrete Platz ist Pflicht und wird
-  bei genau einem freien Platz vorausgewählt. Innen-/Außenplätze
-  sind strikt getrennt; ein Winterschlafplatz wird wie jeder
-  andere Außenplatz beim Außenpäppler ausgewählt. Kapazität prüft
-  der Server in der Transaktion erneut (keine Überbuchung). Station-Zuweisung erfolgt ohne
+  Päppler-Listen sind kompakt (auch bei 50–100 Personen),
+  durchsuchbar (Name/Team), optional nach Team filterbar und
+  zeigen frei/gesamt, meiste freie Plätze zuerst. Personen ohne
+  freien passenden Platz sind standardmäßig ausgeblendet
+  („Volle anzeigen“ blendet sie deaktiviert ein; die aktuell
+  zugewiesene Person bleibt sichtbar). Infos je Päppler
+  (Teams, Rollen, Plätze frei/belegt/gesamt, Zwecke) sind
+  aufklappbar; eine Adresse wird für Mitglieder nicht geführt.
+  Welcher konkrete Platz belegt wird, ist bei der Zuweisung
+  egal: Es gibt keinen Platzwahl-Schritt, nur die Anzahl zählt –
+  der Server belegt transaktionssicher einen freien eigenen
+  Platz der passenden Art (keine Überbuchung), bei gleicher
+  Person bleibt ihr Platz. Welcher Platz es ist, ist eine
+  optionale Einstellung der Person, nicht der Zuweisung. Innen-/Außenplätze sind
+  strikt getrennt; ein Winterschlafplatz zählt wie jeder
+  andere Außenplatz beim Außenpäppler. Station-Zuweisung erfolgt ohne
   Einzelperson (kein Platzhalter-User), optional mit Stationsplatz,
   und erscheint so in Akte, Liste, Tagesliste, Filter und Verlauf.
   Tierärzte stehen in einem vereinsbezogenen Verzeichnis
