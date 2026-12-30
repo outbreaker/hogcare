@@ -165,6 +165,8 @@ for (const text of ['Vorherige Woche', 'Nächste Woche', 'Heute', 'Woche', 'Tag'
   assert.ok(calendar.includes(text), `Kalender fehlt: ${text}`);
 }
 assert.match(calendar, /layoutShiftEntries\(dayEntries\)/);
+// Deaktivierte/vergangene Schicht ohne Person ist keine Luecke.
+assert.match(calendar, /gap \? 'Noch niemand – Lücke' : 'Noch niemand'/);
 assert.match(calendar, /shiftDayEntries\(filteredAll, date\)/);
 assert.match(calendar, /shiftGapBadge\(dayEntriesAll, dayEntries, shiftFilters\)/);
 assert.match(calendar, /Fortsetzung vom Vortag/);
