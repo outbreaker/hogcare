@@ -1,41 +1,196 @@
-.shifts-page{display:grid;gap:18px}
-.shifts-page>.card{margin:0}
+.shifts-page{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0;max-width:100%}
+.shifts-page>.card{margin:0;min-width:0;max-width:100%}
 .shifts-page .card h2{margin-top:0}
-.shifts-form{max-width:none;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:16px}
-.shifts-wide{grid-column:1/-1}
-.shifts-form-actions,.shifts-actions{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
-.shifts-form-actions button,.shifts-actions button{min-height:44px}
-.shifts-day>h2{font-size:1.15rem;margin:16px 0 10px;text-transform:capitalize}
+.shifts-notice{margin:0}
+.shifts-state,.shifts-empty{color:#5b665b}
+
+/* Kalender-Kopf, Navigation, Filter */
+.shifts-cal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:nowrap}
+.shifts-cal-head h2{margin-bottom:2px}
+.shifts-cal-range{margin:0;color:#465846}
+.shifts-cal-nav{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+.shifts-cal-nav button{flex:none;white-space:nowrap}
+.shifts-cal-nav button,.shifts-filters button,.shifts-filters select{min-height:48px}
+.shifts-view-toggle{display:flex;gap:4px;flex:none}
+.shifts-filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:14px 0}
+.shifts-filters label{display:grid;gap:4px}
+.shifts-filters select{min-width:180px}
+.shifts-open-filter{display:flex!important;align-items:center;grid-auto-flow:column;gap:8px;min-height:48px;font-weight:700}
+.shifts-open-filter input{width:26px;height:26px;accent-color:var(--green)}
+.shifts-day-chips{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
+.shifts-day-chips button{min-height:48px;flex:1 0 auto;padding:8px 6px;white-space:nowrap}
+/* Tageszahl nur mobil (sieben Chips nebeneinander), Desktop zeigt
+   das volle Datum. */
+.shifts-day-chip-day{display:none}
+
+/* Wochenraster mit Zeitachse */
+.shifts-week{display:grid;grid-template-columns:52px repeat(7,minmax(132px,1fr));gap:6px;overflow-x:auto;padding-bottom:6px;min-width:0;max-width:100%}
+.shifts-week:focus-visible,.shifts-cal-track:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.shifts-week-day{grid-template-columns:52px minmax(0,1fr)}
+.shifts-axis-spacer{height:152px}
+.shifts-week-day .shifts-axis-spacer{height:0}
+.shifts-axis-hour{color:#5b665b;font-size:.78rem;text-align:right;padding:2px 6px 0 0;box-sizing:border-box}
+.shifts-cal-day{min-width:0;display:flex;flex-direction:column}
+.shifts-cal-day-head{height:152px;flex:none;display:grid;grid-template-rows:68px 28px 48px;align-items:center;gap:4px;overflow-wrap:normal}
+.shifts-cal-day-head .shifts-gap-badge{grid-row:2;justify-self:start;max-width:100%}
+.shifts-cal-day-head .shifts-day-add{grid-row:3;justify-self:start}
+.shifts-day-title{min-height:48px;display:flex;align-items:center;align-content:center;flex-wrap:wrap;column-gap:6px;row-gap:2px;padding:6px 10px;flex:1 1 auto;justify-content:flex-start;overflow-wrap:normal}
+.shifts-day-title>*{flex:none;white-space:nowrap}
+.shifts-day-title strong{font-size:1.05rem}
+.shifts-today .shifts-day-title{outline:2px solid var(--green)}
+/* Heute-Badge kompakt, damit die Tagespille nicht aufblaet. */
+.shifts-day-title .badge{padding:2px 7px;font-size:.75rem}
+.shifts-day-add{min-height:48px;padding:6px 10px}
+.shifts-gap-badge{background:#fff3d6;border-color:#d9a441;color:#6b4a00;white-space:normal}
+.shifts-cal-track{position:relative;border:1px solid var(--sage);border-radius:10px;background:#fff;background-image:linear-gradient(to bottom,transparent 47px,var(--sage) 47px,var(--sage) 48px);background-size:100% 48px}
+.shifts-day-gap .shifts-cal-track{border-style:dashed;border-color:#d9a441;background-color:#fffaf0}
+.shifts-cal-empty{position:absolute;inset:10px auto auto 10px;margin:0;color:#6b4a00;font-weight:700;pointer-events:none}
+/* Tastatur-Cursor auf der Zeitachse: Linie + gewaehlte Startzeit. */
+.shifts-axis-cursor{position:absolute;left:0;right:0;z-index:3;border-top:3px solid var(--green);pointer-events:none}
+.shifts-axis-cursor span{position:absolute;top:-11px;left:4px;background:var(--green);color:#fff;border-radius:6px;padding:1px 6px;font-size:.78rem;font-weight:800}
+.shifts-block{position:absolute;box-sizing:border-box;display:grid;align-content:start;gap:2px;text-align:left;overflow:hidden;border:2px solid var(--green);border-radius:10px;background:#e4efcf;color:var(--dark);padding:6px 8px;font-size:.82rem;line-height:1.25;min-height:48px}
+.shifts-block strong{font-size:.92rem;overflow-wrap:anywhere}
+.shifts-block span{overflow-wrap:anywhere}
+.shifts-block-time{font-weight:800}
+.shifts-block-gap{border-style:dashed;border-color:#d9a441;background:#fff3d6}
+.shifts-block-continuation{border-top-style:dashed;border-radius:0 0 10px 10px;background-image:repeating-linear-gradient(135deg,transparent 0 10px,rgba(70,88,70,.08) 10px 20px)}
+.shifts-block-inactive{background:#eee;border-color:#999;color:#555}
+.shifts-block-past{opacity:.62}
+.shifts-block-selected{outline:3px solid var(--dark);outline-offset:1px;z-index:2}
+.shifts-legend{color:#465846;margin:10px 0 0}
+.shifts-legend-gap{background:#fff3d6;border:1px dashed #d9a441;border-radius:6px;padding:1px 6px;font-weight:700}
+
+/* Karten unter dem Kalender */
+.shifts-cards-title{font-size:1.2rem;margin:4px 0 10px}
 .shifts-list{display:grid;gap:12px}
-.shifts-card{margin:0;min-width:0}
+.shifts-card{margin:0;min-width:0;scroll-margin-top:16px}
+.shifts-card-selected{outline:3px solid var(--green)}
 .shifts-card-heading{display:flex;align-items:start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .shifts-card-heading h3{margin:0;font-size:1.2rem}
 .shifts-card-heading p{margin:5px 0;color:#465846}
 .shifts-card h4{font-size:.95rem;margin:18px 0 8px}
 .shifts-people{list-style:none;margin:0;padding:0;display:grid;gap:7px}
 .shifts-people li{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--sage);padding:6px 0;overflow-wrap:anywhere}
-.shifts-small-action{padding:5px 10px;font-size:.85rem}
-.shifts-actions{margin-top:14px}
+.shifts-small-action{padding:5px 10px;font-size:.85rem;min-height:48px}
+.shifts-actions{display:flex;align-items:end;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px}
+.shifts-form .form-sheet-actions{justify-content:flex-end}
+.shifts-form .form-sheet-actions button{flex:none}
+.shifts-actions button{min-height:48px}
+/* Button-Farben wie Fallakte/Aufnahme: Primaer gruen (Standard),
+   Abbrechen/Abmelden leicht rot, Entfernen/Deaktivieren rot
+   abgesetzt. Bedeutung traegt weiter Icon+Label/aria-label. */
+.shifts-cancel-action{background:#fdecec!important;color:#8f1d1d!important;border:1px solid #e0a0a0!important}
+.shifts-cancel-action:hover:not(:disabled){background:#fbdcdc!important}
+.shifts-danger-action{color:#8f1d1d!important;border-color:#e0a0a0!important}
+.shifts-danger-action:hover:not(:disabled){background:#fdecec!important}
+.shifts-danger-confirm{background:#8f1d1d!important;color:#fff!important;border-color:#8f1d1d!important}
+.shifts-danger-confirm:hover:not(:disabled){background:#731616!important}
+.shifts-actions .icon-button--icon,.shifts-people .icon-button--icon{width:48px;height:48px;padding:0;flex:none}
 .shifts-inline-label{display:flex;align-items:center;flex-direction:row;gap:8px;flex-wrap:wrap}
-.shifts-inline-label select{min-width:180px}
-.shifts-substitute{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:10px}
+.shifts-inline-label select{min-width:180px;min-height:48px}
 .shifts-manage-actions{border-top:1px solid var(--sage);padding-top:12px}
 .shifts-full{background:#f3e2e2}
-.shifts-state,.shifts-empty{color:#5b665b}
-.shifts-notice{margin:0}
-.shifts-dialog-backdrop{position:fixed;inset:0;z-index:40;background:rgba(25,35,25,.55);display:grid;place-items:center;padding:16px}
-.shifts-dialog{width:min(440px,100%);background:#fff;border:1px solid var(--sage);border-radius:16px;padding:22px;box-shadow:0 18px 54px rgba(0,0,0,.25)}
+
+/* FormSheet-Formular */
+.shifts-form{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
+.shifts-wide{grid-column:1/-1}
+.shifts-days-field{border:1px solid var(--sage);border-radius:12px;padding:10px 12px;margin:0;min-width:0;max-width:100%}
+.shifts-days-field legend{font-weight:700;padding:0 4px;max-width:100%;overflow-wrap:anywhere}
+.shifts-day-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:6px}
+.shifts-day-check{display:flex!important;align-items:center;gap:8px;min-height:48px;border:1px solid var(--sage);border-radius:10px;padding:6px 10px;font-weight:700}
+/* Spezifischer als .form-sheet-body input (width:100%/min-height:48px),
+   sonst werden die Checkboxen riesig (Desktop-Fund 29.12.). */
+.shifts-form .shifts-day-check input[type="checkbox"],.shifts-form .shifts-day-check input[type="radio"],.shifts-dialog .shifts-day-check input[type="radio"],.shifts-open-filter input[type="checkbox"]{width:20px;height:20px;min-height:0;padding:0;margin:0;accent-color:var(--green);flex:none}
+.shifts-validation{border:2px solid #b3261e;background:#fdecea;border-radius:12px;padding:10px 14px}
+.shifts-validation ul{margin:6px 0 0;padding-left:20px}
+
+/* Bestaetigungsdialog (bestehend) */
+.shifts-dialog-backdrop{position:fixed;inset:0;z-index:90;background:rgba(25,35,25,.55);display:grid;place-items:center;padding:16px}
+.shifts-dialog{width:min(440px,100%);min-width:0;max-height:calc(100dvh - 32px);overflow:auto;background:#fff;border:1px solid var(--sage);border-radius:16px;padding:22px;box-shadow:0 18px 54px rgba(0,0,0,.25)}
 .shifts-dialog h2{margin-top:0}
 .shifts-dialog .shifts-actions{justify-content:flex-end}
-@media(max-width:640px){
+
+@media(max-width:760px){
+  /* Steuerleiste eine Zeile ohne Seiten-Scroll: mobil immer reine
+     Icons (navButtonMode), quadratisch kompakt, 6x44px+2px-Gaps=274px (360er Handy). */
+  .shifts-cal-nav{gap:2px;overflow-x:visible;width:100%;max-width:100%;min-width:0}
+  .shifts-cal-nav .icon-button--icon{flex:1 1 0;min-width:0;width:auto;max-width:48px;height:48px;padding:0}
+  .shifts-view-toggle{gap:2px;flex:2 1 0;min-width:0}
+  .shifts-view-toggle .icon-button--icon{flex:1 1 0}
+  /* Smartphone: Woche kompakt als Tagesliste mit grossen Touch-Zielen,
+     Tag behaelt die Zeitachse in einer breiten Spalte. */
+  .shifts-cal-head{display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
+  .shifts-cal-head>*{min-width:0}
+  .shifts-cal-range{overflow-wrap:anywhere}
+  /* Filter kompakt: Station/Person nebeneinander, Rest volle Breite. */
+  .shifts-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;min-width:0}
+  .shifts-filters select{width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
+  .shifts-filters label{width:100%;min-width:0}
+  .shifts-open-filter,.shifts-filters>.icon-button{grid-column:1/-1}
+  .shifts-page>.card{padding:14px}
+  /* Alle sieben Tages-Chips sichtbar, kein horizontales Scrollen.
+     Sieben Chips teilen sich ~300px: das volle Datum (29.12.)
+     passt da nicht hinein und wurde abgeschnitten, mobil steht
+     deshalb nur Wochentag + Tageszahl im Chip. */
+  /* Festes Sieben-Spalten-Raster statt Flex: jede Spalte gleich
+     breit und hart begrenzt (minmax(0,1fr)), der ausgewaehlte
+     Chip kann nicht mehr schrumpfen oder Nachbarn ueberlagern. */
+  .shifts-day-chips{overflow-x:visible;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;min-width:0;max-width:100%}
+  .shifts-day-chips button{width:100%;max-width:100%;min-width:0;min-height:52px;padding:6px 0;border-radius:14px;font-size:.78rem;line-height:1.15;white-space:nowrap;display:grid;place-items:center;gap:0;overflow:hidden}
+  /* Globales button.ghost-Padding (7px 14px) wuerde den schmalen
+     Chip innen auf ~12px quetschen und den Text abschneiden. */
+  .shifts-day-chips button.ghost{padding:6px 0}
+  /* Gleiches Innenmass: Ghost-Chips haben 1px Rahmen, der
+     ausgewaehlte bekommt einen transparenten dazu. */
+  .shifts-day-chips button:not(.ghost){border:1px solid transparent}
+  .shifts-day-chips button>span{min-width:0;max-width:100%;overflow:hidden}
+  .shifts-day-chips .shifts-day-chip-date{display:none}
+  .shifts-day-chips .shifts-day-chip-day{display:block;font-size:.82rem;white-space:nowrap}
+  .shifts-week:not(.shifts-week-day){grid-template-columns:1fr;overflow:visible}
+  .shifts-week:not(.shifts-week-day) .shifts-time-axis{display:none}
+  /* Tageskopf zwei Zeilen: Datumspille + Plus oben, Luecke-Badge
+     darunter. Drei Elemente in einer Zeile waren zu eng: die
+     Heute-Pille (Di 29.12. + Heute) schrumpfte unter ihren
+     Inhalt und ueberlagerte Badge und Plus. */
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head{height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:6px;min-width:0}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-title{grid-column:1;grid-row:1;justify-self:start}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-day-add{grid-column:2;grid-row:1;justify-self:end}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-day-head .shifts-gap-badge{grid-column:1/-1;grid-row:2;justify-self:start}
+  .shifts-week:not(.shifts-week-day) .shifts-day-title{min-width:0;max-width:100%;flex-wrap:nowrap;column-gap:4px;padding:6px 8px}
+  .shifts-week:not(.shifts-week-day) .shifts-day-title strong{font-size:1rem}
+  .shifts-week:not(.shifts-week-day) .shifts-gap-badge{min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:left;padding:6px 10px;font-size:.82rem;line-height:1.2}
+  .shifts-week:not(.shifts-week-day) .shifts-day-add{flex:none;white-space:nowrap}
+  .shifts-week:not(.shifts-week-day) .shifts-day-add.icon-button--icon{width:48px;height:48px;padding:0}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-track{height:auto!important;display:grid;gap:6px;padding:6px;background-image:none;min-height:56px}
+  .shifts-week:not(.shifts-week-day) .shifts-block{position:static!important;width:auto!important;height:auto!important;min-height:56px}
+  .shifts-week:not(.shifts-week-day) .shifts-cal-empty{position:static;padding:8px}
+  .shifts-week:not(.shifts-week-day) .shifts-axis-cursor{display:none}
+  .shifts-week-day{grid-template-columns:44px minmax(0,1fr);overflow-x:hidden}
+  .shifts-week-day .shifts-time-axis,.shifts-week-day .shifts-cal-day,.shifts-week-day .shifts-cal-track{min-width:0;max-width:100%}
+  .shifts-week-day .shifts-cal-empty{right:10px;overflow-wrap:anywhere}
   .shifts-form{grid-template-columns:1fr}
   .shifts-wide{grid-column:auto}
-  .shifts-form-actions{display:grid}
-  .shifts-form-actions button{width:100%}
   .shifts-card-heading{display:grid}
   .shifts-inline-label{align-items:stretch;flex-direction:column;width:100%}
   .shifts-inline-label select{width:100%;min-width:0}
-  .shifts-substitute>.ghost,.shifts-actions>button{flex:1 1 100%;width:100%}
-  .shifts-people li{align-items:flex-start}
+  /* Aktionen nebeneinander statt Vollbreiten-Stapel; nur die
+     Auswahlfelder bekommen die volle Breite. */
+  .shifts-actions>button{flex:none;width:auto}
+  .shifts-dialog-backdrop{padding:12px}
+  .shifts-dialog-backdrop .shifts-detail-overlay{padding:14px;max-height:calc(100dvh - 24px)}
+  .shifts-dialog{padding:16px;max-height:calc(100dvh - 24px)}
+  .shifts-detail-overlay .shifts-card{padding:14px;min-width:0}
+  .shifts-actions>button{min-width:0}
+  .shifts-people li{align-items:flex-start;min-width:0}
+  .shifts-people li>span{min-width:0;overflow-wrap:anywhere}
+  .shifts-week-day .shifts-block{padding:6px;font-size:.78rem}
+  .shifts-legend{overflow-wrap:anywhere}
   .bottom-nav .shift-nav-item{font-size:clamp(.42rem,1.9vw,.6rem);white-space:normal;line-height:1.1}
 }
+
+/* preview retry */
+.shifts-detail-overlay{background:#fff;border-radius:16px;padding:18px;width:min(640px,100%);min-width:0;max-height:calc(100dvh - 32px);overflow:auto}
+.shifts-card-heading .badge{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.shifts-detail-head h2{min-width:0;overflow-wrap:anywhere}
+.shifts-detail-head .icon-button{flex:none}
+.shifts-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12px}

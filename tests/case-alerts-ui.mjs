@@ -59,7 +59,9 @@ try {
   // sichtbar bleiben, wenn die Meldung aus der Liste verschwindet.
   assert.match(component, /if \(loadedKeyRef\.current !== loadKey\) setLoading\(true\);/);
   assert.match(component, /const \[decidingAlert, setDecidingAlert\] = useState<CaseAlert \| null>\(null\);/);
-  assert.match(component, /\{decidingAlert &&\s*\n\s*<DecisionForm key=\{decidingAlert\.id\} alert=\{decidingAlert\}/);
+  assert.match(component, /alert=\{currentDeciding \?\? decidingAlert\} stale=\{decidingStale\}/);
+  assert.match(component, /currentDeciding\.status !== 'offen'/);
+  assert.match(component, /disabled=\{saving \|\| stale\}>Entscheidung speichern/);
   assert.doesNotMatch(component, /if \(alerts\.length === 0\) \{\s*\n\s*return/);
   assert.match(component, /onCancel=\{\(\) => \{ setDecidingAlert\(null\); setFormError\(''\); \}\}/);
 } finally {

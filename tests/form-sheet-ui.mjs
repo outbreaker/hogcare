@@ -85,3 +85,25 @@ assert.match(css, /\.form-sheet-overlay\{position:fixed;inset:0;z-index:80/);
 // closeNow prueft busy, Verwerfen-Button ist waehrend busy deaktiviert.
 assert.match(sheet, /if \(closingRef\.current \|\| stateRef\.current\.busy\) return;/);
 assert.match(sheet, /disabled=\{busy\} onClick=\{closeNow\}/);
+
+// Abbrechen-Rueckfrage als eigenes Popup (#206): Overlay ueber dem
+// Formular statt Banner darin, mobil Bottom-Sheet, Buttons
+// rechtsbuendig, Verwerfen destruktiv abgesetzt, Weiter bearbeiten
+// als Fokus-Default, Escape/Tab nur im Popup, Fokus-Rueckgabe.
+assert.match(sheet, /form-sheet-discard-overlay/);
+assert.match(sheet, /role="alertdialog"\s*\n?\s*aria-modal="true"/);
+assert.ok(sheet.indexOf('form-sheet-discard-overlay') > sheet.indexOf('form-sheet-body'),
+  'Popup muss nach dem Formular gerendert werden, nicht als Banner darin');
+assert.doesNotMatch(sheet, /<header[\s\S]*form-sheet-discard[\s\S]*form-sheet-body/);
+assert.match(css, /\.form-sheet-discard-overlay\{position:fixed;inset:0;z-index:95;display:grid;place-items:center/);
+assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet-discard-overlay\{padding:0;align-items:end\}/);
+assert.match(css, /\.form-sheet-discard-actions\{[^}]*justify-content:flex-end/);
+assert.match(css, /\.form-sheet-discard-danger\{background:#8f1d1d/);
+assert.match(sheet, /if \(confirmDiscardRef\.current\) closeDiscardRef\.current\(\);/);
+assert.match(sheet, /const container = confirmDiscardRef\.current \? discardRef\.current : dialogRef\.current;/);
+assert.match(sheet, /discardRef\.current\?\.querySelector<HTMLElement>\('button:not\(\[disabled\]\)'\)\?\.focus\(\);/);
+assert.match(sheet, /discardReturnRef\.current\?\.focus\(\);/);
+assert.match(sheet, /label="Weiter bearbeiten" onClick=\{closeDiscard\}/);
+assert.match(sheet, /label="Entwurf verwerfen"/);
+assert.match(sheet, /event\.target === event\.currentTarget\) closeDiscard\(\);/);
+assert.match(sheet, /if \(!confirmDiscardRef\.current\) \{\s*\n\s*discardReturnRef\.current/);

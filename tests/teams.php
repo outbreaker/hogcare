@@ -157,7 +157,7 @@ try {
     assertTrue(false, 'zukünftige Schicht blockiert Entfernen');
 } catch (HogcareTeamsException $e) {
     assertTrue($e->status === 409
-        && str_contains($e->getMessage(), 'Schichtteilnahmen beenden oder auf eine Vertretung übertragen'),
+        && str_contains($e->getMessage(), 'Schichtteilnahmen beenden oder die Person im Schicht-Eintrag ändern'),
         '409 mit Schicht-Lösungshinweis: ' . $e->getMessage());
 }
 $db->exec("UPDATE shift_participations SET ended_at = '2026-12-26 10:00:00' WHERE id = 1");
@@ -222,7 +222,7 @@ $db->exec('DELETE FROM shift_slots WHERE id IN (10,11,12,13,14)');
 $allHints = hogcare_teams_blockers_message(
     ['cases' => 1, 'caseNumbers' => [], 'shifts' => 1, 'tasks' => 1], 'Das Entfernen');
 assertTrue(str_contains($allHints, 'aktive Fälle übergeben oder abschließen')
-    && str_contains($allHints, 'Schichtteilnahmen beenden oder auf eine Vertretung übertragen')
+    && str_contains($allHints, 'Schichtteilnahmen beenden oder die Person im Schicht-Eintrag ändern')
     && str_contains($allHints, 'Auffälligkeitsmeldungen entscheiden oder zurückziehen'),
     '409-Lösungshinweise je Kategorie: ' . $allHints);
 // Cross-Tenant: fremdes Team entfernen/deaktivieren ist 404.

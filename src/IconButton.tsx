@@ -18,7 +18,8 @@ export function normalizeButtonDisplayMode(value: unknown): ButtonDisplayMode {
 export type IconName =
   | 'plus' | 'reset' | 'open' | 'more' | 'list' | 'previous' | 'next'
   | 'print' | 'retry' | 'weight' | 'feeding' | 'medication' | 'label'
-  | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash';
+  | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash'
+  | 'today' | 'week' | 'day';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -50,6 +51,10 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   // Stift (Bearbeiten) und Papierkorb (Entfernen).
   edit: <><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" /><path d="M14.5 6.5l3 3" /></>,
   trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></>,
+  // Kalender: Heute mit Punkt, Woche mit Spalten, Tag mit Sonne.
+  today: <><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" /><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none" /></>,
+  week: <><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9.3 10v10M14.7 10v10" /></>,
+  day: <><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" /><circle cx="12" cy="15" r="2.4" /><path d="M12 11.4v.01M12 18.6v.01M8.4 15h.01M15.6 15h.01" /></>,
 };
 
 export function ButtonIcon({ name }: { name: IconName }) {

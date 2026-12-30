@@ -59,11 +59,32 @@ try {
         } else {
             $stationId = null;
         }
+        // Optionales sichtbares Fenster des Wochenkalenders (#178).
+        $fromDate = filter_input(INPUT_GET, 'from', FILTER_UNSAFE_RAW);
+        $toDate = filter_input(INPUT_GET, 'to', FILTER_UNSAFE_RAW);
+        foreach ([$fromDate, $toDate] as $bound) {
+            if ($bound !== null && (!is_string($bound)
+                || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $bound)
+                || !checkdate((int)substr($bound, 5, 2), (int)substr($bound, 8, 2), (int)substr($bound, 0, 4)))) {
+                hogcare_respond(['error' => 'Ungültiger Zeitraum.', 'code' => 'date_invalid'], 422);
+            }
+        }
+        // Nur beide Grenzen zusammen: eine einzelne Grenze liesse das
+        // Fenster zur anderen Seite unbegrenzt (gesamte Historie bzw.
+        // Zukunft inkl. Teilnehmenden-Namen in einer Antwort).
+        if (($fromDate === null) !== ($toDate === null)) {
+            hogcare_respond(['error' => 'Ungültiger Zeitraum.', 'code' => 'date_invalid'], 422);
+        }
+        if ($fromDate !== null && $toDate !== null
+            && ($fromDate > $toDate
+                || (new DateTimeImmutable($fromDate))->diff(new DateTimeImmutable($toDate))->days > 62)) {
+            hogcare_respond(['error' => 'Ungültiger Zeitraum.', 'code' => 'date_invalid'], 422);
+        }
         $stations = $db->prepare(
             'SELECT id, name FROM stations WHERE tenant_id = ? AND is_active = 1 ORDER BY name'
         );
         $stations->execute([$tenantId]);
-        $result = hogcare_shift_list($db, $tenantId, $membershipId, $roles, $stationId);
+        $result = hogcare_shift_list($db, $tenantId, $membershipId, $roles, $stationId, $fromDate, $toDate);
         hogcare_respond([
             'viewerMembershipId' => $membershipId,
             'stations' => array_map(static fn(array $row): array => [
@@ -75,13 +96,13 @@ try {
     }
 
     $action = $data['action'] ?? null;
-    if (in_array($action, ['create', 'update', 'deactivate'], true)
+    if (in_array($action, ['create', 'update', 'deactivate', 'reactivate'], true)
         && !hogcare_shift_roles_can($roles, 'shifts.manage')) {
-        throw new HogcareShiftException('Nur Admin und Stationsleitung dürfen Schichten verwalten.', 403, 'manage_forbidden');
+        throw new HogcareShiftException('Nur Admin, Stationsleitung und Stationspersonal dürfen Schichten verwalten.', 403, 'manage_forbidden');
     }
-    if (in_array($action, ['assign', 'remove', 'substitute'], true)
+    if (in_array($action, ['assign', 'remove'], true)
         && !hogcare_shift_roles_can($roles, 'shifts.assign')) {
-        throw new HogcareShiftException('Nur Admin und Stationsleitung dürfen zuteilen oder entfernen.', 403, 'assign_forbidden');
+        throw new HogcareShiftException('Nur Admin, Stationsleitung und Stationspersonal dürfen eine Person eintragen oder entfernen.', 403, 'assign_forbidden');
     }
     if (in_array($action, ['join', 'leave'], true)
         && !hogcare_shift_roles_can($roles, 'shifts.participate')) {
@@ -94,11 +115,11 @@ try {
         'create' => hogcare_shift_create($db, $tenantId, $membershipId, $userId, $data),
         'update' => hogcare_shift_update($db, $tenantId, $membershipId, $userId, $data),
         'deactivate' => hogcare_shift_deactivate($db, $tenantId, $membershipId, $userId, $data),
+        'reactivate' => hogcare_shift_reactivate($db, $tenantId, $membershipId, $userId, $data),
         'join' => hogcare_shift_join($db, $tenantId, $membershipId, $userId, $data['slotId'] ?? 0),
         'leave' => hogcare_shift_leave($db, $tenantId, $membershipId, $userId, $data),
         'assign' => hogcare_shift_assign($db, $tenantId, $membershipId, $userId, $data),
         'remove' => hogcare_shift_remove($db, $tenantId, $membershipId, $userId, $data),
-        'substitute' => hogcare_shift_substitute($db, $tenantId, $membershipId, $userId, $data),
         default => throw new HogcareShiftException('Ungültige Aktion.', 422, 'action_invalid'),
     };
     hogcare_respond(['result' => $result]);

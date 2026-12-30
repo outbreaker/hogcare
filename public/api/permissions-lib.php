@@ -18,6 +18,8 @@ const HOGCARE_ROLES = [
     'tierarzt' => 'Tierarzt',
 ];
 
+// Schichten (#178): sichtbar fuer alle Rollen (shifts.view), editierbar
+// (manage/assign/participate) nur Admin, Stationsleitung, Stationspersonal.
 // cases.create/finder.view (#22): nur Stationsleitung/-personal (+ Admin
 // via *). ANNAHME, offen: ob Paeppler/Tierarzt Finder-Daten sehen, ist
 // nicht entschieden; Labor sieht sie nie (ausser Zusatzrolle Station).
@@ -49,21 +51,21 @@ const HOGCARE_PERMISSIONS = [
         'cases.close', 'cases.create', 'finder.view', 'teams.view',
         'medication.order', 'tasks.assign',
         'samples.manage', 'places.view_own', 'places.manage_own',
-        'shifts.view', 'shifts.participate',
+        'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate',
     ],
     'innenpaeppler' => [
         'dashboard.view', 'cases.view_assigned', 'care.document',
         'samples.submit', 'teams.view_own',
-        'places.view_own', 'places.manage_own',
+        'places.view_own', 'places.manage_own', 'shifts.view',
     ],
     'aussenpaeppler' => [
         'dashboard.view', 'cases.view_assigned', 'care.document',
         'samples.submit', 'teams.view_own',
-        'places.view_own', 'places.manage_own',
+        'places.view_own', 'places.manage_own', 'shifts.view',
     ],
-    'labor' => ['dashboard.view', 'samples.view_pending', 'samples.result'],
+    'labor' => ['dashboard.view', 'samples.view_pending', 'samples.result', 'shifts.view'],
     'tierarzt' => [
-        'dashboard.view', 'cases.view_all', 'medication.order', 'vet.document',
+        'dashboard.view', 'cases.view_all', 'medication.order', 'vet.document', 'shifts.view',
     ],
 ];
 
