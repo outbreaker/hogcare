@@ -137,6 +137,15 @@ for (const needle of [
   // Aufklappzustand je Verein+Nutzer, [] bleibt erhalten.
   'expanded:${tenantId}:${userId}', 'stored === null',
 ]) assert.ok(view.includes(needle), `OrganisationView ohne ${needle}`);
+// Klick zieht den DOM-Fokus auf den Knoten (nicht nur den
+// Roving-Tabindex), sonst ist die Tastatursteuerung nach einem
+// Mausklick tot, weil der Fokus auf <body> faellt.
+assert.match(view, /onClick=\{\(\) => \{\s*\/\/ DOM-Fokus[\s\S]*?focusRow\(node\.id\);/);
+// onFocus darf nur den tatsaechlich fokussierten Knoten setzen:
+// Das Event blubbert durch die verschachtelten treeitems, sonst
+// ueberschreibt zuletzt die Wurzel den fokussierten Knoten.
+assert.ok(view.includes('event.target === event.currentTarget'),
+  'onFocus ohne target/currentTarget-Pruefung');
 assert.ok(!/email|telefon|finder/i.test(view.replace(/Keine Kontakt-\/Finder-PII[^.]*\./, '')),
   'keine Kontakt-/Finder-PII in der Ansicht');
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');

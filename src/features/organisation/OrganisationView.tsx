@@ -180,14 +180,27 @@ export default function OrganisationView({ tenantId, userId, buttonDisplayMode }
         else rowRefs.current.delete(node.id);
       }}
       tabIndex={effectiveFocusedId === node.id ? 0 : -1}
-      onFocus={() => setFocusedId(node.id)}
+      onFocus={event => {
+        // Fokus-Events blubbern durch die verschachtelten
+        // treeitems bis zur Wurzel; ohne diese Pruefung wuerde
+        // jeder Vorfahre den fokussierten Knoten ueberschreiben
+        // (zuletzt die Wurzel) und Roving-Tabindex/aria-selected
+        // sowie die Pfeiltasten-Navigation blieben an der
+        // Wurzel haengen.
+        if (event.target === event.currentTarget) setFocusedId(node.id);
+      }}
       aria-expanded={hasChildren ? isExpanded : undefined}
       aria-selected={effectiveFocusedId === node.id}
       className={`organisation-item organisation-item--${node.kind}${node.isActive ? '' : ' organisation-item--inactive'}`}>
       <div className="organisation-row"
         data-membership-id={node.membershipId ?? undefined}
         onClick={() => {
-          setFocusedId(node.id);
+          // DOM-Fokus mitziehen: Die Zeile selbst ist nicht
+          // fokussierbar, ein Klick wuerde den Fokus sonst auf
+          // <body> fallen lassen und die Tastatursteuerung des
+          // Baums (Pfeile/Home/End) liefe ins Leere, obwohl der
+          // Roving-Tabindex schon auf diesem Knoten steht.
+          focusRow(node.id);
           if (hasChildren && !searching) toggle(node.id);
         }}>
         <span className="organisation-toggle" aria-hidden="true">
