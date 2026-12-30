@@ -72,6 +72,21 @@ export function sortCaseAlerts<T extends { createdAt: string; id: number }>(
     b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
 }
 
+// Filter der Meldungsliste: Zurückgezogene sind standardmäßig
+// ausgeblendet (sie sind erledigt und heben sich sonst kaum von
+// dokumentierten Beobachtungen ab), offene Entscheidungen lassen
+// sich allein anzeigen.
+export function filterCaseAlerts<T extends Pick<CaseAlert,
+  'status' | 'decisionNeeded'>>(
+  alerts: T[],
+  options: { showWithdrawn: boolean; onlyOpenDecisions: boolean },
+): T[] {
+  return alerts.filter(alert =>
+    (options.showWithdrawn || alert.status !== 'zurueckgezogen')
+    && (!options.onlyOpenDecisions
+      || (alert.status === 'offen' && alert.decisionNeeded)));
+}
+
 export function formatAlertTime(value: string) {
   return formatGermanDateTime(value, { fallback: value });
 }
@@ -347,15 +362,38 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
     ? alerts.find(alert => alert.id === decidingAlert.id) ?? null : null;
   const decidingStale = decidingAlert !== null
     && (currentDeciding === null || currentDeciding.status !== 'offen');
+  const [showWithdrawn, setShowWithdrawn] = useState(false);
+  const [onlyOpenDecisions, setOnlyOpenDecisions] = useState(false);
+  const withdrawnCount = alerts.filter(
+    alert => alert.status === 'zurueckgezogen').length;
+  const openDecisionCount = alerts.filter(
+    alert => alert.status === 'offen' && alert.decisionNeeded).length;
+  const visible = filterCaseAlerts(alerts, { showWithdrawn, onlyOpenDecisions });
   return <>
-  {alerts.length === 0
-    ? <p>{emptyText ?? (ownOnly ? 'Keine eigenen Meldungen.'
-      : 'Keine offenen entscheidungsbedürftigen Meldungen.')}</p>
+  {alerts.length > 0 && <div className="alerts-filters">
+    <label className="alerts-filter">
+      <input type="checkbox" checked={onlyOpenDecisions}
+        onChange={e => setOnlyOpenDecisions(e.target.checked)} />
+      <span>Nur offene Entscheidungen ({openDecisionCount})</span>
+    </label>
+    <label className="alerts-filter">
+      <input type="checkbox" checked={showWithdrawn}
+        onChange={e => setShowWithdrawn(e.target.checked)} />
+      <span>Zurückgezogene anzeigen ({withdrawnCount})</span>
+    </label>
+  </div>}
+  {visible.length === 0
+    ? <p>{alerts.length === 0
+      ? emptyText ?? (ownOnly ? 'Keine eigenen Meldungen.'
+        : 'Keine offenen entscheidungsbedürftigen Meldungen.')
+      : 'Keine Meldungen für diese Auswahl.'}</p>
     : <ul className="alerts-list">
-    {alerts.map(alert => <li key={alert.id}
-      className={alert.decisionNeeded ? 'alerts-item alerts-item--decision'
-        : 'alerts-item'}>
-      <p><strong>{alert.categoryLabel}</strong> · {alertStatusLabel(alert)}
+    {visible.map(alert => <li key={alert.id}
+      className={`alerts-item alerts-item--${alert.status}` +
+        (alert.decisionNeeded ? ' alerts-item--decision' : '')}>
+      <p><strong>{alert.categoryLabel}</strong>{' '}
+        <span className={`alerts-status alerts-status--${alert.status}`}>
+          {alertStatusLabel(alert)}</span>
         {' '}· {alert.caseNumber} · {formatAlertTime(alert.createdAt)}
         {alert.reporterName ? ` · gemeldet von ${alert.reporterName}` : ''}</p>
       {alert.note && <p>{alert.note}</p>}

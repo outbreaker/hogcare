@@ -408,7 +408,13 @@ beschrieben, dann umgesetzt.
   Verschlechterung ist (immer entscheidungsbedürftig, nicht
   abwählbar). Normale Beobachtungen werden nach Migration 042
   als „Dokumentiert · Keine Entscheidung nötig“ gespeichert,
-  ohne Entscheiden-Button und ohne Hervorhebung. Eigene
+  ohne Entscheiden-Button und ohne Hervorhebung. Der Status
+  steht als farbiges Badge an jeder Meldung (dokumentiert grün,
+  offen gelb, entschieden blau, zurückgezogen grau, gedämpft
+  und durchgestrichen); zurückgezogene Meldungen sind per
+  Filter-Checkbox standardmäßig ausgeblendet und lassen sich
+  einblenden, offene Entscheidungen lassen sich allein
+  anzeigen (je mit Anzahl). Eigene
   offene/dokumentierte Meldungen sind bei aktivem Fall
   zurückziehbar; nach Fallabschluss nur noch offene
   Altmeldungen, dokumentierte nicht mehr. Offene

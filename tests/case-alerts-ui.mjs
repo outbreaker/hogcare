@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime, alertStatusLabel, sortCaseAlerts } =
+  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime, alertStatusLabel, sortCaseAlerts, filterCaseAlerts } =
     await server.ssrLoadModule('/src/features/alerts/CaseAlerts.tsx');
   assert.deepEqual(ALERT_CATEGORIES.map(([value]) => value),
     ['verschlechterung', 'futterverweigerung', 'verletzt', 'rueckkehrbedarf', 'sonstige']);
@@ -26,6 +26,23 @@ try {
     { id: 3, createdAt: '2026-12-24T09:00:00' },
     { id: 2, createdAt: '2026-12-25T09:00:00' },
   ]).map(alert => alert.id), [2, 3, 1]);
+
+  // Filter: Zurückgezogene standardmäßig ausgeblendet, offene
+  // Entscheidungen allein anzeigbar (beide zusammen: nur offene).
+  const mixed = [
+    { id: 1, status: 'dokumentiert', decisionNeeded: false },
+    { id: 2, status: 'zurueckgezogen', decisionNeeded: false },
+    { id: 3, status: 'offen', decisionNeeded: true },
+    { id: 4, status: 'entschieden', decisionNeeded: false },
+  ];
+  assert.deepEqual(filterCaseAlerts(mixed,
+    { showWithdrawn: false, onlyOpenDecisions: false }).map(a => a.id),
+    [1, 3, 4]);
+  assert.deepEqual(filterCaseAlerts(mixed,
+    { showWithdrawn: true, onlyOpenDecisions: false }).map(a => a.id),
+    [1, 2, 3, 4]);
+  assert.deepEqual(filterCaseAlerts(mixed,
+    { showWithdrawn: true, onlyOpenDecisions: true }).map(a => a.id), [3]);
 
   const base = { tenantId: 1, csrfToken: 'test', onCsrfToken: () => {} };
   const detail = renderToStaticMarkup(React.createElement(CaseAlerts, {
@@ -91,8 +108,21 @@ try {
   // Kartenregeln muessen .alerts-list li (0,1,1) schlagen.
   assert.match(alertsCss, /\.alerts-list li\.alerts-item\{/);
   assert.match(alertsCss, /\.alerts-list li\.alerts-item--decision\{/);
+  // Status-Badge je Zustand + zurückgezogen gedämpft/durchgestrichen,
+  // dokumentiert grün abgehoben; Filter-Checkboxen mit Zählern.
+  assert.match(component, /alerts-status alerts-status--\$\{alert\.status\}/);
+  assert.match(component, /Nur offene Entscheidungen \(\{openDecisionCount\}\)/);
+  assert.match(component, /Zurückgezogene anzeigen \(\{withdrawnCount\}\)/);
+  assert.match(component, /const \[showWithdrawn, setShowWithdrawn\] = useState\(false\);/);
+  assert.match(component, /Keine Meldungen für diese Auswahl\./);
+  for (const status of ['dokumentiert', 'offen', 'entschieden', 'zurueckgezogen']) {
+    assert.match(alertsCss, new RegExp(`\\.alerts-status--${status}\\{`));
+  }
+  assert.match(alertsCss, /\.alerts-list li\.alerts-item--zurueckgezogen\{border-style:dashed/);
+  assert.match(alertsCss, /\.alerts-item--zurueckgezogen strong\{text-decoration:line-through\}/);
+  assert.match(alertsCss, /\.alerts-filters label\.alerts-filter\{display:flex/);
   assert.match(alertsCss, /\.alerts-head\{display:flex[^}]*justify-content:space-between/);
-  assert.match(alertsCss, /@media print\{[^}]*\.alerts-head button\{display:none\}/);
+  assert.match(alertsCss, /@media print\{[^}]*\.alerts-head button[^}]*\{display:none\}/);
   assert.match(component, /post\(payload, true\)/);
   assert.match(component, /X-CSRF-Token/);
   assert.doesNotMatch(component, /confirm\(/);

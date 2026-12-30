@@ -15,9 +15,21 @@
   .alerts-actions button{flex:1 1 100%}
   .alerts-form{padding:12px}
 }
-@media print{.alerts-form,.alerts-actions,.alerts-head button{display:none}}
+@media print{.alerts-form,.alerts-actions,.alerts-head button,.alerts-filters{display:none}}
 .alerts-list{display:grid;gap:8px}
 .alerts-list li.alerts-item{border:1px solid var(--sage,#ced6ce);border-radius:12px;padding:12px;background:#fff}
 .alerts-list li.alerts-item--decision{border-color:#8a5a00;background:#fff8e6}
 .alerts-form label.alerts-decision-request{display:flex;align-items:center;gap:10px;min-height:44px}
 .alerts-decision-request input{width:22px;height:22px;flex:none}
+.alerts-filters{display:flex;flex-wrap:wrap;gap:4px 20px;margin:8px 0}
+.alerts-filters label.alerts-filter{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.alerts-filter input{width:22px;height:22px;flex:none}
+.alerts-status{display:inline-block;padding:1px 8px;border:1px solid;border-radius:999px;font-size:.85em;font-weight:600;white-space:nowrap}
+.alerts-status--dokumentiert{background:#e3f0e0;border-color:#7aa87a;color:#215732}
+.alerts-status--offen{background:#fff3d6;border-color:#c79a2e;color:#7a5200}
+.alerts-status--entschieden{background:#e0ecf7;border-color:#7ba3c7;color:#1d4e79}
+.alerts-status--zurueckgezogen{background:#e8e8e8;border-color:#999;color:#555}
+.alerts-list li.alerts-item--dokumentiert{border-left:4px solid #7aa87a}
+.alerts-list li.alerts-item--entschieden{border-left:4px solid #7ba3c7}
+.alerts-list li.alerts-item--zurueckgezogen{border-style:dashed;background:#eef0ea;color:#5c625c}
+.alerts-list li.alerts-item--zurueckgezogen strong{text-decoration:line-through}
