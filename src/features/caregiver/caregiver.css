@@ -11,3 +11,5 @@
 .caregiver-actions button{min-height:48px;flex:1 1 42%;overflow-wrap:normal}
 .caregiver-decline{color:#8a2b2b}
 @media (max-width:640px){.caregiver-actions button{flex-basis:100%}}
+
+/* preview retry */
