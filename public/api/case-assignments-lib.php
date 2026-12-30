@@ -155,15 +155,22 @@ function hogcare_case_assignment_target_type(?string $targetType, string $phase)
     // Altbestand aus der Vorschau: Winterschlaf war kurz ein Zieltyp,
     // ist aber nur ein Zweck des Aussenplatzes. Nach aussen immer
     // auf die kanonische Phase normalisieren (innen bleibt innen).
+    // Nur die vier Zieltypen sind gueltig; alles andere faellt auf
+    // die gespeicherte Phase zurueck.
     $normalizedPhase = $phase === 'winterschlaf' ? 'aussen' : $phase;
-    if ($targetType === null || $targetType === 'winterschlaf') {
+    if ($targetType === null
+        || !in_array($targetType, ['station', 'innen', 'aussen', 'tierarzt'], true)) {
         return $normalizedPhase;
     }
     return $targetType;
 }
 
 function hogcare_case_assignment_dto(array $row): array {
-    $phase = (string)$row['phase'] === 'winterschlaf' ? 'aussen' : (string)$row['phase'];
+    // Phase aus dem Zieltyp (#204): target_type ist massgeblich,
+    // die gespeicherte Phase nur Altbestand ohne Zieltyp.
+    $phase = hogcare_case_assignment_target_type(
+        ($row['target_type'] ?? null) === null ? null : (string)$row['target_type'],
+        (string)$row['phase']);
     return [
         'id' => (int)$row['id'],
         'membershipId' => ($row['membership_id'] ?? null) === null ? null : (int)$row['membership_id'],
@@ -619,19 +626,33 @@ function hogcare_case_search_suggestions(
                        AND ls2.lab_visible_until > ?))
             ORDER BY CASE WHEN ls2.status IN ('erstellt', 'angenommen') THEN 0 ELSE 1 END,
                      ls2.id DESC LIMIT 1) AS lab_sample_id" : ', NULL AS lab_sample_id';
+    // Zieltyp-Spalten erst nach Migration 041; vorher keine
+    // Referenz darauf (Alt-Vorschau auf gemeinsamer Test-DB).
+    $hasTargets = hogcare_case_assignment_has_target_columns($db);
+    $targetCandSelect = $hasTargets
+        ? ', a.target_type, a.station_id AS assignment_station_id, a.veterinarian_id'
+        : ', NULL AS target_type, NULL AS assignment_station_id, NULL AS veterinarian_id';
+    $targetOuterSelect = $hasTargets
+        ? ', ast.name AS assignment_station_name, v.name AS veterinarian_name'
+        : ', NULL AS assignment_station_name, NULL AS veterinarian_name';
+    $targetJoins = $hasTargets
+        ? ' LEFT JOIN stations ast ON ast.id = cand.assignment_station_id AND ast.tenant_id = cand.tenant_id'
+          . ' LEFT JOIN veterinarians v ON v.id = cand.veterinarian_id AND v.tenant_id = cand.tenant_id'
+        : '';
     // Kandidaten zuerst (vereinsbegrenzt, max. 10): Detail-Joins und
     // Labor-Subquery laufen nur fuer die Treffer, nicht fuer jeden
     // gescannten Fall des Vereins.
     $sql = 'SELECT cand.id, cand.case_number, cand.animal_name, cand.status, cand.intake_at,
-                   s.name AS station_name, cand.phase,
+                   s.name AS station_name, cand.phase, cand.target_type,
                    cand.assignment_membership_id,
                    p.name AS place_name,
                    COALESCE(m.offboard_label, u.display_name) AS member_name'
+        . $targetOuterSelect
         . ($canFinderSearch ? ', cand.finder_name' : '') . $labSelect . '
             FROM (SELECT c.id, c.tenant_id, c.station_id, c.case_number,
                          c.animal_name, c.status, c.intake_at,
                          a.phase, a.membership_id AS assignment_membership_id,
-                         a.place_id,
+                         a.place_id' . $targetCandSelect . ',
                          CASE WHEN c.case_number_seq = ? THEN 0
                               WHEN c.case_number = ? THEN 0
                               WHEN c.animal_name LIKE ? ESCAPE \'!\' THEN 1
@@ -647,7 +668,8 @@ function hogcare_case_search_suggestions(
             JOIN stations s ON s.id = cand.station_id AND s.tenant_id = cand.tenant_id
             LEFT JOIN tenant_memberships m ON m.id = cand.assignment_membership_id AND m.tenant_id = cand.tenant_id
             LEFT JOIN users u ON u.id = m.user_id
-            LEFT JOIN places p ON p.id = cand.place_id AND p.tenant_id = cand.tenant_id
+            LEFT JOIN places p ON p.id = cand.place_id AND p.tenant_id = cand.tenant_id'
+        . $targetJoins . '
             ORDER BY cand.search_rank, cand.intake_at DESC, cand.id DESC';
     $stmt = $db->prepare($sql);
     $prefixLike = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query) . '%';
@@ -663,15 +685,24 @@ function hogcare_case_search_suggestions(
             && (int)$row['assignment_membership_id'] === $membershipId;
         $canOpenCase = $canViewAll || ($canAssigned && $isOwnAssignment);
         $canSeeFinder = $canFinder || ($isCarer && $isOwnAssignment);
+        // Phase aus dem Zieltyp (#204); stationName bleibt die
+        // Fallstation (Aufnahme/Fallnummer), die Zielstation steht
+        // als verantwortliche Stelle daneben.
+        $phase = $row['phase'] === null ? null
+            : hogcare_case_assignment_target_type(
+                ($row['target_type'] ?? null) === null ? null : (string)$row['target_type'],
+                (string)$row['phase']);
+        $responsibleName = $row['member_name'] ?? $row['veterinarian_name']
+            ?? $row['assignment_station_name'] ?? null;
         $suggestion = [
             'id' => (int)$row['id'],
             'caseNumber' => (string)$row['case_number'],
             'animalName' => ($row['animal_name'] ?? null) === null ? null : (string)$row['animal_name'],
             'status' => (string)$row['status'],
             'statusLabel' => $row['status'] === 'abgeschlossen' ? 'Abgeschlossen' : 'Aktiv',
-            'phase' => $row['phase'] === null ? null : (string)$row['phase'],
-            'phaseLabel' => $row['phase'] === null ? 'Nicht zugewiesen'
-                : (HOGCARE_CASE_PHASES[(string)$row['phase']] ?? (string)$row['phase']),
+            'phase' => $phase,
+            'phaseLabel' => $phase === null ? 'Nicht zugewiesen'
+                : (HOGCARE_CASE_PHASES[$phase] ?? $phase),
             'stationName' => (string)$row['station_name'],
             // Platz nur fuer Faelle, deren Akte geoeffnet werden darf;
             // ueber die reine Labor-Sicht keine Platzdaten.
@@ -679,7 +710,7 @@ function hogcare_case_search_suggestions(
                 ? (string)$row['place_name'] : null,
             'responsibleName' => ($canViewAll || $canFinder
                 || ($canAssigned && $isOwnAssignment))
-                && $row['member_name'] !== null ? (string)$row['member_name'] : null,
+                && $responsibleName !== null ? (string)$responsibleName : null,
             'intakeAt' => str_replace(' ', 'T', (string)$row['intake_at']),
             'labSampleId' => ($row['lab_sample_id'] ?? null) === null ? null : (int)$row['lab_sample_id'],
             // Pro Vorschlag, nicht global: Labor+Paeppler sieht per
@@ -727,6 +758,15 @@ function hogcare_case_list(
         $where[] = 'a.membership_id = ?';
         $params[] = $membershipId;
     }
+    // Phase aus dem Zieltyp (#204); ohne Zieltyp-Spalten (vor
+    // Migration 041) bzw. Altbestand zaehlt die gespeicherte Phase,
+    // Winterschlaf normalisiert auf Aussenpflege.
+    $hasTargets = hogcare_case_assignment_has_target_columns($db);
+    $phaseExpr = $hasTargets
+        ? "CASE WHEN a.target_type IN ('station','innen','aussen','tierarzt')"
+          . " THEN a.target_type WHEN a.phase = 'winterschlaf' THEN 'aussen'"
+          . ' ELSE a.phase END'
+        : "CASE WHEN a.phase = 'winterschlaf' THEN 'aussen' ELSE a.phase END";
     $status = $filters['status'] ?? null;
     if ($status !== null && $status !== '') {
         if (!in_array($status, ['aktiv', 'abgeschlossen'], true)) {
@@ -736,6 +776,8 @@ function hogcare_case_list(
         $params[] = $status;
     }
     if (!empty($filters['stationId'])) {
+        // Fallstation (Aufnahme/Fallnummer); eine Stationszuweisung
+        // an eine andere Station aendert sie nicht (#204).
         $where[] = 'c.station_id = ?';
         $params[] = (int)$filters['stationId'];
     }
@@ -763,7 +805,7 @@ function hogcare_case_list(
             . ' WHERE pp.tenant_id = c.tenant_id AND pp.place_id = a.place_id'
             . " AND pp.purpose = 'winterschlaf')";
     } elseif (is_string($phaseFilter) && isset(HOGCARE_CASE_PHASES[$phaseFilter])) {
-        $where[] = 'a.phase = ?';
+        $where[] = '(' . $phaseExpr . ') = ?';
         $params[] = $phaseFilter;
     } elseif ($phaseFilter !== null && $phaseFilter !== '') {
         throw new HogcareCaseAssignmentException('Ungültiger Ort-/Phasenfilter.', 422, 'phase_invalid');
@@ -794,11 +836,17 @@ function hogcare_case_list(
         // Status/Phase/Abschlussart zusaetzlich als deutsches Label
         // durchsuchbar (CASE ist MySQL- und SQLite-kompatibel), damit
         // "abgeschlossen", "Innenpflege" oder "Auswilderung" treffen.
+        // s = Fallstation; Zielstation/Tierarzt der Zuweisung sind
+        // zusaetzlich durchsuchbar, ohne die Fallstation zu ersetzen.
+        $targetSearch = $hasTargets
+            ? " OR ast.name LIKE ? ESCAPE '!' OR ast.code LIKE ? ESCAPE '!'"
+              . " OR v.name LIKE ? ESCAPE '!'"
+            : '';
         $where[] = "(c.case_number LIKE ? ESCAPE '!' OR c.intake_reason LIKE ? ESCAPE '!'"
             . " OR COALESCE(m.offboard_label, u.display_name) LIKE ? ESCAPE '!' OR p.name LIKE ? ESCAPE '!'"
-            . " OR s.name LIKE ? ESCAPE '!' OR s.code LIKE ? ESCAPE '!'"
+            . " OR s.name LIKE ? ESCAPE '!' OR s.code LIKE ? ESCAPE '!'" . $targetSearch
             . " OR c.status LIKE ? ESCAPE '!' OR c.closure_type LIKE ? ESCAPE '!'"
-            . " OR CASE a.phase WHEN 'station' THEN 'Station'"
+            . ' OR CASE (' . $phaseExpr . ") WHEN 'station' THEN 'Station'"
             . " WHEN 'innen' THEN 'Innenpflege' WHEN 'aussen' THEN 'Außenpflege'"
             . " WHEN 'tierarzt' THEN 'Tierarzt' ELSE '' END LIKE ? ESCAPE '!'"
             . " OR CASE c.closure_type WHEN 'auswilderung' THEN 'Auswilderung'"
@@ -806,14 +854,19 @@ function hogcare_case_list(
             . " WHEN 'rueckgabe_finder' THEN 'Rückgabe an Finder'"
             . " WHEN 'tod' THEN 'Tod' WHEN 'verlegung' THEN 'Verlegung'"
             . " WHEN 'tierarzt' THEN 'Übergabe an Tierarzt' ELSE '' END LIKE ? ESCAPE '!')";
-        array_push($params, $like, $like, $like, $like, $like, $like, $like, $like, $like, $like);
+        array_push($params, $like, $like, $like, $like, $like, $like,
+            ...($hasTargets ? [$like, $like, $like] : []),
+            $like, $like, $like, $like);
     }
     $limit = max(1, min(200, (int)($filters['limit'] ?? 100)));
     $offset = max(0, (int)($filters['offset'] ?? 0));
-    $vetSelect = hogcare_case_assignment_has_target_columns($db)
-        ? ', v.name AS veterinarian_name, a.target_type' : ', NULL AS veterinarian_name, NULL AS target_type';
-    $vetJoin = hogcare_case_assignment_has_target_columns($db)
-        ? ' LEFT JOIN veterinarians v ON v.id = a.veterinarian_id AND v.tenant_id = c.tenant_id' : '';
+    $vetSelect = $hasTargets
+        ? ', v.name AS veterinarian_name, ast.name AS assignment_station_name, a.target_type'
+        : ', NULL AS veterinarian_name, NULL AS assignment_station_name, NULL AS target_type';
+    $vetJoin = $hasTargets
+        ? ' LEFT JOIN veterinarians v ON v.id = a.veterinarian_id AND v.tenant_id = c.tenant_id'
+          . ' LEFT JOIN stations ast ON ast.id = a.station_id AND ast.tenant_id = c.tenant_id'
+        : '';
     $sql = 'SELECT c.id, c.case_number, c.animal_name, c.status, c.closure_type, c.intake_at, c.station_id,
                    s.name AS station_name, s.code AS station_code,
                    a.id AS assignment_id, a.membership_id, a.place_id, a.phase,
@@ -845,6 +898,11 @@ function hogcare_case_list(
     $hasNextPage = count($rows) > $limit;
     $cases = [];
     foreach (array_slice($rows, 0, $limit) as $row) {
+        // Phase aus dem Zieltyp (#204), station* bleibt Fallstation.
+        $rowPhase = $row['phase'] === null ? null
+            : hogcare_case_assignment_target_type(
+                ($row['target_type'] ?? null) === null ? null : (string)$row['target_type'],
+                (string)$row['phase']);
         $cases[] = [
             'id' => (int)$row['id'],
             'caseNumber' => (string)$row['case_number'],
@@ -855,21 +913,22 @@ function hogcare_case_list(
             'stationId' => (int)$row['station_id'],
             'stationName' => (string)$row['station_name'],
             'stationCode' => (string)$row['station_code'],
-            'phase' => $row['phase'] === null ? null
-                : ((string)$row['phase'] === 'winterschlaf' ? 'aussen' : (string)$row['phase']),
-            'phaseLabel' => $row['phase'] === null ? null
-                : (HOGCARE_CASE_PHASES[(string)$row['phase'] === 'winterschlaf' ? 'aussen' : (string)$row['phase']]
-                    ?? (string)$row['phase']),
+            'phase' => $rowPhase,
+            'phaseLabel' => $rowPhase === null ? null
+                : (HOGCARE_CASE_PHASES[$rowPhase] ?? $rowPhase),
             'assignmentId' => $row['assignment_id'] === null ? null : (int)$row['assignment_id'],
             'membershipId' => $row['membership_id'] === null ? null : (int)$row['membership_id'],
             // Station ohne Person / Tierarzt-Kontakt (#204): kein
-            // Platzhalter-User, Zielname direkt anzeigen.
+            // Platzhalter-User, Zielname direkt anzeigen. Zielstation
+            // aus der Zuweisung, nicht die Fallstation; Legacy-
+            // Station ohne Zielstation faellt auf sie zurueck.
             'memberName' => $row['member_name'] !== null ? (string)$row['member_name']
                 : (($row['veterinarian_name'] ?? null) !== null ? (string)$row['veterinarian_name']
-                : ($row['phase'] === 'station' && $row['assignment_id'] !== null
-                    ? (string)$row['station_name'] : null)),
-            'targetType' => $row['phase'] === null ? null : hogcare_case_assignment_target_type(
-                ($row['target_type'] ?? null) === null ? null : (string)$row['target_type'], (string)$row['phase']),
+                : (($row['assignment_station_name'] ?? null) !== null
+                    ? (string)$row['assignment_station_name']
+                : ($rowPhase === 'station' && $row['assignment_id'] !== null
+                    ? (string)$row['station_name'] : null))),
+            'targetType' => $rowPhase,
             'placeId' => $row['place_id'] === null ? null : (int)$row['place_id'],
             'placeName' => $row['place_name'] === null ? null : (string)$row['place_name'],
             'placeCapacity' => $row['place_capacity'] === null ? null : (int)$row['place_capacity'],
@@ -1518,9 +1577,12 @@ function hogcare_case_assign_tx(
                     'Der Platz passt nicht zum Zieltyp (Innen-/Außenplatz).', 422, 'phase_invalid');
             }
         }
-        $phase = $targetType === 'station' ? 'station'
-            : ($targetType === 'tierarzt' ? 'tierarzt'
-            : hogcare_case_assignment_phase($targetRoles, $place, $data['phase'] ?? null));
+        // Phase aus dem Zieltyp (#204): Rolle und Platz sind oben
+        // bereits gegen den Zieltyp geprueft, ein mitgesendetes
+        // phase-Feld darf sie nicht umdeuten. Nur der Alt-Pfad
+        // ohne targetType leitet die Phase aus Rolle/Platz ab.
+        $phase = $targetType
+            ?? hogcare_case_assignment_phase($targetRoles, $place, $data['phase'] ?? null);
         if ($possibleReplay && (string)$current['phase'] === $phase) {
             // Gleiche Zuweisung: kein neuer Historien-Eintrag, keine
             // Platz-Reserve/-Freigabe (keine Ueberbuchung moeglich).
@@ -1586,10 +1648,9 @@ function hogcare_case_assign_tx(
                  VALUES (?, ?, ?, ?, ?, ?, ?)'
             )->execute([$tenantId, $caseId, $targetId, $placeId, $phase, $actorMembershipId, $handoverNote]);
         }
-        if ($targetType === 'station' && $effectiveStationId !== (int)$case['station_id']) {
-            $db->prepare('UPDATE cases SET station_id = ? WHERE tenant_id = ? AND id = ?')
-                ->execute([$effectiveStationId, $tenantId, $caseId]);
-        }
+        // Fallstation nicht aendern (#204): cases.station_id ist die
+        // Aufnahmestation und traegt das Fallnummer-Kuerzel. Die
+        // Zielstation steht nur in der Zuweisung (station_id oben).
         $assignmentId = (int)$db->lastInsertId();
         hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'case.assigned', $caseId, [
             'membership_id' => $targetId,

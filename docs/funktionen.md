@@ -478,9 +478,13 @@ beschrieben, dann umgesetzt.
   Person bleibt ihr Platz. Welcher Platz es ist, ist eine
   optionale Einstellung der Person, nicht der Zuweisung. Innen-/Außenplätze sind
   strikt getrennt; ein Winterschlafplatz zählt wie jeder
-  andere Außenplatz beim Außenpäppler. Station-Zuweisung erfolgt ohne
+  andere Außenplatz beim Außenpäppler. Die Phase folgt dem
+  Zieltyp. Station-Zuweisung erfolgt ohne
   Einzelperson (kein Platzhalter-User), optional mit Stationsplatz,
   und erscheint so in Akte, Liste, Tagesliste, Filter und Verlauf.
+  Sie ändert die Fallstation nicht: Aufnahme und Fallnummer-Kürzel
+  bleiben an der ursprünglichen Station, die Zielstation steht nur
+  in der Zuweisung (in der Liste als verantwortliche Stelle).
   Tierärzte stehen in einem vereinsbezogenen Verzeichnis
   (durchsuchbar nach Name/Praxis/Ort, Neuanlage direkt im Dialog
   mit Duplikat-Schutz); ein Tierarzt-Kontakt ist kein Benutzer und

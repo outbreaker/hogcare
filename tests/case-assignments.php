@@ -810,18 +810,34 @@ $db->exec("INSERT INTO cases (id,tenant_id,station_id,intake_at,case_number_year
 $db->exec("INSERT INTO places (id,tenant_id,station_id,owner_membership_id,name,location_kind,capacity,occupied_count,is_active)
   VALUES (20,1,1,4,'Wintergehege','aussen',1,0,1),(21,1,3,NULL,'Zweite Box','innen',2,0,1)");
 $db->exec("INSERT INTO place_purposes (tenant_id,place_id,purpose) VALUES (1,20,'gehege'),(1,20,'winterschlaf')");
+// phase-Feld widerspricht dem Zieltyp: Phase folgt targetType.
 $stationAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
-    'caseId'=>4,'targetType'=>'station','stationId'=>3,'placeId'=>21,
+    'caseId'=>4,'targetType'=>'station','stationId'=>3,'placeId'=>21,'phase'=>'innen',
     'membershipId'=>null,'expectedCurrentAssignmentId'=>null]);
 $stationDetail = hogcare_case_detail($db,1,2,$roles(2),4);
+// Fallstation (Aufnahme/Fallnummer) bleibt Station 1, Zielstation
+// steht nur in der Zuweisung.
 assertTrue($stationDetail['assignment']['membershipId'] === null
+    && $stationDetail['assignment']['stationId'] === 3
     && $stationDetail['assignment']['stationName'] === 'Zweite'
     && $stationDetail['assignment']['targetType'] === 'station'
-    && $stationDetail['stationId'] === 3, 'station assignment without person');
+    && $stationDetail['assignment']['phase'] === 'station'
+    && $stationDetail['stationId'] === 1
+    && $stationDetail['stationName'] === 'Demo-Station'
+    && (int)$db->query('SELECT station_id FROM cases WHERE id=4')->fetchColumn() === 1,
+    'station assignment without person, case station unchanged');
 assertTrue(hogcare_case_list($db,1,1,$roles(1),['phase'=>'station'])['cases'] !== []
     && array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'station'])['cases'],
-        static fn(array $row): bool => $row['id'] === 4 && $row['memberName'] === 'Zweite') !== [],
-    'station assignment in list/filter');
+        static fn(array $row): bool => $row['id'] === 4 && $row['memberName'] === 'Zweite'
+            && $row['stationId'] === 1 && $row['phase'] === 'station') !== [],
+    'station assignment in list/filter, target station as responsible');
+assertTrue(array_filter(hogcare_case_list($db,1,1,$roles(1),['stationId'=>1])['cases'],
+        static fn(array $row): bool => $row['id'] === 4) !== []
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),['stationId'=>3])['cases'],
+        static fn(array $row): bool => $row['id'] === 4) === []
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),['search'=>'Zweite'])['cases'],
+        static fn(array $row): bool => $row['id'] === 4) !== [],
+    'station filter is case station, target station searchable');
 $todayCases = hogcare_tasks_visible_cases($db,1,['id'=>2,'roles'=>$roles(2)],'station');
 assertTrue(isset($todayCases[4]) && $todayCases[4]['assigneeId'] === null
     && $todayCases[4]['handoverToStationLead'] === false, 'station assignment in today list');
@@ -860,17 +876,18 @@ assertTrue(array_column($candidates204['veterinarians'], 'id') === [$vetConfirme
     && $candidates204['placeTotals'] !== [], 'candidates stations/vets/totals');
 $vetAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>4,'targetType'=>'tierarzt','veterinarianId'=>$vet['id'],'membershipId'=>null,
+    'phase'=>'station',
     'expectedCurrentAssignmentId'=>$stationAssign['assignmentId']]);
 $vetDetail = hogcare_case_detail($db,1,2,$roles(2),4);
 assertTrue($vetDetail['assignment']['veterinarianName'] === 'Demo Praxis'
     && $vetDetail['assignment']['membershipId'] === null
-    && !isset($vetDetail['finder']), 'vet contact assignment, no finder for case 4');
+    && $vetDetail['assignment']['phase'] === 'tierarzt'
+    && $vetDetail['stationId'] === 1
+    && !isset($vetDetail['finder']), 'vet contact assignment, phase from target type, no finder for case 4');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=21')->fetchColumn() === 0,
     'station place released on vet handover');
 // Gegenart serverseitig; Winterschlaf nur als Aussenplatz-Zweck.
-// Fall steht inzwischen auf
-// Station 3, die Plaetze unten auf Station 1.
-$db->exec('UPDATE cases SET station_id = 1 WHERE id = 4');
+// Fallstation ist unveraendert Station 1, die Plaetze unten auch.
 expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>4,'targetType'=>'innen','membershipId'=>3,'placeId'=>6,
     'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'phase_invalid','innen rejects aussen place');
@@ -881,7 +898,7 @@ expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>4,'targetType'=>'aussen','membershipId'=>4,'placeId'=>7,
     'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]), 422,'phase_invalid','aussen rejects innen place');
 $winterAssign = hogcare_case_assign($db,1,1,$roles(1),1,[
-    'caseId'=>4,'targetType'=>'aussen','membershipId'=>4,'placeId'=>20,
+    'caseId'=>4,'targetType'=>'aussen','membershipId'=>4,'placeId'=>20,'phase'=>'innen',
     'expectedCurrentAssignmentId'=>$vetAssign['assignmentId']]);
 $winterDetail = hogcare_case_detail($db,1,4,$roles(4),4);
 assertTrue($winterDetail['assignment']['targetType'] === 'aussen'
@@ -931,6 +948,19 @@ expectError(fn() => hogcare_case_assign($db,1,1,$roles(1),1,[
     'caseId'=>6,'targetType'=>'innen','membershipId'=>3,'placeId'=>null,
     'expectedCurrentAssignmentId'=>null]), 422,'place_unavailable','full carer rejected');
 
+// Phase aus target_type, auch wenn die gespeicherte Phase aus
+// der Vorschau abweicht (Detail, Liste und Phasenfilter).
+$db->exec("UPDATE case_assignments SET target_type='aussen', phase='innen'
+  WHERE id = " . (int)$autoAssign2['assignmentId']);
+$legacyPhase = hogcare_case_detail($db,1,2,$roles(2),5);
+assertTrue($legacyPhase['assignment']['targetType'] === 'aussen'
+    && $legacyPhase['assignment']['phase'] === 'aussen'
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'aussen'])['cases'],
+        static fn(array $row): bool => $row['id'] === 5
+            && $row['targetType'] === 'aussen' && $row['phase'] === 'aussen') !== []
+    && array_filter(hogcare_case_list($db,1,1,$roles(1),['phase'=>'innen'])['cases'],
+        static fn(array $row): bool => $row['id'] === 5) === [],
+    'phase derived from target type in detail/list/filter');
 // Altbestand Vorschau: target_type/phase 'winterschlaf' wird in
 // Detail und Liste auf 'aussen' normalisiert (kein Zieltyp).
 $db->exec("UPDATE case_assignments SET target_type='winterschlaf', phase='winterschlaf'
