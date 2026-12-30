@@ -45,11 +45,14 @@ export function formatWeightDate(value: string) {
 export function weightChartGeometry(points: WeightPoint[]) {
   const sorted = [...points]
     .filter(point => Number.isFinite(point.weightGrams))
-    // Chronologisch, Format (T/Leerzeichen) egal; bei gleicher
-    // Zeit steht das Aufnahmegewicht vor dem Wiegeeintrag (#205).
-    .sort((a, b) => a.occurredAt.replace('T', ' ')
-      .localeCompare(b.occurredAt.replace('T', ' '))
-      || Number(b.isIntake ?? false) - Number(a.isIntake ?? false));
+    // Chronologisch, Format (T/Leerzeichen) egal. Innerhalb
+    // derselben Minute (wie bei der Duplikatprüfung) steht das
+    // Aufnahmegewicht zuerst, danach die vollständige Uhrzeit
+    // (#205, Copilot-Review #228).
+    .sort((a, b) => minuteKey(a.occurredAt).localeCompare(minuteKey(b.occurredAt))
+      || Number(b.isIntake ?? false) - Number(a.isIntake ?? false)
+      || a.occurredAt.replace('T', ' ')
+        .localeCompare(b.occurredAt.replace('T', ' ')));
   if (sorted.length === 0) return { points: [], polyline: '', min: 0, max: 0 };
   const times = sorted.map(point => Date.parse(point.occurredAt.replace(' ', 'T')));
   const weights = sorted.map(point => point.weightGrams);

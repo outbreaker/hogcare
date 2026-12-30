@@ -114,6 +114,19 @@ try {
   const sameTimeOtherValue = mergeIntakeWeight(
     [{ occurredAt: '2026-12-28T09:00:00', weightGrams: 830 }], intake);
   assert.equal(sameTimeOtherValue.length, 2);
+  // Gleiche Minute, andere Sekunden (Copilot #228): Beide
+  // Punkte bleiben, aber das Aufnahmegewicht steht in Kurve
+  // und Liste vor dem Wiegeeintrag, auch wenn dessen
+  // Sekundenanteil kleiner ist.
+  const sameMinute = renderToStaticMarkup(React.createElement(WeightChart, {
+    points: mergeIntakeWeight(
+      [{ occurredAt: '2026-12-28T09:00:00', weightGrams: 830 }],
+      { occurredAt: '2026-12-28 09:00:30', weightGrams: 820 }),
+    loading: false,
+  }));
+  assert.ok(sameMinute.indexOf('820 g (Aufnahmegewicht)')
+    < sameMinute.indexOf('830 g'),
+  'Aufnahmegewicht zuerst innerhalb derselben Minute');
   assert.deepEqual(mergeIntakeWeight(later, null), later);
   assert.deepEqual(mergeIntakeWeight(later,
     { occurredAt: '', weightGrams: 820 }), later);
