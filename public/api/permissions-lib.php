@@ -20,6 +20,8 @@ const HOGCARE_ROLES = [
 
 // Schichten (#178): sichtbar fuer alle Rollen (shifts.view), editierbar
 // (manage/assign/participate) nur Admin, Stationsleitung, Stationspersonal.
+// Bedarf (#211, shifts.demand: Template + Tages-Overrides) dagegen nur
+// Stationsleitung (Admin via *), Stationspersonal darf ihn nur sehen.
 // cases.create/finder.view (#22): nur Stationsleitung/-personal (+ Admin
 // via *). ANNAHME, offen: ob Paeppler/Tierarzt Finder-Daten sehen, ist
 // nicht entschieden; Labor sieht sie nie (ausser Zusatzrolle Station).
@@ -44,7 +46,7 @@ const HOGCARE_PERMISSIONS = [
         'medication.order',
         'places.view_own', 'places.manage_own',
         'places.view_all', 'places.manage_all',
-        'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate',
+        'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate', 'shifts.demand',
     ],
     'stationspersonal' => [
         'dashboard.view', 'stations.view', 'cases.view_all', 'cases.assign',
@@ -307,6 +309,7 @@ const HOGCARE_PERMISSION_CATALOG = [
     'shifts.manage' => ['Schichten', 'Schichten verwalten', 'Schichten und Serien anlegen, ändern und löschen.'],
     'shifts.assign' => ['Schichten', 'Personen eintragen', 'Personen in Schichten eintragen oder austragen.'],
     'shifts.participate' => ['Schichten', 'Selbst eintragen', 'Sich selbst in offene Schichten eintragen und wieder austragen.'],
+    'shifts.demand' => ['Schichten', 'Schicht-Bedarf pflegen', 'Wochen-Template und Tages-Overrides für den Schicht-Bedarf je Station festlegen.'],
     'members.invite' => ['Verwaltung', 'Mitglieder einladen', 'Einladungslinks mit Rollen erstellen und widerrufen.'],
     'members.manage' => ['Verwaltung', 'Mitglieder verwalten', 'Mitglieder deaktivieren, reaktivieren und offboarden.'],
     'roles.assign' => ['Verwaltung', 'Rollen vergeben', 'Rollen bei Einladungen und Mitgliedern vergeben.'],

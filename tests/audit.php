@@ -53,6 +53,32 @@ $clean = hogcare_audit_sanitize_metadata([
 ]);
 assertTrue($clean === ['tenant_count' => 2, 'status' => 'active', 'reason' => 'superseded', 'roles' => ['admin', 'labor']], 'metadata allowlist: ' . json_encode($clean));
 
+// Schicht-Bedarf (#211): Wochentag/Minuten alt+neu und Fenster-Codes
+// wHHMM-HHMM-min-max (max. 12, leere Liste bleibt), Rest faellt raus.
+$demandClean = hogcare_audit_sanitize_metadata([
+    'station_id' => 1,
+    'previous_station_id' => 2,
+    'weekday' => 1,
+    'previous_weekday' => 7,
+    'start_minute' => 960,
+    'end_minute' => 1140,
+    'previous_start_minute' => 1320,
+    'previous_end_minute' => 360,
+    'windows' => ['w1600-1900-3-3', 'w2200-0600-1-100', 'kaputt', 'w1600-1900-3', 'Demo Person'],
+    'previous_windows' => array_fill(0, 13, 'w0800-1200-1-2'),
+    'notes' => 'Freitext',
+]);
+assertTrue($demandClean === [
+    'station_id' => 1, 'previous_station_id' => 2,
+    'weekday' => 1, 'previous_weekday' => 7,
+    'start_minute' => 960, 'end_minute' => 1140,
+    'previous_start_minute' => 1320, 'previous_end_minute' => 360,
+    'windows' => ['w1600-1900-3-3', 'w2200-0600-1-100'],
+    'previous_windows' => array_fill(0, 12, 'w0800-1200-1-2'),
+], 'demand metadata allowlist: ' . json_encode($demandClean));
+assertTrue(hogcare_audit_sanitize_metadata(['windows' => [], 'previous_windows' => []])
+    === ['windows' => [], 'previous_windows' => []], 'leere Fensterlisten bleiben im Audit');
+
 // SQLite-Block nur ueberspringen, MySQL-Integration unten laeuft unabhaengig.
 if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
 $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
