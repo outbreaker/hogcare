@@ -368,12 +368,12 @@ function AlertList({ alerts, canDecide, canWithdraw, viewerMembershipId, tenantI
           visibleLabel="Fallakte öffnen" mode={buttonDisplayMode}
           className="ghost" onClick={() => onOpenCase(alert.caseId)} />}
         {canDecide && alert.decisionNeeded && decidingAlert?.id !== alert.id &&
-          <IconButton icon="check" label="Entscheiden" alwaysText
+          <IconButton icon="check" label={`Entscheiden zu ${alert.caseNumber}`} visibleLabel="Entscheiden" alwaysText
             mode={buttonDisplayMode} disabled={saving}
             onClick={() => { setFormError(''); setDecidingAlert(alert); }} />}
         {canWithdraw && (alert.status === 'offen' || alert.status === 'dokumentiert')
           && alert.reporterMembershipId === viewerMembershipId &&
-          <IconButton icon="reset" label="Meldung zurückziehen" alwaysText
+          <IconButton icon="reset" label={`Meldung zu ${alert.caseNumber} zurückziehen`} visibleLabel="Meldung zurückziehen" alwaysText
             mode={buttonDisplayMode} className="ghost" disabled={saving}
             onClick={() => void post({
               action: 'withdraw', alertId: alert.id, expectedVersion: alert.version,

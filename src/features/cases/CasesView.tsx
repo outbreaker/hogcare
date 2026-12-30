@@ -767,8 +767,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                   : 'Nicht zugewiesen'}
                   {item.status === 'abgeschlossen' ? ' · Abgeschlossen' : ''}</span>
                 {(item.openAlertCount ?? 0) > 0 && <span
-                  className="cases-alert-badge"
-                  aria-label={`${item.openAlertCount} offene entscheidungsbedürftige Auffälligkeit${item.openAlertCount === 1 ? '' : 'en'}`}>
+                  className="cases-alert-badge">
                   Auffälligkeit offen{item.openAlertCount !== 1
                     ? ` (${item.openAlertCount})` : ''}</span>}
                 {item.lastDecline && <span className="cases-decline-note">

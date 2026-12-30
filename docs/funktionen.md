@@ -327,7 +327,11 @@ beschrieben, dann umgesetzt.
   Kennzeichnung und durchgestrichenem Wert eingeklappt
   (Anzahl sichtbar, Details mit Grund, Markierung und
   „ersetzt durch“ per Button aufklappbar, Wiederherstellen aus
-  dem aufgeklappten Zustand). Klinik- und Fütterungsplan-Listen
+  dem aufgeklappten Zustand; die Referenz-Nummern „Korrektur
+  von #…“, „Ungültig-Markierung von #…“ und „ersetzt durch #…“
+  sind klickbar und springen zum Zieleintrag, der bei Bedarf
+  durch Filter-/Zeitraumerweiterung sichtbar und aufgeklappt
+  wird). Klinik- und Fütterungsplan-Listen
   sortieren bereits neueste oben; die Medikation bleibt
   chronologisch (Versions-/Zustandsableitung).
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
@@ -360,7 +364,9 @@ beschrieben, dann umgesetzt.
   offener entscheidungsbedürftiger Auffälligkeit sind in der
   Fallliste per Badge „Auffälligkeit offen“ (ggf. mit Anzahl)
   hervorgehoben; nach Entscheidung/Zurückziehen verschwindet
-  das Badge. Altbestand bleibt entscheidungsbedürftig
+  das Badge (nur aktive Fälle; Station/Admin alle Meldungen,
+  Päppler nur eigene, Tierarzt/Labor keine). Zurückziehen ist
+  nach Fallabschluss nicht mehr möglich. Altbestand bleibt entscheidungsbedürftig
   (Spalten-Default), nichts wird still geschlossen.
   Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
   Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe.

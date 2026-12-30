@@ -314,22 +314,30 @@ expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $doc['id'
     409, 'alert_no_decision_needed', 'dokumentiert nicht entscheidbar');
 assertTrue(hogcare_case_alerts_overview($db, 1, $member(2))['alerts'] === [],
     'dokumentiert nicht in stationsliste');
-assertTrue((hogcare_case_open_alert_counts($db, 1, [1])[1] ?? 0) === 0,
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 2, ['stationspersonal'])[1] ?? 0) === 0,
     'dokumentiert kein falllisten-badge');
 // Verschlechterung ohne Anfrage-Option ist immer entscheidungsbeduerftig.
 $worse = hogcare_case_alert_create($db, 1, $member(3), 1,
     $mk(['category' => 'verschlechterung', 'decisionRequested' => false]))['alert'];
 assertTrue($worse['status'] === 'offen' && $worse['decisionRequested'] === true
     && $worse['decisionNeeded'] === true, 'verschlechterung immer entscheidung');
-assertTrue((hogcare_case_open_alert_counts($db, 1, [1])[1] ?? 0) === 1,
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 2, ['stationspersonal'])[1] ?? 0) === 1,
     'verschlechterung falllisten-badge');
 // Mit Anfrage ebenfalls offen/entscheidungsbeduerftig.
 $asked = hogcare_case_alert_create($db, 1, $member(3), 1,
     $mk(['category' => 'verletzt', 'decisionRequested' => true]))['alert'];
 assertTrue($asked['status'] === 'offen' && $asked['decisionNeeded'] === true,
     'angefragte entscheidung offen');
-assertTrue((hogcare_case_open_alert_counts($db, 1, [1])[1] ?? 0) === 2,
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 2, ['stationspersonal'])[1] ?? 0) === 2,
     'badge zaehlt nur entscheidungsbeduerftige');
+// Badge-Rechte: Tierarzt/Labor sehen nichts, fremder Paeppler nichts,
+// Melder nur eigene.
+assertTrue(hogcare_case_open_alert_counts($db, 1, [1], 7, ['tierarzt']) === [],
+    'badge tierarzt leer');
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 4, ['aussenpaeppler'])[1] ?? 0) === 0,
+    'badge fremder paeppler leer');
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 3, ['innenpaeppler'])[1] ?? 0) === 2,
+    'badge melder eigene');
 // Fallakte: neueste Meldung oben, unabhaengig vom Status.
 $caseAlerts = hogcare_case_alerts_for_case($db, 1, $member(2), 1)['alerts'];
 $ids = array_column($caseAlerts, 'id');
@@ -343,7 +351,7 @@ expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(3), 1,
 hogcare_case_alert_decide($db, 1, $member(2), $asked['id'],
     ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]);
 hogcare_case_alert_withdraw($db, 1, $member(3), $worse['id'], 1);
-assertTrue((hogcare_case_open_alert_counts($db, 1, [1])[1] ?? 0) === 0,
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 2, ['stationspersonal'])[1] ?? 0) === 0,
     'badge weg nach entscheidung/rueckzug');
 // Dokumentierte eigene Meldung bleibt zurueckziehbar.
 $docWithdrawn = hogcare_case_alert_withdraw($db, 1, $member(3), $doc['id'], 1);
@@ -385,6 +393,11 @@ $db->exec("INSERT INTO case_alerts (tenant_id, case_id, reporter_membership_id, 
   VALUES (1, 4, 2, 'sonstige', 'offen', 'alert-test-legacy-closed')");
 assertTrue(hogcare_case_alerts_overview($db, 1, $member(2))['alerts'] === [],
     'uebersicht ohne abgeschlossene faelle');
+assertTrue((hogcare_case_open_alert_counts($db, 1, [4], 2, ['stationspersonal'])[4] ?? 0) === 0,
+    'badge nicht an abgeschlossenem fall');
+$legacyId = (int)$db->lastInsertId();
+expectAlertError(fn() => hogcare_case_alert_withdraw($db, 1, $member(2), $legacyId, 1),
+    409, 'case_closed', 'zurueckziehen abgeschlossen 409');
 // Abschluss ohne offene Meldung unveraendert, kein zusaetzliches Audit.
 hogcare_case_close($db, 1, 1, $member(1)['roles'], 1,
     ['caseId' => 2, 'closureType' => 'verlegung']);

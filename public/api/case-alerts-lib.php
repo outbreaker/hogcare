@@ -191,7 +191,7 @@ function hogcare_case_alerts_for_case(
         'canDecide' => !$closed && $staff,
         // Eigene offene Meldungen darf jede Rolle zurueckziehen,
         // auch Station/Admin als Melder.
-        'canWithdraw' => true,
+        'canWithdraw' => !$closed,
         'viewerMembershipId' => (int)$membership['id'],
         'closed' => $closed,
     ];
@@ -227,7 +227,7 @@ function hogcare_case_alerts_overview(PDO $db, int $tenantId, array $membership)
         $stmt = $db->prepare(
             HOGCARE_CASE_ALERT_SELECT
             . ' WHERE a.tenant_id = ? AND a.reporter_membership_id = ?
-                ORDER BY a.created_at DESC, a.id DESC LIMIT 200'
+                ORDER BY (a.status = \'offen\') DESC, a.created_at DESC, a.id DESC LIMIT 200'
         );
         $stmt->execute([$tenantId, (int)$membership['id']]);
     } else {
@@ -443,6 +443,14 @@ function hogcare_case_alert_withdraw(
         $alert = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$alert || (int)$alert['reporter_membership_id'] !== (int)$membership['id']) {
             throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        $caseStmt = $db->prepare('SELECT status FROM cases WHERE tenant_id = ? AND id = ?');
+        $caseStmt->execute([$tenantId, (int)$alert['case_id']]);
+        if ($caseStmt->fetchColumn() !== 'aktiv') {
+            throw new HogcareCaseAlertException(
+                'Der Fall ist abgeschlossen. Die Meldung kann nicht mehr zurückgezogen werden.',
+                409, 'case_closed'
+            );
         }
         if (!in_array((string)$alert['status'], ['offen', 'dokumentiert'], true)
             || (int)$alert['version'] !== $expectedVersion) {

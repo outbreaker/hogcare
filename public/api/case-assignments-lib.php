@@ -734,8 +734,14 @@ function hogcare_case_search_suggestions(
  * Dokumentierte Beobachtungen zaehlen nicht. Fehlt die Tabelle
  * (alte Preview), ist die Zaehlung 0 statt eines SQL-Fehlers.
  */
-function hogcare_case_open_alert_counts(PDO $db, int $tenantId, array $caseIds): array {
+function hogcare_case_open_alert_counts(PDO $db, int $tenantId, array $caseIds,
+    ?int $membershipId = null, array $roles = []): array {
     if ($caseIds === []) return [];
+    // Rechte-Scope wie Meldungsliste: Station/Admin alle, Paeppler
+    // nur eigene Meldungen, Tierarzt/Labor keine (kein Leak).
+    $staff = array_intersect($roles, ['admin','stationsleitung','stationspersonal']) !== [];
+    $carer = array_intersect($roles, ['innenpaeppler','aussenpaeppler']) !== [];
+    if (!$staff && !$carer) return [];
     try {
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
             $exists = $db->query(
@@ -765,12 +771,18 @@ function hogcare_case_open_alert_counts(PDO $db, int $tenantId, array $caseIds):
     $needed = $hasDecision
         ? " AND (decision_requested = 1 OR category = 'verschlechterung')"
         : '';
+    $needed = str_replace(['decision_requested','category'],
+        ['a.decision_requested','a.category'], $needed);
+    $scope = $staff ? '' : ' AND a.reporter_membership_id = ?';
     $stmt = $db->prepare(
-        "SELECT case_id, COUNT(*) AS alert_count FROM case_alerts
-         WHERE tenant_id = ? AND case_id IN ($marks) AND status = 'offen'"
-        . $needed . ' GROUP BY case_id'
+        "SELECT a.case_id, COUNT(*) AS alert_count FROM case_alerts a
+         JOIN cases c ON c.tenant_id = a.tenant_id AND c.id = a.case_id
+           AND c.status = 'aktiv'
+         WHERE a.tenant_id = ? AND a.case_id IN ($marks) AND a.status = 'offen'"
+        . $needed . $scope . ' GROUP BY a.case_id'
     );
-    $stmt->execute([$tenantId, ...$caseIds]);
+    $stmt->execute($staff ? [$tenantId, ...$caseIds]
+        : [$tenantId, ...$caseIds, $membershipId]);
     $counts = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $counts[(int)$row['case_id']] = (int)$row['alert_count'];
@@ -950,7 +962,7 @@ function hogcare_case_list(
     $hasNextPage = count($rows) > $limit;
     $openAlertCounts = hogcare_case_open_alert_counts($db, $tenantId,
         array_map(static fn(array $row): int => (int)$row['id'],
-            array_slice($rows, 0, $limit)));
+            array_slice($rows, 0, $limit)), $membershipId, $roles);
     $cases = [];
     foreach (array_slice($rows, 0, $limit) as $row) {
         // Phase aus dem Zieltyp (#204), station* bleibt Fallstation.

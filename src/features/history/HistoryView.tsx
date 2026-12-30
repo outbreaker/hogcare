@@ -14,7 +14,9 @@ type Entry = {
   weightGrams: number | null; foodText: string | null; amountValue: string | null;
   amountUnit: string | null; excretionStatus: string | null; note: string | null;
   correctsEntryId: number | null; correctionReason: string | null;
-  supersededById: number | null; isHead: boolean; isEffective: boolean;
+  supersededById: number | null; supersededByKind?: string | null;
+  supersededByAuthor?: string | null; supersededByRecordedAt?: string | null;
+  supersededByReason?: string | null; isHead: boolean; isEffective: boolean;
 };
 type Cursor = { cursorOccurredAt: string; cursorId: number };
 type Draft = {
@@ -214,6 +216,9 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const [uncertain, setUncertain] = useState(false);
   // Aufgeklappte ungültige Einträge (#215); Standard eingeklappt.
   const [expandedInvalid, setExpandedInvalid] = useState<number[]>([]);
+  // Ziel einer angeklickten Referenz (#215, z. B. „ersetzt durch
+  // #…"): wird angesprungen, sobald der Eintrag sichtbar ist.
+  const [jumpTargetId, setJumpTargetId] = useState<number | null>(null);
   const alive = useRef(true);
   const request = useRef(0);
   const savingRef = useRef(false);
@@ -242,7 +247,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       && entryTime(list[list.length - 1]) < cutoffFor(days));
 
   async function load(next: Cursor | null = null, days = periodDays,
-    existing: Entry[] = []) {
+    existing: Entry[] = [], typeFilter = filter) {
     const generation = ++request.current;
     setLoading(true);
     setError('');
@@ -254,7 +259,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
         const params = new URLSearchParams({
           tenantId: String(tenantId), caseId: String(caseId), limit: '100',
         });
-        if (filter) params.set('type', filter);
+        if (typeFilter) params.set('type', typeFilter);
         if (pageCursor) {
           params.set('cursorOccurredAt', pageCursor.cursorOccurredAt);
           params.set('cursorId', String(pageCursor.cursorId));
@@ -420,6 +425,61 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const invalidCount = visibleEntries.filter(isInvalidHistoryEntry).length;
   const entryById = new Map(entries.map(entry => [entry.id, entry]));
 
+  // Klickbare Referenz (#215): zum referenzierten Eintrag
+  // springen. Ist er durch Zeitraum/Art-Filter oder noch nicht
+  // geladene Seiten verborgen, werden Filter/Zeitraum erweitert
+  // bzw. Seiten nachgeladen, statt ins Leere zu zeigen; ein
+  // ungültiges Ziel wird aufgeklappt. Der eigentliche Sprung
+  // (Scrollen + Fokus) läuft im Effekt unten, sobald das Ziel
+  // sichtbar gerendert ist.
+  function jumpToEntry(id: number) {
+    setJumpTargetId(id);
+    if (visibleEntries.some(entry => entry.id === id)) return;
+    setPeriodDays('');
+    if (!entryById.has(id) && filter) {
+      // Ziel kann eine andere Eintragsart haben: Art-Filter
+      // aufheben und ohne Filter neu laden (Effekt auf filter
+      // lädt ebenfalls; die Generationsprüfung in load()
+      // verwirft die ältere Antwort).
+      setFilter('');
+      void load(null, '', [], '');
+    } else if (cursor) {
+      void load(cursor, '', entries);
+    }
+  }
+  useEffect(() => {
+    if (jumpTargetId === null) return;
+    const target = visibleEntries.find(entry => entry.id === jumpTargetId);
+    if (!target) {
+      // Ziel existiert nicht (mehr) in diesem Verlauf: Sprung
+      // verwerfen, statt später unerwartet auszulösen.
+      if (!loading && !cursor && periodDays === '' && filter === '') {
+        setJumpTargetId(null);
+      }
+      return;
+    }
+    if (isInvalidHistoryEntry(target)
+      && !expandedInvalid.includes(target.id)) {
+      setExpandedInvalid(previous => [...previous, target.id]);
+      return;
+    }
+    const element = document.getElementById(`history-entry-${target.id}`);
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      element.focus({ preventScroll: true });
+    }
+    setJumpTargetId(null);
+    // visibleEntries wird je Render neu abgeleitet; die
+    // Abhängigkeiten decken alle Änderungen ab, die ein Ziel
+    // sichtbar machen oder aufklappen können.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTargetId, entries, periodDays, filter, expandedInvalid,
+    loading, cursor]);
+  const entryReference = (id: number) => <button type="button"
+    className="history-entry-reference"
+    aria-label={`Zu Eintrag #${id} springen`}
+    onClick={() => jumpToEntry(id)}>#{id}</button>;
+
   return <section className="history-view" aria-label="Verlauf">
     <h3>Verlauf</h3>
     {closed ? <p>Der Fall ist abgeschlossen. Der Verlauf ist nur lesbar.</p>
@@ -500,24 +560,30 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     {!loading && !error && visibleEntries.length === 0 && <p>{entries.length === 0
       ? 'Noch keine Verlaufseinträge vorhanden.'
       : 'Keine Einträge im gewählten Zeitraum. Zeitraum erweitern.'}</p>}
-    {invalidCount > 0 && <p role="status">Ungültige Einträge: {invalidCount}
-      {' '}(eingeklappt, per „Details anzeigen“ aufklappbar).</p>}
+    {invalidCount > 0 && <p role="status">Ungültige Einträge im gewählten Zeitraum: {invalidCount}
+      {' '}(per „Details anzeigen“ aufklappbar).</p>}
     <ol className="history-list">
       {visibleEntries.map(entry => {
         const invalid = isInvalidHistoryEntry(entry);
         const expanded = !invalid || expandedInvalid.includes(entry.id);
-        const superseding = entry.supersededById
+        const loaded = entry.supersededById
           ? entryById.get(entry.supersededById) : undefined;
+        const superseding = entry.supersededById ? {
+          entryKind: entry.supersededByKind ?? loaded?.entryKind,
+          authorDisplayName: entry.supersededByAuthor ?? loaded?.authorDisplayName,
+          recordedAt: entry.supersededByRecordedAt ?? loaded?.recordedAt,
+          correctionReason: entry.supersededByReason ?? loaded?.correctionReason,
+        } : undefined;
         // Kennzeichnung nicht nur über Farbe (#215): Ungültig bei
         // Ungültig-Markierung bzw. dadurch ersetztem Eintrag, sonst
         // Ersetzt (Korrektur) bzw. Nicht aktuell.
         const badge = entry.entryKind === 'void'
           || superseding?.entryKind === 'void' ? 'Ungültig'
           : superseding ? 'Ersetzt' : 'Nicht aktuell';
-        const reason = entry.correctionReason
-          ?? superseding?.correctionReason ?? null;
+        const reason = superseding?.correctionReason ?? entry.correctionReason ?? null;
         const detailsId = `history-entry-${entry.id}-details`;
-        return <li key={entry.id}
+        return <li key={entry.id} id={`history-entry-${entry.id}`}
+          tabIndex={-1}
           className={invalid ? 'history-entry history-entry--invalid'
             : 'history-entry history-entry--valid'}>
         <div className="history-entry-head">
@@ -540,17 +606,26 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
               ? previous.filter(id => id !== entry.id)
               : [...previous, entry.id])} />
         </div>}
-        {expanded && <div id={invalid ? detailsId : undefined}>
+        {/* Details-Container wird immer gerendert, damit
+            aria-controls auch eingeklappt auf ein vorhandenes
+            Element zeigt; eingeklappt ist er per hidden
+            versteckt (nicht fokussierbar, nicht vorgelesen). */}
+        <div id={invalid ? detailsId : undefined}
+          hidden={invalid && !expanded}>
         <p>Von {entry.authorDisplayName || 'Unbekannt'} · erfasst {formatTime(entry.recordedAt)}
           {entry.phase ? ` · Phase: ${phases[entry.phase] ?? entry.phase}` : ''}</p>
-        <p>{entry.entryKind === 'correction' ? `Korrektur von #${entry.correctsEntryId}` :
-          entry.entryKind === 'void' ? `Ungültig-Markierung von #${entry.correctsEntryId}` : `Eintrag #${entry.id}`}
-          {entry.supersededById ? ` · ersetzt durch #${entry.supersededById}` : ''}
+        <p>{entry.entryKind === 'correction' && entry.correctsEntryId
+            ? <>Korrektur von {entryReference(entry.correctsEntryId)}</>
+            : entry.entryKind === 'void' && entry.correctsEntryId
+            ? <>Ungültig-Markierung von {entryReference(entry.correctsEntryId)}</>
+            : `Eintrag #${entry.id}`}
+          {entry.supersededById
+            ? <> · ersetzt durch {entryReference(entry.supersededById)}</> : ''}
           {entry.isEffective ? ' · aktuell' : ''}</p>
         {superseding && <p>{superseding.entryKind === 'void'
           ? 'Als ungültig markiert' : 'Ersetzt'} von
           {' '}{superseding.authorDisplayName || 'Unbekannt'}
-          {' '}· erfasst {formatTime(superseding.recordedAt)}</p>}
+          {superseding.recordedAt ? ` · erfasst ${formatTime(superseding.recordedAt)}` : ''}</p>}
         {reason && <p>Grund: {reason}</p>}
         {!closed && entry.isHead && types.includes(entry.entryType) && <div className="history-actions">
           <IconButton icon={entry.entryKind === 'void' ? 'retry' : 'edit'}
@@ -569,7 +644,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
             disabled={saving || uncertain}
             onClick={() => open(entry.entryType, 'void', entry)} />}
         </div>}
-        </div>}
+        </div>
       </li>;
       })}
     </ol>

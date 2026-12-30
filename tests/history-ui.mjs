@@ -123,9 +123,26 @@ try {
   // aufgeklappten Zustand, Buttons rechtsbündig/44px (CSS).
   assert.match(component, /history-entry--invalid/);
   assert.match(component, /history-entry--valid/);
-  assert.match(component, /Ungültige Einträge: \{invalidCount\}/);
+  assert.match(component, /Ungültige Einträge im gewählten Zeitraum: \{invalidCount\}/);
   assert.match(component, /aria-expanded=\{expanded\}/);
+  // aria-controls zeigt immer auf den Details-Container, der
+  // auch eingeklappt gerendert (hidden) wird (#219-Review).
   assert.match(component, /aria-controls=\{detailsId\}/);
+  assert.doesNotMatch(component, /aria-controls=\{expanded \?/);
+  assert.match(component, /hidden=\{invalid && !expanded\}/);
+  // Klickbare Referenz (#219-Review): „Korrektur von“/
+  // „Ungültig-Markierung von“/„ersetzt durch #…“ springt zum
+  // Zieleintrag (ggf. Filter/Zeitraum erweitern, ungültiges
+  // Ziel aufklappen, Scrollen + Fokus).
+  assert.match(component, /className="history-entry-reference"/);
+  assert.match(component, /aria-label=\{`Zu Eintrag #\$\{id\} springen`\}/);
+  assert.match(component, /Korrektur von \{entryReference\(entry\.correctsEntryId\)\}/);
+  assert.match(component, /Ungültig-Markierung von \{entryReference\(entry\.correctsEntryId\)\}/);
+  assert.match(component, /ersetzt durch \{entryReference\(entry\.supersededById\)\}/);
+  assert.match(component, /function jumpToEntry\(id: number\)/);
+  assert.match(component, /id=\{`history-entry-\$\{entry\.id\}`\}/);
+  assert.match(component, /scrollIntoView\(\{ behavior: 'smooth', block: 'center' \}\)/);
+  assert.match(component, /element\.focus\(\{ preventScroll: true \}\)/);
   assert.match(component, /Details anzeigen/);
   assert.match(component, /'Ungültig'/);
   assert.match(component, /<s>\{valueText\(entry\)\}<\/s>/);
@@ -135,6 +152,8 @@ try {
   assert.match(historyCss, /\.history-entry--invalid\{background:#eef0ea/);
   assert.match(historyCss, /justify-content:flex-end/);
   assert.match(historyCss, /\.history-actions button\{min-height:44px\}/);
+  assert.match(historyCss, /\.history-entry-reference\{[^}]*min-height:44px/);
+  assert.match(historyCss, /\.history-entry:focus\{outline:/);
   console.log('history UI tests ok');
 } finally {
   await server.close();
