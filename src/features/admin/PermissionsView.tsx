@@ -62,7 +62,7 @@ export function PermissionMatrix({ roles, permissions }: PermissionsData) {
         <tbody>{permissions.map(entry => {
           const groupRow = entry.group !== lastGroup
             ? <tr key={`group-${entry.group}`} className="admin-matrix-group">
-                <th scope="colgroup" colSpan={roles.length + 1}>
+                <th scope="rowgroup" colSpan={roles.length + 1}>
                   <span>{entry.group}</span>
                 </th>
               </tr>

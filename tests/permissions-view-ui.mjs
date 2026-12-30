@@ -32,8 +32,8 @@ try {
   assert.match(matrix, /Seitlich scrollen/);
   assert.match(matrix, /Fälle zuweisen/);
   assert.match(matrix, /Laborbefunde eintragen/);
-  assert.match(matrix, /scope="colgroup"[^>]*><span>Fälle<\/span></);
-  assert.match(matrix, /scope="colgroup"[^>]*><span>Labor<\/span></);
+  assert.match(matrix, /scope="rowgroup"[^>]*><span>Fälle<\/span></);
+  assert.match(matrix, /scope="rowgroup"[^>]*><span>Labor<\/span></);
   assert.match(matrix, /✓/);
   assert.match(matrix, /sr-only">Ja</);
   assert.match(matrix, /sr-only">Nein</);
