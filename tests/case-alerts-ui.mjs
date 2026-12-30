@@ -6,13 +6,26 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime } =
+  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime, alertStatusLabel, sortCaseAlerts } =
     await server.ssrLoadModule('/src/features/alerts/CaseAlerts.tsx');
   assert.deepEqual(ALERT_CATEGORIES.map(([value]) => value),
     ['verschlechterung', 'futterverweigerung', 'verletzt', 'rueckkehrbedarf', 'sonstige']);
   assert.deepEqual(ALERT_DECISIONS.map(([value]) => value),
     ['rueckkehr', 'tierarzt', 'weiterleitung', 'keine_aenderung']);
   assert.equal(formatAlertTime('2026-12-26T09:05:00'), '26.12.2026, 09:05');
+  // #215: dokumentiert statt offen, Entscheidung nur bei Bedarf,
+  // neueste Meldung oben (gleiche Zeit: später erfasst zuerst).
+  assert.equal(alertStatusLabel({ status: 'dokumentiert', decisionNeeded: false }),
+    'Dokumentiert · Keine Entscheidung nötig');
+  assert.equal(alertStatusLabel({ status: 'offen', decisionNeeded: true }),
+    'Offen · Entscheidung nötig');
+  assert.equal(alertStatusLabel({ status: 'entschieden', decisionNeeded: false }),
+    'Entschieden');
+  assert.deepEqual(sortCaseAlerts([
+    { id: 1, createdAt: '2026-12-24T09:00:00' },
+    { id: 3, createdAt: '2026-12-24T09:00:00' },
+    { id: 2, createdAt: '2026-12-25T09:00:00' },
+  ]).map(alert => alert.id), [2, 3, 1]);
 
   const base = { tenantId: 1, csrfToken: 'test', onCsrfToken: () => {} };
   const detail = renderToStaticMarkup(React.createElement(CaseAlerts, {
@@ -45,7 +58,22 @@ try {
   assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
   assert.match(component, /<FormSheet open title=\{`Entscheidung zu \$\{alert\.caseNumber\}`\}/);
   assert.match(component, /<FormSheet open title="Auffälligkeit melden"/);
-  assert.match(component, /dirty=\{category !== 'verschlechterung' \|\| note !== ''\}/);
+  assert.match(component, /dirty=\{category !== 'verschlechterung' \|\| note !== ''/);
+  // #215: Anfrage-Checkbox Standard aus, Verschlechterung erzwungen,
+  // Entscheiden nur bei decisionNeeded, Zurückziehen auch dokumentiert.
+  assert.match(component, /Entscheidung der Station anfordern/);
+  assert.match(component, /bei Verschlechterung immer erforderlich/);
+  assert.match(component, /checked=\{decisionNeeded\}/);
+  assert.match(component, /disabled=\{state\.saving \|\| category === 'verschlechterung'\}/);
+  assert.match(component, /decisionRequested: decisionNeeded/);
+  assert.match(component, /canDecide && alert\.decisionNeeded/);
+  assert.match(component, /alert\.status === 'dokumentiert'\)/);
+  assert.match(component, /sortCaseAlerts\(state\.alerts\)/);
+  assert.match(component, /Keine Entscheidung nötig/);
+  const alertsCss = readFileSync('src/features/alerts/alerts.css', 'utf8');
+  // Checkbox-Zeile muss gegen .form-sheet-body label{display:grid}
+  // gewinnen (Spezifität), sonst steht die Checkbox allein (#210).
+  assert.match(alertsCss, /\.alerts-form label\.alerts-decision-request\{display:flex/);
   assert.match(component, /post\(payload, true\)/);
   assert.match(component, /X-CSRF-Token/);
   assert.doesNotMatch(component, /confirm\(/);

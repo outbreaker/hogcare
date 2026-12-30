@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
   const { default: HistoryView, WeightCurveOverview, historyEntryTypes,
-    periodAfterSave } =
+    periodAfterSave, sortHistoryEntries, isInvalidHistoryEntry } =
     await server.ssrLoadModule('/src/features/history/HistoryView.tsx');
   // „Alle Einträge“ ('') wird nach dem Speichern nie auf einen
   // kleineren Zeitraum zurückgesetzt, auch nicht bei einem
@@ -19,6 +19,16 @@ try {
   assert.equal(periodAfterSave('5', ''), '');
   assert.equal(periodAfterSave('14', '5'), '14');
   assert.equal(periodAfterSave('30', '30'), '30');
+  // #215: neueste oben, gleiche Zeit später erfasst zuerst;
+  // ungültig = nicht wirksam (ersetzt oder Ungültig-Markierung).
+  assert.deepEqual(sortHistoryEntries([
+    { id: 1, occurredAt: '2026-12-24T09:00:00' },
+    { id: 3, occurredAt: '2026-12-24T09:00:00' },
+    { id: 2, occurredAt: '2026-12-25T09:00:00' },
+    { id: 4, occurredAt: '2026-12-23T09:00:00' },
+  ]).map(entry => entry.id), [2, 3, 1, 4]);
+  assert.equal(isInvalidHistoryEntry({ isEffective: true }), false);
+  assert.equal(isInvalidHistoryEntry({ isEffective: false }), true);
   const { careEntryActions } =
     await server.ssrLoadModule('/src/features/cases/CasesView.tsx');
   // Rechte-Matrix ausführbar statt nur Regex (#209): Station und
@@ -108,6 +118,23 @@ try {
   assert.match(component, /types\.includes\(detail\.type\)/);
   assert.match(component, /const \[periodDays, setPeriodDays\] = useState\('5'\);/);
   assert.match(cases, /cases-care-actions/);
+  // #215: ungültige Einträge eingeklappt/abgehoben mit Badge und
+  // Disclosure-Semantik, Anzahl sichtbar, Wiederherstellen im
+  // aufgeklappten Zustand, Buttons rechtsbündig/44px (CSS).
+  assert.match(component, /history-entry--invalid/);
+  assert.match(component, /history-entry--valid/);
+  assert.match(component, /Ungültige Einträge: \{invalidCount\}/);
+  assert.match(component, /aria-expanded=\{expanded\}/);
+  assert.match(component, /aria-controls=\{detailsId\}/);
+  assert.match(component, /Details anzeigen/);
+  assert.match(component, /'Ungültig'/);
+  assert.match(component, /<s>\{valueText\(entry\)\}<\/s>/);
+  assert.match(component, /Wiederherstellen/);
+  assert.match(component, /sortHistoryEntries\(periodCutoff/);
+  const historyCss = readFileSync('src/features/history/history.css', 'utf8');
+  assert.match(historyCss, /\.history-entry--invalid\{background:#eef0ea/);
+  assert.match(historyCss, /justify-content:flex-end/);
+  assert.match(historyCss, /\.history-actions button\{min-height:44px\}/);
   console.log('history UI tests ok');
 } finally {
   await server.close();

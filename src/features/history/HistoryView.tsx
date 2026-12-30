@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './history.css';
 import WeightChart, { type WeightPoint } from './WeightChart';
 import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 import { HISTORY_OPEN_EVENT } from '../cases/case-navigation.js';
 
@@ -54,6 +55,27 @@ export function periodAfterSave(periodDays: string, covering: string): string {
   if (covering === '') return '';
   return Number(covering) > Number(periodDays) ? covering : periodDays;
 }
+// Neueste oben (#215): Ereigniszeit absteigend, bei gleicher Zeit
+// später erfasst (höhere ID) zuerst. Der Server liefert bereits so
+// (Cursor-Pagination); die Sortierung hier hält die Anzeige auch
+// bei Filtern/Zeitraum konsistent, ohne die Reihenfolge zu ändern.
+export function sortHistoryEntries<T extends { occurredAt: string; id: number }>(
+  entries: T[],
+): T[] {
+  return [...entries].sort((a, b) =>
+    b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
+}
+
+// Ungültig/nicht aktuell = nicht wirksam: ersetzt (Korrektur oder
+// Ungültig-Markierung) oder selbst eine Ungültig-Markierung.
+// Solche Einträge sind eingeklappt und abgehoben (#215), bleiben
+// aber auffindbar und (als Kettenkopf) wiederherstellbar.
+export function isInvalidHistoryEntry(
+  entry: { isEffective: boolean },
+): boolean {
+  return !entry.isEffective;
+}
+
 const formatTime = (value: string) => formatGermanDateTime(value, { fallback: value });
 function newKey() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
@@ -168,9 +190,9 @@ export function WeightCurveOverview({ tenantId, caseId }: {
   return <WeightChart points={weights} loading={loading} />;
 }
 
-export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken }: {
+export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken, buttonDisplayMode }: {
   tenantId: number; caseId: number; closed: boolean; roles: string[]; csrfToken: string;
-  onCsrfToken: (token: string) => void;
+  onCsrfToken: (token: string) => void; buttonDisplayMode?: ButtonDisplayMode;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [cursor, setCursor] = useState<Cursor | null>(null);
@@ -190,6 +212,8 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const [fields, setFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  // Aufgeklappte ungültige Einträge (#215); Standard eingeklappt.
+  const [expandedInvalid, setExpandedInvalid] = useState<number[]>([]);
   const alive = useRef(true);
   const request = useRef(0);
   const savingRef = useRef(false);
@@ -390,9 +414,11 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   }
 
   const periodCutoff = cutoffFor(periodDays);
-  const visibleEntries = periodCutoff
+  const visibleEntries = sortHistoryEntries(periodCutoff
     ? entries.filter(entry => entryTime(entry) >= periodCutoff)
-    : entries;
+    : entries);
+  const invalidCount = visibleEntries.filter(isInvalidHistoryEntry).length;
+  const entryById = new Map(entries.map(entry => [entry.id, entry]));
 
   return <section className="history-view" aria-label="Verlauf">
     <h3>Verlauf</h3>
@@ -474,24 +500,78 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     {!loading && !error && visibleEntries.length === 0 && <p>{entries.length === 0
       ? 'Noch keine Verlaufseinträge vorhanden.'
       : 'Keine Einträge im gewählten Zeitraum. Zeitraum erweitern.'}</p>}
+    {invalidCount > 0 && <p role="status">Ungültige Einträge: {invalidCount}
+      {' '}(eingeklappt, per „Details anzeigen“ aufklappbar).</p>}
     <ol className="history-list">
-      {visibleEntries.map(entry => <li key={entry.id}>
-        <strong>{labels[entry.entryType]} · {formatTime(entry.occurredAt)}</strong>
-        <p>{valueText(entry)}</p>
+      {visibleEntries.map(entry => {
+        const invalid = isInvalidHistoryEntry(entry);
+        const expanded = !invalid || expandedInvalid.includes(entry.id);
+        const superseding = entry.supersededById
+          ? entryById.get(entry.supersededById) : undefined;
+        // Kennzeichnung nicht nur über Farbe (#215): Ungültig bei
+        // Ungültig-Markierung bzw. dadurch ersetztem Eintrag, sonst
+        // Ersetzt (Korrektur) bzw. Nicht aktuell.
+        const badge = entry.entryKind === 'void'
+          || superseding?.entryKind === 'void' ? 'Ungültig'
+          : superseding ? 'Ersetzt' : 'Nicht aktuell';
+        const reason = entry.correctionReason
+          ?? superseding?.correctionReason ?? null;
+        const detailsId = `history-entry-${entry.id}-details`;
+        return <li key={entry.id}
+          className={invalid ? 'history-entry history-entry--invalid'
+            : 'history-entry history-entry--valid'}>
+        <div className="history-entry-head">
+          <strong>{labels[entry.entryType]} · {formatTime(entry.occurredAt)}</strong>
+          {invalid && <span className="history-badge">{badge}</span>}
+          {entry.isEffective && <span className="history-badge history-badge--current">Aktuell</span>}
+        </div>
+        <p className={invalid ? 'history-entry-value--invalid' : undefined}>
+          {invalid && entry.entryKind !== 'void'
+            ? <s>{valueText(entry)}</s> : valueText(entry)}</p>
+        {invalid && <div className="history-actions">
+          <IconButton icon={expanded ? 'collapse' : 'more'}
+            label={expanded
+              ? `Details zu Eintrag #${entry.id} ausblenden`
+              : `Details zu Eintrag #${entry.id} anzeigen`}
+            visibleLabel={expanded ? 'Details ausblenden' : 'Details anzeigen'}
+            mode={buttonDisplayMode} className="ghost"
+            aria-expanded={expanded} aria-controls={detailsId}
+            onClick={() => setExpandedInvalid(previous => expanded
+              ? previous.filter(id => id !== entry.id)
+              : [...previous, entry.id])} />
+        </div>}
+        {expanded && <div id={invalid ? detailsId : undefined}>
         <p>Von {entry.authorDisplayName || 'Unbekannt'} · erfasst {formatTime(entry.recordedAt)}
           {entry.phase ? ` · Phase: ${phases[entry.phase] ?? entry.phase}` : ''}</p>
         <p>{entry.entryKind === 'correction' ? `Korrektur von #${entry.correctsEntryId}` :
           entry.entryKind === 'void' ? `Ungültig-Markierung von #${entry.correctsEntryId}` : `Eintrag #${entry.id}`}
           {entry.supersededById ? ` · ersetzt durch #${entry.supersededById}` : ''}
           {entry.isEffective ? ' · aktuell' : ''}</p>
-        {entry.correctionReason && <p>Grund: {entry.correctionReason}</p>}
+        {superseding && <p>{superseding.entryKind === 'void'
+          ? 'Als ungültig markiert' : 'Ersetzt'} von
+          {' '}{superseding.authorDisplayName || 'Unbekannt'}
+          {' '}· erfasst {formatTime(superseding.recordedAt)}</p>}
+        {reason && <p>Grund: {reason}</p>}
         {!closed && entry.isHead && types.includes(entry.entryType) && <div className="history-actions">
-          <button type="button" className="ghost" disabled={saving || uncertain} onClick={() => open(entry.entryType, 'correction', entry)}>
-            {entry.entryKind === 'void' ? 'Wiederherstellen' : 'Korrigieren'}</button>
-          {entry.entryKind !== 'void' && <button type="button" className="ghost" disabled={saving || uncertain}
-            onClick={() => open(entry.entryType, 'void', entry)}>Ungültig markieren</button>}
+          <IconButton icon={entry.entryKind === 'void' ? 'retry' : 'edit'}
+            label={entry.entryKind === 'void'
+              ? `Eintrag #${entry.correctsEntryId} wiederherstellen`
+              : `Eintrag #${entry.id} korrigieren`}
+            visibleLabel={entry.entryKind === 'void' ? 'Wiederherstellen' : 'Korrigieren'}
+            mode={buttonDisplayMode} className="ghost"
+            alwaysText={entry.entryKind === 'void'}
+            disabled={saving || uncertain}
+            onClick={() => open(entry.entryType, 'correction', entry)} />
+          {entry.entryKind !== 'void' && <IconButton icon="void"
+            label={`Eintrag #${entry.id} ungültig markieren`}
+            visibleLabel="Ungültig markieren"
+            mode={buttonDisplayMode} className="ghost" alwaysText
+            disabled={saving || uncertain}
+            onClick={() => open(entry.entryType, 'void', entry)} />}
         </div>}
-      </li>)}
+        </div>}
+      </li>;
+      })}
     </ol>
     {error && !uncertain && <button type="button" className="ghost" disabled={loading || saving} onClick={() => void load()}>Verlauf neu laden</button>}
     {cursor && periodIncomplete && <button type="button" className="ghost" disabled={loading || saving || uncertain} onClick={() => void load(cursor, periodDays, entries)}>Weitere laden</button>}

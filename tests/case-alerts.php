@@ -23,6 +23,16 @@ foreach (['CREATE TABLE IF NOT EXISTS case_alerts', "'tierarzt'",
     assertTrue(str_contains($m027, $needle), "027 contains $needle");
 }
 assertTrue(!str_contains($m027, 'DROP TABLE') && !str_contains($m027, 'DROP COLUMN'), '027 additive');
+// Migration 042 (#215): decision_requested Default 1 (Altbestand und
+// alter Code bleiben entscheidungsbeduerftig), Status dokumentiert.
+$m042 = (string)file_get_contents(__DIR__ . '/../database/migrations/042_case_alert_decision_requested.sql');
+foreach (['decision_requested TINYINT(1) NOT NULL DEFAULT 1', "'dokumentiert'",
+    'chk_case_alert_status', 'chk_case_alert_decision',
+    "category <> ''verschlechterung''", 'idx_case_alert_case_open'] as $needle) {
+    assertTrue(str_contains($m042, $needle), "042 contains $needle");
+}
+assertTrue(!str_contains($m042, 'DROP TABLE') && !str_contains($m042, 'DROP COLUMN')
+    && !str_contains($m042, 'DELETE'), '042 additive, nichts loeschen/schliessen');
 $lib = (string)file_get_contents(__DIR__ . '/../public/api/case-alerts-lib.php');
 assertTrue(!preg_match('/(FROM|JOIN)\\s+case_finder_details/i', $lib), 'kein Finder-Joinpfad');
 // #17: Meldungsanlage sperrt die Mitgliedschaftszeile des Melders
@@ -67,6 +77,7 @@ $db->exec("CREATE TABLE case_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, tenan
   idempotency_key TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   decided_by_membership_id INTEGER, decided_at TEXT, decision TEXT, decision_note TEXT,
   resulting_assignment_id INTEGER, version INTEGER NOT NULL DEFAULT 1,
+  decision_requested INTEGER NOT NULL DEFAULT 1,
   UNIQUE(tenant_id, idempotency_key))");
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER,
   actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
@@ -206,7 +217,7 @@ expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(1), $alertId,
     409, 'alert_changed', 'doppelentscheidung 409');
 
 // Tierarzt-Phase: Station meldet, Entscheidung Tierarzt, Fall bleibt aktiv.
-$a2 = hogcare_case_alert_create($db, 1, $member(2), 1, $mk(['category' => 'verletzt']))['alert'];
+$a2 = hogcare_case_alert_create($db, 1, $member(2), 1, $mk(['category' => 'verletzt', 'decisionRequested' => true]))['alert'];
 $vetDecision = hogcare_case_alert_decide($db, 1, $member(1), $a2['id'],
     ['decision' => 'tierarzt', 'membershipId' => 7, 'expectedVersion' => 1]);
 assertTrue($vetDecision['alert']['decision'] === 'tierarzt', 'tierarzt entschieden');
@@ -216,7 +227,7 @@ assertTrue((int)$active['membership_id'] === 7 && $active['place_id'] === null
 assertTrue($db->query('SELECT status FROM cases WHERE id = 1')->fetchColumn() === 'aktiv', 'fall bleibt aktiv');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id = 1')->fetchColumn() === 0, 'box wieder frei');
 // Tierarzt-Ziel ohne Rolle wird abgelehnt (Meldung bleibt offen).
-$a3 = hogcare_case_alert_create($db, 1, $member(2), 1, $mk(['category' => 'sonstige']))['alert'];
+$a3 = hogcare_case_alert_create($db, 1, $member(2), 1, $mk(['category' => 'sonstige', 'decisionRequested' => true]))['alert'];
 expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a3['id'],
     ['decision' => 'tierarzt', 'membershipId' => 4, 'expectedVersion' => 1]),
     422, 'decision_target_invalid', 'tierarzt ohne rolle 422');
@@ -235,7 +246,7 @@ assertTrue((int)$active['membership_id'] === 4 && $active['phase'] === 'aussen',
 assertTrue(hogcare_case_alerts_for_case($db, 1, $member(4), 1)['canReport'] === true, 'neue person sieht akte/melden');
 
 // Keine Aenderung: begruendet, Fall/Zuweisung unveraendert, ohne Grund 422.
-$a4 = hogcare_case_alert_create($db, 1, $member(4), 1, $mk(['category' => 'futterverweigerung']))['alert'];
+$a4 = hogcare_case_alert_create($db, 1, $member(4), 1, $mk(['category' => 'futterverweigerung', 'decisionRequested' => true]))['alert'];
 expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a4['id'],
     ['decision' => 'keine_aenderung', 'expectedVersion' => 1]),
     422, 'field_required', 'keine aenderung ohne grund 422');
@@ -247,7 +258,7 @@ assertTrue($db->query('SELECT id FROM case_assignments WHERE case_id = 1 AND end
     'zuweisung unveraendert bei keine aenderung');
 
 // Veraltete Zuweisung: Meldung, dann Uebergabe ausserhalb, Entscheidung 409.
-$a5 = hogcare_case_alert_create($db, 1, $member(4), 1, $mk(['category' => 'rueckkehrbedarf']))['alert'];
+$a5 = hogcare_case_alert_create($db, 1, $member(4), 1, $mk(['category' => 'rueckkehrbedarf', 'decisionRequested' => true]))['alert'];
 hogcare_case_assign($db, 1, 2, $member(2)['roles'], 2,
     ['caseId' => 1, 'membershipId' => 3, 'placeId' => 3, 'phase' => 'innen',
      'expectedCurrentAssignmentId' => (int)$before]);
@@ -290,6 +301,54 @@ expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $a5c['id'
     ['decision' => 'rueckkehr', 'membershipId' => 3, 'expectedVersion' => 1]),
     422, 'decision_target_invalid', 'rueckkehr ziel ohne stationsrolle 422');
 hogcare_case_alert_withdraw($db, 1, $member(3), $a5c['id'], 1);
+
+// #215 Entscheidung nur auf Anfrage/Verschlechterung: normale
+// Beobachtung ohne Anfrage = dokumentiert, kein Entscheiden, keine
+// Stations-Arbeitsliste, kein Falllisten-Alarm; neueste oben.
+$doc = hogcare_case_alert_create($db, 1, $member(3), 1,
+    $mk(['category' => 'sonstige', 'note' => 'Demo Beobachtung']))['alert'];
+assertTrue($doc['status'] === 'dokumentiert' && $doc['decisionRequested'] === false
+    && $doc['decisionNeeded'] === false, 'beobachtung dokumentiert ohne entscheidung');
+expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $doc['id'],
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]),
+    409, 'alert_no_decision_needed', 'dokumentiert nicht entscheidbar');
+assertTrue(hogcare_case_alerts_overview($db, 1, $member(2))['alerts'] === [],
+    'dokumentiert nicht in stationsliste');
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1])[1] ?? 0) === 0,
+    'dokumentiert kein falllisten-badge');
+// Verschlechterung ohne Anfrage-Option ist immer entscheidungsbeduerftig.
+$worse = hogcare_case_alert_create($db, 1, $member(3), 1,
+    $mk(['category' => 'verschlechterung', 'decisionRequested' => false]))['alert'];
+assertTrue($worse['status'] === 'offen' && $worse['decisionRequested'] === true
+    && $worse['decisionNeeded'] === true, 'verschlechterung immer entscheidung');
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1])[1] ?? 0) === 1,
+    'verschlechterung falllisten-badge');
+// Mit Anfrage ebenfalls offen/entscheidungsbeduerftig.
+$asked = hogcare_case_alert_create($db, 1, $member(3), 1,
+    $mk(['category' => 'verletzt', 'decisionRequested' => true]))['alert'];
+assertTrue($asked['status'] === 'offen' && $asked['decisionNeeded'] === true,
+    'angefragte entscheidung offen');
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1])[1] ?? 0) === 2,
+    'badge zaehlt nur entscheidungsbeduerftige');
+// Fallakte: neueste Meldung oben, unabhaengig vom Status.
+$caseAlerts = hogcare_case_alerts_for_case($db, 1, $member(2), 1)['alerts'];
+$ids = array_column($caseAlerts, 'id');
+assertTrue($ids[0] === $asked['id'] && $ids[1] === $worse['id']
+    && $ids[2] === $doc['id'], 'meldungen neueste oben');
+// Ungueltiger Anfrage-Wert 422, Idempotenz unterscheidet Anfrage.
+expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(3), 1,
+    $mk(['category' => 'sonstige', 'decisionRequested' => 'ja'])),
+    422, 'decision_requested_invalid', 'anfrage-typ 422');
+// Entscheidung/Zurueckziehen entfernen die Hervorhebung wieder.
+hogcare_case_alert_decide($db, 1, $member(2), $asked['id'],
+    ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]);
+hogcare_case_alert_withdraw($db, 1, $member(3), $worse['id'], 1);
+assertTrue((hogcare_case_open_alert_counts($db, 1, [1])[1] ?? 0) === 0,
+    'badge weg nach entscheidung/rueckzug');
+// Dokumentierte eigene Meldung bleibt zurueckziehbar.
+$docWithdrawn = hogcare_case_alert_withdraw($db, 1, $member(3), $doc['id'], 1);
+assertTrue($docWithdrawn['alert']['status'] === 'zurueckgezogen',
+    'dokumentiert zurueckziehbar');
 
 // Abgeschlossener Fall: keine neue Meldung 409, Entscheidung 409.
 expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(2), 4, $mk()),

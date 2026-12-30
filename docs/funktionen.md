@@ -318,8 +318,18 @@ beschrieben, dann umgesetzt.
 - Optional je Tag/Schicht: Gewicht, Futterart/-menge, Wasser, Urin, Kot,
   Aktivität, Reinigung, Beobachtungen. Nicht alles wird täglich aufgenommen.
 - In der Fallakte sind Gewicht, Fütterung, Beobachtung, Urin und Kot im
-  chronologischen Verlauf dokumentierbar. Korrekturen und Ungültig-Markierungen
-  erfordern einen Grund und erhalten die ursprünglichen Einträge sichtbar.
+  Verlauf dokumentierbar, neueste Einträge oben (Ereigniszeit,
+  bei gleicher Zeit später erfasst zuerst; auch mit Art-/Zeitraum-
+  filter). Korrekturen und Ungültig-Markierungen erfordern einen
+  Grund und erhalten die ursprünglichen Einträge sichtbar:
+  gültige Einträge stehen auf normalem Kartenhintergrund,
+  ungültige/ersetzte sind gedämpft, mit „Ungültig“-/„Ersetzt“-
+  Kennzeichnung und durchgestrichenem Wert eingeklappt
+  (Anzahl sichtbar, Details mit Grund, Markierung und
+  „ersetzt durch“ per Button aufklappbar, Wiederherstellen aus
+  dem aufgeklappten Zustand). Klinik- und Fütterungsplan-Listen
+  sortieren bereits neueste oben; die Medikation bleibt
+  chronologisch (Versions-/Zustandsableitung).
 - Wiegen mehrmals wöchentlich; Warnungen bei Veränderung kommen später.
 - Die Fallakte zeigt im Pflege-Tab eine Gewichtskurve aus den
   wirksamen Gewichtseinträgen (mit Werteliste als Textalternative),
@@ -331,14 +341,31 @@ beschrieben, dann umgesetzt.
   Grund, Autor und Zeitpunkt. Päppler sehen den Plan nur bei
   zugeordneten Fällen und können ihn nicht ändern, Labor hat keinen
   Zugriff. Beispielverein: Demo e.V.
-- Auffälligkeitsmeldungen (Migration 027): Zugewiesene Innen-/Außenpäppler
-  und Stationspersonal melden in der Fallakte eine Auffälligkeit mit fester
-  Kategorie und optionaler Notiz. Offene Meldungen sieht die Station in der
-  Tagesliste (älteste zuerst) und entscheidet: Rückkehr auf Station,
-  Tierarzt (Phase, Fall bleibt aktiv), Weiterleitung oder begründet keine
-  Änderung. Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
-  Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe. Labor hat
-  keinen Zugriff auf Meldungen. Beispielverein: Demo e.V.
+- Auffälligkeitsmeldungen (Migration 027, Entscheidungsbedarf
+  Migration 042, #215): Zugewiesene Innen-/Außenpäppler und
+  Stationspersonal melden in der Fallakte eine Auffälligkeit mit
+  fester Kategorie und optionaler Notiz, neueste Meldung oben.
+  Eine Entscheidung der Station ist nur nötig, wenn sie beim
+  Anlegen ausdrücklich angefordert wird („Entscheidung der
+  Station anfordern“, Standard aus) oder es eine
+  Verschlechterung ist (immer entscheidungsbedürftig, nicht
+  abwählbar). Normale Beobachtungen werden als „Dokumentiert ·
+  Keine Entscheidung nötig“ gespeichert, ohne Entscheiden-Button
+  und ohne Hervorhebung; eigene Meldungen bleiben
+  zurückziehbar, solange sie nicht entschieden sind. Offene
+  entscheidungsbedürftige Meldungen sieht die Station in der
+  Tagesliste (älteste zuerst, Arbeitsliste) und entscheidet:
+  Rückkehr auf Station, Tierarzt (Phase, Fall bleibt aktiv),
+  Weiterleitung oder begründet keine Änderung. Akten mit
+  offener entscheidungsbedürftiger Auffälligkeit sind in der
+  Fallliste per Badge „Auffälligkeit offen“ (ggf. mit Anzahl)
+  hervorgehoben; nach Entscheidung/Zurückziehen verschwindet
+  das Badge. Altbestand bleibt entscheidungsbedürftig
+  (Spalten-Default), nichts wird still geschlossen.
+  Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
+  Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe.
+  Labor hat keinen Zugriff auf Meldungen. Beispielverein:
+  Demo e.V.
 - Die Tagesliste ist eine Heute-Ansicht (#163) mit Karten je Aufgabe
   und Aufgabenart-Chips (Medikation, Fütterung, Wiegen), deutscher
   Phase (Station/Innenpflege/Außenpflege) und serverseitigem Filter

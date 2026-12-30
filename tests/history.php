@@ -214,6 +214,25 @@ $page2 = hogcare_history_list($db, 1, $station, 1, [
     'limit' => 100, 'cursorOccurredAt' => str_replace('T', ' ', $page1[1]['occurredAt']),
     'cursorId' => $page1[1]['id']], $predicate);
 assertTrue(count($page1) + count($page2) === count($all), 'cursor pagination complete');
+// #215: Standard neueste oben (Ereigniszeit desc, gleiche Zeit
+// spaeter erfasst zuerst), auch mit Eintragsart-Filter.
+$desc = hogcare_history_list($db, 1, $station, 1, ['limit' => 100], $predicate);
+for ($i = 1; $i < count($desc); $i++) {
+    $a = $desc[$i - 1]; $b = $desc[$i];
+    assertTrue($a['occurredAt'] > $b['occurredAt']
+        || ($a['occurredAt'] === $b['occurredAt'] && $a['id'] > $b['id']),
+        'verlauf neueste oben inkl. gleicher zeit');
+}
+$weightIds = array_column(array_filter($desc,
+    static fn($e) => $e['entryType'] === 'weight'), 'id');
+assertTrue($weightIds[0] === $revived['entry']['id'],
+    'korrektur/wiederherstellung bei gleicher zeit oben');
+$descWeight = hogcare_history_list($db, 1, $station, 1,
+    ['type' => 'weight', 'limit' => 100], $predicate);
+assertTrue(array_column($descWeight, 'id')
+    === array_values(array_column(array_filter($desc,
+        static fn($e) => $e['entryType'] === 'weight'), 'id')),
+    'filter aendert reihenfolge nicht');
 // Tierarzt allein: nur Beobachtung.
 $db->exec("DELETE FROM membership_roles WHERE membership_id = 1");
 $db->exec("INSERT INTO membership_roles VALUES (1,'tierarzt')");

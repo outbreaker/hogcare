@@ -727,6 +727,58 @@ function hogcare_case_search_suggestions(
 }
 
 /**
+ * Offene entscheidungsbeduerftige Auffaelligkeiten je Fall (#215)
+ * fuer die Falllisten-Hervorhebung. Nur Zaehlung, keine Meldungs-
+ * inhalte; die Sichtbarkeit der Fallliste bleibt massgeblich
+ * (Paeppler nur eigene Faelle, Labor bekommt die Liste gar nicht).
+ * Dokumentierte Beobachtungen zaehlen nicht. Fehlt die Tabelle
+ * (alte Preview), ist die Zaehlung 0 statt eines SQL-Fehlers.
+ */
+function hogcare_case_open_alert_counts(PDO $db, int $tenantId, array $caseIds): array {
+    if ($caseIds === []) return [];
+    try {
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $exists = $db->query(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'case_alerts'"
+            )->fetchColumn();
+            $cols = (int)$exists === 1
+                ? array_column($db->query('PRAGMA table_info(case_alerts)')
+                    ->fetchAll(PDO::FETCH_ASSOC), 'name')
+                : [];
+            $hasDecision = in_array('decision_requested', $cols, true);
+        } else {
+            $stmt = $db->prepare(
+                "SELECT (SELECT COUNT(*) FROM information_schema.TABLES
+                          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'case_alerts')
+                      + (SELECT COUNT(*) FROM information_schema.COLUMNS
+                          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'case_alerts'
+                            AND COLUMN_NAME = 'decision_requested')"
+            );
+            $stmt->execute();
+            $schema = (int)$stmt->fetchColumn();
+            $exists = $schema >= 1 ? 1 : 0;
+            $hasDecision = $schema === 2;
+        }
+    } catch (Throwable) { return []; }
+    if ((int)$exists === 0) return [];
+    $marks = implode(',', array_fill(0, count($caseIds), '?'));
+    $needed = $hasDecision
+        ? " AND (decision_requested = 1 OR category = 'verschlechterung')"
+        : '';
+    $stmt = $db->prepare(
+        "SELECT case_id, COUNT(*) AS alert_count FROM case_alerts
+         WHERE tenant_id = ? AND case_id IN ($marks) AND status = 'offen'"
+        . $needed . ' GROUP BY case_id'
+    );
+    $stmt->execute([$tenantId, ...$caseIds]);
+    $counts = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $counts[(int)$row['case_id']] = (int)$row['alert_count'];
+    }
+    return $counts;
+}
+
+/**
  * Gefilterte Fallliste (#23-Grundlage). Kein Finder-Join, keine
  * Finder-Felder. Paeppler sehen nur eigene aktive Zuweisungen,
  * Labor/Tierarzt ohne view_all bzw. Zuweisung bekommen 403 ohne Daten
@@ -896,6 +948,9 @@ function hogcare_case_list(
     $stmt->execute($params);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $hasNextPage = count($rows) > $limit;
+    $openAlertCounts = hogcare_case_open_alert_counts($db, $tenantId,
+        array_map(static fn(array $row): int => (int)$row['id'],
+            array_slice($rows, 0, $limit)));
     $cases = [];
     foreach (array_slice($rows, 0, $limit) as $row) {
         // Phase aus dem Zieltyp (#204), station* bleibt Fallstation.
@@ -933,6 +988,9 @@ function hogcare_case_list(
             'placeName' => $row['place_name'] === null ? null : (string)$row['place_name'],
             'placeCapacity' => $row['place_capacity'] === null ? null : (int)$row['place_capacity'],
             'placeOccupied' => $row['place_occupied'] === null ? null : (int)$row['place_occupied'],
+            // Hervorhebung in der Fallliste (#215): nur offene
+            // entscheidungsbeduerftige Meldungen, keine Inhalte.
+            'openAlertCount' => $openAlertCounts[(int)$row['id']] ?? 0,
             // Ablehnungs-Rueckmeldung nur fuer die Station
             // (cases.assign) und nur solange unzugeordnet.
             'lastDecline' => $row['assignment_id'] === null

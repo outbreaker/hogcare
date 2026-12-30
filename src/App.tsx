@@ -2386,6 +2386,7 @@ export default function App() {
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
           <AlertsOverview key={`alerts-${tenant.id}`} tenantId={tenant.id}
             roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+            buttonDisplayMode={buttonDisplayMode}
             returnReloadCounter={taskListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
         </div>}
@@ -2404,7 +2405,8 @@ export default function App() {
             renderHistory={(caseId, closed, part) => part === 'uebersicht'
               ? <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
                   tenantId={tenant.id} caseId={caseId} closed={closed}
-                  roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+                  roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+                  buttonDisplayMode={buttonDisplayMode} />
               : <>
                   {/* Pflege-Tab (#207): Plan, Gewichtskurve, Verlauf;
                       die Aktionsleiste darüber kommt aus CasesView. */}
@@ -2415,7 +2417,8 @@ export default function App() {
                     tenantId={tenant.id} caseId={caseId} />
                   <HistoryView key={`${tenant.id}-${caseId}`}
                     tenantId={tenant.id} caseId={caseId} closed={closed}
-                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+                    buttonDisplayMode={buttonDisplayMode} />
                 </>} /></div>}
         {activeView === 'faelle' && labelLinkDenied && <section className="card empty" role="alert">
           <h2>Keine Berechtigung</h2>
