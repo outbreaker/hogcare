@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import FormSheet from './FormSheet';
+import IconButton, { type ButtonDisplayMode } from './IconButton';
 
 type TeamRole = 'leader' | 'deputy' | 'member';
 type PlaceCounts = { capacity: number; occupied: number; free: number };
@@ -75,13 +77,27 @@ export function TeamMemberRow({ member, teamId, canManage, busy, act }: {
 
 /** Teams-Verwaltung (Issue #17). Rechte entscheidet das Backend;
  *  canCreate/canManageMembers steuern nur die Sichtbarkeit. */
-export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; csrfToken: string }) {
+type TeamForm =
+  | { kind: 'create' }
+  | { kind: 'rename'; teamId: number; teamName: string }
+  | { kind: 'add'; teamId: number; teamName: string };
+
+export default function TeamsView({ tenantId, csrfToken, buttonDisplayMode }: {
+  tenantId: number; csrfToken: string; buttonDisplayMode?: ButtonDisplayMode;
+}) {
   const [data, setData] = useState<TeamsData | null>(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [newName, setNewName] = useState('');
   const [search, setSearch] = useState('');
-  const [addSelection, setAddSelection] = useState<Record<number, { membershipId: string; teamRole: TeamRole }>>({});
+  // Anlegen/Umbenennen/Person hinzufuegen im gemeinsamen FormSheet
+  // (#176 Scheibe 2) statt Inline-Formularen und window.prompt.
+  const [form, setForm] = useState<TeamForm | null>(null);
+  const [formName, setFormName] = useState('');
+  const [formMembershipId, setFormMembershipId] = useState('');
+  const [formTeamRole, setFormTeamRole] = useState<TeamRole>('member');
+  const [formError, setFormError] = useState('');
+  const [initialForm, setInitialForm] = useState('');
 
   // Generation guard: TeamsView stays mounted across a Verein switch, so a
   // late GET/POST response for the previous tenant must never render under
@@ -108,15 +124,17 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
     setError('');
     setBusy(false);
     setSearch('');
-    setNewName('');
-    setAddSelection({});
+    setNotice('');
+    setForm(null);
+    setFormError('');
     void load(generation);
     return () => {
       if (generationRef.current === generation) generationRef.current += 1;
     };
   }, [load]);
 
-  async function act(payload: Record<string, unknown>) {
+  async function act(payload: Record<string, unknown>,
+    reportError: (message: string) => void = setError) {
     const generation = generationRef.current;
     setBusy(true);
     try {
@@ -130,16 +148,50 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
       if (!response.ok) throw new Error(body.error || 'Aktion fehlgeschlagen.');
       if (body.teams) setData(body as TeamsData); else await load(generation);
       if (generation !== generationRef.current) return false;
-      setError('');
+      reportError('');
       return true;
     } catch (e) {
       if (generation !== generationRef.current) return false;
-      setError(e instanceof Error ? e.message : 'Aktion fehlgeschlagen.');
+      reportError(e instanceof Error ? e.message : 'Aktion fehlgeschlagen.');
       return false;
     } finally {
       if (generation === generationRef.current) setBusy(false);
     }
   }
+
+  function openForm(next: TeamForm) {
+    setForm(next);
+    setFormError('');
+    setError('');
+    setNotice('');
+    const name = next.kind === 'rename' ? next.teamName : '';
+    setFormName(name);
+    setFormMembershipId('');
+    setFormTeamRole('member');
+    setInitialForm(JSON.stringify({ name, membershipId: '', teamRole: 'member' }));
+  }
+
+  async function submitForm(event: React.FormEvent) {
+    event.preventDefault();
+    if (!form || busy) return;
+    const payload = form.kind === 'create'
+      ? { action: 'create', name: formName }
+      : form.kind === 'rename'
+        ? { action: 'rename', teamId: form.teamId, name: formName }
+        : {
+            action: 'addMember', teamId: form.teamId,
+            membershipId: Number(formMembershipId), teamRole: formTeamRole,
+          };
+    if (await act(payload, setFormError)) {
+      setNotice(form.kind === 'create' ? 'Team angelegt.'
+        : form.kind === 'rename' ? 'Team umbenannt.' : 'Person hinzugefügt.');
+      setForm(null);
+    }
+  }
+
+  const formDirty = form !== null && JSON.stringify({
+    name: formName, membershipId: formMembershipId, teamRole: formTeamRole,
+  }) !== initialForm;
 
   if (!data) {
     return <section className="card"><h2>Teams</h2>
@@ -159,15 +211,12 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
         Ein Teamwechsel ändert keine Fallrechte. Entfernen und Deaktivieren
         sind blockiert, solange aktive Fälle, offene Schichten oder offene
         Aufgaben bestehen.</p>
+      {notice && <p className="ok" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      {data.canCreate && <form className="team-form" onSubmit={async e => {
-        e.preventDefault();
-        if (await act({ action: 'create', name: newName })) setNewName('');
-      }}>
-        <label>Neues Team<input value={newName} onChange={e => setNewName(e.target.value)}
-          minLength={2} maxLength={160} required placeholder="z. B. Team Nord" /></label>
-        <button type="submit" disabled={busy}>Team anlegen</button>
-      </form>}
+      {data.canCreate && <p className="team-admin-actions">
+        <IconButton icon="plus" label="Team anlegen" mode={buttonDisplayMode}
+          disabled={busy} onClick={() => openForm({ kind: 'create' })} />
+      </p>}
       {data.teams.length === 0 && <p>Noch keinem Team zugeordnet.</p>}
       {(data.teams.length > 1 || (data.withoutTeam?.length ?? 0) > 0) && <label>Team oder Person suchen
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Name" /></label>}
@@ -180,7 +229,6 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
         <li key={person.membershipId}><strong>{person.displayName}</strong></li>)}</ul>
     </section>}
     {visibleTeams.map(team => {
-      const selection = addSelection[team.id] ?? { membershipId: '', teamRole: 'member' as TeamRole };
       const available = data.candidates.filter(c => !team.members.some(m => m.membershipId === c.membershipId));
       const leaders = team.members.filter(m => m.teamRole === 'leader' && m.isRoleActive);
       const deputies = team.members.filter(m => m.teamRole === 'deputy' && m.isRoleActive);
@@ -210,36 +258,68 @@ export default function TeamsView({ tenantId, csrfToken }: { tenantId: number; c
           : <ul className="rows">{team.members.map(member =>
             <TeamMemberRow key={member.membershipId} member={member} teamId={team.id}
               canManage={team.canManageMembers && team.isActive} busy={busy} act={act} />)}</ul>}
-        {team.canManageMembers && team.isActive && available.length > 0 && <form className="team-form"
-          onSubmit={e => {
-            e.preventDefault();
-            if (selection.membershipId) void act({
-              action: 'addMember', teamId: team.id,
-              membershipId: Number(selection.membershipId), teamRole: selection.teamRole,
-            });
-          }}>
-          <label>Person hinzufügen<select value={selection.membershipId} required
-            onChange={e => setAddSelection(s => ({ ...s, [team.id]: { ...selection, membershipId: e.target.value } }))}>
-            <option value="">Bitte wählen</option>
-            {available.map(c => <option key={c.membershipId} value={c.membershipId}>{c.displayName}</option>)}
-          </select></label>
-          <label>Teamrolle<select value={selection.teamRole}
-            onChange={e => setAddSelection(s => ({ ...s, [team.id]: { ...selection, teamRole: e.target.value as TeamRole } }))}>
-            {(Object.keys(ROLE_LABEL) as TeamRole[]).map(role =>
-              <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
-          </select></label>
-          <button type="submit" disabled={busy}>Hinzufügen</button>
-        </form>}
-        {data.canCreate && <p className="team-admin-actions">
-          <button type="button" className="ghost" disabled={busy} onClick={() => {
-            const name = window.prompt('Neuer Teamname', team.name);
-            if (name) void act({ action: 'rename', teamId: team.id, name });
-          }}>Umbenennen</button>{' '}
-          <button type="button" className="ghost" disabled={busy}
-            onClick={() => void act({ action: 'setActive', teamId: team.id, isActive: !team.isActive })}>
-            {team.isActive ? 'Deaktivieren' : 'Aktivieren'}</button>
+        {(team.canManageMembers || data.canCreate) && <p className="team-admin-actions">
+          {team.canManageMembers && team.isActive && available.length > 0 &&
+            <IconButton icon="person-plus" className="ghost" mode={buttonDisplayMode}
+              disabled={busy}
+              label={`Person zu Team ${team.name} hinzufügen`} visibleLabel="Person hinzufügen"
+              onClick={() => openForm({ kind: 'add', teamId: team.id, teamName: team.name })} />}
+          {data.canCreate && <>
+            <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
+              disabled={busy} label={`Team ${team.name} umbenennen`} visibleLabel="Umbenennen"
+              onClick={() => openForm({ kind: 'rename', teamId: team.id, teamName: team.name })} />
+            <IconButton icon={team.isActive ? 'void' : 'check'} className="ghost"
+              mode={buttonDisplayMode} disabled={busy}
+              label={team.isActive ? `Team ${team.name} deaktivieren` : `Team ${team.name} aktivieren`}
+              visibleLabel={team.isActive ? 'Deaktivieren' : 'Aktivieren'}
+              onClick={() => void act({ action: 'setActive', teamId: team.id, isActive: !team.isActive })} />
+          </>}
         </p>}
       </section>;
     })}
+    {form && <FormSheet open
+      title={form.kind === 'create' ? 'Team anlegen'
+        : form.kind === 'rename' ? 'Team umbenennen' : 'Person hinzufügen'}
+      subtitle={form.kind === 'add'
+        ? `Team ${form.teamName} · Nach dem Speichern geht es zurück in dieselbe Teamliste mit Suche.`
+        : 'Nach dem Speichern geht es zurück in dieselbe Teamliste mit Suche.'}
+      dirty={formDirty} busy={busy} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setForm(null)}>
+      <form onSubmit={submitForm}>
+        {formError && <p className="error" role="alert">{formError}</p>}
+        {form.kind !== 'add'
+          ? <label>{form.kind === 'create' ? 'Neues Team' : 'Neuer Teamname'}
+              <input value={formName} onChange={e => setFormName(e.target.value)}
+                minLength={2} maxLength={160} required placeholder="z. B. Team Nord" />
+            </label>
+          : <>
+              <label>Person<select value={formMembershipId} required
+                onChange={e => setFormMembershipId(e.target.value)}>
+                <option value="">Bitte wählen</option>
+                {data.candidates
+                  .filter(c => !(data.teams.find(t => t.id === form.teamId)?.members ?? [])
+                    .some(m => m.membershipId === c.membershipId))
+                  .map(c => <option key={c.membershipId} value={c.membershipId}>{c.displayName}</option>)}
+              </select></label>
+              <label>Teamrolle<select value={formTeamRole}
+                onChange={e => setFormTeamRole(e.target.value as TeamRole)}>
+                {(Object.keys(ROLE_LABEL) as TeamRole[]).map(role =>
+                  <option key={role} value={role}>{ROLE_LABEL[role]}</option>)}
+              </select></label>
+            </>}
+        <div className="form-sheet-actions">
+          <IconButton type="submit" icon="save" mode={buttonDisplayMode} disabled={busy}
+            label={busy ? 'Speichern läuft …'
+              : form.kind === 'create' ? 'Team anlegen'
+                : form.kind === 'rename' ? 'Änderungen speichern' : 'Hinzufügen'} />
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
+            mode={buttonDisplayMode} label="Abbrechen" disabled={busy}
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
+        </div>
+      </form>
+    </FormSheet>}
   </>;
 }

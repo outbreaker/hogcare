@@ -40,6 +40,16 @@ try {
   assert.match(view, /const visibleWithoutTeam = \(data\.withoutTeam \?\? \[\]\)\.filter/);
   assert.match(view, /visibleWithoutTeam\.map/);
   assert.doesNotMatch(view, /data\.withoutTeam!\.map/);
+  // #176 Scheibe 2: Anlegen/Umbenennen/Hinzufuegen im FormSheet,
+  // kein Inline-Formular und kein window.prompt mehr.
+  assert.match(view, /<FormSheet open/);
+  assert.match(view, /openForm\(\{ kind: 'create' \}\)/);
+  assert.match(view, /openForm\(\{ kind: 'rename', teamId: team\.id, teamName: team\.name \}\)/);
+  assert.match(view, /openForm\(\{ kind: 'add', teamId: team\.id, teamName: team\.name \}\)/);
+  assert.match(view, /dirty=\{formDirty\} busy=\{busy\}/);
+  assert.match(view, /form-sheet-cancel-action/);
+  assert.doesNotMatch(view, /window\.prompt\(/);
+  assert.doesNotMatch(view, /className="team-form"/);
   console.log('team UI tests ok');
 } finally {
   await server.close();

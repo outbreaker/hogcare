@@ -8,8 +8,10 @@
 .form-sheet-body form{display:grid;gap:12px}
 .form-sheet-body label{display:grid;gap:4px;overflow-wrap:normal}
 .form-sheet-body input,.form-sheet-body select,.form-sheet-body textarea{width:100%;max-width:100%;min-width:0;min-height:48px}
-.form-sheet-actions{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;padding:12px 0 2px;background:var(--surface,#fff)}
+.form-sheet-actions{position:sticky;bottom:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:12px 0 2px;background:var(--surface,#fff)}
 .form-sheet-actions button{min-height:48px}
+.form-sheet-cancel-action{background:#fdecec!important;color:#8f1d1d!important;border:1px solid #e0a0a0!important}
+.form-sheet-cancel-action:hover:not(:disabled){background:#fbdcdc!important}
 .form-sheet-discard-overlay{position:fixed;inset:0;z-index:95;display:grid;place-items:center;padding:20px;background:rgba(20,30,20,.6)}
 .form-sheet-discard{width:min(440px,100%);max-height:calc(100dvh - 40px);overflow:auto;border-radius:16px;background:var(--surface,#fff);color:var(--text,#17251a);padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.35)}
 .form-sheet-discard h2{margin:0 0 8px;font-size:1.2rem}

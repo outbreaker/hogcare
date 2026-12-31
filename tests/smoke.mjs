@@ -91,7 +91,9 @@ assert.match(styles,/\.form-grid input,\.form-grid select\{width:100%;min-width:
 assert.match(styles,/\.place-form>\*\{min-width:0\}/);
 assert.match(styles,/\.place-form textarea\{width:100%;min-width:0;max-width:100%\}/);
 assert.match(styles,/\.purposes\{[^}]*min-width:0;max-width:100%\}/);
-assert.match(styles,/\.purpose-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
+// Mobil-Fund #232: Zweck-Raster mobil einspaltig, damit
+// „Auswilderungsplatz“ nicht mitten im Wort bricht.
+assert.match(styles,/\.purpose-grid\{grid-template-columns:1fr\}/);
 // #105: Diagnose/Behandlung in Fallakte + Aufnahme, nicht nur Listenverwaltung.
 const clinicalCases=readFileSync('src/features/cases/ClinicalCases.tsx','utf8');
 assert.match(app,/loadClinicalLists/);
