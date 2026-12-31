@@ -621,12 +621,13 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                       {group[0].animalName || group[0].caseNumber}</button>
                   : group[0].animalName || group[0].caseNumber}</h3>
                 <span className="tasks-case-meta">{group[0].caseNumber} · {group[0].phaseLabel} · {group[0].stationName}
-                  {group[0].placeName ? ` · ${group[0].placeName}` : ''}
-                  {group.some(task => task.overdue && !isTaskCompleted(task))
-                    && <> <span className="tasks-chip tasks-chip-overdue">Überfällig</span></>}</span>
-                {/* Einklappen + Akte oeffnen als Icons rechts oben
-                    auf Titelhoehe (#163), nicht unter der Meta-Zeile. */}
+                  {group[0].placeName ? ` · ${group[0].placeName}` : ''}</span>
+                {/* Ueberfaellig-Label eine Zeile hoeher vor den
+                    Buttons, Einklappen + Akte oeffnen als Icons
+                    rechts oben auf Titelhoehe (#163). */}
                 <div className="tasks-case-actions">
+                {group.some(task => task.overdue && !isTaskCompleted(task))
+                  && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}
                 <IconButton icon={collapsed ? 'more' : 'collapse'}
                   className="ghost tasks-case-toggle" mode={buttonDisplayMode}
                   aria-expanded={!collapsed}

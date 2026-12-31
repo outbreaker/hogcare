@@ -163,6 +163,7 @@ try {
   assert.match(source, /aria-expanded=\{!collapsed\}/);
   // Kopf-Aktionen rechts oben auf Titelhoehe, Meta darunter.
   assert.match(source, /className="tasks-case-actions"/);
+  assert.match(source, /tasks-case-actions">\s*\{group\.some\(task => task\.overdue[^}]*tasks-chip-overdue">Überfällig/, 'Ueberfaellig-Label vor den Buttons auf Titelhoehe');
   assert.match(source, /className="tasks-case-meta"/);
   const caseHeadCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
   assert.match(caseHeadCss, /grid-template-areas:"title actions" "meta meta"/);
