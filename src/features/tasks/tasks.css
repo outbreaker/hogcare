@@ -83,3 +83,13 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
   .tasks-list li::before{left:33px}
   .tasks-actions{margin-left:0;width:auto}
 }
+
+/* Fallkarten-Kopf (#163): Titel links, Einklappen/Akte-oeffnen
+   als Icons rechts oben auf Titelhoehe, Meta-Zeile darunter
+   ueber die volle Breite - lange Meta-Zeilen druecken die
+   Aktionen nicht mehr unter den Titel. */
+.tasks-case-card header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title actions" "meta meta";column-gap:8px;row-gap:4px;align-items:center}
+.tasks-case-card header h3{grid-area:title;min-width:0;overflow-wrap:anywhere}
+.tasks-case-meta{grid-area:meta;min-width:0;overflow-wrap:anywhere}
+.tasks-case-actions{grid-area:actions;display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.tasks-case-actions .tasks-case-toggle,.tasks-case-actions .tasks-case-open{margin-left:0;min-width:44px;min-height:44px}

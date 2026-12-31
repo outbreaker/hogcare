@@ -614,10 +614,13 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                       onClick={() => onOpenCase(group[0].caseId)}>
                       {group[0].animalName || group[0].caseNumber}</button>
                   : group[0].animalName || group[0].caseNumber}</h3>
-                <span>{group[0].caseNumber} · {group[0].phaseLabel} · {group[0].stationName}
-                  {group[0].placeName ? ` · ${group[0].placeName}` : ''}</span>
-                {group.some(task => task.overdue && !isTaskCompleted(task))
-                  && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}
+                <span className="tasks-case-meta">{group[0].caseNumber} · {group[0].phaseLabel} · {group[0].stationName}
+                  {group[0].placeName ? ` · ${group[0].placeName}` : ''}
+                  {group.some(task => task.overdue && !isTaskCompleted(task))
+                    && <> <span className="tasks-chip tasks-chip-overdue">Überfällig</span></>}</span>
+                {/* Einklappen + Akte oeffnen als Icons rechts oben
+                    auf Titelhoehe (#163), nicht unter der Meta-Zeile. */}
+                <div className="tasks-case-actions">
                 <IconButton icon={collapsed ? 'more' : 'collapse'}
                   className="ghost tasks-case-toggle" mode={buttonDisplayMode}
                   aria-expanded={!collapsed}
@@ -635,6 +638,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                     label={`Fallakte ${group[0].caseNumber} öffnen`}
                     visibleLabel="Fallakte öffnen"
                     onClick={() => onOpenCase(group[0].caseId)} />}
+                </div>
               </header>
               {!collapsed && <ul className="tasks-list">{group.map(renderTask)}</ul>}
             </article>; })}

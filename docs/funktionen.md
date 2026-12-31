@@ -571,7 +571,8 @@ beschrieben, dann umgesetzt.
   eingefärbt, gewählter Tag markiert; Aufgaben/Fortschritt/
   Termine gelten für den gewählten Tag, Abhaken nur heute).
   Fallkarten öffnen die Akte über Titel oder Öffnen-Button und
-  sind je Fall einklappbar; ihre Einträge nennen Igelname und
+  sind je Fall einklappbar; Einklappen und Akte öffnen stehen als
+  Icons rechts oben auf Titelhöhe, die Meta-Zeile darunter; ihre Einträge nennen Igelname und
   ggf. Box-Bezeichnung statt der Station (die steht im
   Kartenkopf). Probe-Karten haben einen Direkt-Button zur Probe
   in der Laboransicht. In

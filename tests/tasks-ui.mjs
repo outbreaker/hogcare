@@ -156,6 +156,12 @@ try {
   assert.match(source, /onOpenSample\(task\.sampleId!\)/);
   assert.match(source, /const \[collapsedCases, setCollapsedCases\]/);
   assert.match(source, /aria-expanded=\{!collapsed\}/);
+  // Kopf-Aktionen rechts oben auf Titelhoehe, Meta darunter.
+  assert.match(source, /className="tasks-case-actions"/);
+  assert.match(source, /className="tasks-case-meta"/);
+  const caseHeadCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
+  assert.match(caseHeadCss, /grid-template-areas:"title actions" "meta meta"/);
+  assert.match(caseHeadCss, /\.tasks-case-actions\{grid-area:actions/);
   assert.match(source, /\{!collapsed && <ul className="tasks-list">/);
   assert.match(source, /group\[0\]\.placeName \? ` · \$\{group\[0\]\.placeName\}` : ''/);
   const app = readFileSync('src/App.tsx', 'utf8');
