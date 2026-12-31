@@ -178,11 +178,11 @@ try {
   // sichtbar bleiben, wenn die Meldung aus der Liste verschwindet.
   assert.match(component, /if \(loadedKeyRef\.current !== loadKey\) setLoading\(true\);/);
   assert.match(component, /const \[decidingAlert, setDecidingAlert\] = useState<CaseAlert \| null>\(null\);/);
-  assert.match(component, /alert=\{currentDeciding \?\? decidingAlert\} stale=\{decidingStale\}/);
+  assert.match(component, /alert=\{currentDeciding \?\? decidingAlert\} stale=\{decidingStale\} staleReason=\{decidingStaleReason\}/);
   assert.match(component, /currentDeciding\.status !== 'offen'/);
   assert.match(component, /disabled=\{saving \|\| stale\} label=\"Entscheidung speichern\"/);
   assert.doesNotMatch(component, /if \(alerts\.length === 0\) \{\s*\n\s*return/);
-  assert.match(component, /onCancel=\{\(\) => \{ setDecidingAlert\(null\); setFormError\(''\); \}\}/);
+  assert.match(component, /onCancel=\{\(\) => \{ clearConflict\(`decide:\$\{decidingAlert\.id\}`\); setDecidingAlert\(null\); setFormError\(''\); \}\}/);
   // Bearbeiten (#215): FormSheet mit vorbelegten Werten, Aktion
   // edit mit expectedVersion, „Bearbeitet“-Badge plus wer/wann,
   // Button nur bei canEdit + eigener bearbeitbarer Meldung.
@@ -197,20 +197,25 @@ try {
   assert.match(component, /disabled=\{saving \|\| stale\} label=\"Änderungen speichern\"/);
   // Stale-Entwurf komplett read-only, auch die Entscheidungs-Checkbox.
   assert.match(component, /disabled=\{saving \|\| stale \|\| category === 'verschlechterung'\}/);
-  // Copilot #251: Abbrechen bleibt bei stale aktiv (nur Speichern
-  // sperrt), 409 mit fehlgeschlagenem Reload sperrt fail-closed,
-  // Stale-Text nennt keine falsche Ursache.
+  // Abbrechen bleibt bei stale bedienbar (nur saving sperrt), sonst
+  // waere das gesperrte Formular nicht schliessbar (Copilot #251).
   assert.doesNotMatch(component, /label="Abbrechen" disabled=\{saving \|\| stale\}/);
-  assert.match(component, /const refreshed = await load\(\);[\s\S]*?setUnresolvedConflictIds\(ids =>/);
-  assert.match(component, /unresolvedConflictIds\.includes\(`decide:\$\{decidingAlert\.id\}`\)/);
-  assert.match(component, /unresolvedConflictIds\.includes\(`edit:\$\{editingAlert\.id\}`\)/);
-  assert.doesNotMatch(component, /Diese Meldung ist nicht mehr offen/);
-  // Copilot #251 Runde 2: Konflikt-IDs pro Meldung, Oeffnen eines
-  // Formulars loescht nur dessen eigene ID, nicht die des anderen.
-  assert.match(component, /useState<string\[\]>\(\[\]\)/);
-  assert.match(component, /clearUnresolvedConflict\?\.\(`edit:\$\{alert\.id\}`\); setEditingAlert\(alert\)/);
-  assert.match(component, /clearUnresolvedConflict\?\.\(`decide:\$\{alert\.id\}`\); setDecidingAlert\(alert\)/);
-  assert.doesNotMatch(component, /unresolvedConflictId[^s]/);
+  assert.equal((component.match(/label="Abbrechen" disabled=\{saving\}/g) ?? []).length, 2);
+  // 409-Reload-Fehlschlag sperrt fail-closed statt editierbar zu lassen.
+  assert.match(component, /async function load\(\): Promise<boolean>/);
+  // Konflikte pro Meldung/Formular: zweiter 409 ueberschreibt den
+  // ersten nicht, Oeffnen loest nur die eigene Sperre (Copilot #251).
+  assert.match(component, /useState<ReadonlySet<string>>\(new Set\(\)\)/);
+  assert.match(component, /const key = `\$\{payload\.action\}:\$\{payload\.alertId\}`;/);
+  assert.match(component, /setUnresolvedConflicts\(prev => new Set\(prev\)\.add\(key\)\)/);
+  assert.match(component, /unresolvedConflicts\.has\(`decide:\$\{decidingAlert\.id\}`\) \? 'reload-failed'/);
+  assert.match(component, /unresolvedConflicts\.has\(`edit:\$\{editingAlert\.id\}`\) \? 'reload-failed'/);
+  assert.match(component, /clearConflict\(`edit:\$\{alert\.id\}`\); setEditingAlert\(alert\)/);
+  assert.match(component, /clearConflict\(`decide:\$\{alert\.id\}`\); setDecidingAlert\(alert\)/);
+  assert.doesNotMatch(component, /setReloadFailed|unresolvedConflictId/);
+  // Versionskonflikt != nicht mehr offen: differenzierte Meldung.
+  assert.match(component, /currentDeciding\.version !== decidingAlert\.version \? 'changed'/);
+  assert.match(component, /staleReason === 'changed'[\s\S]*?wurde inzwischen geändert/);
   assert.match(alertsCss, /\.alerts-status--edited\{/);
   assert.match(docs, /als „Bearbeitet“ gekennzeichnet/);
   // #163: einklappbar mit Zaehler, relevante Meldungen statt aller.
