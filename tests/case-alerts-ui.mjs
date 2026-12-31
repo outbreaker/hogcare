@@ -72,15 +72,20 @@ try {
     { id: 3, status: 'entschieden', createdAt: '2026-12-20T09:00:00' },
     { id: 4, status: 'dokumentiert', createdAt: '2026-12-31T10:00:00' },
     { id: 5, status: 'zurueckgezogen', createdAt: '2026-12-20T09:00:00' },
-  ], '2026-12-31').map(a => a.id), [1, 2, 4]);
+    // UTC-Zeitpunkt spaet abends: Berlin-Tag entscheidet (#239).
+    { id: 6, status: 'entschieden', createdAt: '2026-12-30T23:30:00Z' },
+    { id: 7, status: 'entschieden', createdAt: '2026-12-31T23:30:00Z' },
+  ], '2026-12-31').map(a => a.id), [1, 2, 4, 6]);
   const overview = renderToStaticMarkup(React.createElement(AlertsOverview, {
     ...base, roles: ['stationspersonal'], onOpenCase: () => {},
   }));
-  assert.equal(overview, '', 'Ohne offene/neue Meldung keine Liste');
+  assert.match(overview, /Meldungen werden geladen/,
+    'Erstes Laden zeigt Ladehinweis statt leerem Block');
   const own = renderToStaticMarkup(React.createElement(AlertsOverview, {
     ...base, roles: ['innenpaeppler'], onOpenCase: () => {},
   }));
-  assert.equal(own, '', 'Ohne offene/neue eigene Meldung keine Liste');
+  assert.match(own, /Meldungen werden geladen/,
+    'Erstes Laden zeigt Ladehinweis auch fuer Melder');
   const lab = renderToStaticMarkup(React.createElement(AlertsOverview, {
     ...base, roles: ['labor'], onOpenCase: () => {},
   }));
@@ -190,7 +195,7 @@ try {
   // #163: einklappbar mit Zaehler, relevante Meldungen statt aller.
   assert.match(component, /const \[collapsed, setCollapsed\] = useState\(false\);/);
   assert.match(component, /alertsOverviewRelevant\(state\.alerts, berlinTodayInput\(\)\)/);
-  assert.match(component, /if \(!state\.error && relevant\.length === 0\) return null;/);
+  assert.match(component, /if \(!state\.error && relevant\.length === 0\) \{[\s\S]*?state\.loading[\s\S]*?Meldungen werden geladen/);
   assert.match(component, /aria-expanded=\{!collapsed\}/);
   assert.match(component, /<div hidden=\{collapsed\}><AlertList alerts=\{relevant\}/);
   // Eingeklappt gelb hinterlegt, damit offene Meldungen sichtbar

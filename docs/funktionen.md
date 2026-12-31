@@ -503,7 +503,10 @@ beschrieben, dann umgesetzt.
   zurückziehbar; nach Fallabschluss nur noch offene
   Altmeldungen, dokumentierte nicht mehr. Offene
   entscheidungsbedürftige Meldungen sieht die Station in der
-  Tagesliste (älteste zuerst, Arbeitsliste) und entscheidet:
+  Tagesliste (älteste zuerst, Arbeitsliste) und entscheidet;
+  zusätzlich stehen dort alle heute (Europe/Berlin) neu
+  angelegten Meldungen aktiver Fälle, auch dokumentierte/
+  entschiedene, ohne Badge oder Entscheidungsbedarf:
   Rückkehr auf Station, Tierarzt (Phase, Fall bleibt aktiv),
   Weiterleitung oder begründet keine Änderung. Akten mit
   offener entscheidungsbedürftiger Auffälligkeit sind in der

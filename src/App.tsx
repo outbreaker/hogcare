@@ -2188,6 +2188,31 @@ export default function App() {
     }
   }, [view, inviteToken, resetToken, labelTarget, sampleLabelTarget]);
 
+  useEffect(() => {
+    // Hash-/manuell gesetzte Hauptansicht ohne Recht im aktuellen
+    // Verein auf die Uebersicht zuruecksetzen (Copilot-Review
+    // #239): Die Anzeige fiel ueber activeView schon zurueck, aber
+    // View-State und Hash blieben stehen und wuerden beim
+    // Vereinswechsel ploetzlich die alte Ansicht oeffnen.
+    // Ausnahmen: Einstellungen (eigene), Statistik (bewusste
+    // Keine-Berechtigung-Ansicht, #174), Teams/Organisation als
+    // Teammitglied und Etikett-Deep-Links (eigene Fehleransicht).
+    if (!user || inviteToken || resetToken || labelTarget
+      || sampleLabelTarget || labelLinkDenied || sampleLabelLinkDenied
+      || !isMainView(view) || view === 'uebersicht'
+      || view === 'einstellungen' || view === 'statistik') return;
+    const currentTenant = user.tenants.find(t => t.id === tenantId)
+      ?? user.tenants[0];
+    if (!currentTenant) return;
+    const entry = NAV.find(item => item.view === view);
+    const allowed = entry !== undefined
+      && (can(currentTenant, entry.permission)
+        || ((view === 'teams' || view === 'organisation')
+          && currentTenant.teams.length > 0));
+    if (!allowed) setView('uebersicht');
+  }, [user, tenantId, view, inviteToken, resetToken, labelTarget,
+    sampleLabelTarget, labelLinkDenied, sampleLabelLinkDenied]);
+
   useEffect(() => { if (inviteToken) storeInvite(inviteToken, inviteNeedsLogin); },
     [inviteToken, inviteNeedsLogin]);
 

@@ -49,4 +49,9 @@ assert.match(app, /const hash = mainViewHash\(window\.location\.hash, view\);/);
 assert.match(app, /window\.history\.replaceState\(window\.history\.state, '',\s*window\.location\.pathname \+ window\.location\.search \+ hash\);/);
 assert.match(app, /if \(!isMainView\(view\) \|\| inviteToken \|\| resetToken\s*\|\| labelTarget \|\| sampleLabelTarget\) return;/);
 assert.match(app, /const mainView = parseMainView\(window\.location\.hash\);\s*if \(mainView && !caseTargetRef\.current && !intakeTargetRef\.current\) \{\s*setView\(mainView\);/);
+// Nicht berechtigte Hash-Ansicht wird auf Uebersicht zurueckgesetzt
+// (State + Hash), Statistik behaelt ihre Verweigerungsansicht (#239).
+assert.match(app, /if \(!allowed\) setView\('uebersicht'\);/);
+assert.match(app, /view === 'statistik'\) return;/);
+assert.match(app, /can\(currentTenant, entry\.permission\)/);
 console.log('main navigation tests ok');

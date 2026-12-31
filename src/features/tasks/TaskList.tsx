@@ -247,6 +247,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   const [saving, setSaving] = useState('');
   const generation = useRef(0);
   const loadedTenantRef = useRef<number | null>(null);
+  const loadedRequestRef = useRef<string | null>(null);
   const pendingCompletions = useRef(new Map<string, PendingCompletion>());
   const pendingWarnings = useRef(new Map<string, number[]>());
   // Bestätigt erledigte Aufgaben bleiben auch dann gesperrt, wenn
@@ -262,9 +263,13 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
     let cancelled = false;
     setError('');
     // Stiller Reload (Intervall/Fokus/Rückkehr aus der Akte): kein
-    // sichtbarer Ladezustand, wenn die Liste für diesen Verein
-    // bereits geladen ist; der Listenstand bleibt stehen.
-    if (loadedTenantRef.current !== tenantId) setLoading(true);
+    // sichtbarer Ladezustand, wenn dieselbe Auswahl (Verein, Scope,
+    // Tag, Fall) bereits geladen ist; der Listenstand bleibt stehen.
+    // Tag-/Scope-Wechsel dagegen zeigt den Ladezustand, damit die
+    // alte Liste nicht weiter bedienbar ist und kein Abhaken auf
+    // veralteten Zeilen landet (Copilot-Review #239).
+    const requestKey = `${tenantId}:${scope}:${selectedDate}:${caseId ?? ''}`;
+    if (loadedRequestRef.current !== requestKey) setLoading(true);
     fetch(`api/tasks.php?tenantId=${tenantId}&scope=${scope}`
       + (selectedDate ? `&date=${selectedDate}` : '')
       + (caseId ? `&caseId=${caseId}` : ''))
@@ -285,6 +290,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           setDate(result.date);
           if (result.today) setToday(result.today);
           loadedTenantRef.current = tenantId;
+          loadedRequestRef.current = requestKey;
           setLoadedTenant(tenantId);
         }
       })
@@ -292,6 +298,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
         if (!cancelled && generation.current === current) {
           setError(loadError instanceof Error ? loadError.message : 'Die Tagesliste konnte nicht geladen werden.');
           loadedTenantRef.current = tenantId;
+          loadedRequestRef.current = requestKey;
           setLoadedTenant(tenantId);
         }
       })
@@ -313,6 +320,9 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   async function complete(task: Task) {
     const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}`;
     const attemptKey = taskCompletionKey(tenantId, task);
+    // Waehrend eines Tag-/Scope-Wechsels keine Aktion auf der
+    // alten Liste (Anzeige zeigt dann ohnehin den Ladezustand).
+    if (loading) return;
     if (completedKeysRef.current.has(attemptKey)) return;
     const completionAttempt = pendingCompletionAttempt(
       pendingCompletions.current, attemptKey, berlinDateTimeInput());

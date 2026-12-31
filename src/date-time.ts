@@ -210,6 +210,20 @@ export function berlinTodayInput(now = new Date()): string {
   return `${p.year}-${p.month}-${p.day}`;
 }
 
+/**
+ * Kalendertag (JJJJ-MM-TT) eines API-Werts in Europe/Berlin.
+ * Zeitpunkte mit Z/Offset werden umgerechnet (23:30 UTC ist in
+ * Berlin schon der Folgetag), naive Wandzeiten bleiben ihr Tag.
+ * Ungültig ergibt null statt eines erfundenen Datums.
+ */
+export function berlinDateInput(value: string): string | null {
+  const parsed = parseValue(value);
+  if (!parsed) return null;
+  if (parsed.naive) return parsed.date.toISOString().slice(0, 10);
+  const p = berlinParts(parsed.date);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
 /** Zeitpunkt als JJJJ-MM-TTTHH:MM in Europe/Berlin (Input-Wert). */
 export function berlinDateTimeInput(date = new Date()): string {
   const p = berlinParts(date);

@@ -121,7 +121,12 @@ try {
   assert.match(markup, /role="status"/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
     /handoverToStationLead && <span>Übernahme durch Stationsleitung<\/span>/);
-  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /setError\(''\);[\s\S]*?if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
+  // Tag-/Scope-Wechsel laedt sichtbar statt alte Zeilen bedienbar
+  // zu lassen; stiller Reload nur bei gleicher Auswahl (#239).
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
+    /const requestKey = `\$\{tenantId\}:\$\{scope\}:\$\{selectedDate\}:\$\{caseId \?\? ''\}`;[\s\S]*?if \(loadedRequestRef\.current !== requestKey\) setLoading\(true\);/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
+    /if \(loading\) return;/);
   // Wochenleiste: Tage sind Buttons, gewaehlter Tag laedt per date=,
   // heute bleibt markiert; Fallkarten-Titel + Oeffnen-Icon klickbar.
   assert.match(source, /className=\{'tasks-day'/);

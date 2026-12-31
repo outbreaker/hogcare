@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './alerts.css';
-import { berlinTodayInput, formatGermanDateTime } from '../../date-time';
+import { berlinDateInput, berlinTodayInput, formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { ALERT_REPORT_OPEN_EVENT } from '../cases/case-navigation.js';
@@ -92,12 +92,14 @@ export function filterCaseAlerts<T extends Pick<CaseAlert,
  * Tagesliste (#163): Meldungsliste nur zeigen, wenn es offene
  * oder heute neue Meldungen gibt; alte entschiedene/zurueck-
  * gezogene eigene Meldungen bleiben in der Fallakte erreichbar.
- * createdAt ist die angezeigte Wandzeit, Vergleich auf dem Tag.
+ * createdAt kommt als UTC-Zeitpunkt (Z), der Tag wird deshalb in
+ * Europe/Berlin bestimmt, nicht aus den ersten 10 Zeichen
+ * (Copilot-Review #239).
  */
 export function alertsOverviewRelevant<T extends Pick<CaseAlert,
   'status' | 'createdAt'>>(alerts: T[], today: string): T[] {
   return alerts.filter(alert => alert.status === 'offen'
-    || alert.createdAt.slice(0, 10) === today);
+    || berlinDateInput(alert.createdAt) === today);
 }
 
 // Bearbeiten darf nur der Melder die eigene offene/dokumentierte
@@ -692,8 +694,14 @@ export function AlertsOverview(props: Props & {
   // Datumsleiste der Tagesliste stehen (#163); ohne solche
   // Meldungen kein leerer Kasten, Ladefehler bleibt sichtbar.
   const relevant = alertsOverviewRelevant(state.alerts, berlinTodayInput());
-  if (!state.error && relevant.length === 0) return null;
-  const heading = staff ? 'Offene Auffälligkeitsmeldungen'
+  // Beim ersten Laden gibt es noch keine relevanten Meldungen:
+  // Ladehinweis statt leerem Block oder gar keiner Rueckmeldung
+  // (Copilot-Review #239); ohne Meldungen danach kein Kasten.
+  if (!state.error && relevant.length === 0) {
+    return state.loading
+      ? <p role="status">Meldungen werden geladen …</p> : null;
+  }
+  const heading = staff ? 'Offene und heute neue Auffälligkeitsmeldungen'
     : 'Meine Auffälligkeitsmeldungen';
   return <section className={collapsed
       ? 'alerts-view alerts-view--collapsed' : 'alerts-view'}
@@ -708,6 +716,7 @@ export function AlertsOverview(props: Props & {
         onClick={() => setCollapsed(value => !value)} />
     </div>
     {state.error && <p role="alert">{state.error}</p>}
+    {state.loading && <p role="status">Meldungen werden geladen …</p>}
     {!state.loading && <div hidden={collapsed}><AlertList alerts={relevant} canDecide={state.canDecide}
       canWithdraw={state.canWithdraw} canEdit={state.canEdit}
       viewerMembershipId={state.viewerMembershipId}
