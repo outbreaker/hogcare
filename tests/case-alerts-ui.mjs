@@ -195,8 +195,7 @@ try {
   assert.match(component, /canEdit && canEditAlert\(alert, viewerMembershipId\)/);
   assert.match(component, /icon="edit" label=\{`Meldung zu \$\{alert\.caseNumber\} bearbeiten`\}/);
   assert.match(component, /disabled=\{saving \|\| stale\} label=\"Änderungen speichern\"/);
-  // Stale Entwurf ist komplett schreibgeschuetzt, auch die
-  // Entscheidungs-Checkbox (Copilot-Fund PR #249).
+  // Stale-Entwurf komplett read-only, auch die Entscheidungs-Checkbox.
   assert.match(component, /disabled=\{saving \|\| stale \|\| category === 'verschlechterung'\}/);
   assert.match(alertsCss, /\.alerts-status--edited\{/);
   assert.match(docs, /als „Bearbeitet“ gekennzeichnet/);
