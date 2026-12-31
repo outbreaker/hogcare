@@ -3048,7 +3048,8 @@ export default function App() {
                       die Aktionsleiste darüber kommt aus CasesView. */}
                   <FeedingPlan key={`feeding-${tenant.id}-${caseId}`}
                     tenantId={tenant.id} caseId={caseId} closed={closed}
-                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+                    buttonDisplayMode={buttonDisplayMode} />
                   <WeightCurveOverview key={`weights-${tenant.id}-${caseId}`}
                     tenantId={tenant.id} caseId={caseId}
                     intakeWeight={intakeWeight} />

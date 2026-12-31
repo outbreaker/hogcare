@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './feeding.css';
 import { formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 
 export type FeedingPlanEntry = {
   id: number; entryKind: 'normal' | 'correction' | 'void';
@@ -58,9 +59,10 @@ function emptyDraft(entry?: FeedingPlanEntry | null): Draft {
   };
 }
 
-export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken }: {
+export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken, onCsrfToken, buttonDisplayMode }: {
   tenantId: number; caseId: number; closed: boolean; roles: string[];
   csrfToken: string; onCsrfToken: (token: string) => void;
+  buttonDisplayMode?: ButtonDisplayMode;
 }) {
   const [entries, setEntries] = useState<FeedingPlanEntry[]>([]);
   const [effective, setEffective] = useState<FeedingPlanEntry | null>(null);
@@ -74,6 +76,7 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
   const [formError, setFormError] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const alive = useRef(true);
   const request = useRef(0);
   const savingRef = useRef(false);
@@ -118,6 +121,7 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
     setInitialDraft(initial);
     setFields({});
     setFormError('');
+    setConflict(false);
     setError('');
     setNotice('');
     pending.current = null;
@@ -176,10 +180,17 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
       if (!response.ok) {
         if (!alive.current) return;
         if (response.status === 409) {
-          setForm(null);
+          // Entwurf nicht still verwerfen (#176): Formular bleibt
+          // offen, Fehler steht im Formular, Liste dahinter lädt neu.
           pending.current = null;
           await load();
-          if (alive.current) setError(data.error || 'Der Fütterungsplan wurde inzwischen geändert. Er wurde neu geladen.');
+          if (alive.current) {
+            // Jeder 409 ist fuer diesen Payload endgueltig: Submit
+            // sperren statt Sackgasse, Entwurf bleibt sichtbar.
+            setConflict(true);
+            setFormError(`${data.error || 'Der Fütterungsplan wurde inzwischen geändert.'} `
+              + 'Der Entwurf kann so nicht mehr gesendet werden; bitte Formular schließen und mit dem neuen Stand erneut öffnen.');
+          }
           return;
         }
         setFields(data.fields || {});
@@ -217,13 +228,13 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
         </div>
         : !error && <p>Noch kein Fütterungsplan vorhanden.</p>}
     {!closed && writeRole && canWrite && !form && <div className="feeding-actions">
-      {!effective && <button type="button" disabled={saving} onClick={() => open('normal')}>
-        Fütterungsplan anlegen</button>}
+      {!effective && <IconButton icon="plus" mode={buttonDisplayMode} alwaysText
+        disabled={saving} onClick={() => open('normal')} label="Fütterungsplan anlegen" />}
       {effective && <>
-        <button type="button" disabled={saving} onClick={() => open('correction', effective)}>
-          Plan korrigieren</button>
-        <button type="button" className="ghost" disabled={saving} onClick={() => open('void', effective)}>
-          Plan ungültig markieren</button>
+        <IconButton icon="edit" mode={buttonDisplayMode} disabled={saving}
+          onClick={() => open('correction', effective)} label="Plan korrigieren" />
+        <IconButton icon="void" mode={buttonDisplayMode} className="ghost" disabled={saving}
+          onClick={() => open('void', effective)} label="Plan ungültig markieren" />
       </>}
     </div>}
     {!closed && !writeRole && !loading && !error
@@ -233,9 +244,10 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
         : form.kind === 'void' ? 'Plan ungültig markieren' : 'Plan korrigieren'}
       subtitle={form.target ? `Eintrag #${form.target.id}. Das Original bleibt erhalten.` : undefined}
       dirty={JSON.stringify(draft) !== JSON.stringify(initialDraft)}
-      busy={saving} onClose={() => { setForm(null); setFormError(''); setFields({}); }}>
+      busy={saving} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => { setForm(null); setFormError(''); setFields({}); setConflict(false); }}>
     <form className="feeding-form" onSubmit={submit}>
-      <fieldset disabled={saving} className="feeding-fields">
+      <fieldset disabled={saving || conflict} className="feeding-fields">
         {form.kind !== 'void' && <>
           <label>Art
             <select required value={draft.planKind} onChange={e => change('planKind', e.target.value)}>
@@ -271,11 +283,13 @@ export default function FeedingPlan({ tenantId, caseId, closed, roles, csrfToken
       {Object.values(fields).filter(Boolean).map((message, index) =>
         <p className="error" role="alert" key={index}>{message}</p>)}
       <div className="feeding-actions form-sheet-actions">
-        <button disabled={saving} type="submit">{saving ? 'Speichern …' : 'Speichern'}</button>
-        <button disabled={saving} type="button" className="ghost" onClick={event => {
+        <IconButton type="submit" icon="save" mode={buttonDisplayMode} disabled={saving || conflict}
+          label={saving ? 'Speichern läuft …' : 'Speichern'} />
+        <IconButton icon="close" className="ghost form-sheet-cancel-action"
+          mode={buttonDisplayMode} label="Abbrechen" disabled={saving} onClick={event => {
           event.currentTarget.closest('.form-sheet')
             ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-        }}>Abbrechen</button>
+        }} />
       </div>
     </form></FormSheet>}
     {notice && <p role="status">{notice}</p>}

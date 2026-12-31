@@ -36,14 +36,21 @@ Teamrolle ändern und Mitglied entfernen bleiben Schnellaktionen in der
 Mitgliederzeile (keine Formular-Erfassung); Such-/Filterfelder bleiben
 in der Liste.
 
+## Scheibe 3: umgestellt
+
+| Erfassungsstelle | Ist vorher | Soll/Ist jetzt |
+| --- | --- | --- |
+| Medikation anordnen/ändern/absetzen/Freigabe/Gabe (inkl. Korrektur/Storno) | FormSheet seit #185, Aktionen ohne Button-Darstellung | Gemeinsames FormSheet, Button-Darstellung (Symbol/Symbol+Text/Text), Abbrechen leicht rot, Aktionen rechtsbündig, Fehler/Warnungen im Formular, Dirty-Rückfrage |
+| Fütterungsplan anlegen/korrigieren/ungültig markieren | FormSheet seit #185, bei 409 wurde das Formular geschlossen und der Entwurf verworfen | FormSheet mit Button-Darstellung, Abbrechen leicht rot, rechtsbündig; bei 409 bleibt das Formular mit Entwurf sichtbar offen, Submit gesperrt, Fehler im Formular, Liste dahinter lädt neu |
+| Auffälligkeit melden/bearbeiten/entscheiden | FormSheet seit #215, Aktionen ohne Button-Darstellung | FormSheet mit Button-Darstellung, Abbrechen leicht rot, rechtsbündig, Fehler im Formular, Dirty-Rückfrage, veraltete Meldung (Status- oder Versionswechsel) sperrt das Formular statt still zu senden |
+
 ## Folgescheiben (noch inline, Reihenfolge Vorschlag)
 
 | Scheibe | Stellen | Ist |
 | --- | --- | --- |
-| 2 | Medikation anordnen/ändern/absetzen/Freigabe/Gabe; Fütterungsplan; Auffälligkeit melden/entscheiden | Inline in der Akte |
-| 3 | Zuweisung/Übergabe, Stammdaten ändern, Fallabschluss, Rollback, Boxenetikett; Tagesliste-Schnellaktionen mit Eingabe | Inline/dauerhaft in der Akte |
-| 4 | Labor Probe anlegen/Annahme/Befund/Storno/Etikett | Inline in Laboransicht |
-| 5 | Einladungen, Mitglieder/Rollen, Stationen, Branding, Diagnosekatalog, Retention, Export-Auswahl, Statistik-Sichtbarkeit | Inline in Verwaltung/Listen |
+| 4 | Zuweisung/Übergabe, Stammdaten ändern, Fallabschluss, Rollback, Boxenetikett; Tagesliste-Schnellaktionen mit Eingabe | FormSheet vorhanden, Button-/Abbrechen-Feinschliff offen |
+| 5 | Labor Probe anlegen/Annahme/Befund/Storno/Etikett | Inline in Laboransicht |
+| 6 | Einladungen, Mitglieder/Rollen, Stationen, Branding, Diagnosekatalog, Retention, Export-Auswahl, Statistik-Sichtbarkeit | Inline in Verwaltung/Listen |
 
 Filter- und Suchformulare (Fallliste, Audit, Export-Filter, Statistik)
 sind keine Erfassung und bleiben in der Liste. Login/Einladung/

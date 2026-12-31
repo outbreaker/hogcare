@@ -54,7 +54,12 @@ try {
   assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
   assert.match(component, /<FormSheet open/);
   assert.match(component, /dirty=\{JSON\.stringify\(draft\) !== JSON\.stringify\(initialDraft\)\}/);
-  assert.match(component, /busy=\{saving\} onClose=/);
+  assert.match(component, /busy=\{saving\} buttonDisplayMode=\{buttonDisplayMode\}/);
+  assert.match(component, /form-sheet-cancel-action/);
+  assert.match(app, /buttonDisplayMode=\{buttonDisplayMode\}\s*\/>\s*<WeightCurveOverview/);
+  // #176 Scheibe 3: 409 verwirft den Entwurf nicht mehr.
+  assert.doesNotMatch(component, /status === 409\) \{\s*setForm\(null\)/);
+  assert.match(component, /Entwurf nicht still verwerfen/);
   assert.match(component, /setFormError\(e instanceof Error/);
   assert.match(component, /X-CSRF-Token/);
   assert.doesNotMatch(component, /confirm\(/);

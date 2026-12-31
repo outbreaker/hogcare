@@ -137,7 +137,7 @@ try {
   assert.match(source, /import FormSheet from '..\/..\/FormSheet'/);
   assert.match(source, /<FormSheet open/);
   assert.match(source, /dirty=\{JSON\.stringify\(\[form, eventStatus, at,/);
-  assert.match(source, /busy=\{saving\} onClose=\{cancel\}/);
+  assert.match(source, /busy=\{saving\} buttonDisplayMode=\{buttonDisplayMode\} onClose=\{cancel\}/);
   assert.match(source, /querySelector<HTMLButtonElement>\('\.form-sheet-close'\)\?\.click\(\)/);
   assert.match(source, /window\.setInterval\(refresh, 60000\)/);
   assert.match(source, /addEventListener\('focus', focus\)/);
@@ -170,13 +170,14 @@ try {
   // Sheet-Aktionen (Speichern/Wiederholen + Abbrechen) sticky in
   // form-sheet-actions; Fehler/Warnungen bleiben darüber.
   assert.match(source, /<div className="form-sheet-actions">[\s\S]*?\{cancel\}\s*\n\s*<\/div>/);
-  assert.match(source, /cancel=\{<button type="button" className="ghost" disabled=\{saving\}/);
+  assert.match(source, /cancel=\{<IconButton icon="close" className="ghost form-sheet-cancel-action"/);
+  assert.match(source, /<IconButton type="submit" icon="save" mode=\{buttonDisplayMode\}/);
   const feedbackWithCancel = renderToStaticMarkup(React.createElement(
     MedicationSubmitFeedback, { error: '', pending: null, saving: false,
       retry: () => {}, edit: () => {},
       cancel: React.createElement('button', { type: 'button' }, 'Abbrechen') }));
   assert.match(feedbackWithCancel,
-    /<div class="form-sheet-actions"><button type="submit"[^>]*>Speichern<\/button><button type="button">Abbrechen<\/button><\/div>/);
+    /<div class="form-sheet-actions"><button type="submit"[^>]*aria-label="Speichern"[^>]*>.*<\/button><button type="button">Abbrechen<\/button><\/div>/);
   assert.match(source, /disabled=\{saving \|\| !!pending\}/);
   assert.doesNotMatch(source, /setData\(null\)/);
   assert.match(source, /due\.versionId/);
