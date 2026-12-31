@@ -236,6 +236,12 @@ try {
     'Einzelne Karte ohne Linie');
   assert.match(tasksCss, /\.tasks-rail\{grid-row:1\/3\}/,
     'Mobil mittig ueber Eintrag- und Aktionszeile');
+  // Termine sind keine Akten-Verlaufseintraege: keine
+  // Verbindungslinie zwischen den Termin-Karten.
+  assert.match(source, /tasks-list tasks-list--appointments/,
+    'Terminliste eigens gekennzeichnet');
+  assert.match(tasksCss, /\.tasks-list--appointments li::before\{display:none\}/,
+    'Keine Verbindungslinie bei Terminen');
   console.log('tasks UI tests ok');
 } finally {
   await server.close();

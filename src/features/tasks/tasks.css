@@ -132,3 +132,8 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
   .tasks-case-actions{gap:6px}
   .tasks-case-actions .tasks-case-toggle,.tasks-case-actions .tasks-case-open{padding-inline:8px;white-space:normal;text-align:center;max-width:7.5rem}
 }
+
+/* Termine (#163): keine Verbindungslinie zwischen den
+   Termin-Karten - der Verlauf gehoert zu den Eintraegen
+   einer Akte, Termine sind eigenstaendige Karten. */
+.tasks-list--appointments li::before{display:none}

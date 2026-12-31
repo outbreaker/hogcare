@@ -668,7 +668,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
             {!caseId && <section className="tasks-panel" aria-label="Nächste Termine">
               <h3>Nächste Termine</h3>
               {appointments.length === 0 ? <p>{isTodaySelected ? 'Heute keine Termine.' : 'An diesem Tag keine Termine.'}</p>
-                : <ul className="tasks-list">{appointments.map(renderTask)}</ul>}
+                : <ul className="tasks-list tasks-list--appointments">{appointments.map(renderTask)}</ul>}
             </section>}
             {caseId && <section className="tasks-panel" aria-label={isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}>
               <h3>{isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}</h3>
