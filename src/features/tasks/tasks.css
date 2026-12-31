@@ -135,8 +135,12 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
 
 /* Termine (#163): keine Verbindungslinie zwischen den
    Termin-Karten - der Verlauf gehoert zu den Eintraegen
-   einer Akte, Termine sind eigenstaendige Karten. */
-.tasks-list--appointments li::before{display:none}
+   einer Akte, Termine sind eigenstaendige Karten. Die
+   Regel braucht hoehere Spezifitaet als li:last-child
+   (display:block fuer die halbe Linie), sonst bleibt beim
+   letzten Termin ein Strich ueber dem Icon stehen. */
+.tasks-list.tasks-list--appointments li::before,
+.tasks-list.tasks-list--appointments li:last-child::before{display:none}
 
 /* Mobil: Fallueberschrift, Einklappen, Filter (#163).
    Breite Text-Buttons draengten den Titel in eine schmale
