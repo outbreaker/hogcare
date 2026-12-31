@@ -317,7 +317,7 @@ function hogcare_attachment_link_target(
     }
     if ($clinicalEntryId !== null) {
         $stmt = $db->prepare(
-            'SELECT id, case_id, entry_kind, author_membership_id
+            'SELECT id, case_id, entry_type, entry_kind, author_membership_id
              FROM case_clinical_entries WHERE tenant_id = ? AND id = ? LIMIT 1');
         $stmt->execute([$tenantId, $clinicalEntryId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
