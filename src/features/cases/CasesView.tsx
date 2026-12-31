@@ -4,6 +4,7 @@ import { buildCaseQrUrl } from './label-url.js';
 import {
   caseListNeighbors, caseReturnLabel, caseTabHash, parseCaseTab, nextCaseTabKey,
   CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
+  CASE_LABEL_OPEN_EVENT,
   type CaseReturnView, type CaseTabKey,
 } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
@@ -374,6 +375,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   const [labelSize, setLabelSize] = useState<LabelSize>('gross');
   const [copies, setCopies] = useState('1');
   const [labelOpen, setLabelOpen] = useState(false);
+  // Von der Aufnahme-Erfolgsseite vorgemerktes Etikett (#169):
+  // erst öffnen, wenn genau diese Akte geladen ist.
+  const [pendingLabelCaseId, setPendingLabelCaseId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
@@ -662,7 +666,37 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     setLabelSize('gross');
     setCopies('1');
     setLabelOpen(false);
+    setPendingLabelCaseId(current => current === detailCaseId ? current : null);
   }, [tenant.id, detailCaseId]);
+  // Aufnahme-Erfolgsseite (#169): bestehende Druckvorschau öffnen,
+  // sobald die neu angelegte Akte geladen ist. Nur für die gerade
+  // geöffnete Akte und nie über einem anderen FormSheet; der
+  // Tiername ist Vorauswahl und bleibt in der Vorschau änderbar.
+  useEffect(() => {
+    const onLabelOpen = (event: Event) => {
+      const detailEvent = (event as CustomEvent<{
+        tenantId?: number; caseId?: number; handled?: boolean;
+      }>).detail;
+      if (!detailEvent || detailEvent.tenantId !== tenant.id
+        || detailEvent.caseId !== detailCaseId || detailCaseId === null
+        || formSheetOpen()) return;
+      if (!activateTab('uebersicht', false)) return;
+      detailEvent.handled = true;
+      setPendingLabelCaseId(detailCaseId);
+    };
+    window.addEventListener(CASE_LABEL_OPEN_EVENT, onLabelOpen);
+    return () => window.removeEventListener(CASE_LABEL_OPEN_EVENT, onLabelOpen);
+    // activateTab ist stabil genug für diesen Listener; maßgeblich
+    // sind Verein und geöffnete Akte.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenant.id, detailCaseId]);
+  useEffect(() => {
+    if (pendingLabelCaseId === null || detail?.id !== pendingLabelCaseId
+      || detailCaseId !== pendingLabelCaseId) return;
+    setLabelName(detail.animalName?.trim() || 'Igel');
+    setLabelOpen(true);
+    setPendingLabelCaseId(null);
+  }, [pendingLabelCaseId, detail, detailCaseId]);
 
   // Vorherige/nächste Akte nur in der aktuellen Falllistenreihenfolge.
   // Die Liste ist serverseitig gefiltert/berechtigt, es werden also nur

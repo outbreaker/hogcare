@@ -21,6 +21,10 @@ export const MEDICATION_EVENT_OPEN_EVENT = 'hogcare:case-medication-event-open';
 // öffnet das Ablehnungs-Formular (AssignmentSection,
 // Stammdaten-Tab) per Event, gleiche Referenzlogik (Copilot #231).
 export const ASSIGNMENT_DECLINE_OPEN_EVENT = 'hogcare:case-assignment-decline-open';
+// Erfolgsseite der Fallaufnahme (#169) öffnet die bestehende
+// Boxenetikett-Druckvorschau in der Fallakte, keine zweite
+// Etikett-Logik in der Aufnahme.
+export const CASE_LABEL_OPEN_EVENT = 'hogcare:case-label-open';
 export const INTAKE_RETURN_VIEWS = ['faelle', 'uebersicht'];
 
 export function caseReturnLabel(returnTo) {

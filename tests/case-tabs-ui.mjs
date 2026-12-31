@@ -134,7 +134,7 @@ assert.match(panel('uebersicht'),
   /\{labelOpen && <FormSheet open title="Boxenetikett – Druckvorschau"/);
 assert.match(panel('uebersicht'), /dirty=\{false\} onClose=\{\(\) => setLabelOpen\(false\)\}/);
 assert.match(view, /const \[labelOpen, setLabelOpen\] = useState\(false\);/);
-assert.match(view, /setLabelOpen\(false\);\s*\n\s*\}, \[tenant\.id, detailCaseId\]\);/,
+assert.match(view, /setLabelOpen\(false\);\s*\n\s*setPendingLabelCaseId\(current => current === detailCaseId \? current : null\);\s*\n\s*\}, \[tenant\.id, detailCaseId\]\);/,
   'Overlay schließt bei Fallwechsel');
 assert.doesNotMatch(panel('uebersicht'), /MedicationSection|ClinicalSection|AssignmentSection/);
 assert.match(panel('stammdaten'), /<AssignmentSection/);

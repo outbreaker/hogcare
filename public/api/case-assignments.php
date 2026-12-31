@@ -5,7 +5,7 @@ require_once __DIR__ . '/case-assignments-lib.php';
 
 /**
  * Fallliste/Detail und Zuweisung (Issues #18/#33, Grundlage #23/#24).
- * GET ?tenantId=[&caseId=|&status=&stationId=&assignment=&phase=&search=
+ * GET ?tenantId=[&caseId=|&candidates=1|&status=&stationId=&assignment=&phase=&search=
  *      &limit=&offset=|&cursorIntakeAt=&cursorCaseId=]
  * POST {tenantId, action: assign|unassign|decline|close|markRelease|updateMasterData|rollbackMasterData|createVeterinarian, ...}
  * POST {tenantId, action: searchCases, q} Live-Suche (#179): Suchbegriff
@@ -71,6 +71,29 @@ try {
                     array_keys(HOGCARE_CASE_CLOSURE_TYPES), array_values(HOGCARE_CASE_CLOSURE_TYPES)
                 ),
             ]);
+        }
+        // Nur freie Stationsplätze für die Fallaufnahme (#169):
+        // keine Fallliste und keine Personen-Kandidaten laden, nur
+        // um freie Boxen zu zeigen. Ohne cases.assign liefert der
+        // Helper null und der Endpunkt antwortet 403 ohne Daten;
+        // Cross-Tenant ist oben bereits 404. Ausgeliefert werden
+        // serverseitig gefiltert nur freie Stationsplätze ohne
+        // Besitzer, keine Mitglieder/Tierärzte und keine Finder-PII.
+        if (filter_input(INPUT_GET, 'candidates', FILTER_UNSAFE_RAW) === '1') {
+            $candidates = hogcare_case_assignment_candidates($db, $tenantId, $roles);
+            if ($candidates === null) {
+                hogcare_respond([
+                    'error' => 'Sie dürfen keine Fälle zuweisen.',
+                    'code' => 'assignment_forbidden',
+                ], 403);
+            }
+            $stationPlaces = array_values(array_filter(
+                $candidates['places'] ?? [],
+                static fn(array $place): bool =>
+                    ($place['ownerMembershipId'] ?? null) === null
+                    && (int)($place['free'] ?? 0) > 0
+            ));
+            hogcare_respond(['candidates' => ['places' => $stationPlaces]]);
         }
         $stationId = filter_input(INPUT_GET, 'stationId', FILTER_VALIDATE_INT);
         $result = hogcare_case_list($db, $tenantId, $membershipId, $roles, [

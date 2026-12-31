@@ -45,8 +45,8 @@ assert.match(styles,/outline:3px solid color-mix\(in srgb,var\(--lime\) 68%,blac
 assert.doesNotMatch(styles,/#48694b|#6a910f|#e4f2c8|#edf4e5/);
 assert.match(styles,/\.bottom-nav button:focus-visible\{outline:3px solid #fff;outline-offset:2px\}/);
 assert.match(app,/can\(tenant, 'cases\.create'\) &&\s*<button type="button" onClick=\{\(\) => openIntake\(tenant\.id, 'uebersicht'\)\}>Neuen Fall aufnehmen<\/button>/);
-assert.match(app,/<fieldset className="intake-group"><legend>Aufnahme und Fund<\/legend>/);
-assert.match(app,/<fieldset className="intake-group"><legend>Angaben zum Igel<\/legend>/);
+assert.match(app,/<fieldset className="intake-group intake-section-igel"><legend>1\. Igel<\/legend>/);
+assert.match(app,/<fieldset className="intake-group intake-section-fund"><legend>2\. Fundort und Finder<\/legend>/);
 // Legend spannt beide Grid-Spalten, sonst verschiebt sie die ersten Felder.
 assert.match(styles,/\.intake-group legend\{grid-column:1\/-1;/);
 // Einladung: Token überlebt Reload per sessionStorage, nicht in der URL.
