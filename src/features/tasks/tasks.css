@@ -93,3 +93,23 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
 .tasks-case-meta{grid-area:meta;min-width:0;overflow-wrap:anywhere}
 .tasks-case-actions{grid-area:actions;display:flex;gap:8px;justify-content:flex-end;align-items:center}
 .tasks-case-actions .tasks-case-toggle,.tasks-case-actions .tasks-case-open{margin-left:0;min-width:44px;min-height:44px}
+
+/* Verlauf-Icons mittig zur Kartenhoehe, Linie ohne
+   Unterbrechung (#163): Icon-Kreis sitzt auf halber Hoehe
+   seiner Karte (mobil ueber beide Grid-Zeilen inkl.
+   Aktionszeile). Die Linie laeuft je Karte von Kante zu
+   Kante und durch den Listenabstand (12px + 1px Ueberlappung)
+   in die naechste Karte weiter, sodass sie Icon-Mitte zu
+   Icon-Mitte durchgehend ist; nur vor dem ersten und nach
+   dem letzten Icon endet sie an dessen Mitte. Der Kreis hat
+   eine deckende Flaeche und liegt ueber der Linie (z-index
+   der Rail), die Linie scheint also nicht durchs Icon. */
+.tasks-rail{align-self:stretch;place-items:center;padding-top:0}
+.tasks-list li::before{top:0;bottom:-13px}
+.tasks-list li:first-child::before{top:50%}
+.tasks-list li:last-child::before{display:block;bottom:50%}
+.tasks-list li:only-child::before{display:none}
+@media(max-width:600px){
+  .tasks-list li{grid-template-rows:auto auto}
+  .tasks-rail{grid-row:1/3}
+}

@@ -205,6 +205,20 @@ try {
   assert.match(readFileSync('src/App.tsx', 'utf8'),
     /openCaseQuick\(caseId, tab, 'open', 'tagesliste'\)/,
     'Rueckkehr aus der Akte bleibt Tagesliste');
+  // Verlauf-Icons mittig zur Kartenhoehe, Linie ohne
+  // Unterbrechung von Icon-Mitte zu Icon-Mitte.
+  assert.match(tasksCss, /\.tasks-rail\{align-self:stretch;place-items:center;padding-top:0\}/,
+    'Icon-Kreis mittig zur Kartenhoehe');
+  assert.match(tasksCss, /\.tasks-list li::before\{top:0;bottom:-13px\}/,
+    'Linie durch Kartenkante und Listenabstand weiter');
+  assert.match(tasksCss, /\.tasks-list li:first-child::before\{top:50%\}/,
+    'Linie beginnt an der Mitte des ersten Icons');
+  assert.match(tasksCss, /\.tasks-list li:last-child::before\{display:block;bottom:50%\}/,
+    'Linie endet an der Mitte des letzten Icons');
+  assert.match(tasksCss, /\.tasks-list li:only-child::before\{display:none\}/,
+    'Einzelne Karte ohne Linie');
+  assert.match(tasksCss, /\.tasks-rail\{grid-row:1\/3\}/,
+    'Mobil mittig ueber Eintrag- und Aktionszeile');
   console.log('tasks UI tests ok');
 } finally {
   await server.close();
