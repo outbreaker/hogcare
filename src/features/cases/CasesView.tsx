@@ -742,12 +742,28 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenant.id, detailCaseId]);
   useEffect(() => {
-    if (pendingLabelCaseId === null || detail?.id !== pendingLabelCaseId
-      || detailCaseId !== pendingLabelCaseId) return;
+    if (pendingLabelCaseId === null) return;
+    // Vormerkung verfällt statt später unerwartet aufugehen:
+    // Ladefehler, Tabwechsel weg von der Übersicht oder ein
+    // anderes Ziel löschen sie; ein späterer Reload öffnet dann
+    // kein Etikett mehr von selbst.
+    if (detailError || activeTab !== 'uebersicht'
+      || detailCaseId !== pendingLabelCaseId) {
+      setPendingLabelCaseId(null); return;
+    }
+    if (detail?.id !== pendingLabelCaseId) return;
     setLabelName(detail.animalName?.trim() || 'Igel');
     setLabelOpen(true);
     setPendingLabelCaseId(null);
-  }, [pendingLabelCaseId, detail, detailCaseId]);
+  }, [pendingLabelCaseId, detail, detailCaseId, detailError, activeTab]);
+  useEffect(() => {
+    if (pendingLabelCaseId === null) return undefined;
+    // Zeitablauf wie der Sende-Takt der Erfolgsseite: Lädt die
+    // Akte nicht zeitnah, verfällt die Vormerkung.
+    const timer = window.setTimeout(
+      () => setPendingLabelCaseId(null), 10000);
+    return () => window.clearTimeout(timer);
+  }, [pendingLabelCaseId]);
 
   // Vorherige/nächste Akte nur in der aktuellen Falllistenreihenfolge.
   // Die Liste ist serverseitig gefiltert/berechtigt, es werden also nur

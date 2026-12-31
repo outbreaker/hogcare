@@ -26,7 +26,7 @@ assert.deepEqual(legends, [
   '1. Igel',
   '2. Fundort und Finder',
   '3. Kontakt und Überbringer',
-  '4. Platz/Box',
+  '4. Platz/Box (optional)',
   '5. Abschluss',
 ]);
 // Kartenoptik + kompaktere Schrift, Touch-Ziele bleiben >= 44px.
@@ -40,18 +40,24 @@ for (const cls of ['wide intake-diagnosis', 'wide intake-diagnosis-text',
   assert.ok(intake.includes(`className="${cls}"`), `Ganze Zeile: ${cls}`);
 }
 
-// Nur Pflichtfelder mit * markiert, kein Optional-Hinweis.
+// Pflichtfelder mit *, optionale Felder als freiwillig erkennbar
+// (Akzeptanzkriterium #169).
 for (const label of ['Station *', 'Datum/Uhrzeit der Aufnahme *',
   'Finder *', 'Fundort *']) {
   assert.ok(intake.includes(label), `Pflichtfeld ${label}`);
 }
-for (const label of ['Tiername', 'Aufnahmegrund', 'Erstdiagnose',
-  'Gewicht in Gramm', 'Geschlecht', 'Alter', 'Zustand', 'Freitext',
-  'Freie Box an der gewählten Station', 'Bitte wählen',
-  'Keine Auswahl', 'Keine Box reservieren']) {
-  assert.ok(intake.includes(label), `Feld ${label}`);
+for (const label of ['Tiername (optional)',
+  'Aufnahmegrund (optional)', 'Erstdiagnose (optional)',
+  'Erstdiagnose Freitext (optional)', 'Gewicht in Gramm (optional)',
+  'Geschlecht (optional)', 'Alter (optional)', 'Zustand (optional)',
+  'Freitext (optional)', 'Kontakt (soweit bekannt, optional)',
+  'Überbringer (falls abweichend, optional)',
+  'Freie Box an der gewählten Station (optional)',
+  'Bitte wählen (optional)', 'Keine Auswahl (optional)',
+  'Keine Box reservieren (optional)',
+  'Alle Angaben in diesem Schritt sind freiwillig.']) {
+  assert.ok(intake.includes(label), `Optionales Feld ${label}`);
 }
-assert.doesNotMatch(intake, /\(optional\)|freiwillig/);
 assert.equal((intake.match(/aria-required="true"/g) ?? []).length, 4);
 
 // Keine Roh-Codes in der Aufnahme: Geschlecht/Alter sind deutsche
@@ -142,9 +148,11 @@ assert.match(intake, /<form id="fallaufnahme-form" className="intake-form"/);
 assert.ok(intake.indexOf('</form>') < intake.indexOf('className="intake-actions"'),
   'Sticky-Aktion nach dem Formular');
 assert.match(intake, /type="submit" form="fallaufnahme-form"/);
-// Gleichnamige Boxen per ID unterscheidbar, Alternativbox auf der
-// Erfolgsseite wählbar, Fokus auf Erfolgs-Überschrift.
-assert.match(app, /`\$\{place\.name\} \(#\$\{place\.id\}\)/);
+// Keine Roh-Codes sichtbar: weder Box-ID noch Stationscode in der
+// Aufnahme; Alternativbox wählbar, Fokus auf Erfolgs-Überschrift.
+assert.doesNotMatch(app, /\(#\$\{place\.id\}\)/);
+assert.doesNotMatch(intake, /\{s\.name\} \(\{s\.code\}\)/);
+assert.match(intake, /<option key=\{s\.id\} value=\{s\.id\}>\{s\.name\}<\/option>/);
 assert.match(success, /Andere freie Box wählen/);
 assert.match(intake, /if \(visible && createdNumber\) headingRef\.current\?\.focus\(\);/);
 // Kandidaten-Endpunkt liefert serverseitig nur freie Stationsplätze
@@ -188,5 +196,21 @@ const mobileCancel = css.match(
 assert.ok(mobileCancel, 'mobile Abbrechen-Regel gefunden');
 assert.match(mobileCancel[1], /white-space:normal/);
 assert.doesNotMatch(mobileCancel[1], /nowrap|overflow:hidden|text-overflow/);
+
+// Retry behält keine veraltete Boxliste: Auch bei identischer
+// Fehlermeldung wird die Liste nach fehlgeschlagener Reservierung
+// neu geladen (placesReload), Retry-Buttons rechtsbündig.
+assert.match(intake,
+  /setAssignmentError\(error instanceof Error[\s\S]*?setPlacesReload\(value => value \+ 1\);/);
+assert.equal((success.match(/className="intake-retry-actions"/g) ?? []).length, 2,
+  'beide Retry-Buttons im rechtsbündigen Wrapper');
+assert.match(css,
+  /\.intake-retry-actions\{display:flex;[^}]*justify-content:flex-end/);
+// Vorgemerktes Etikett verfällt bei Ladefehler/Tabwechsel/Zeitablauf
+// statt bei späterem Laden unerwartet aufzugehen.
+assert.match(cases,
+  /if \(detailError \|\| activeTab !== 'uebersicht'[\s\S]*?setPendingLabelCaseId\(null\); return;/);
+assert.match(cases,
+  /window\.setTimeout\(\s*\(\) => setPendingLabelCaseId\(null\), 10000\)/);
 
 console.log('case intake ui tests ok');

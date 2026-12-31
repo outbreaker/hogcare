@@ -636,10 +636,9 @@ function intakePlaceLabel(place: IntakePlace): string {
     ...(place.purposeLabels ?? []),
     `${place.free} von ${place.capacity} frei`,
   ].filter(Boolean).join(' · ');
-  // Platznamen sind nicht eindeutig: ID wie in der Zuweisung
-  // mit anzeigen, damit gleichnamige Boxen unterscheidbar sind.
-  return details ? `${place.name} (#${place.id}) (${details})`
-    : `${place.name} (#${place.id})`;
+  // Keine Roh-Codes in der sichtbaren UI (#169): gleichnamige
+  // Boxen unterscheiden Standort/Zweck/Freikapazität, nicht die ID.
+  return details ? `${place.name} (${details})` : place.name;
 }
 
 function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack, onCreated, onOpenCase, buttonDisplayMode }: {
@@ -871,6 +870,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         setReservedPlaceName('');
         setAssignmentError(error instanceof Error ? error.message
           : 'Die Box konnte nicht reserviert werden.');
+        // Boxliste immer frisch laden: Bei identischer
+        // Fehlermeldung ändert sich assignmentError nicht, der
+        // Lade-Effekt liefe sonst nicht und eine inzwischen
+        // belegte Box bliebe als veraltete Auswahl stehen.
+        setPlacesReload(value => value + 1);
       }
       return false;
     } finally {
@@ -1006,16 +1010,16 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         {placesLoading
           ? <p>Freie Plätze werden neu geladen …</p>
           : stationPlaces.length > 0
-            ? <label>Andere freie Box wählen
+            ? <label>Andere freie Box wählen (optional)
                 <select value={selectedPlaceId} disabled={successBusy}
                   onChange={e => setSelectedPlaceId(e.target.value)}>
-                  <option value="">Bitte wählen</option>
+                  <option value="">Bitte wählen (optional)</option>
                   {stationPlaces.map(place =>
                     <option key={place.id} value={place.id}>{intakePlaceLabel(place)}</option>)}
                 </select>
               </label>
             : <p>Aktuell ist keine freie Box an dieser Station verfügbar. Die Zuweisung kann später in der Fallakte erfolgen.</p>}
-        {selectedPlace && stationId !== null && <IconButton icon="retry"
+        {selectedPlace && stationId !== null && <div className="intake-retry-actions"><IconButton icon="retry"
           label={assignmentSaving ? 'Reservierung läuft …' : 'Box erneut reservieren'}
           mode={buttonDisplayMode} disabled={successBusy || createdCaseId === null}
           onClick={() => {
@@ -1025,18 +1029,18 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
               void reserveSelectedPlace(createdCaseId, selectedPlace,
                 stationId, intakeRunRef.current).then(() => onCreated());
             }
-          }} />}
+          }} /></div>}
       </>}
       {clinicalError && <>
         <p className="error" role="alert">Der Fall ist aufgenommen, aber die Erstdiagnose fehlt noch: {clinicalError}</p>
-        <IconButton icon="retry" mode={buttonDisplayMode}
+        <div className="intake-retry-actions"><IconButton icon="retry" mode={buttonDisplayMode}
           label={clinicalSaving ? 'Speichert …' : 'Erstdiagnose erneut speichern'}
           disabled={successBusy || createdCaseId === null}
           onClick={() => {
             if (createdCaseId !== null) {
               void saveInitialDiagnosis(createdCaseId).then(() => onCreated());
             }
-          }} />
+          }} /></div>
       </>}
       <div className="intake-success-actions">
         <IconButton icon="label" label="Boxenetikett drucken"
@@ -1061,53 +1065,53 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   </div>
     <form id="fallaufnahme-form" className="intake-form" onSubmit={submit}>
       <fieldset className="intake-group intake-section-igel"><legend><span className="intake-step-badge" aria-hidden="true">1</span><span className="sr-only">Schritt 1: </span>Igel</legend>
-      <label>Tiername
+      <label>Tiername (optional)
         <input autoComplete="off" maxLength={190} value={fields.animalName} onChange={set('animalName')} />{fieldError('animalName')}</label>
-      <label>Aufnahmegrund
+      <label>Aufnahmegrund (optional)
         {clinicalLists.some(i => i.key === 'intake_reason')
           ? <select value={fields.intakeReason}
               onChange={e => setFields(f => ({ ...f, intakeReason: e.target.value }))}>
-              <option value="">Bitte wählen</option>
+              <option value="">Bitte wählen (optional)</option>
               {clinicalLists.filter(i => i.key === 'intake_reason')
                 .map(i => <option key={i.id} value={i.label}>{i.label}</option>)}
             </select>
           : <input autoComplete="off" value={fields.intakeReason} onChange={set('intakeReason')} />}
         {fieldError('intakeReason')}</label>
-      <label className="wide intake-diagnosis">Erstdiagnose
+      <label className="wide intake-diagnosis">Erstdiagnose (optional)
         <select value={diagnosisId} onChange={e => {
           setDiagnosisId(e.target.value); setClinicalKey(newClinicalKey());
         }}>
-          <option value="">Keine Auswahl</option>
+          <option value="">Keine Auswahl (optional)</option>
           {clinicalLists.filter(i => i.key === 'diagnosis')
             .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
         </select></label>
-      <label className="wide intake-diagnosis-text">Erstdiagnose Freitext
+      <label className="wide intake-diagnosis-text">Erstdiagnose Freitext (optional)
         <textarea rows={2} maxLength={4000} value={diagnosisText}
           onChange={e => { setDiagnosisText(e.target.value); setClinicalKey(newClinicalKey()); }} />
       </label>
-      <label>Gewicht in Gramm
+      <label>Gewicht in Gramm (optional)
         <input type="number" min="1" inputMode="numeric" value={fields.weightGrams} onChange={set('weightGrams')} />
         {fieldError('weightGrams')}</label>
-      <label>Geschlecht
+      <label>Geschlecht (optional)
         <select value={fields.sex}
           onChange={e => setFields(f => ({ ...f, sex: e.target.value }))}>
-          <option value="">Bitte wählen</option>
+          <option value="">Bitte wählen (optional)</option>
           <option value="Weiblich">Weiblich</option>
           <option value="Männlich">Männlich</option>
           <option value="Unbekannt">Unbekannt</option>
         </select>{fieldError('sex')}</label>
-      <label>Alter
+      <label>Alter (optional)
         <select value={fields.ageClass}
           onChange={e => setFields(f => ({ ...f, ageClass: e.target.value }))}>
-          <option value="">Bitte wählen</option>
+          <option value="">Bitte wählen (optional)</option>
           <option value="Baby">Baby</option>
           <option value="Jungtier">Jungtier</option>
           <option value="Ausgewachsen">Ausgewachsen</option>
           <option value="Unbekannt">Unbekannt</option>
         </select>{fieldError('ageClass')}</label>
-      <label className="wide intake-condition">Zustand
+      <label className="wide intake-condition">Zustand (optional)
         <textarea rows={3} value={fields.condition} onChange={set('condition')} />{fieldError('condition')}</label>
-      <label className="wide intake-notes">Freitext
+      <label className="wide intake-notes">Freitext (optional)
         <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
       </fieldset>
       <fieldset className="intake-group intake-section-fund"><legend><span className="intake-step-badge" aria-hidden="true">2</span><span className="sr-only">Schritt 2: </span>Fundort und Finder</legend>
@@ -1117,7 +1121,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
           // Boxauswahl gilt nur für die bisherige Station.
           setSelectedPlaceId('');
         }}>
-          {activeStations.map(s => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
+          {activeStations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>{fieldError('stationId')}</label>
       <label>Datum/Uhrzeit der Aufnahme *
         <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required aria-required="true" value={fields.intakeAt} onChange={set('intakeAt')} />
@@ -1130,8 +1134,9 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         {fieldError('findLocation')}</label>
       </fieldset>
       <fieldset className="intake-group intake-section-kontakt"><legend><span className="intake-step-badge" aria-hidden="true">3</span><span className="sr-only">Schritt 3: </span>Kontakt und Überbringer</legend>
+      <p className="wide intake-group-hint">Alle Angaben in diesem Schritt sind freiwillig.</p>
       <section className="cases-contact-summary" aria-label="Kontakt (soweit bekannt)">
-        <div><strong>Kontakt (soweit bekannt)</strong>
+        <div><strong>Kontakt (soweit bekannt, optional)</strong>
           {finderContact ? <ContactDetails contact={finderContact} />
             : <p>Keine Kontaktangaben angegeben.</p>}
           {fieldError('finderContact')}{personFieldErrors('finderContactDetails.')}</div>
@@ -1148,7 +1153,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         </div>
       </section>
       <section className="cases-contact-summary" aria-label="Überbringer (falls abweichend)">
-        <div><strong>Überbringer (falls abweichend)</strong>
+        <div><strong>Überbringer (falls abweichend, optional)</strong>
           {deliveredBy ? <ContactDetails contact={deliveredBy} />
             : <p>Kein Überbringer angegeben.</p>}
           {fieldError('deliveredBy')}{personFieldErrors('deliveredByDetails.')}</div>
@@ -1165,14 +1170,14 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         </div>
       </section>
       </fieldset>
-      <fieldset className="intake-group intake-section-box"><legend><span className="intake-step-badge" aria-hidden="true">4</span><span className="sr-only">Schritt 4: </span>Platz/Box</legend>
+      <fieldset className="intake-group intake-section-box"><legend><span className="intake-step-badge" aria-hidden="true">4</span><span className="sr-only">Schritt 4: </span>Platz/Box (optional)</legend>
       {!canAssign
         ? <p className="wide intake-group-hint">Sie dürfen keine Fälle zuweisen. Die Box kann nach der Aufnahme von Stationsleitung oder Stationspersonal zugewiesen werden.</p>
         : <>
-          <label className="wide">Freie Box an der gewählten Station
+          <label className="wide">Freie Box an der gewählten Station (optional)
             <select value={selectedPlaceId} disabled={placesLoading || submitting}
               onChange={e => setSelectedPlaceId(e.target.value)}>
-              <option value="">Keine Box reservieren</option>
+              <option value="">Keine Box reservieren (optional)</option>
               {stationPlaces.map(place =>
                 <option key={place.id} value={place.id}>{intakePlaceLabel(place)}</option>)}
             </select>

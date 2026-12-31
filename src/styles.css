@@ -238,6 +238,7 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .intake-success-details dt{font-size:.85rem;color:#5a6b5a}
 .intake-success-details dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
 .intake-success-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
+.intake-retry-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:10px}
 .intake-success-actions .icon-button{min-height:48px}
 .intake-success>.icon-button{min-height:48px;margin:8px 8px 0 0}
 /* Designreferenz #169: nummerierte Karten, auf breiten Bildschirmen
