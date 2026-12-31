@@ -45,10 +45,11 @@ assert.match(styles,/outline:3px solid color-mix\(in srgb,var\(--lime\) 68%,blac
 assert.doesNotMatch(styles,/#48694b|#6a910f|#e4f2c8|#edf4e5/);
 assert.match(styles,/\.bottom-nav button:focus-visible\{outline:3px solid #fff;outline-offset:2px\}/);
 assert.match(app,/can\(tenant, 'cases\.create'\) &&\s*<button type="button" onClick=\{\(\) => openIntake\(tenant\.id, 'uebersicht'\)\}>Neuen Fall aufnehmen<\/button>/);
-assert.match(app,/<fieldset className="intake-group intake-section-igel"><legend>1\. Igel<\/legend>/);
-assert.match(app,/<fieldset className="intake-group intake-section-fund"><legend>2\. Fundort und Finder<\/legend>/);
-// Legend spannt beide Grid-Spalten, sonst verschiebt sie die ersten Felder.
-assert.match(styles,/\.intake-group legend\{grid-column:1\/-1;/);
+assert.match(app,/<fieldset className="intake-group intake-section-igel"><legend><span className="intake-step-badge" aria-hidden="true">1<\/span><span className="sr-only">Schritt 1: <\/span>Igel<\/legend>/);
+assert.match(app,/<fieldset className="intake-group intake-section-fund"><legend><span className="intake-step-badge" aria-hidden="true">2<\/span><span className="sr-only">Schritt 2: <\/span>Fundort und Finder<\/legend>/);
+// Legend sitzt als Kartenkopf absolut in der Karte, die Felder
+// beginnen darunter (padding-top), sonst verschiebt sie Felder.
+assert.match(styles,/\.intake-group legend\{position:absolute;top:14px;left:16px;/);
 // Einladung: Token überlebt Reload per sessionStorage, nicht in der URL.
 assert.match(app,/sessionStorage\.getItem\(INVITE_STORAGE_KEY\)/);
 assert.match(app,/storeInvite\(inviteToken, inviteNeedsLogin\)/);

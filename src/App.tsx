@@ -1060,7 +1060,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     <span className="badge">* Pflichtangaben</span>
   </div>
     <form id="fallaufnahme-form" className="intake-form" onSubmit={submit}>
-      <fieldset className="intake-group intake-section-igel"><legend>1. Igel</legend>
+      <fieldset className="intake-group intake-section-igel"><legend><span className="intake-step-badge" aria-hidden="true">1</span><span className="sr-only">Schritt 1: </span>Igel</legend>
       <label>Tiername
         <input autoComplete="off" maxLength={190} value={fields.animalName} onChange={set('animalName')} />{fieldError('animalName')}</label>
       <label>Aufnahmegrund
@@ -1073,7 +1073,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
             </select>
           : <input autoComplete="off" value={fields.intakeReason} onChange={set('intakeReason')} />}
         {fieldError('intakeReason')}</label>
-      <label>Erstdiagnose
+      <label className="wide intake-diagnosis">Erstdiagnose
         <select value={diagnosisId} onChange={e => {
           setDiagnosisId(e.target.value); setClinicalKey(newClinicalKey());
         }}>
@@ -1081,7 +1081,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
           {clinicalLists.filter(i => i.key === 'diagnosis')
             .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
         </select></label>
-      <label>Erstdiagnose Freitext
+      <label className="wide intake-diagnosis-text">Erstdiagnose Freitext
         <textarea rows={2} maxLength={4000} value={diagnosisText}
           onChange={e => { setDiagnosisText(e.target.value); setClinicalKey(newClinicalKey()); }} />
       </label>
@@ -1107,10 +1107,10 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         </select>{fieldError('ageClass')}</label>
       <label className="wide intake-condition">Zustand
         <textarea rows={3} value={fields.condition} onChange={set('condition')} />{fieldError('condition')}</label>
-      <label>Freitext
+      <label className="wide intake-notes">Freitext
         <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
       </fieldset>
-      <fieldset className="intake-group intake-section-fund"><legend>2. Fundort und Finder</legend>
+      <fieldset className="intake-group intake-section-fund"><legend><span className="intake-step-badge" aria-hidden="true">2</span><span className="sr-only">Schritt 2: </span>Fundort und Finder</legend>
       <label>Station *
         <select required aria-required="true" value={stationId ?? ''} onChange={e => {
           setStationId(Number(e.target.value));
@@ -1129,7 +1129,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         <input required aria-required="true" autoComplete="off" value={fields.findLocation} onChange={set('findLocation')} />
         {fieldError('findLocation')}</label>
       </fieldset>
-      <fieldset className="intake-group intake-section-kontakt"><legend>3. Kontakt und Überbringer</legend>
+      <fieldset className="intake-group intake-section-kontakt"><legend><span className="intake-step-badge" aria-hidden="true">3</span><span className="sr-only">Schritt 3: </span>Kontakt und Überbringer</legend>
       <section className="cases-contact-summary" aria-label="Kontakt (soweit bekannt)">
         <div><strong>Kontakt (soweit bekannt)</strong>
           {finderContact ? <ContactDetails contact={finderContact} />
@@ -1165,7 +1165,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         </div>
       </section>
       </fieldset>
-      <fieldset className="intake-group intake-section-box"><legend>4. Platz/Box</legend>
+      <fieldset className="intake-group intake-section-box"><legend><span className="intake-step-badge" aria-hidden="true">4</span><span className="sr-only">Schritt 4: </span>Platz/Box</legend>
       {!canAssign
         ? <p className="wide intake-group-hint">Sie dürfen keine Fälle zuweisen. Die Box kann nach der Aufnahme von Stationsleitung oder Stationspersonal zugewiesen werden.</p>
         : <>
@@ -1193,7 +1193,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
           </div>
         </>}
       </fieldset>
-      <fieldset className="intake-group intake-section-abschluss"><legend>5. Abschluss</legend>
+      <fieldset className="intake-group intake-section-abschluss"><legend><span className="intake-step-badge" aria-hidden="true">5</span><span className="sr-only">Schritt 5: </span>Abschluss</legend>
       <div className="wide intake-summary">
         <p><strong>Pflichtangaben:</strong> Station, Datum/Uhrzeit, Finder und Fundort.</p>
         <p><strong>Box:</strong> {selectedPlace

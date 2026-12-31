@@ -17,9 +17,11 @@ const intake = app.slice(app.indexOf('function IntakeForm'),
   app.indexOf('function ContactDetails'));
 assert.ok(intake.length > 1000, 'IntakeForm gefunden');
 
-// Fünf nummerierte Abschnitte in der Reihenfolge des Issues.
-const legends = [...intake.matchAll(/<legend>([^<]+)<\/legend>/g)]
-  .map(match => match[1]);
+// Fünf nummerierte Abschnitte in der Reihenfolge des Issues,
+// als Karten mit Badge (Zielbild) und sr-only-Schrittnummer.
+const legends = [...intake.matchAll(
+  /<legend><span className="intake-step-badge" aria-hidden="true">(\d)<\/span><span className="sr-only">Schritt \d: <\/span>([^<]+)<\/legend>/g)]
+  .map(match => `${match[1]}. ${match[2]}`);
 assert.deepEqual(legends, [
   '1. Igel',
   '2. Fundort und Finder',
@@ -27,6 +29,16 @@ assert.deepEqual(legends, [
   '4. Platz/Box',
   '5. Abschluss',
 ]);
+// Kartenoptik + kompaktere Schrift, Touch-Ziele bleiben >= 44px.
+assert.match(css, /\.intake-group\{[^}]*background:#fff;[^}]*border-radius:16px;box-shadow:/);
+assert.match(css, /\.intake-step-badge\{[^}]*background:var\(--dark\);color:#fff/);
+assert.match(css, /\.intake-card\{[^}]*font-size:\.92rem\}/);
+assert.match(css, /\.intake-group label\{[^}]*font-size:\.88rem/);
+// Erstdiagnose und Freitext nutzen die ganze Zeile.
+for (const cls of ['wide intake-diagnosis', 'wide intake-diagnosis-text',
+  'wide intake-notes']) {
+  assert.ok(intake.includes(`className="${cls}"`), `Ganze Zeile: ${cls}`);
+}
 
 // Nur Pflichtfelder mit * markiert, kein Optional-Hinweis.
 for (const label of ['Station *', 'Datum/Uhrzeit der Aufnahme *',

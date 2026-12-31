@@ -210,11 +210,20 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .section-heading h2{font-family:Georgia,serif;font-size:1.8rem;letter-spacing:0;text-transform:none;color:var(--dark);margin:.15em 0}
 .section-heading p:last-child{max-width:65ch;margin:.4em 0 0}
 .section-heading .badge{background:color-mix(in srgb,var(--sage) 35%,white);white-space:normal}
-.intake-form{display:grid;grid-template-columns:1fr;gap:24px}
-.intake-group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;min-width:0;border:1px solid var(--sage);border-radius:14px;padding:20px;margin:0}
-.intake-group legend{grid-column:1/-1;font-family:Georgia,serif;font-size:1.2rem;font-weight:700;padding:0 8px}
-.intake-group label{min-width:0}
-.intake-group input,.intake-group select,.intake-group textarea{width:100%}
+/* Zielbild #169: helle Karten mit nummeriertem Badge, kompaktere
+   Schrift in der Aufnahme (mehr auf einmal sichtbar), Touch-Ziele
+   bleiben mindestens 44px hoch. */
+.intake-card{background:color-mix(in srgb,var(--cream) 45%,white);font-size:.92rem}
+.intake-card .section-heading{margin-bottom:16px}
+.intake-card .section-heading h2{font-size:1.55rem}
+.intake-card .section-heading p{font-size:.92rem}
+.intake-form{display:grid;grid-template-columns:1fr;gap:16px}
+.intake-group{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;min-width:0;background:#fff;border:1px solid var(--sage);border-radius:16px;box-shadow:0 2px 10px rgba(47,61,47,.07);padding:54px 16px 16px;margin:0}
+.intake-group legend{position:absolute;top:14px;left:16px;display:flex;align-items:center;gap:10px;font-family:Georgia,serif;font-size:1.08rem;font-weight:700;padding:0}
+.intake-step-badge{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;background:var(--dark);color:#fff;font-family:system-ui,sans-serif;font-size:.95rem;font-weight:700;line-height:1}
+.intake-section-igel .intake-step-badge{background:var(--lime);color:var(--dark)}
+.intake-group label{min-width:0;font-size:.88rem;gap:4px}
+.intake-group input,.intake-group select,.intake-group textarea{width:100%;font-size:.92rem;padding:8px 10px;border-radius:9px}
 .intake-form .wide{grid-column:1/-1}
 .intake-group-hint{margin:0;color:#5a6b5a;overflow-wrap:normal}
 .intake-group label{overflow-wrap:normal}
@@ -271,7 +280,8 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
   .overview-welcome{padding:22px}
   .overview-welcome button{width:100%}
   .card,.login-main section{padding:20px}
-  .intake-group{grid-template-columns:1fr;padding:16px}
+  .intake-group{grid-template-columns:1fr;padding:52px 14px 14px}
+  .intake-group legend{left:14px}
   .login-screen{display:block;min-height:0}
   .login-screen header{padding:28px}
   .login-screen .login-form-card{margin:16px 0 0}
