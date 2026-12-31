@@ -81,6 +81,11 @@ assert.match(app, /onHashChange[\s\S]*?parseTeamsOrganisationTenant\(window\.loc
 // sowohl beim Hash-Wechsel als auch beim initialen Deep-Link.
 assert.match(app, /!currentUser\.tenants\.some\(t => t\.id === linkTenantId\)/);
 assert.match(app, /linkTenantId && !user\.tenants\.some\(t => t\.id === linkTenantId\)/);
+// Initialer Deep-Link auf gueltigen Nicht-Standard-Verein: Die
+// Unteransicht-Korrektur wartet, bis tenantId dem Link folgt, statt
+// ansicht/tenant mit dem Default-Verein zu ueberschreiben
+// (Copilot-Hinweis PR #242).
+assert.match(app, /const linkTenantId = parseTeamsOrganisationTenant\(window\.location\.hash\);\s*if \(linkTenantId && linkTenantId !== tenantId\) return;/);
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 assert.match(css, /\.teams-organisation-switch button\{[^}]*min-height:48px/);
 assert.match(css, /\.teams-organisation-switch\{[^}]*flex-wrap:wrap/);

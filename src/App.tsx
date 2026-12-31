@@ -2311,6 +2311,14 @@ export default function App() {
     // Deep-Link auf eine nicht erlaubte Unteransicht auf die
     // tatsaechlich gezeigte korrigieren (#237).
     if (!user || view !== 'teams-organisation') return;
+    // Initialer Deep-Link auf einen gueltigen Nicht-Standard-Verein:
+    // Der Deep-Link-Effect setzt tenantId erst in diesem Commit, die
+    // Korrektur darf nicht vorher mit dem Default-Verein laufen und
+    // ansicht/tenant in der URL durch dessen Werte ersetzen
+    // (Copilot-Hinweis PR #242). Sobald tenantId dem Link folgt,
+    // laeuft sie mit dem richtigen Verein erneut.
+    const linkTenantId = parseTeamsOrganisationTenant(window.location.hash);
+    if (linkTenantId && linkTenantId !== tenantId) return;
     const activeTenant = user.tenants.find(t => t.id === tenantId) ?? user.tenants[0];
     if (!activeTenant) return;
     const allowed = allowedTeamsOrganisationViews(
