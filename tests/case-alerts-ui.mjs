@@ -197,6 +197,10 @@ try {
   assert.match(component, /alertsOverviewRelevant\(state\.alerts, berlinTodayInput\(\)\)/);
   assert.match(component, /if \(!state\.error && relevant\.length === 0\) \{[\s\S]*?state\.loading[\s\S]*?Meldungen werden geladen/);
   assert.match(component, /aria-expanded=\{!collapsed\}/);
+  // Toggle immer nur Pfeil ohne Wort, unabhaengig von der
+  // persoenlichen Button-Darstellung (#163).
+  assert.match(component, /className="ghost alerts-toggle" mode="icon"/);
+  assert.doesNotMatch(component, /visibleLabel=\{collapsed \? 'Aufklappen' : 'Einklappen'\}/);
   assert.match(component, /<div hidden=\{collapsed\}><AlertList alerts=\{relevant\}/);
   // Eingeklappt gelb hinterlegt, damit offene Meldungen sichtbar
   // bleiben; aufgeklappt ohne Hervorhebung.

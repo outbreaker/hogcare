@@ -565,7 +565,8 @@ beschrieben, dann umgesetzt.
   Aufgaben gehen dann an die Stationsleitung. Alle
   Aktions-Buttons folgen der persönlichen Button-Darstellung
   (Symbol/Symbol+Text/Text) und stehen rechtsbündig; nur das
-  Einklappen der Fallkarten ist immer ein Symbol. Links steht
+  Einklappen der Fallkarten und der Auffälligkeiten ist immer
+  ein Symbol (Auffälligkeiten: Pfeil ohne Wort). Links steht
   je Eintrag ein Verlauf: passendes Icon im Kreis (Medikation,
   Fütterung, Wiegen, Säubern, Kot-/Urin-Probe, Warnung, Termin),
   die Einträge einer Akte sind mit einer Linie verbunden.

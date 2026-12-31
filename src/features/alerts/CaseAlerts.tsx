@@ -708,11 +708,12 @@ export function AlertsOverview(props: Props & {
     aria-label="Auffälligkeitsmeldungen">
     <div className="alerts-head">
       <h2>{heading}{relevant.length > 0 ? ` (${relevant.length})` : ''}</h2>
+      {/* Auffaelligkeiten-Toggle immer nur Pfeil ohne Wort,
+          unabhaengig von der Button-Darstellung (#163). */}
       <IconButton icon={collapsed ? 'more' : 'collapse'}
-        className="ghost alerts-toggle" mode={props.buttonDisplayMode}
+        className="ghost alerts-toggle" mode="icon"
         aria-expanded={!collapsed}
         label={`${heading} ${collapsed ? 'aufklappen' : 'einklappen'}`}
-        visibleLabel={collapsed ? 'Aufklappen' : 'Einklappen'}
         onClick={() => setCollapsed(value => !value)} />
     </div>
     {state.error && <p role="alert">{state.error}</p>}
