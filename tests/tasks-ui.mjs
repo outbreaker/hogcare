@@ -162,6 +162,10 @@ try {
   const caseHeadCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
   assert.match(caseHeadCss, /grid-template-areas:"title actions" "meta meta"/);
   assert.match(caseHeadCss, /\.tasks-case-actions\{grid-area:actions/);
+  // Fallnummer mobil nicht senkrecht: kein overflow-wrap:anywhere
+  // am Kartenkopf-Titel, Aktions-Buttons duerfen zweizeilig werden.
+  assert.match(caseHeadCss, /\.tasks-case-card header h3,\.tasks-case-title,\.tasks-case-meta\{overflow-wrap:normal;word-break:normal;hyphens:none\}/);
+  assert.match(caseHeadCss, /\.tasks-case-actions \.tasks-case-toggle,\.tasks-case-actions \.tasks-case-open\{padding-inline:8px;white-space:normal/);
   assert.match(source, /\{!collapsed && <ul className="tasks-list">/);
   assert.match(source, /group\[0\]\.placeName \? ` · \$\{group\[0\]\.placeName\}` : ''/);
   const app = readFileSync('src/App.tsx', 'utf8');

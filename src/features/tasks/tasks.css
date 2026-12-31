@@ -118,3 +118,17 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
    Tageslisten-Karte, ohne eigenen Aussenabstand. */
 .tasks-below-week{min-width:0}
 .tasks-below-week .alerts-view{margin:0 0 12px}
+
+/* Mobil: Fallnummer im Kartenkopf nicht senkrecht umbrechen
+   (#163). overflow-wrap:anywhere liess den Titel bei breiten
+   Text-Buttons (Einklappen/Fallakte oeffnen) auf eine schmale
+   Spalte schrumpfen und die Fallnummer Buchstabe fuer
+   Buchstabe umbrechen. Titel/Meta brechen nur an Leerzeichen
+   bzw. Bindestrichen, Aktions-Buttons duerfen dafuer
+   zweizeilig werden statt den Titel zu verdraengen. */
+.tasks-case-card header h3,.tasks-case-title,.tasks-case-meta{overflow-wrap:normal;word-break:normal;hyphens:none}
+.tasks-list li span{overflow-wrap:break-word}
+@media(max-width:600px){
+  .tasks-case-actions{gap:6px}
+  .tasks-case-actions .tasks-case-toggle,.tasks-case-actions .tasks-case-open{padding-inline:8px;white-space:normal;text-align:center;max-width:7.5rem}
+}
