@@ -2,9 +2,16 @@
 declare(strict_types=1);
 
 function hogcare_tasks_today_window(?DateTimeImmutable $now = null): array {
+    return hogcare_tasks_day_window(null, $now);
+}
+
+/** Tagesfenster fuer ein gewaehltes Datum (Wochenleiste #163). */
+function hogcare_tasks_day_window(?string $date = null, ?DateTimeImmutable $now = null): array {
     $berlin = new DateTimeZone('Europe/Berlin');
     $utc = new DateTimeZone('UTC');
-    $start = ($now ?? new DateTimeImmutable('now', $berlin))->setTimezone($berlin)->setTime(0, 0);
+    $start = $date === null
+        ? ($now ?? new DateTimeImmutable('now', $berlin))->setTimezone($berlin)->setTime(0, 0)
+        : new DateTimeImmutable($date . ' 00:00:00', $berlin);
     $until = $start->modify('+1 day');
     return [
         'date' => $start->format('Y-m-d'),
@@ -74,6 +81,7 @@ function hogcare_tasks_due_dto(array $case, array $due, array $state): ?array {
         'caseId' => (int)$case['id'],
         'caseNumber' => (string)$case['caseNumber'],
         'stationName' => (string)$case['stationName'],
+        'animalName' => $case['animalName'] ?? null,
         'phaseLabel' => (string)($case['phaseLabel'] ?? 'Station'),
         'orderId' => (int)$due['orderId'],
         'versionId' => (int)$due['versionId'],
@@ -137,7 +145,7 @@ function hogcare_tasks_visible_cases(PDO $db, int $tenantId, array $membership, 
     elseif ($scope === 'aussen') { $where[] = "($phaseExpr) IN ('aussen', 'aussenpflege')"; }
     $targetSelect = $hasTargets ? 'a.target_type' : 'NULL';
     $stmt = $db->prepare(
-        'SELECT c.id, c.case_number, s.name AS station_name, a.id AS assignment_id,
+        'SELECT c.id, c.case_number, c.animal_name, s.name AS station_name, a.id AS assignment_id,
                 a.phase AS phase, ' . $targetSelect . ' AS target_type,
                 a.membership_id AS assignee_id,
                 m.is_active AS assignee_active, m.offboarded_at AS assignee_offboarded_at
@@ -157,6 +165,7 @@ function hogcare_tasks_visible_cases(PDO $db, int $tenantId, array $membership, 
         $cases[(int)$row['id']] = [
             'id' => (int)$row['id'],
             'caseNumber' => (string)$row['case_number'],
+            'animalName' => ($row['animal_name'] ?? null) !== null && trim((string)$row['animal_name']) !== '' ? (string)$row['animal_name'] : null,
             'stationName' => (string)$row['station_name'],
             'phase' => $phase,
             'targetType' => $row['assignment_id'] === null ? null : $phase,
@@ -211,7 +220,7 @@ function hogcare_tasks_can_document_medication(
  * jeden sichtbaren aktiven Fall, erledigt durch wirksamen
  * Gewichtseintrag heute. Keine Warnschwellen, keine Empfehlung.
  */
-function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $window): array {
+function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $window, string $todayBerlin = ''): array {
     if ($cases === []) return [];
     $ids = array_keys($cases);
     $plans = [];
@@ -235,7 +244,7 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
             "SELECT e.case_id, e.entry_type, e.occurred_at, e.weight_grams
              FROM case_history_entries e
              WHERE e.tenant_id = ? AND e.case_id IN ($marks)
-               AND e.entry_type IN ('feeding', 'weight') AND e.entry_kind <> 'void'
+               AND e.entry_type IN ('feeding', 'weight', 'cleaning') AND e.entry_kind <> 'void'
                AND NOT EXISTS (SELECT 1 FROM case_history_entries x
                                WHERE x.tenant_id = e.tenant_id AND x.corrects_entry_id = e.id)
              ORDER BY e.occurred_at DESC, e.id DESC"
@@ -255,7 +264,7 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
     foreach ($cases as $case) {
         $base = [
             'caseId' => $case['id'],
-            'caseNumber' => $case['caseNumber'],
+            'caseNumber' => $case['caseNumber'], 'animalName' => $case['animalName'] ?? null,
             'stationName' => $case['stationName'],
             'phaseLabel' => $case['phaseLabel'],
             'dueAt' => $window['from'],
@@ -284,6 +293,14 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
                 ],
             ];
         }
+        $doneCleaning = $today[$case['id']]['cleaning'] ?? null;
+        $tasks[] = $base + [
+            'type' => 'cleaning',
+            'event' => $doneCleaning === null ? null : [
+                'status' => 'erledigt',
+                'administeredAt' => str_replace(' ', 'T', (string)$doneCleaning['occurred_at']),
+            ],
+        ];
         $doneWeight = $today[$case['id']]['weight'] ?? null;
         $latest = $latestWeight[$case['id']] ?? null;
         $tasks[] = $base + [
@@ -299,6 +316,171 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
             ],
         ];
     }
+    // Ueberfaellig = Frist verstrichen (eine Definition fuer alle
+    // Arten, siehe hogcare_tasks_load): Tagesaufgaben sind erst
+    // nach Ablauf ihres Tages ueberfaellig, nicht schon morgens.
+    if ($todayBerlin !== '' && $window['date'] < $todayBerlin) {
+        foreach ($tasks as &$task) {
+            if ($task['event'] === null) $task['overdue'] = true;
+        }
+        unset($task);
+    }
+    return $tasks;
+}
+
+
+function hogcare_tasks_table_exists(PDO $db, string $table): bool {
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $stmt = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
+        $stmt->execute([$table]);
+        return (int)$stmt->fetchColumn() > 0;
+    }
+    $stmt = $db->prepare(
+        'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
+    $stmt->execute([$table]);
+    return (int)$stmt->fetchColumn() > 0;
+}
+
+/**
+ * Rest der Heute-Ansicht (#163) aus bestehenden Vorgaengen, ohne
+ * erfundene Schwellen und ohne Freitexte: offene Proben
+ * (erstellt/angenommen), offene entscheidungsbeduerftige Meldungen
+ * als Warnungen und heutige Schichten als Termine. Ueberfaellig
+ * heisst nur: Probe/Meldung seit vor heute offen bzw. Termin
+ * bereits beendet. Nur sichtbare Faelle, keine Finder-Daten.
+ */
+function hogcare_tasks_extra_tasks(
+    PDO $db, int $tenantId, array $membership, array $cases, array $window, string $scope, string $nowUtc, string $todayBerlin = ''
+): array {
+    // Probe/Warnung haben keine Uhrzeit-Frist: ueberfaellig, wenn
+    // sie vor dem betrachteten Tag und zugleich vor heute offen
+    // waren. Ein Blick auf morgen macht eine heute erstellte
+    // Probe nicht rueckwirkend ueberfaellig.
+    $overdueBefore = $todayBerlin === '' ? $window['date']
+        : min($window['date'], $todayBerlin);
+    $tasks = [];
+    $base = static fn(array $case): array => [
+        'caseId' => $case['id'], 'caseNumber' => $case['caseNumber'], 'animalName' => $case['animalName'] ?? null,
+        'stationName' => $case['stationName'], 'phaseLabel' => $case['phaseLabel'],
+        'event' => null, 'canComplete' => false,
+        'handoverToStationLead' => false,
+    ];
+    if ($cases !== [] && hogcare_tasks_table_exists($db, 'case_samples')) {
+        $types = ['urin'=>'Urin','kot'=>'Kot','haut'=>'Haut','blut'=>'Blut','parasiten'=>'Parasiten','sonstige'=>'Sonstige'];
+        $statuses = ['erstellt'=>'Erstellt','angenommen'=>'Angenommen'];
+        foreach (array_chunk(array_keys($cases), 500) as $chunk) {
+            $marks = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $db->prepare(
+                "SELECT id, case_id, sample_type, status, created_at, submitted_by_membership_id FROM case_samples
+                 WHERE tenant_id = ? AND case_id IN ($marks) AND status IN ('erstellt','angenommen')
+                 ORDER BY created_at, id");
+            $stmt->execute([$tenantId, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $staff = array_intersect($membership['roles'], ['admin','stationsleitung','stationspersonal']) !== [];
+                $own = (int)$row['submitted_by_membership_id'] === (int)$membership['id']
+                    && ($cases[(int)$row['case_id']]['assigneeId'] ?? null) === (int)$membership['id'];
+                if (!$staff && !$own) continue;
+                if ((new DateTimeImmutable((string)$row['created_at'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('Y-m-d') > $window['date']) continue;
+                $created = str_replace(' ', 'T', (string)$row['created_at']) . 'Z';
+                $tasks[] = $base($cases[(int)$row['case_id']]) + [
+                    'type' => 'sample', 'sampleId' => (int)$row['id'],
+                    // Intern fuer die Revalidierung nach Membership-
+                    // Refresh, wird vor der Ausgabe entfernt.
+                    '_submittedByMembershipId' => (int)$row['submitted_by_membership_id'],
+                    'dueAt' => $created,
+                    'overdue' => (new DateTimeImmutable((string)$row['created_at'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('Y-m-d') < $overdueBefore,
+                    'sample' => [
+                        'label' => ($types[(string)$row['sample_type']] ?? 'Sonstige') . '-Probe',
+                        'statusLabel' => $statuses[(string)$row['status']] ?? 'Offen',
+                    ],
+                ];
+            }
+        }
+    }
+    if ($cases !== [] && hogcare_tasks_table_exists($db, 'case_alerts')) {
+        $categories = ['verschlechterung'=>'Verschlechterung','futterverweigerung'=>'Futterverweigerung',
+            'verletzt'=>'Verletzt','rueckkehrbedarf'=>'Rückkehrbedarf','sonstige'=>'Sonstige Auffälligkeit'];
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $cols = array_column($db->query('PRAGMA table_info(case_alerts)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+            $hasDecision = in_array('decision_requested', $cols, true);
+        } else {
+            $colStmt = $db->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+            $colStmt->execute(['case_alerts', 'decision_requested']);
+            $hasDecision = (int)$colStmt->fetchColumn() > 0;
+        }
+        $decision = $hasDecision ? " AND (decision_requested = 1 OR category = 'verschlechterung')" : '';
+        foreach (array_chunk(array_keys($cases), 500) as $chunk) {
+            $marks = implode(',', array_fill(0, count($chunk), '?'));
+            $stmt = $db->prepare(
+                "SELECT id, case_id, category, created_at, reporter_membership_id FROM case_alerts
+                 WHERE tenant_id = ? AND case_id IN ($marks) AND status = 'offen'$decision
+                 ORDER BY created_at, id");
+            $stmt->execute([$tenantId, ...$chunk]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $staff = array_intersect($membership['roles'], ['admin','stationsleitung','stationspersonal']) !== [];
+                if (!$staff && (int)$row['reporter_membership_id'] !== (int)$membership['id']) continue;
+                if ((new DateTimeImmutable((string)$row['created_at'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('Y-m-d') > $window['date']) continue;
+                $tasks[] = $base($cases[(int)$row['case_id']]) + [
+                    'type' => 'warning', 'alertId' => (int)$row['id'],
+                    // Intern fuer die Revalidierung nach Membership-
+                    // Refresh, wird vor der Ausgabe entfernt.
+                    '_reporterMembershipId' => (int)$row['reporter_membership_id'],
+                    'dueAt' => str_replace(' ', 'T', (string)$row['created_at']) . 'Z',
+                    'overdue' => (new DateTimeImmutable((string)$row['created_at'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('Y-m-d') < $overdueBefore,
+                    'warning' => ['label' => $categories[(string)$row['category']] ?? 'Auffälligkeit'],
+                ];
+            }
+        }
+    }
+    // Termine: heutige aktive Schichten. Eigene Teilnahme immer,
+    // Stationsrollen/Admin sehen die Stationstermine des Tages;
+    // Innen-/Aussen-Filter sind Fallphasen und zeigen keine Termine.
+    if (in_array($scope, ['alle', 'eigene', 'station'], true)
+        && hogcare_tasks_table_exists($db, 'shift_slots')
+        && hogcare_tasks_table_exists($db, 'shift_participations')) {
+        $staff = array_intersect($membership['roles'], ['admin','stationsleitung','stationspersonal']) !== [];
+        $stmt = $db->prepare(
+            'SELECT s.id, s.shift_date, s.label, s.starts_at, s.ends_at, st.name AS station_name,
+                    COUNT(p.id) AS occupied,
+                    SUM(CASE WHEN p.membership_id = ? THEN 1 ELSE 0 END) AS mine
+             FROM shift_slots s
+             JOIN stations st ON st.id = s.station_id AND st.tenant_id = s.tenant_id
+             LEFT JOIN shift_participations p ON p.tenant_id = s.tenant_id
+               AND p.slot_id = s.id AND p.ended_at IS NULL
+             WHERE s.tenant_id = ? AND s.shift_date IN (?, ?) AND s.is_active = 1
+             GROUP BY s.id, s.shift_date, s.label, s.starts_at, s.ends_at, st.name
+             ORDER BY s.starts_at, s.id');
+        $stmt->execute([(int)$membership['id'], $tenantId, $window['date'],
+            (new DateTimeImmutable($window['date']))->modify('-1 day')->format('Y-m-d')]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $mine = (int)($row['mine'] ?? 0) > 0;
+            if ($scope === 'eigene' ? !$mine : (!$staff && !$mine)) continue;
+            $start = (string)$row['shift_date'] . 'T' . substr((string)$row['starts_at'], 0, 5);
+            $endDay = substr((string)$row['ends_at'], 0, 5) <= substr((string)$row['starts_at'], 0, 5)
+                ? (new DateTimeImmutable((string)$row['shift_date']))->modify('+1 day')->format('Y-m-d')
+                : (string)$row['shift_date'];
+            $end = $endDay . 'T' . substr((string)$row['ends_at'], 0, 5);
+            if ((string)$row['shift_date'] !== $window['date'] && $endDay !== $window['date']) continue;
+            // Ueberfaellig, sobald das Schichtende erreicht ist - auch
+            // bei Uebernacht-Schichten am Folgetag. Das Ende ist eine
+            // Berliner Wandzeit (Zeitumstellung nur hier relevant),
+            // verglichen wird der echte Zeitpunkt mit jetzt.
+            $endInstant = new DateTimeImmutable(
+                $endDay . ' ' . substr((string)$row['ends_at'], 0, 5),
+                new DateTimeZone('Europe/Berlin'));
+            $tasks[] = [
+                'type' => 'appointment', 'slotId' => (int)$row['id'], 'caseId' => 0, 'caseNumber' => '',
+                'stationName' => (string)$row['station_name'], 'phaseLabel' => 'Station',
+                'dueAt' => $start,
+                'overdue' => $endInstant->getTimestamp() <= (new DateTimeImmutable($nowUtc))->getTimestamp(),
+                'event' => null, 'canComplete' => false, 'handoverToStationLead' => false,
+                'appointment' => [
+                    'label' => (string)$row['label'], 'endsAt' => $end,
+                    'occupied' => (int)$row['occupied'], 'mine' => $mine,
+                ],
+            ];
+        }
+    }
     return $tasks;
 }
 
@@ -307,9 +489,16 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
  * Medikationsabfrage für alle sichtbaren Fälle und eine gebündelte
  * Revalidierung — kein N+1 pro Fall.
  */
-function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $window, ?callable $membershipRefresh = null, string $scope = 'alle', ?DateTimeImmutable $now = null): array {
+function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $window, ?callable $membershipRefresh = null, string $scope = 'alle', ?DateTimeImmutable $now = null, ?int $onlyCaseId = null): array {
     $cases = hogcare_tasks_visible_cases($db, $tenantId, $membership, $scope);
-    if ($cases === []) return [];
+    if ($onlyCaseId !== null) {
+        // Aufgaben-Tab der Fallakte: nur diese eine, serverseitig
+        // sichtbare aktive Akte; fremd/abgeschlossen einheitlich 404.
+        if (!isset($cases[$onlyCaseId])) {
+            throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        $cases = [$onlyCaseId => $cases[$onlyCaseId]];
+    }
     $rowsByCase = [];
     foreach (array_chunk(array_keys($cases), 500) as $chunk) {
         $marks = implode(',', array_fill(0, count($chunk), '?'));
@@ -356,8 +545,14 @@ function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $wi
             }
         }
     }
-    $nowUtc = ($now ?? new DateTimeImmutable('now', new DateTimeZone('UTC')))
-        ->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+    $nowInstant = $now ?? new DateTimeImmutable('now', new DateTimeZone('UTC'));
+    $nowUtc = $nowInstant->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+    $todayBerlin = $nowInstant->setTimezone(new DateTimeZone('Europe/Berlin'))->format('Y-m-d');
+    // Eine Ueberfaellig-Definition fuer alle Arten: offen und die
+    // Frist ist verstrichen. Medikation: Faelligkeitszeitpunkt,
+    // Termin: Schichtende, Fuetterung/Wiegen/Saeubern: Ablauf des
+    // Aufgabentags, Probe/Warnung: seit vor heute (bzw. vor dem
+    // betrachteten vergangenen Tag) offen. Keine Warnschwellen.
     foreach ($tasks as &$task) {
         $task['overdue'] = $task['event'] === null && $task['dueAt'] < $nowUtc;
     }
@@ -365,8 +560,10 @@ function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $wi
     // Reiner Tierarzt sieht Medikationen lesend, aber keine nicht
     // ausführbaren Fütterungs-/Wiege-Aufgaben (Verlauf 403).
     if (hogcare_tasks_can_complete_care($membership['roles'])) {
-        $tasks = [...$tasks, ...hogcare_tasks_care_tasks($db, $tenantId, $cases, $window)];
+        $tasks = [...$tasks, ...hogcare_tasks_care_tasks($db, $tenantId, $cases, $window, $todayBerlin)];
     }
+    $tasks = [...$tasks, ...hogcare_tasks_extra_tasks(
+        $db, $tenantId, $membership, $cases, $window, $onlyCaseId === null ? $scope : 'innen', $nowUtc, $todayBerlin)];
     // Gebündelte Revalidierung: Zuweisungswechsel/Abschluss während des
     // Ladens darf keine Fälligkeit an die falsche Person ausgeben.
     if ($membershipRefresh !== null) {
@@ -376,11 +573,62 @@ function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $wi
         }
     }
     $current = hogcare_tasks_visible_cases($db, $tenantId, $membership, $scope);
+    if ($onlyCaseId !== null) {
+        $current = isset($current[$onlyCaseId]) ? [$onlyCaseId => $current[$onlyCaseId]] : [];
+    }
+    // Termin-Eigentum ("mine") mit der aufgefrischten Membership neu
+    // bestimmen: Der Wert aus hogcare_tasks_extra_tasks() stammt von
+    // vor dem Refresh. Wechselt der Akteur waehrend des Requests von
+    // Mitglied A zu B und ist B keine Staff-Rolle, darf ein nur fuer A
+    // eigener Termin nicht als B's Termin durchgehen (fail closed bei
+    // Offboarding/Rollenwechsel). Eine gebuendelte Abfrage fuer alle
+    // Termin-Slots, kein N+1.
+    $appointmentMine = [];
+    $slotIds = [];
+    foreach ($tasks as $task) {
+        if ($task['type'] === 'appointment') $slotIds[(int)$task['slotId']] = true;
+    }
+    foreach (array_chunk(array_keys($slotIds), 500) as $chunk) {
+        $marks = implode(',', array_fill(0, count($chunk), '?'));
+        $stmt = $db->prepare(
+            "SELECT slot_id FROM shift_participations
+             WHERE tenant_id = ? AND membership_id = ? AND ended_at IS NULL
+               AND slot_id IN ($marks)");
+        $stmt->execute([$tenantId, (int)$membership['id'], ...$chunk]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $appointmentMine[(int)$row['slot_id']] = true;
+        }
+    }
     $visible = [];
     foreach ($tasks as $task) {
+        if ($task['type'] === 'appointment') {
+            $staffNow = array_intersect($membership['roles'], ['admin','stationsleitung','stationspersonal']) !== [];
+            $mineNow = !empty($appointmentMine[(int)$task['slotId']]);
+            $task['appointment']['mine'] = $mineNow;
+            if ($scope === 'eigene' ? $mineNow : ($staffNow || $mineNow)) $visible[] = $task;
+            continue;
+        }
         $case = $current[$task['caseId']] ?? null;
         if ($case === null) continue;
-        if ($task['type'] !== 'medication'
+        // Probe/Warnung: task-spezifisches Sichtbarkeitsprädikat mit
+        // der aufgefrischten Membership erneut anwenden. Die Aufgaben
+        // entstanden mit der Membership vor dem Refresh; ein
+        // Rollenwechsel waehrend des Requests darf keine fremde
+        // Probe/Warnung sichtbar lassen, nur weil der Fall selbst
+        // weiter sichtbar ist.
+        $staffNow = array_intersect($membership['roles'], ['admin','stationsleitung','stationspersonal']) !== [];
+        if ($task['type'] === 'sample') {
+            $ownNow = ($task['_submittedByMembershipId'] ?? null) === (int)$membership['id']
+                && ($case['assigneeId'] ?? null) === (int)$membership['id'];
+            unset($task['_submittedByMembershipId']);
+            if (!$staffNow && !$ownNow) continue;
+        }
+        if ($task['type'] === 'warning') {
+            $ownNow = ($task['_reporterMembershipId'] ?? null) === (int)$membership['id'];
+            unset($task['_reporterMembershipId']);
+            if (!$staffNow && !$ownNow) continue;
+        }
+        if (in_array($task['type'], ['feeding', 'weighing', 'cleaning'], true)
             && !hogcare_tasks_can_complete_care($membership['roles'])) continue;
         if ($task['type'] === 'medication') {
             $task['canComplete'] = hogcare_tasks_can_document_medication(
@@ -388,13 +636,29 @@ function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $wi
                 $grantsByCase[$task['caseId']] ?? []);
         }
         $task['phaseLabel'] = $case['phaseLabel'];
+        if (in_array($task['type'], ['sample', 'warning'], true)) {
+            // Probe-/Warnungskarten sind keine abhakbaren Aufgaben,
+            // sondern Hinweise mit eigenem Sichtbarkeitspraedikat
+            // (Staff bzw. eigene Meldung, oben revalidiert). Die
+            // Uebergabe-Routung offener Aufgaben an die
+            // Stationsleitung darf sie Admin/Stationspersonal nicht
+            // wegnehmen, wenn der zustaendige Paeppler offboardet
+            // ist; der Uebergabe-Hinweis bleibt sichtbar.
+            $task['handoverToStationLead'] = (bool)$case['handoverToStationLead'];
+            $visible[] = $task;
+            continue;
+        }
         $routed = hogcare_tasks_route_due($task, $case['handoverToStationLead'], $membership['roles']);
         if ($routed !== null) $visible[] = $routed;
     }
     // Offen vor erledigt, Überfällige zuerst, dann Fälligkeit/Fall/Art.
-    $rank = ['medication' => 0, 'feeding' => 1, 'weighing' => 2];
+    $rank = ['warning' => 0, 'medication' => 1, 'sample' => 2, 'appointment' => 3, 'feeding' => 4, 'cleaning' => 5, 'weighing' => 6];
+    $stamp = static fn(array $t): int => (new DateTimeImmutable(
+        str_ends_with($t['dueAt'], 'Z') ? $t['dueAt'] : $t['dueAt'] . ':00',
+        str_ends_with($t['dueAt'], 'Z') ? new DateTimeZone('UTC') : new DateTimeZone('Europe/Berlin')
+    ))->getTimestamp();
     usort($visible, static fn(array $a, array $b): int =>
-        [$a['event'] !== null, !($a['overdue'] ?? false), $a['dueAt'], $a['caseId'], $rank[$a['type']] ?? 9, $a['orderId'] ?? 0]
-        <=> [$b['event'] !== null, !($b['overdue'] ?? false), $b['dueAt'], $b['caseId'], $rank[$b['type']] ?? 9, $b['orderId'] ?? 0]);
+        [$a['event'] !== null, !($a['overdue'] ?? false), $rank[$a['type']] ?? 9, $stamp($a), $a['caseId'], $a['orderId'] ?? 0]
+        <=> [$b['event'] !== null, !($b['overdue'] ?? false), $rank[$b['type']] ?? 9, $stamp($b), $b['caseId'], $b['orderId'] ?? 0]);
     return $visible;
 }

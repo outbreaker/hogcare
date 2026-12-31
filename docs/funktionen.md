@@ -523,7 +523,8 @@ beschrieben, dann umgesetzt.
   wirken über ihre Sicht). Beispielverein:
   Demo e.V.
 - Die Tagesliste ist eine Heute-Ansicht (#163) mit Karten je Aufgabe
-  und Aufgabenart-Chips (Medikation, Fütterung, Wiegen), deutscher
+  und Aufgabenart-Chips (Medikation, Fütterung, Wiegen, Säubern,
+  Probe, Warnung, Termin), deutscher
   Phase (Station/Innenpflege/Außenpflege) und serverseitigem Filter
   Alle/Meine Fälle/Station/Innenpflege/Außenpflege. Sie zeigt nur
   Fälle, die die angemeldete Rolle sehen darf (Päppler nur eigene,
@@ -538,8 +539,31 @@ beschrieben, dann umgesetzt.
   Pflegeperson, Intervall-Warnung nur nach ausdrücklicher
   Bestätigung); reiner Tierarzt sieht Medikation nur lesend und
   keine Fütterungs-/Wiege-Aufgaben. Keine Warnschwellen, keine Diagnose-/Therapieempfehlung,
-  keine Säubern-/Probe-Aufgaben und keine Erinnerungen in dieser
-  Umsetzung. Beispielverein: Demo e.V.
+  Säubern ist eine tägliche Aufgabe je Fall und wird als
+  append-only Verlaufstyp abgehakt (Migration 046). Offene Proben
+  (erstellt/angenommen) und offene entscheidungsbedürftige
+  Meldungen erscheinen als Probe-Karten ohne Freitext (Warnungen
+  stehen in der Tagesliste nur einmal, als entscheidbare
+  Meldungen unter der Liste; im Aufgaben-Tab der Akte als
+  Hinweise-Panel), heutige Schichten als Termine (eigene
+  Teilnahme bzw. Stationstermine für Stationsrollen). Überfällig
+  heißt einheitlich: offen und Frist verstrichen – Medikation
+  nach ihrer Fälligkeitszeit, Termin nach Schichtende,
+  Fütterung/Wiegen/Säubern nach Ablauf ihres Tages, Probe/
+  Warnung seit vor heute offen; keine erfundenen Schwellen und
+  keine Erinnerungen. Probe-/Warnungskarten bleiben für
+  Admin/Stationsleitung/Stationspersonal auch bei offboardeter
+  zuständiger Person sichtbar (Übergabe-Hinweis), abhakbare
+  Aufgaben gehen dann an die Stationsleitung. Alle
+  Aktions-Buttons folgen der persönlichen Button-Darstellung
+  (Symbol/Symbol+Text/Text) und stehen rechtsbündig. Die
+  Wochenleiste öffnet jeden Tag der aktuellen Woche (heute
+  eingefärbt, gewählter Tag markiert; Aufgaben/Fortschritt/
+  Termine gelten für den gewählten Tag, Abhaken nur heute).
+  Fallkarten öffnen die Akte über Titel oder Öffnen-Button. In
+  der Fallakte zeigt der Tab „Aufgaben“ die Aufgaben genau
+  dieser Akte (reines Labor sieht ihn nicht); er lädt erst beim
+  ersten Öffnen. Beispielverein: Demo e.V.
 
 - Päppler-Startansichten (#168) auf der Übersicht: Innenpäppler
   sehen die „Stationsrunde“, Außenpäppler „Meine Pflegefälle“ –

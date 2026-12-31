@@ -35,11 +35,11 @@ try {
   // Päppler alle fünf Arten, Tierarzt nur Beobachtung, Labor und
   // unbekannte/leere Rollen keine; Mehrfachrollen wirken als Union
   // (Labor+Tierarzt nur Beobachtung, Labor+Päppler alle fünf).
-  const allCare = ['weight', 'feeding', 'observation', 'urine', 'feces'];
+  const allCare = ['weight', 'feeding', 'observation', 'urine', 'feces', 'cleaning'];
   for (const role of ['admin', 'stationsleitung', 'stationspersonal',
     'innenpaeppler', 'aussenpaeppler']) {
     assert.deepEqual(historyEntryTypes([role]), allCare, role);
-    assert.deepEqual(careEntryActions([role], 'aktiv'), allCare, role);
+    assert.deepEqual(careEntryActions([role], 'aktiv'), allCare.slice(0, 5), role);
   }
   assert.deepEqual(historyEntryTypes(['tierarzt']), ['observation']);
   assert.deepEqual(careEntryActions(['tierarzt'], 'aktiv'), ['observation']);
@@ -52,7 +52,7 @@ try {
     ['observation']);
   assert.deepEqual(historyEntryTypes(['tierarzt', 'innenpaeppler']), allCare);
   assert.deepEqual(careEntryActions(['labor', 'aussenpaeppler'], 'aktiv'),
-    allCare);
+    allCare.slice(0, 5));
   // Abgeschlossen/anderer Status: keine Aktionsleiste, auch nicht
   // für Admin/Päppler/Tierarzt.
   for (const roles of [['admin'], ['innenpaeppler'], ['tierarzt']]) {

@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 process.env.TZ = 'Pacific/Honolulu';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt, canCompleteCareTask, taskCompletionKey, markTaskCompleted, reconcileCompletedKeys } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
+  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt, canCompleteCareTask, taskProgress, taskCompletionKey, markTaskCompleted, reconcileCompletedKeys } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
   assert.equal(displayTime('2026-01-01T00:00:00Z'), '01:00 MEZ');
   assert.equal(displayTime('2026-07-01T00:00:00Z'), '02:00 MESZ');
   assert.equal(displayTime('invalid'), 'Ungültige Uhrzeit');
@@ -15,7 +15,12 @@ try {
   const markup = renderToStaticMarkup(React.createElement(TaskList, {
     tenantId: 1, returnReloadCounter: 0, onOpenCase: () => {},
   }));
-  assert.match(markup, /Heute: Tagesliste/);
+  assert.match(markup, /Heute – Tagesliste und Aufgaben/);
+  assert.match(markup, /Woche – Tag wählen/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Fortschritt heute/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Nächste Termine/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Hinweise für heute/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /tasks-case-card/);
   assert.match(markup, /Meine Fälle/);
   assert.match(markup, /Innenpflege/);
   assert.match(markup, /Außenpflege/);
@@ -32,7 +37,41 @@ try {
   assert.equal(canCompleteCareTask(['tierarzt', 'labor']), false);
   assert.equal(canCompleteCareTask(['tierarzt', 'stationspersonal']), true);
   assert.equal(canCompleteCareTask(['stationspersonal']), true);
+  // Fortschritt nur über selbst abschließbare Aufgaben: Nur lesbare
+  // Medikation (canComplete false, offen wie erledigt) und andere
+  // nicht abhakbare Aufgaben senken den Prozentsatz nicht.
+  const progressTask = (type, canComplete, done) => ({
+    type, canComplete, event: done ? { status: 'erledigt', administeredAt: '2026-12-26T08:00' } : null,
+  });
+  const isDone = task => Boolean(task.event);
+  assert.deepEqual(taskProgress([
+    progressTask('medication', false, false),
+    progressTask('medication', false, true),
+    progressTask('feeding', true, true),
+    progressTask('weighing', true, false),
+    progressTask('cleaning', false, false),
+    progressTask('sample', false, false),
+  ], ['innenpaeppler'], isDone), { done: 1, total: 2, percent: 50 },
+  'Päppler ohne Medikationsfreigabe: nur Pflegeaufgaben zählen');
+  assert.deepEqual(taskProgress([
+    progressTask('medication', false, false),
+    progressTask('feeding', true, false),
+    progressTask('weighing', true, true),
+  ], ['tierarzt'], isDone), { done: 0, total: 0, percent: 100 },
+  'Tierarzt allein: keine abschließbare Aufgabe im Nenner');
+  assert.deepEqual(taskProgress([
+    progressTask('medication', true, true),
+    progressTask('medication', true, false),
+    progressTask('medication', undefined, false),
+    progressTask('feeding', undefined, true),
+  ], ['innenpaeppler'], isDone), { done: 2, total: 3, percent: 67 },
+  'Mit Freigabe zählt Medikation; ohne canComplete-Angabe nur Pflege');
   assert.match(source, /Wiegen erledigt/);
+  assert.match(source, /Säubern erledigt/);
+  assert.match(source, /cleaning: 'Säubern'/);
+  assert.match(source, /sample: 'Probe'/);
+  assert.match(source, /warning: 'Warnung'/);
+  assert.match(source, /appointment: 'Termin'/);
   assert.match(source, /scope=\$\{scope\}/);
   // Idempotenz: Schlüssel + Zeitpunkt bleiben pro Aufgabe stabil,
   // bis der Erfolg bestätigt ist; erst dann wird rotiert.
@@ -83,6 +122,30 @@ try {
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
     /handoverToStationLead && <span>Übernahme durch Stationsleitung<\/span>/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /setError\(''\);[\s\S]*?if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
+  // Wochenleiste: Tage sind Buttons, gewaehlter Tag laedt per date=,
+  // heute bleibt markiert; Fallkarten-Titel + Oeffnen-Icon klickbar.
+  assert.match(source, /className=\{'tasks-day'/);
+  assert.match(source, /setSelectedDate\(isToday \? '' : dayKey\)/);
+  assert.match(source, /&date=\$\{selectedDate\}/);
+  assert.match(source, /aria-pressed=\{isSelected\}/);
+  assert.match(source, /tasks-case-title/);
+  assert.match(source, /tasks-case-open/);
+  assert.match(source, /icon="open" className="ghost tasks-case-open"/);
+  // Button-Modi (#180/#193): alle Aktions-Buttons als IconButton
+  // mit persoenlichem Modus, kein festes Text-/Icon-Button mehr.
+  for (const label of ['Medikation gegeben', 'Wiegen erledigt',
+    'Fütterung erledigt', 'Säubern erledigt', 'Erneut laden']) {
+    assert.match(source, new RegExp(`label="${label}"[\\s\\S]{0,120}mode=\\{buttonDisplayMode\\}`), label);
+  }
+  assert.match(source, /buttonDisplayMode\?: ButtonDisplayMode/);
+  assert.doesNotMatch(source, />Medikation gegeben<\/button>/);
+  // Warnungen nicht doppelt: Hinweise-Panel nur im Aufgaben-Tab,
+  // Tagesliste zaehlt sie nicht (Meldungen stehen darunter).
+  assert.match(source, /\{caseId && <section className="tasks-panel" aria-label=\{isTodaySelected \? 'Hinweise/);
+  assert.match(source, /countedTasks = caseId \? tasks : tasks\.filter\(task => task\.type !== 'warning'\)/);
+  assert.match(source, /caseId \? 'Aufgaben dieser Akte'/);
+  assert.match(source, /&caseId=\$\{caseId\}/);
+  assert.match(source, /isTodaySelected && !completed && task\.type === 'cleaning'/);
   console.log('tasks UI tests ok');
 } finally {
   await server.close();

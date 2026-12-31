@@ -1,20 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import './tasks.css';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import {
   berlinDateTimeInput, formatGermanDateTime, formatGermanNumber,
   formatGermanNumberString, formatGermanTime, formatGermanWeekdayDate,
+  formatGermanWeekdayShort, formatGermanDayMonth,
 } from '../../date-time';
 
-type TaskType = 'medication' | 'feeding' | 'weighing';
+type TaskType = 'medication' | 'feeding' | 'weighing' | 'cleaning' | 'sample' | 'warning' | 'appointment';
 type Task = {
   type: TaskType;
   caseId: number;
   caseNumber: string;
+  animalName?: string | null;
   stationName: string;
   phaseLabel: string;
   dueAt: string;
   overdue?: boolean;
   orderId?: number;
+  sampleId?: number;
+  alertId?: number;
+  slotId?: number;
   versionId?: number;
   medication?: { name: string; dosage: string; unit: string; application: string };
   feeding?: {
@@ -22,6 +28,9 @@ type Task = {
     scheduleText: string | null;
   };
   weighing?: { latestWeightGrams: number | null; latestWeightAt: string | null };
+  sample?: { label: string; statusLabel: string };
+  warning?: { label: string };
+  appointment?: { label: string; endsAt: string; occupied: number; mine: boolean };
   event: { status: string; administeredAt: string } | null;
   canComplete?: boolean;
   handoverToStationLead: boolean;
@@ -35,7 +44,8 @@ const statusLabels: Record<string, string> = {
   erledigt: 'Erledigt',
 };
 const typeLabels: Record<TaskType, string> = {
-  medication: 'Medikation', feeding: 'Fütterung', weighing: 'Wiegen',
+  medication: 'Medikation', feeding: 'Fütterung', weighing: 'Wiegen', cleaning: 'Säubern',
+  sample: 'Probe', warning: 'Warnung', appointment: 'Termin',
 };
 const scopes = [
   ['alle', 'Alle'], ['eigene', 'Meine Fälle'], ['station', 'Station'],
@@ -65,6 +75,31 @@ export function canCompleteCareTask(roles: string[] = []) {
     'innenpaeppler', 'aussenpaeppler', 'tierarzt',
   ].includes(role));
   return !(historyRoles.length === 1 && historyRoles[0] === 'tierarzt');
+}
+
+/**
+ * Fortschritt nur über Aufgaben, die der aktuelle Akteur selbst
+ * abschließen kann (dieselben Bedingungen wie die Abhak-Buttons):
+ * Medikation nur mit Freigabe (`canComplete`), Fütterung/Wiegen/
+ * Säubern nur mit Care-Rolle und ohne `canComplete: false`.
+ * Nur lesbare Aufgaben (z. B. Medikation für Tierarzt oder Päppler
+ * ohne Freigabe) senken den Prozentsatz nicht; sie zählen weiter
+ * in der getrennten Gesamtzahl offener Aufgaben.
+ */
+export function taskProgress(
+  tasks: Task[], roles: string[], isCompleted: (task: Task) => boolean,
+) {
+  const completable = tasks.filter(task => (task.type === 'medication'
+    ? task.canComplete === true
+    : ['feeding', 'weighing', 'cleaning'].includes(task.type)
+      && canCompleteCareTask(roles) && task.canComplete !== false));
+  const done = completable.filter(task => isCompleted(task)).length;
+  return {
+    done,
+    total: completable.length,
+    percent: completable.length === 0 ? 100
+      : Math.round((done / completable.length) * 100),
+  };
 }
 
 /**
@@ -139,16 +174,25 @@ export function reconcileCompletedKeys(
     completedGeneration >= loadGeneration || !loadedKeys.has(key)));
 }
 
-export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnReloadCounter, onOpenCase }: {
+export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnReloadCounter, onOpenCase, caseId, buttonDisplayMode }: {
   tenantId: number;
   roles?: string[];
   csrfToken?: string;
   onCsrfToken?: (token: string) => void;
   returnReloadCounter: number;
-  onOpenCase: (caseId: number) => void;
+  onOpenCase?: (caseId: number) => void;
+  // Aufgaben-Tab der Fallakte: nur Aufgaben genau dieser Akte,
+  // ohne Wochenleiste/Filter/Seitenpanels.
+  caseId?: number;
+  // Persoenliche Button-Darstellung (#180/#193) fuer alle
+  // Aktions-Buttons; Filter-/Tagesauswahl bleibt Text (Auswahl,
+  // keine Aktion), Falltitel bleibt Link-Text.
+  buttonDisplayMode?: ButtonDisplayMode;
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [date, setDate] = useState('');
+  const [today, setToday] = useState('');
+  const [selectedDate, setSelectedDate] = useState('');
   const [scope, setScope] = useState<string>('alle');
   const [loadedTenant, setLoadedTenant] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -174,11 +218,13 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
     // sichtbarer Ladezustand, wenn die Liste für diesen Verein
     // bereits geladen ist; der Listenstand bleibt stehen.
     if (loadedTenantRef.current !== tenantId) setLoading(true);
-    fetch(`api/tasks.php?tenantId=${tenantId}&scope=${scope}`)
+    fetch(`api/tasks.php?tenantId=${tenantId}&scope=${scope}`
+      + (selectedDate ? `&date=${selectedDate}` : '')
+      + (caseId ? `&caseId=${caseId}` : ''))
       .then(async response => {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error || 'Die Tagesliste konnte nicht geladen werden.');
-        return body as { date: string; tasks: Task[] };
+        return body as { date: string; today?: string; tasks: Task[] };
       })
       .then(result => {
         if (!cancelled && generation.current === current) {
@@ -190,6 +236,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           }
           setTasks(result.tasks);
           setDate(result.date);
+          if (result.today) setToday(result.today);
           loadedTenantRef.current = tenantId;
           setLoadedTenant(tenantId);
         }
@@ -212,7 +259,9 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
     };
-  }, [tenantId, scope, attempt, returnReloadCounter]);
+  }, [tenantId, scope, attempt, returnReloadCounter, selectedDate, caseId]);
+
+  useEffect(() => { setSelectedDate(''); }, [tenantId, caseId]);
 
   async function complete(task: Task) {
     const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}`;
@@ -245,6 +294,8 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
       if (task.type === 'weighing') {
         payload.entryType = 'weight';
         payload.weightGrams = Number(weights[task.caseId]);
+      } else if (task.type === 'cleaning') {
+        payload.entryType = 'cleaning';
       } else if (task.type === 'feeding' && task.feeding) {
         payload.entryType = 'feeding';
         payload.foodText = task.feeding.foodText;
@@ -320,27 +371,38 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   const currentTenant = loadedTenant === tenantId;
   const isTaskCompleted = (task: Task) => Boolean(task.event)
     || completedKeys.has(taskCompletionKey(tenantId, task));
-  const open = tasks.filter(task => !isTaskCompleted(task)).length;
-  const overdue = tasks.filter(task => task.overdue && !isTaskCompleted(task)).length;
-  return <section className="card tasks-view">
-    <h2>Heute: Tagesliste</h2>
-    <div className="tasks-filters" role="group" aria-label="Tagesliste filtern">
-      {scopes.map(([value, label]) => <button key={value} type="button"
-        className={scope === value ? 'tasks-filter-active' : 'ghost'}
-        aria-pressed={scope === value} onClick={() => setScope(value)}>{label}</button>)}
-    </div>
-    {notice && <p role="status">{notice}</p>}
-    {loading || !currentTenant ? <p role="status">Tagesliste wird geladen …</p>
-      : error ? <div role="alert"><p className="error">{error}</p>
-        <button type="button" onClick={() => setAttempt(value => value + 1)}>Erneut laden</button></div>
-        : <>
-          <p className="tasks-date">{date ? formatGermanWeekdayDate(date) : 'Heute'}
-            {' · '}{open} offen{overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
-          {tasks.length === 0 ? <p>Heute sind keine Aufgaben in dieser Auswahl vorhanden.</p>
-            : <ul className="tasks-list">{tasks.map(task => {
-              const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}:${task.dueAt}`;
+  // Warnungen stehen in der Tagesliste bereits als entscheidbare
+  // Meldungen unter der Liste (AlertsOverview) und werden dort
+  // nicht doppelt als Karte/Zahl gefuehrt; im Aufgaben-Tab der
+  // Akte gibt es diese Liste nicht, dort bleibt das Hinweise-Panel.
+  const countedTasks = caseId ? tasks : tasks.filter(task => task.type !== 'warning');
+  const open = countedTasks.filter(task => !isTaskCompleted(task)).length;
+  const overdue = countedTasks.filter(task => task.overdue && !isTaskCompleted(task)).length;
+  const { done, total: completableTotal, percent } = taskProgress(tasks, roles, isTaskCompleted);
+  const appointments = tasks.filter(task => task.type === 'appointment');
+  const warnings = tasks.filter(task => task.type === 'warning');
+  const caseTasks = tasks.filter(task => task.type !== 'appointment' && task.type !== 'warning');
+  const groups = [...caseTasks.reduce((map, task) => {
+    const group = map.get(task.caseId) ?? [];
+    group.push(task); map.set(task.caseId, group); return map;
+  }, new Map<number, Task[]>()).values()];
+  const todayDate = today ? new Date(`${today}T12:00:00`) : new Date();
+  const isTodaySelected = !date || !today || date === today;
+  const dayLabel = isTodaySelected ? 'heute' : 'an diesem Tag';
+  const monday = new Date(todayDate);
+  monday.setDate(todayDate.getDate() - ((todayDate.getDay() + 6) % 7));
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(monday); day.setDate(monday.getDate() + index); return day;
+  });
+  const renderTask = (task: Task) => {
+              const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}:${task.sampleId ?? task.alertId ?? task.slotId ?? ''}:${task.dueAt}`;
               const title = task.type === 'medication' ? task.medication?.name
-                : task.type === 'feeding' ? task.feeding?.foodText : 'Gewicht dokumentieren';
+                : task.type === 'feeding' ? task.feeding?.foodText
+                : task.type === 'cleaning' ? 'Box säubern'
+                : task.type === 'sample' ? task.sample?.label
+                : task.type === 'warning' ? task.warning?.label
+                : task.type === 'appointment' ? task.appointment?.label
+                : 'Gewicht dokumentieren';
               const completed = isTaskCompleted(task);
               return <li key={key} className={task.overdue && !completed ? 'tasks-overdue' : undefined}>
                 <div>
@@ -370,6 +432,18 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                       : 'Noch kein Gewicht dokumentiert'}
                     {' · '}{task.caseNumber} · {task.stationName}
                   </span>}
+                  {task.type === 'cleaning' && <span>{task.caseNumber} · {task.stationName}</span>}
+                  {task.type === 'sample' && task.sample && <span>
+                    {task.sample.statusLabel} · offen seit {formatGermanDateTime(task.dueAt)}
+                    {' · '}{task.caseNumber} · {task.stationName}</span>}
+                  {task.type === 'warning' && <span>
+                    Entscheidung offen seit {formatGermanDateTime(task.dueAt)}
+                    {' · '}{task.caseNumber} · {task.stationName}</span>}
+                  {task.type === 'appointment' && task.appointment && <span>
+                    {displayTime(task.dueAt)}–{displayTime(task.appointment.endsAt)}
+                    {' · '}{task.stationName}
+                    {task.appointment.mine ? ' · Eigene Schicht'
+                      : task.appointment.occupied === 0 ? ' · Noch unbesetzt' : ' · Besetzt'}</span>}
                   {completed && <span className="tasks-completed">
                     {task.event
                       ? `${statusLabels[task.event.status] ?? 'Erledigt'} · dokumentiert um ${displayTime(task.event.administeredAt)}`
@@ -377,11 +451,12 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                   </span>}
                 </div>
                 <div className="tasks-actions">
-                  {!completed && task.type === 'medication' && task.canComplete
+                  {isTodaySelected && !completed && task.type === 'medication' && task.canComplete
                     && new Date(task.dueAt).getTime() <= Date.now() &&
-                    <button type="button" disabled={saving !== ''}
-                      onClick={() => complete(task)}>Medikation gegeben</button>}
-                  {!completed && task.type === 'weighing' && canCompleteCareTask(roles)
+                    <IconButton icon="medication" label="Medikation gegeben"
+                      mode={buttonDisplayMode} disabled={saving !== ''}
+                      onClick={() => complete(task)} />}
+                  {isTodaySelected && !completed && task.type === 'weighing' && canCompleteCareTask(roles)
                     && task.canComplete !== false && <>
                     <label>Gewicht in Gramm
                       <input inputMode="numeric" pattern="[0-9]*" min="1" max="100000"
@@ -390,19 +465,108 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                           ...value, [task.caseId]: event.target.value.replace(/\D/g, ''),
                         }))} />
                     </label>
-                    <button type="button" disabled={!weights[task.caseId] || saving !== ''}
-                      onClick={() => complete(task)}>Wiegen erledigt</button>
+                    <IconButton icon="weight" label="Wiegen erledigt"
+                      mode={buttonDisplayMode}
+                      disabled={!weights[task.caseId] || saving !== ''}
+                      onClick={() => complete(task)} />
                   </>}
-                  {!completed && task.type === 'feeding' && canCompleteCareTask(roles)
+                  {isTodaySelected && !completed && task.type === 'feeding' && canCompleteCareTask(roles)
                     && task.canComplete !== false &&
-                    <button type="button" disabled={saving !== ''}
-                      onClick={() => complete(task)}>Fütterung erledigt</button>}
-                  <button type="button" className="ghost" onClick={() => onOpenCase(task.caseId)}>
-                    {completed ? 'Verlauf öffnen' : 'Fallakte öffnen'}
-                  </button>
+                    <IconButton icon="feeding" label="Fütterung erledigt"
+                      mode={buttonDisplayMode} disabled={saving !== ''}
+                      onClick={() => complete(task)} />}
+                  {isTodaySelected && !completed && task.type === 'cleaning' && canCompleteCareTask(roles)
+                    && task.canComplete !== false &&
+                    <IconButton icon="check" label="Säubern erledigt"
+                      mode={buttonDisplayMode} disabled={saving !== ''}
+                      onClick={() => complete(task)} />}
+                  {task.caseId > 0 && onOpenCase && !caseId &&
+                    <IconButton icon="open" className="ghost" mode={buttonDisplayMode}
+                      label={completed ? 'Verlauf öffnen' : 'Fallakte öffnen'}
+                      onClick={() => onOpenCase(task.caseId)} />}
                 </div>
               </li>;
-            })}</ul>}
-        </>}
+              };
+  return <section className={caseId ? 'tasks-view tasks-view--case' : 'card tasks-view'}>
+    <h2>{caseId ? 'Aufgaben dieser Akte'
+      : isTodaySelected ? 'Heute – Tagesliste und Aufgaben' : 'Tagesliste und Aufgaben'}</h2>
+    {!caseId && <div className="tasks-week" aria-label="Woche – Tag wählen">
+      {week.map(day => {
+        const dayKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+        const isToday = dayKey === today;
+        const isSelected = dayKey === (date || today);
+        return <button key={dayKey} type="button"
+          className={'tasks-day' + (isToday ? ' tasks-day-today' : '')
+            + (isSelected ? ' tasks-day-selected' : '')}
+          aria-current={isToday ? 'date' : undefined}
+          aria-pressed={isSelected}
+          aria-label={`${formatGermanWeekdayDate(dayKey)}${isToday ? ' (heute)' : ''} öffnen`}
+          onClick={() => setSelectedDate(isToday ? '' : dayKey)}>
+          <strong>{formatGermanWeekdayShort(dayKey)}</strong>
+          <span>{formatGermanDayMonth(dayKey)}</span>
+          {isSelected && <span className="tasks-day-count">{countedTasks.length} Aufgaben</span>}
+          {isToday && !isSelected && <span className="tasks-day-count">Heute</span>}
+        </button>;
+      })}
+    </div>}
+    {!caseId && <div className="tasks-filters" role="group" aria-label="Tagesliste filtern">
+      {scopes.map(([value, label]) => <button key={value} type="button"
+        className={scope === value ? 'tasks-filter-active' : 'ghost'}
+        aria-pressed={scope === value} onClick={() => setScope(value)}>{label}</button>)}
+    </div>}
+    {notice && <p role="status">{notice}</p>}
+    {loading || !currentTenant ? <p role="status">Tagesliste wird geladen …</p>
+      : error ? <div role="alert"><p className="error">{error}</p>
+        <IconButton icon="retry" label="Erneut laden" mode={buttonDisplayMode}
+          onClick={() => setAttempt(value => value + 1)} /></div>
+        : <div className="tasks-layout">
+          <div className="tasks-main">
+          <p className="tasks-date">{date ? formatGermanWeekdayDate(date) : 'Heute'}
+            {' · '}{open} offen{overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
+          {groups.length === 0 ? <p>{tasks.length === 0 ? `Für ${dayLabel} sind keine Aufgaben in dieser Auswahl vorhanden.` : caseId ? 'Keine Fallaufgaben – Hinweise stehen unten.' : 'Keine Fallaufgaben in dieser Auswahl – Termine stehen rechts, Meldungen unten.'}</p>
+            : groups.map(group => <article key={group[0].caseId} className="tasks-case-card">
+              <header>
+                <h3>{onOpenCase && !caseId
+                  ? <button type="button" className="tasks-case-title"
+                      aria-label={`Fallakte ${group[0].animalName || group[0].caseNumber} öffnen`}
+                      onClick={() => onOpenCase(group[0].caseId)}>
+                      {group[0].animalName || group[0].caseNumber}</button>
+                  : group[0].animalName || group[0].caseNumber}</h3>
+                <span>{group[0].caseNumber} · {group[0].phaseLabel} · {group[0].stationName}</span>
+                {group.some(task => task.overdue && !isTaskCompleted(task))
+                  && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}
+                {onOpenCase && !caseId &&
+                  <IconButton icon="open" className="ghost tasks-case-open"
+                    mode={buttonDisplayMode}
+                    label={`Fallakte ${group[0].caseNumber} öffnen`}
+                    visibleLabel="Fallakte öffnen"
+                    onClick={() => onOpenCase(group[0].caseId)} />}
+              </header>
+              <ul className="tasks-list">{group.map(renderTask)}</ul>
+            </article>)}
+          </div>
+          <aside className="tasks-aside">
+            <section className="tasks-panel" aria-label={isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}>
+              <h3>{isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}</h3>
+              <p className="tasks-percent">{percent} %</p>
+              <div className="tasks-progress" role="progressbar" aria-valuenow={percent}
+                aria-valuemin={0} aria-valuemax={100} aria-label="Erledigte Aufgaben">
+                <span style={{ width: `${percent}%` }} />
+              </div>
+              <p>{done} / {completableTotal} Aufgaben erledigt · {open} offen
+                {overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
+            </section>
+            {!caseId && <section className="tasks-panel" aria-label="Nächste Termine">
+              <h3>Nächste Termine</h3>
+              {appointments.length === 0 ? <p>{isTodaySelected ? 'Heute keine Termine.' : 'An diesem Tag keine Termine.'}</p>
+                : <ul className="tasks-list">{appointments.map(renderTask)}</ul>}
+            </section>}
+            {caseId && <section className="tasks-panel" aria-label={isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}>
+              <h3>{isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}</h3>
+              {warnings.length === 0 ? <p>Keine offenen Warnungen.</p>
+                : <ul className="tasks-list">{warnings.map(renderTask)}</ul>}
+            </section>}
+          </aside>
+        </div>}
   </section>;
 }

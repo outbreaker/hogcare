@@ -2778,6 +2778,7 @@ export default function App() {
           <TaskList tenantId={tenant.id} roles={tenant.roles} csrfToken={csrfToken}
             onCsrfToken={setCsrfToken}
             returnReloadCounter={taskListReturnReload}
+            buttonDisplayMode={buttonDisplayMode}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
           <FeedingOverview key={tenant.id} tenantId={tenant.id}
             returnReloadCounter={taskListReturnReload}
@@ -2800,6 +2801,11 @@ export default function App() {
             onOpenCase={caseId => openCase(tenant.id, caseId, 'faelle')}
             onNavigateCase={navigateCase}
             onCloseCase={closeCase}
+            renderCaseTasks={caseId => <TaskList key={`case-tasks-${tenant.id}-${caseId}`}
+              tenantId={tenant.id} roles={tenant.roles} csrfToken={csrfToken}
+              onCsrfToken={setCsrfToken} caseId={caseId}
+              buttonDisplayMode={buttonDisplayMode}
+              returnReloadCounter={taskListReturnReload} />}
             renderHistory={(caseId, closed, part, intakeWeight) => part === 'uebersicht'
               ? <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
                   tenantId={tenant.id} caseId={caseId} closed={closed}

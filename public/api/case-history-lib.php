@@ -18,7 +18,7 @@ require_once __DIR__ . '/permissions-lib.php';
  * Keine Finder-Daten: diese Datei liest case_finder_details nie.
  */
 
-const HOGCARE_HISTORY_TYPES = ['weight', 'feeding', 'observation', 'urine', 'feces'];
+const HOGCARE_HISTORY_TYPES = ['weight', 'feeding', 'observation', 'urine', 'feces', 'cleaning'];
 const HOGCARE_HISTORY_KINDS = ['normal', 'correction', 'void'];
 const HOGCARE_HISTORY_UNITS = ['g', 'ml', 'stueck'];
 const HOGCARE_HISTORY_EXCRETION = ['normal', 'auffaellig', 'keine'];
@@ -190,7 +190,7 @@ function hogcare_history_validate(array $data, ?DateTimeImmutable $nowBerlin = n
         $allowedPayload = match ($type) {
             'weight' => ['weightGrams', 'note'],
             'feeding' => ['foodText', 'amountValue', 'amountUnit', 'note'],
-            'observation' => ['note'],
+            'observation', 'cleaning' => ['note'],
             default => ['excretionStatus', 'note'],
         };
         foreach ($payload as $field => $value) {

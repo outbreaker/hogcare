@@ -352,7 +352,7 @@ export function formatPrintDate(date = new Date()) {
 }
 
 export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, buttonDisplayMode,
-  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onNavigateCase, onCloseCase, renderHistory }: {
+  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onNavigateCase, onCloseCase, renderHistory, renderCaseTasks }: {
   tenant: Tenant; roles: string[]; csrfToken: string;
   // Persoenliche Button-Darstellung (#180), Default Icon.
   buttonDisplayMode?: ButtonDisplayMode;
@@ -377,6 +377,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     part: 'uebersicht' | 'pflege',
     intakeWeight: { occurredAt: string; weightGrams: number } | null,
   ) => ReactNode;
+  // Aufgaben-Tab: Tageslisten-Aufgaben genau dieser Akte (#163),
+  // von App gerendert (Features importieren nicht gegenseitig).
+  renderCaseTasks?: (caseId: number) => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [detail, setDetail] = useState<CaseDetail | null>(null);
@@ -457,7 +460,24 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // aus dem Hash gelesen; Tabwechsel ersetzt nur den Hash im
   // bestehenden History-Eintrag (State der Akte bleibt erhalten,
   // Browser-Zurück führt weiter zur Ausgangsansicht).
+  // Aufgaben-Tab nur mit Aufgaben-Rolle: reines Labor sieht ihn
+  // nicht (API wuerde 403 liefern, nie Finder-PII); Labor mit
+  // Zusatzrolle Pflege/Station sieht ihn ueber diese Rolle.
+  const canSeeCaseTasks = roles.some(role => ['admin', 'stationsleitung',
+    'stationspersonal', 'tierarzt', 'innenpaeppler', 'aussenpaeppler'].includes(role));
+  const visibleCaseTabs = CASE_TABS.filter(tab => tab.key !== 'aufgaben' || canSeeCaseTasks);
+  const visibleCaseTabKeys = visibleCaseTabs.map(tab => tab.key);
   const [activeTab, setActiveTabState] = useState<CaseTabKey>(DEFAULT_CASE_TAB);
+  // Aufgaben-Tab lazy (#163): Die Tagesliste dieser Akte laedt
+  // (und aktualisiert sich periodisch) erst, wenn der Tab fuer
+  // diese Akte einmal geoeffnet wurde; danach bleibt sie wie die
+  // anderen Panels gemountet, damit Stand/Eingaben erhalten bleiben.
+  const [caseTasksVisitedFor, setCaseTasksVisitedFor] = useState<number | null>(null);
+  useEffect(() => {
+    if (activeTab === 'aufgaben' && detailCaseId !== null) {
+      setCaseTasksVisitedFor(detailCaseId);
+    }
+  }, [activeTab, detailCaseId]);
   const activeTabRef = useRef(activeTab);
   const setActiveTab = (tab: CaseTabKey) => {
     activeTabRef.current = tab;
@@ -500,7 +520,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     }
     const openedFromList = previousTabCaseRef.current === null;
     previousTabCaseRef.current = detailCaseId;
-    const tab = parseCaseTab(window.location.hash);
+    const parsedTab = parseCaseTab(window.location.hash);
+    const tab = visibleCaseTabKeys.includes(parsedTab) ? parsedTab : DEFAULT_CASE_TAB;
     setActiveTab(tab);
     // Deep-Link auf einen Nicht-Übersicht-Tab: Button mobil in der
     // Leiste sichtbar machen. Nachbar-Akten (vorherige Akte offen)
@@ -534,7 +555,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           + caseTabHash(window.location.hash, activeTabRef.current));
         return;
       }
-      const tab = parseCaseTab(window.location.hash);
+      const parsedTab = parseCaseTab(window.location.hash);
+      const tab = visibleCaseTabKeys.includes(parsedTab) ? parsedTab : DEFAULT_CASE_TAB;
       if (tab !== activeTabRef.current) pendingTabScrollRef.current = true;
       setActiveTab(tab);
     };
@@ -1134,14 +1156,14 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           </div>}
         </div>
         <div className="cases-tabs" role="tablist" aria-label="Bereiche der Fallakte">
-          {CASE_TABS.map(tab => <button key={tab.key} type="button" role="tab"
+          {visibleCaseTabs.map(tab => <button key={tab.key} type="button" role="tab"
             id={`fall-tab-${tab.key}`} aria-selected={activeTab === tab.key}
             aria-controls={`fall-panel-${tab.key}`}
             tabIndex={activeTab === tab.key ? 0 : -1}
             className={activeTab === tab.key ? 'is-active' : ''}
             onClick={() => activateTab(tab.key)}
             onKeyDown={event => {
-              const next = nextCaseTabKey(tab.key, event.key);
+              const next = nextCaseTabKey(tab.key, event.key, visibleCaseTabKeys);
               if (!next) return;
               event.preventDefault();
               if (activateTab(next)) {
@@ -1303,6 +1325,15 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           </nav>}
         <div id="fall-verlauf">{detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'pflege', detail.weightGrams !== null ? { occurredAt: detail.intakeAt, weightGrams: detail.weightGrams } : null)}</div>
         </div>
+        {canSeeCaseTasks && <div role="tabpanel" id="fall-panel-aufgaben"
+          aria-labelledby="fall-tab-aufgaben"
+          className="cases-tabpanel cases-tabpanel--aufgaben"
+          hidden={activeTab !== 'aufgaben'}>
+        <div id="fall-aufgaben">{detail.id === detailCaseId && (detail.status === 'abgeschlossen'
+          ? <p>Dieser Fall ist abgeschlossen – es gibt keine offenen Aufgaben mehr.</p>
+          : (activeTab === 'aufgaben' || caseTasksVisitedFor === detail.id)
+            ? renderCaseTasks?.(detail.id) : null)}</div>
+        </div>}
         <div role="tabpanel" id="fall-panel-stammdaten"
           aria-labelledby="fall-tab-stammdaten"
           className="cases-tabpanel cases-tabpanel--stammdaten"
