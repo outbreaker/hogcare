@@ -148,8 +148,7 @@ function hogcare_tasks_visible_cases(PDO $db, int $tenantId, array $membership, 
     // Box-/Platzbezeichnung der aktiven Zuweisung fuer die
     // Eintraege unter der Fallkarte (#163); Altbestand ohne
     // places-Tabelle/place_id-Spalte liefert null statt Fehler.
-    $hasPlaces = hogcare_tasks_table_exists($db, 'places')
-        && hogcare_tasks_column_exists($db, 'case_assignments', 'place_id');
+    $hasPlaces = hogcare_tasks_has_places($db);
     $placeSelect = $hasPlaces ? 'p.name' : 'NULL';
     $placeJoin = $hasPlaces
         ? ' LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id'
@@ -341,16 +340,30 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
 }
 
 
-function hogcare_tasks_column_exists(PDO $db, string $table, string $column): bool {
+/**
+ * places-Tabelle + place_id-Spalte in einer Abfrage, je Verbindung
+ * gecacht: visible_cases laeuft zweimal pro Request (Revalidierung)
+ * und darf die konstante Abfragezahl nicht aufblaehen.
+ */
+function hogcare_tasks_has_places(PDO $db): bool {
+    static $cache = null;
+    $cache ??= new WeakMap();
+    if (isset($cache[$db])) return $cache[$db];
     if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
-        $cols = array_column(
-            $db->query('PRAGMA table_info(' . $table . ')')->fetchAll(PDO::FETCH_ASSOC), 'name');
-        return in_array($column, $cols, true);
+        $found = (int)$db->query(
+            "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'places')"
+            . " + (SELECT COUNT(*) FROM pragma_table_info('case_assignments') WHERE name = 'place_id')"
+        )->fetchColumn();
+    } else {
+        $stmt = $db->prepare(
+            'SELECT (SELECT COUNT(*) FROM information_schema.TABLES'
+            . ' WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?)'
+            . ' + (SELECT COUNT(*) FROM information_schema.COLUMNS'
+            . ' WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?)');
+        $stmt->execute(['places', 'case_assignments', 'place_id']);
+        $found = (int)$stmt->fetchColumn();
     }
-    $stmt = $db->prepare(
-        'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
-    $stmt->execute([$table, $column]);
-    return (int)$stmt->fetchColumn() > 0;
+    return $cache[$db] = $found === 2;
 }
 
 function hogcare_tasks_table_exists(PDO $db, string $table): bool {
