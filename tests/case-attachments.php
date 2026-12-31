@@ -59,7 +59,7 @@ $upload = static function (string $name, string $content): array {
     return ['tmp_name' => $tmp, 'name' => $name, 'size' => strlen($content), 'error' => UPLOAD_ERR_OK];
 };
 // 1x1 PNG.
-$png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=');
+$png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=');
 
 // Segment-Sanitizing: kein Traversal aus DB-Werten.
 assertTrue(hogcare_attachment_segment('../../etc/passwd', 'x') === 'etc-passwd', 'segment traversal');
