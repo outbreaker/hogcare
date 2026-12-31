@@ -195,6 +195,10 @@ try {
   // am Kartenkopf-Titel, Aktions-Buttons duerfen zweizeilig werden.
   assert.match(caseHeadCss, /\.tasks-case-card header h3,\.tasks-case-title,\.tasks-case-meta\{overflow-wrap:normal;word-break:normal;hyphens:none\}/);
   assert.match(caseHeadCss, /\.tasks-case-actions \.tasks-case-toggle,\.tasks-case-actions \.tasks-case-open\{padding-inline:8px;white-space:normal/);
+  // Fallakte Symbol+Text nebeneinander, nicht uebereinander:
+  // kein inline-grid auf dem IconButton (stapelt Icon ueber Text).
+  assert.match(caseHeadCss, /\.tasks-case-actions \.icon-button\.tasks-case-open\{display:inline-flex;flex-direction:row;[^}]*white-space:nowrap\}/,
+    'Fallakte-Icon und -Text nebeneinander');
   assert.match(source, /\{!collapsed && <ul className="tasks-list">/);
   assert.match(source, /group\[0\]\.placeName \? ` · \$\{group\[0\]\.placeName\}` : ''/);
   const app = readFileSync('src/App.tsx', 'utf8');

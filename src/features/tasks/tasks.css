@@ -165,3 +165,11 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
 .tasks-case-card header h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tasks-case-card header h3 .tasks-chip{font-size:.6em;line-height:1.4}
 .tasks-case-actions .tasks-case-toggle{flex:0 0 auto}
+
+/* Fallakte-Button im Kartenkopf (#163): Symbol und Text
+   nebeneinander. .tasks-case-open setzte frueher
+   display:inline-grid (fuer das reine Symbol) und ueberschrieb
+   damit das inline-flex des IconButtons - im Symbol+Text-Modus
+   stapelte das Grid das Icon ueber den Text. */
+.tasks-case-actions .icon-button.tasks-case-open{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.tasks-case-actions .tasks-case-open .icon-button-label{white-space:nowrap}
