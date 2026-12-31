@@ -27,6 +27,10 @@ export const CASE_CLOSE_OPEN_EVENT = 'hogcare:case-close-open';
 // Verlauf (HistoryView) meldet den aktiven Zeitraum, damit das
 // Menüband im Kartenkopf ihn schon vor dem Pflege-Tab zeigt (#162).
 export const HISTORY_PERIOD_EVENT = 'hogcare:case-history-period';
+// Erfolgsseite der Fallaufnahme (#169) öffnet die bestehende
+// Boxenetikett-Druckvorschau in der Fallakte, keine zweite
+// Etikett-Logik in der Aufnahme.
+export const CASE_LABEL_OPEN_EVENT = 'hogcare:case-label-open';
 export const INTAKE_RETURN_VIEWS = ['faelle', 'uebersicht'];
 
 export function caseReturnLabel(returnTo) {

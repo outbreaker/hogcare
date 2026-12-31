@@ -179,8 +179,35 @@ beschrieben, dann umgesetzt.
   optional Jahr-Nummer. Umgesetzt (#22): nur Stationsleitung,
   Stationspersonal und Admin legen Fälle an; die Nummer wird
   transaktionssicher je Station/Jahr vergeben, Doppel-Submits sind über
-  einen Idempotency-Key abgesichert. Foto, Statuswerte und Box sind noch
+  einen Idempotency-Key abgesichert. Foto und Statuswerte sind noch
   offen und folgen in eigenen Schritten.
+- Umgesetzt (#169): Die Fallaufnahme ist nummeriert geführt
+  (1. Igel, 2. Fundort und Finder, 3. Kontakt und Überbringer,
+  4. Platz/Box, 5. Abschluss) als helle Karten mit nummeriertem
+  Badge und kompakter Schrift, Erstdiagnose und Freitext nutzen
+  die ganze Zeile; Pflichtfelder sind mit * markiert und
+  optionale Felder als optional bzw. freiwillig gekennzeichnet;
+  Geschlecht und
+  Alter sind deutsche Auswahlen statt Freitext mit Roh-Codes.
+  Speichern/Abbrechen kleben als Sticky-Aktion unten (mobil über
+  der Bottom-Navigation, rechtsbündig, Abbrechen leicht rot und
+  verwirft den Entwurf; Zurück erhält ihn). Auf breiten
+  Bildschirmen stehen Zustand und Box in der rechten Spalte wie
+  in der Designreferenz im Ticket, mobil bleibt die Reihenfolge
+  1 bis 5. In Schritt 4 kann optional eine freie Box der
+  gewählten Station ausgewählt werden; geladen werden nur freie
+  Stationsplätze aus den bestehenden Zuweisungs-Kandidaten
+  (`case-assignments.php?candidates=1`, ohne `cases.assign` 403
+  ohne Daten, Cross-Tenant 404). Reserviert wird nach der
+  Fallanlage über die bestehende Stations-Zuweisung mit Platz,
+  die Kapazität prüft der Server transaktionssicher (keine
+  Überbuchung, auch nicht parallel). Schlägt die Reservierung
+  fehl, bleibt der Fall aufgenommen und die Erfolgsseite meldet
+  das ehrlich mit erneutem Versuch. Die Erfolgsseite zeigt
+  Fallnummer, Tiername, Station und Box-Status ohne Finder-/
+  Kontakt-/Überbringer-Daten und bietet Boxenetikett drucken
+  (bestehende Druckvorschau der Fallakte), Fall öffnen, weiteren
+  Fall aufnehmen und Zurück. Foto bei Aufnahme bleibt #29.
 - Aufnahmegründe/Diagnosen/Befunde als erweiterbare Auswahllisten mit
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
@@ -189,6 +216,10 @@ beschrieben, dann umgesetzt.
   Fall aufnehmen“ in Fallliste oder Übersicht öffnet sie; unter der
   Fallliste hängt kein Formular mehr. Zurück/Browser-Zurück führt zur
   Ausgangsansicht mit Suche/Filter/Scroll, die Liste lädt still neu.
+  Von der Erfolgsseite führt „Fall öffnen“ direkt in die neue Akte
+  und „Boxenetikett drucken“ in dieselbe Akte mit geöffneter
+  Etikett-Druckvorschau; Zurück aus der Akte geht zur
+  Ausgangsansicht der Aufnahme.
 - Umgesetzt (#23): Die Fallliste filtert serverseitig nach Suche
   (Fallnummer, Aufnahmegrund, verantwortliche Person, Platz, Station,
   Status, Phase und Abschlussart), Status, Station und Zuweisung

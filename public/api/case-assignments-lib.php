@@ -1170,6 +1170,56 @@ function hogcare_veterinarian_create(
     return ['veterinarian' => hogcare_veterinarian_dto($stmt->fetch(PDO::FETCH_ASSOC))];
 }
 
+/** Platz-DTOs aus places-Zeilen (Art/Zweck fuer die Auswahl, #184). */
+function hogcare_case_assignment_place_dtos(PDO $db, int $tenantId, array $placeRows): array {
+    $purposesByPlace = hogcare_place_purposes_for($db, $tenantId,
+        array_map(static fn(array $row): int => (int)$row['id'], $placeRows));
+    return array_map(static function (array $row) use ($purposesByPlace): array {
+        $purposes = $purposesByPlace[(int)$row['id']] ?? [];
+        return [
+            'id' => (int)$row['id'],
+            'name' => (string)$row['name'],
+            'stationId' => (int)$row['station_id'],
+            'ownerMembershipId' => $row['owner_membership_id'] === null
+                ? null : (int)$row['owner_membership_id'],
+            'locationKind' => (string)$row['location_kind'],
+            'locationLabel' => HOGCARE_PLACE_LOCATIONS[(string)$row['location_kind']]
+                ?? (string)$row['location_kind'],
+            'purposes' => $purposes,
+            'purposeLabels' => array_map(
+                static fn(string $purpose): string =>
+                    HOGCARE_PLACE_PURPOSES[$purpose] ?? $purpose,
+                $purposes
+            ),
+            'capacity' => (int)$row['capacity'],
+            'occupied' => (int)$row['occupied_count'],
+            'free' => max(0, (int)$row['capacity'] - (int)$row['occupied_count']),
+        ];
+    }, $placeRows);
+}
+
+/**
+ * Nur freie besitzerlose Stationsplaetze fuer die Fallaufnahme
+ * (#169): dedizierte leichte Abfrage statt der vollen Kandidaten
+ * (Mitglieder/Teams/Platzsummen/Stationen/Tieraerzte), von denen
+ * die Aufnahme nur die Boxen braucht. Ohne cases.assign null
+ * (Endpunkt: 403 ohne Daten); keine Personen-/Finder-Daten.
+ */
+function hogcare_case_intake_station_places(PDO $db, int $tenantId, array $roles): ?array {
+    if (!hogcare_cases_roles_can($roles, 'cases.assign')) {
+        return null;
+    }
+    $stmt = $db->prepare(
+        'SELECT p.id, p.name, p.station_id, p.owner_membership_id, p.location_kind,
+                p.capacity, p.occupied_count
+         FROM places p WHERE p.tenant_id = ? AND p.is_active = 1
+           AND p.owner_membership_id IS NULL
+           AND p.occupied_count < p.capacity ORDER BY p.name, p.id'
+    );
+    $stmt->execute([$tenantId]);
+    return hogcare_case_assignment_place_dtos($db, $tenantId, $stmt->fetchAll(PDO::FETCH_ASSOC));
+}
+
 /**
  * Zuweisungs-Kandidaten nur fuer cases.assign: aktive Personen mit
  * zuweisbarer Rolle und aktive Plaetze (minimale Felder, keine
@@ -1234,35 +1284,8 @@ function hogcare_case_assignment_candidates(PDO $db, int $tenantId, array $roles
            AND p.occupied_count < p.capacity ORDER BY p.name, p.id'
     );
     $placeStmt->execute([$tenantId]);
-    $placeRows = $placeStmt->fetchAll(PDO::FETCH_ASSOC);
-    // Art/Zweck gehoeren in die Auswahl (#184): Der persoenliche Name
-    // ist optional und nicht eindeutig, gleiche Namen derselben Person
-    // muessen sich ueber Art/Zweck (und die interne Kennung in der UI)
-    // sicher unterscheiden lassen.
-    $purposesByPlace = hogcare_place_purposes_for($db, $tenantId,
-        array_map(static fn(array $row): int => (int)$row['id'], $placeRows));
-    $places = array_map(static function (array $row) use ($purposesByPlace): array {
-        $purposes = $purposesByPlace[(int)$row['id']] ?? [];
-        return [
-            'id' => (int)$row['id'],
-            'name' => (string)$row['name'],
-            'stationId' => (int)$row['station_id'],
-            'ownerMembershipId' => $row['owner_membership_id'] === null
-                ? null : (int)$row['owner_membership_id'],
-            'locationKind' => (string)$row['location_kind'],
-            'locationLabel' => HOGCARE_PLACE_LOCATIONS[(string)$row['location_kind']]
-                ?? (string)$row['location_kind'],
-            'purposes' => $purposes,
-            'purposeLabels' => array_map(
-                static fn(string $purpose): string =>
-                    HOGCARE_PLACE_PURPOSES[$purpose] ?? $purpose,
-                $purposes
-            ),
-            'capacity' => (int)$row['capacity'],
-            'occupied' => (int)$row['occupied_count'],
-            'free' => max(0, (int)$row['capacity'] - (int)$row['occupied_count']),
-        ];
-    }, $placeRows);
+    $places = hogcare_case_assignment_place_dtos($db, $tenantId,
+        $placeStmt->fetchAll(PDO::FETCH_ASSOC));
     // Platzsummen inkl. voller Plaetze (#204): frei/gesamt je Person,
     // Station und Art, damit die Zieltyp-Liste Personen ohne
     // freien passenden Platz deaktiviert zeigen kann.

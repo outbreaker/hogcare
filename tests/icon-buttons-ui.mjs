@@ -111,7 +111,7 @@ assert.match(css, /\.cases-detail-actions \.icon-button--icon\{width:48px;height
 assert.match(app, /intake-actions[\s\S]*icon="plus" type="submit"[\s\S]*mode=\{buttonDisplayMode\}[\s\S]*label=\{submitting \? 'Aufnahme läuft …' : 'Fall aufnehmen'\}/);
 assert.match(app, /icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}[\s\S]*intake-cancel/);
 const globalCss = readFileSync('src/styles.css', 'utf8');
-assert.match(globalCss, /\.intake-actions\{display:flex;gap:8px;flex-wrap:nowrap;align-items:center;justify-content:flex-end\}/);
+assert.match(globalCss, /\.intake-actions\{position:sticky;bottom:16px;margin-top:16px;z-index:5;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;justify-content:flex-end;/);
 assert.match(globalCss, /\.intake-actions \.icon-button--icon\{width:48px;height:48px/);
 assert.doesNotMatch(globalCss, /\.intake-actions\{display:grid\}/);
 assert.match(globalCss, /\.intake-actions button\[type=submit\]:not\(\.icon-button--icon\)\{flex:1 1 0;min-width:0/);
