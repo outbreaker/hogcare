@@ -581,7 +581,12 @@ beschrieben, dann umgesetzt.
   in der Laboransicht. In
   der Fallakte zeigt der Tab „Aufgaben“ die Aufgaben genau
   dieser Akte (reines Labor sieht ihn nicht); er lädt erst beim
-  ersten Öffnen. Beispielverein: Demo e.V.
+  ersten Öffnen. Die aktive Hauptansicht steht als `#view=<key>`
+  im URL-Hash (Tagesliste: `#view=tagesliste`), sodass ein Reload
+  in der Tagesliste bleibt statt auf die Übersicht zurückzufallen;
+  Fallakte (`#tab=<key>`) und Fallaufnahme behalten ihre eigenen
+  History-Einträge, Token-/Etikett-Deep-Links haben Vorrang.
+  Beispielverein: Demo e.V.
 
 - Päppler-Startansichten (#168) auf der Übersicht: Innenpäppler
   sehen die „Stationsrunde“, Außenpäppler „Meine Pflegefälle“ –
@@ -1167,6 +1172,10 @@ beschrieben, dann umgesetzt.
 - Nach dem Login zeigt HogCare eine App-Shell wie in den Konzeptbildern:
   Sidebar auf PC/Tablet, Bottom-Navigation auf dem Handy, Ansichten
   Übersicht, Tagesliste, Fälle, Teams und Verwaltung (rollenabhängig sichtbar).
+  Die aktive Hauptansicht steht als `#view=<key>` im URL-Hash und
+  wird beim Reload wiederhergestellt (ohne neuen History-Eintrag;
+  Rechte prüft weiter das Backend, eine nicht berechtigte Ansicht
+  fällt auf die Übersicht zurück).
 - Seitenmenü einklappen (Issue #183): Auf PC/Tablet lässt sich die
   Sidebar per Panel-Symbol in der Fußzeile rechts neben Name/Rolle
   (eingeklappt zentriert unten; Rechteck mit Seitenleiste und Pfeil,

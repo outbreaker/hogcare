@@ -34,6 +34,7 @@ import {
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
 import { isDeadFormSheetEntry } from './form-sheet-history.js';
+import { isMainView, mainViewHash, parseMainView, type MainView } from './main-navigation.js';
 import { SESSION_EXPIRED_EVENT } from './session.js';
 import { berlinDateTimeInput, formatGermanDate } from './date-time';
 import IconButton, { ButtonIcon, normalizeButtonDisplayMode, type ButtonDisplayMode } from './IconButton';
@@ -78,8 +79,8 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'fallaufnahme' | 'labor' | 'plaetze' | 'teams' | 'organisation' | 'schichten' | 'statistik' | 'verwaltung' | 'einstellungen';
-const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
+type View = MainView | 'fallakte' | 'fallaufnahme';
+const NAV: { view: MainView; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'cases.view_assigned' },
   { view: 'faelle', label: 'Fälle', icon: '🦔', permission: 'cases.view_assigned' },
@@ -1596,7 +1597,11 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [view, setView] = useState<View>('uebersicht');
+  // Hauptansicht aus #view=… wiederherstellen, damit ein Reload
+  // z. B. in der Tagesliste dort bleibt (#163). Token-/Etikett-
+  // Deep-Links besitzen den Hash und starten auf der Übersicht,
+  // ihre Flows setzen die Zielansicht selbst.
+  const [view, setView] = useState<View>(() => parseMainView(window.location.hash) ?? 'uebersicht');
   const [tenantId, setTenantId] = useState<number | null>(null);
   const [labelTarget, setLabelTarget] = useState(caseLinkFromUrl);
   const [labelLinkDenied, setLabelLinkDenied] = useState(false);
@@ -2152,10 +2157,36 @@ export default function App() {
       setLabelTarget(caseLinkFromUrl());
       setSampleLabelLinkDenied(false);
       setSampleLabelTarget(sampleLinkFromUrl());
+      // Manuell geänderter/eingefügter #view=…-Hash wechselt die
+      // Hauptansicht. Bei offener Akte/Aufnahme besitzt deren
+      // History-Eintrag den Hash (#tab=…), dann nichts tun;
+      // Browser-Zurück aus der Akte regelt popstate.
+      const mainView = parseMainView(window.location.hash);
+      if (mainView && !caseTargetRef.current && !intakeTargetRef.current) {
+        setView(mainView);
+      }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  useEffect(() => {
+    // Aktive Hauptansicht als #view=… in die URL schreiben, damit
+    // Reload und geteilte Links dieselbe Ansicht öffnen (#163).
+    // Nur replaceState: Hauptnavigation erzeugt wie bisher keinen
+    // eigenen History-Eintrag, Akte/Aufnahme pushen ihre Einträge
+    // darüber und Browser-Zurück landet wieder auf dieser URL.
+    // Solange ein Token-/Etikett-Deep-Link noch nicht konsumiert
+    // ist, den Hash nicht anfassen: Die Flows oben entfernen ihn
+    // selbst, und ein frühes Überschreiben würde ihr Ziel löschen.
+    if (!isMainView(view) || inviteToken || resetToken
+      || labelTarget || sampleLabelTarget) return;
+    const hash = mainViewHash(window.location.hash, view);
+    if (hash !== window.location.hash) {
+      window.history.replaceState(window.history.state, '',
+        window.location.pathname + window.location.search + hash);
+    }
+  }, [view, inviteToken, resetToken, labelTarget, sampleLabelTarget]);
 
   useEffect(() => { if (inviteToken) storeInvite(inviteToken, inviteNeedsLogin); },
     [inviteToken, inviteNeedsLogin]);
