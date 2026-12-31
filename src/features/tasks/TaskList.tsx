@@ -553,19 +553,19 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                           ...value, [task.caseId]: event.target.value.replace(/\D/g, ''),
                         }))} />
                     </label>
-                    <IconButton icon="weight" label="Wiegen erledigt"
+                    <IconButton icon="weight" label="Wiegen erledigt" visibleLabel="Erledigt"
                       mode={buttonDisplayMode}
                       disabled={!weights[task.caseId] || saving !== ''}
                       onClick={() => complete(task)} />
                   </>}
                   {isTodaySelected && !completed && task.type === 'feeding' && canCompleteCareTask(roles)
                     && task.canComplete !== false &&
-                    <IconButton icon="feeding" label="Fütterung erledigt"
+                    <IconButton icon="feeding" label="Fütterung erledigt" visibleLabel="Erledigt"
                       mode={buttonDisplayMode} disabled={saving !== ''}
                       onClick={() => complete(task)} />}
                   {isTodaySelected && !completed && task.type === 'cleaning' && canCompleteCareTask(roles)
                     && task.canComplete !== false &&
-                    <IconButton icon="check" label="Säubern erledigt"
+                    <IconButton icon="check" label="Säubern erledigt" visibleLabel="Erledigt"
                       mode={buttonDisplayMode} disabled={saving !== ''}
                       onClick={() => complete(task)} />}
                   {task.type === 'sample' && task.sampleId && onOpenSample && !caseId &&

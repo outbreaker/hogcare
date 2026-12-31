@@ -68,6 +68,13 @@ try {
   'Mit Freigabe zählt Medikation; ohne canComplete-Angabe nur Pflege');
   assert.match(source, /Wiegen erledigt/);
   assert.match(source, /Säubern erledigt/);
+  // Erledigt-Buttons zeigen sichtbar nur „Erledigt“ (aria-Label bleibt
+  // ausführlich), damit die Karten schmal bleiben.
+  for (const label of ['Wiegen erledigt', 'Fütterung erledigt',
+    'Säubern erledigt']) {
+    assert.match(source,
+      new RegExp(`label="${label}" visibleLabel="Erledigt"`), label);
+  }
   assert.match(source, /cleaning: 'Säubern'/);
   assert.match(source, /sample: 'Probe'/);
   assert.match(source, /warning: 'Warnung'/);
