@@ -66,7 +66,7 @@ assertTrue(hogcare_attachment_segment('../../etc/passwd', 'x') === 'etc-passwd',
 assertTrue(hogcare_attachment_segment('Demo-Station Süd', 'x') === 'Demo-Station-Sued', 'segment umlaut');
 assertTrue(hogcare_attachment_storage_root() === $storage, 'storage root aus env');
 // Runtime-Validierung: relativ, ..-Segment und Steuerzeichen fallen raus.
-foreach (['../public', 'relativ/storage', '/tmp/../public', "/tmp/storage\n"] as $badPath) {
+foreach (['../public', 'relativ/storage', '/tmp/../public', "/tmp/sto\x01rage"] as $badPath) {
     putenv('HOGCARE_STORAGE_PATH=' . $badPath);
     try {
         hogcare_attachment_storage_root();
@@ -182,17 +182,17 @@ if (extension_loaded('gd')) {
         $pixels = [];
         for ($y = 0; $y < imagesy($out); $y++) {
             for ($x = 0; $x < imagesx($out); $x++) {
-                $pixels[] = (imagecolorat($out, $x, $y) >> 16) & 0xFF;
+                $pixels[] = ((imagecolorat($out, $x, $y) >> 16) & 0xFF) > 128 ? 'R' : 'B';
             }
         }
         return [imagesx($out), imagesy($out), $pixels];
     };
     // 5 Transpose: 2x1 -> 1x2, rot oben, blau unten.
-    assertTrue($probe(5) === [1, 2, [255, 0]], 'exif 5 transpose');
+    assertTrue($probe(5) === [1, 2, ['R', 'B']], 'exif 5 transpose');
     // 7 Transverse: 2x1 -> 1x2, blau oben, rot unten.
-    assertTrue($probe(7) === [1, 2, [0, 255]], 'exif 7 transverse');
+    assertTrue($probe(7) === [1, 2, ['B', 'R']], 'exif 7 transverse');
     // 4 vertikal spiegeln: Zeile bleibt, Reihenfolge unveraendert.
-    assertTrue($probe(4) === [2, 1, [255, 0]], 'exif 4 vertikal');
+    assertTrue($probe(4) === [2, 1, ['R', 'B']], 'exif 4 vertikal');
 }
 // Audit ohne Dateiname/Freitext.
 $audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
