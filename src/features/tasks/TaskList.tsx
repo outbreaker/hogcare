@@ -559,7 +559,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                       mode={buttonDisplayMode} disabled={saving !== ''}
                       onClick={() => complete(task)} />}
                   {task.type === 'sample' && task.sampleId && onOpenSample && !caseId &&
-                    <IconButton icon="open" mode={buttonDisplayMode}
+                    <IconButton icon="sample" mode={buttonDisplayMode}
                       label={`${task.sample?.label ?? 'Probe'} öffnen`}
                       visibleLabel="Probe öffnen"
                       onClick={() => onOpenSample(task.sampleId!)} />}

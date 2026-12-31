@@ -153,6 +153,11 @@ try {
   assert.doesNotMatch(source, /task\.caseNumber\} · \{task\.stationName/);
   assert.match(source, /label=\{`\$\{task\.sample\?\.label \?\? 'Probe'\} öffnen`\}/);
   assert.match(source, /visibleLabel="Probe öffnen"/);
+  // Probe oeffnen hat ein eigenes Probengefaess-Symbol, nicht das
+  // allgemeine Akte-Oeffnen-Icon daneben.
+  assert.match(source, /<IconButton icon="sample" mode=\{buttonDisplayMode\}[\s\S]{0,160}visibleLabel="Probe öffnen"/);
+  assert.doesNotMatch(source, /<IconButton icon="open" mode=\{buttonDisplayMode\}[\s\S]{0,160}visibleLabel="Probe öffnen"/);
+  assert.match(readFileSync('src/IconButton.tsx', 'utf8'), /sample: <>/);
   assert.match(source, /onOpenSample\(task\.sampleId!\)/);
   assert.match(source, /const \[collapsedCases, setCollapsedCases\]/);
   assert.match(source, /aria-expanded=\{!collapsed\}/);
