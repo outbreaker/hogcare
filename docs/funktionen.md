@@ -544,7 +544,9 @@ beschrieben, dann umgesetzt.
   (erstellt/angenommen) und offene entscheidungsbedürftige
   Meldungen erscheinen als Probe-Karten ohne Freitext (Warnungen
   stehen in der Tagesliste nur einmal, als entscheidbare
-  Meldungen unter der Liste; im Aufgaben-Tab der Akte als
+  Meldungen oben über der Liste – die Meldungsliste erscheint
+  nur bei offenen oder heute neuen Meldungen und ist
+  einklappbar; im Aufgaben-Tab der Akte als
   Hinweise-Panel), heutige Schichten als Termine (eigene
   Teilnahme bzw. Stationstermine für Stationsrollen). Überfällig
   heißt einheitlich: offen und Frist verstrichen – Medikation
@@ -560,7 +562,11 @@ beschrieben, dann umgesetzt.
   Wochenleiste öffnet jeden Tag der aktuellen Woche (heute
   eingefärbt, gewählter Tag markiert; Aufgaben/Fortschritt/
   Termine gelten für den gewählten Tag, Abhaken nur heute).
-  Fallkarten öffnen die Akte über Titel oder Öffnen-Button. In
+  Fallkarten öffnen die Akte über Titel oder Öffnen-Button und
+  sind je Fall einklappbar; ihre Einträge nennen Igelname und
+  ggf. Box-Bezeichnung statt der Station (die steht im
+  Kartenkopf). Probe-Karten haben einen Direkt-Button zur Probe
+  in der Laboransicht. In
   der Fallakte zeigt der Tab „Aufgaben“ die Aufgaben genau
   dieser Akte (reines Labor sieht ihn nicht); er lädt erst beim
   ersten Öffnen. Beispielverein: Demo e.V.

@@ -146,6 +146,22 @@ try {
   assert.match(source, /caseId \? 'Aufgaben dieser Akte'/);
   assert.match(source, /&caseId=\$\{caseId\}/);
   assert.match(source, /isTodaySelected && !completed && task\.type === 'cleaning'/);
+  // #163 Christians Wuensche: Eintraege mit Igelname + Box statt
+  // Station, Probe-Direktbutton, Fallkarten einklappbar.
+  assert.match(source, /const caseMeta = \[task\.animalName \|\| task\.caseNumber,/);
+  assert.match(source, /task\.placeName \?\? null\]/);
+  assert.doesNotMatch(source, /task\.caseNumber\} · \{task\.stationName/);
+  assert.match(source, /label=\{`\$\{task\.sample\?\.label \?\? 'Probe'\} öffnen`\}/);
+  assert.match(source, /visibleLabel="Probe öffnen"/);
+  assert.match(source, /onOpenSample\(task\.sampleId!\)/);
+  assert.match(source, /const \[collapsedCases, setCollapsedCases\]/);
+  assert.match(source, /aria-expanded=\{!collapsed\}/);
+  assert.match(source, /\{!collapsed && <ul className="tasks-list">/);
+  assert.match(source, /group\[0\]\.placeName \? ` · \$\{group\[0\]\.placeName\}` : ''/);
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.ok(app.indexOf('<AlertsOverview') < app.indexOf('<TaskList'),
+    'Meldungen stehen ueber der Tagesliste');
+  assert.match(app, /onOpenSample=\{sampleId => \{[\s\S]{0,120}setLabFocusSampleId\(sampleId\);[\s\S]{0,60}setView\('labor'\);/);
   console.log('tasks UI tests ok');
 } finally {
   await server.close();

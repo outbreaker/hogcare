@@ -57,7 +57,7 @@ $dto = hogcare_tasks_due_dto($case, [
 tasksAssert($dto !== null, 'gültige Fälligkeit wird ausgegeben');
 tasksAssert($dto['event']['status'] === 'gegeben', 'bestehendes append-only Ereignis bleibt sichtbar');
 tasksAssert(!isset($dto['finderName']) && !str_contains(json_encode($dto), 'Darf nicht ausgegeben werden'), 'DTO enthält keine Finder-Daten');
-tasksAssert(array_keys($dto) === ['type','caseId','caseNumber','stationName','animalName','phaseLabel','orderId','versionId','dueAt','medication','event','canComplete','handoverToStationLead'], 'DTO enthält nur freigegebene Felder');
+tasksAssert(array_keys($dto) === ['type','caseId','caseNumber','stationName','animalName','placeName','phaseLabel','orderId','versionId','dueAt','medication','event','canComplete','handoverToStationLead'], 'DTO enthält nur freigegebene Felder');
 tasksAssert($dto['canComplete'] === false, 'Medikation ohne Berechtigungsprüfung nicht abhakbar');
 tasksAssert(!hogcare_tasks_can_complete_care(['tierarzt'])
     && !hogcare_tasks_can_complete_care(['tierarzt', 'labor'])
@@ -101,7 +101,9 @@ $db = new TasksCountingPdo('sqlite::memory:');
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $db->exec('CREATE TABLE stations (id INTEGER, tenant_id INTEGER, name TEXT)');
 $db->exec('CREATE TABLE cases (id INTEGER, tenant_id INTEGER, station_id INTEGER, case_number TEXT, status TEXT, animal_name TEXT)');
-$db->exec('CREATE TABLE case_assignments (id INTEGER, tenant_id INTEGER, case_id INTEGER, membership_id INTEGER, phase TEXT, ended_at TEXT)');
+$db->exec('CREATE TABLE case_assignments (id INTEGER, tenant_id INTEGER, case_id INTEGER, membership_id INTEGER, phase TEXT, ended_at TEXT, place_id INTEGER)');
+$db->exec('CREATE TABLE places (id INTEGER, tenant_id INTEGER, name TEXT)');
+$db->exec("INSERT INTO places VALUES (1, 1, 'Demo-Box 3')");
 $db->exec('CREATE TABLE case_feeding_plans (id INTEGER, tenant_id INTEGER, case_id INTEGER, entry_kind TEXT, corrects_entry_id INTEGER, food_text TEXT, amount_value REAL, amount_unit TEXT, schedule_text TEXT)');
 $db->exec('CREATE TABLE case_history_entries (id INTEGER, tenant_id INTEGER, case_id INTEGER, entry_type TEXT, entry_kind TEXT, corrects_entry_id INTEGER, occurred_at TEXT, weight_grams INTEGER)');
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER, tenant_id INTEGER, is_active INTEGER, offboarded_at TEXT)');
@@ -127,8 +129,8 @@ $db->exec("INSERT INTO tenant_memberships VALUES (7, 1, 1, NULL)");
 // offene Aufgaben gehen an die Stationsleitung (Übergabe).
 $db->exec("INSERT INTO tenant_memberships VALUES (8, 1, 0, '2026-12-20 10:00:00')");
 $db->exec("INSERT INTO case_feeding_plans VALUES (3, 1, 3, 'normal', NULL, 'Testfutter', 20, 'g', '2x täglich')");
-$db->exec("INSERT INTO case_assignments VALUES (2, 1, 2, 7, 'innen', NULL)");
-$db->exec("INSERT INTO case_assignments VALUES (3, 1, 3, 8, 'aussen', NULL)");
+$db->exec("INSERT INTO case_assignments VALUES (2, 1, 2, 7, 'innen', NULL, 1)");
+$db->exec("INSERT INTO case_assignments VALUES (3, 1, 3, 8, 'aussen', NULL, NULL)");
 $db->exec('CREATE TABLE case_samples (id INTEGER, tenant_id INTEGER, case_id INTEGER, sample_type TEXT, status TEXT, created_at TEXT, submitted_by_membership_id INTEGER)');
 $db->exec("INSERT INTO case_samples VALUES (1, 1, 1, 'kot', 'erstellt', '2026-12-25 08:00:00', 1)");
 $db->exec("INSERT INTO case_samples VALUES (2, 1, 1, 'blut', 'befundet', '2026-12-25 08:00:00', 1)");
@@ -178,6 +180,13 @@ tasksAssert(($byType['appointment'] ?? 0) === 4, 'heutige Termine inkl. Uebernac
 tasksAssert(!str_contains(json_encode($loaded), 'Geheim'), 'Warnung ohne Freitext/PII');
 $sample = array_values(array_filter($loaded, static fn($t) => $t['type'] === 'sample'))[0];
 tasksAssert($sample['overdue'] === true && $sample['sample']['label'] === 'Kot-Probe', 'Probe seit gestern überfällig, deutsch');
+// Box-Bezeichnung aus der aktiven Zuweisung (#163): Fall 2 hat
+// Demo-Box 3, Faelle ohne Platz liefern null statt Roh-ID.
+$boxTasks = array_filter($loaded, static fn($t) => ($t['placeName'] ?? null) === 'Demo-Box 3');
+tasksAssert($boxTasks !== [] && array_filter($boxTasks, static fn($t) => $t['caseId'] !== 2) === [],
+    'placeName nur am Fall mit dieser Box');
+tasksAssert(array_filter($loaded, static fn($t) => $t['caseId'] === 1
+    && ($t['placeName'] ?? null) !== null) === [], 'Ohne Platz placeName null');
 $appointments = [];
 foreach ($loaded as $t) if ($t['type'] === 'appointment') $appointments[$t['slotId']] = $t;
 tasksAssert(($appointments[3]['overdue'] ?? null) === true,

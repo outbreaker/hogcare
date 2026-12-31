@@ -38,6 +38,7 @@
 .tasks-day-today.tasks-day-selected{box-shadow:inset 0 0 0 3px #a3e635}
 .tasks-case-title{font:inherit;font-weight:700;background:none;border:0;padding:0;cursor:pointer;color:inherit;text-align:left;min-height:44px}
 .tasks-case-title:hover{text-decoration:underline}
-.tasks-case-open{margin-left:auto;min-width:44px;min-height:44px;display:inline-grid;place-items:center}
+.tasks-case-toggle{min-height:44px;margin-left:auto}
+.tasks-case-open{min-width:44px;min-height:44px;display:inline-grid;place-items:center}
 .tasks-view--case .tasks-layout{grid-template-columns:minmax(0,1fr)}
 @media(max-width:600px){.tasks-day-count{font-size:.75em}}

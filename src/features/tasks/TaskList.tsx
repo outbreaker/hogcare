@@ -13,6 +13,7 @@ type Task = {
   caseId: number;
   caseNumber: string;
   animalName?: string | null;
+  placeName?: string | null;
   stationName: string;
   phaseLabel: string;
   dueAt: string;
@@ -174,13 +175,16 @@ export function reconcileCompletedKeys(
     completedGeneration >= loadGeneration || !loadedKeys.has(key)));
 }
 
-export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnReloadCounter, onOpenCase, caseId, buttonDisplayMode }: {
+export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnReloadCounter, onOpenCase, onOpenSample, caseId, buttonDisplayMode }: {
   tenantId: number;
   roles?: string[];
   csrfToken?: string;
   onCsrfToken?: (token: string) => void;
   returnReloadCounter: number;
   onOpenCase?: (caseId: number) => void;
+  // Probe direkt an ihrer Stelle oeffnen (Labor-Detail), statt
+  // erst die Fallakte zu oeffnen (#163, Christians Wunsch).
+  onOpenSample?: (sampleId: number) => void;
   // Aufgaben-Tab der Fallakte: nur Aufgaben genau dieser Akte,
   // ohne Wochenleiste/Filter/Seitenpanels.
   caseId?: number;
@@ -208,6 +212,9 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   // Bestätigt erledigte Aufgaben bleiben auch dann gesperrt, wenn
   // ein noch laufender Reload kurzzeitig den alten Stand liefert.
   const [completedKeys, setCompletedKeys] = useState<ReadonlySet<string>>(new Set());
+  // Fallkarten einklappbar (#163); Standard aufgeklappt, Zustand
+  // je Fall, bleibt bei stillem Reload erhalten.
+  const [collapsedCases, setCollapsedCases] = useState<ReadonlySet<number>>(new Set());
   const completedKeysRef = useRef(new Map<string, number>());
 
   useEffect(() => {
@@ -372,7 +379,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   const isTaskCompleted = (task: Task) => Boolean(task.event)
     || completedKeys.has(taskCompletionKey(tenantId, task));
   // Warnungen stehen in der Tagesliste bereits als entscheidbare
-  // Meldungen unter der Liste (AlertsOverview) und werden dort
+  // Meldungen ueber der Liste (AlertsOverview) und werden dort
   // nicht doppelt als Karte/Zahl gefuehrt; im Aufgaben-Tab der
   // Akte gibt es diese Liste nicht, dort bleibt das Hinweise-Panel.
   const countedTasks = caseId ? tasks : tasks.filter(task => task.type !== 'warning');
@@ -404,6 +411,11 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                 : task.type === 'appointment' ? task.appointment?.label
                 : 'Gewicht dokumentieren';
               const completed = isTaskCompleted(task);
+              // Eintraege unter der Fallkarte: Igelname + Box statt
+              // Station (Station steht schon im Kartenkopf, #163).
+              const caseMeta = [task.animalName || task.caseNumber,
+                task.placeName ?? null]
+                .filter(Boolean).join(' · ');
               return <li key={key} className={task.overdue && !completed ? 'tasks-overdue' : undefined}>
                 <div>
                   <span className="tasks-chips">
@@ -416,12 +428,12 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                   {task.handoverToStationLead && <span>Übernahme durch Stationsleitung</span>}
                   {task.type === 'medication' && task.medication && <>
                     <span>{displayDosage(task.medication.dosage)} {task.medication.unit} · {task.medication.application}</span>
-                    <span>{displayTime(task.dueAt)} · {task.caseNumber} · {task.stationName}</span>
+                    <span>{displayTime(task.dueAt)} · {caseMeta}</span>
                   </>}
                   {task.type === 'feeding' && task.feeding && <span>
                     {[task.feeding.amountValue
                       ? `${displayDosage(task.feeding.amountValue)} ${units[task.feeding.amountUnit ?? ''] ?? ''}` : null,
-                    task.feeding.scheduleText, task.caseNumber, task.stationName]
+                    task.feeding.scheduleText, caseMeta]
                       .filter(Boolean).join(' · ')}
                   </span>}
                   {task.type === 'weighing' && <span>
@@ -430,15 +442,15 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                         + (task.weighing.latestWeightAt
                           ? ` · ${formatGermanDateTime(task.weighing.latestWeightAt)}` : '')
                       : 'Noch kein Gewicht dokumentiert'}
-                    {' · '}{task.caseNumber} · {task.stationName}
+                    {' · '}{caseMeta}
                   </span>}
-                  {task.type === 'cleaning' && <span>{task.caseNumber} · {task.stationName}</span>}
+                  {task.type === 'cleaning' && <span>{caseMeta}</span>}
                   {task.type === 'sample' && task.sample && <span>
                     {task.sample.statusLabel} · offen seit {formatGermanDateTime(task.dueAt)}
-                    {' · '}{task.caseNumber} · {task.stationName}</span>}
+                    {' · '}{caseMeta}</span>}
                   {task.type === 'warning' && <span>
                     Entscheidung offen seit {formatGermanDateTime(task.dueAt)}
-                    {' · '}{task.caseNumber} · {task.stationName}</span>}
+                    {' · '}{caseMeta}</span>}
                   {task.type === 'appointment' && task.appointment && <span>
                     {displayTime(task.dueAt)}–{displayTime(task.appointment.endsAt)}
                     {' · '}{task.stationName}
@@ -480,6 +492,11 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                     <IconButton icon="check" label="Säubern erledigt"
                       mode={buttonDisplayMode} disabled={saving !== ''}
                       onClick={() => complete(task)} />}
+                  {task.type === 'sample' && task.sampleId && onOpenSample && !caseId &&
+                    <IconButton icon="open" mode={buttonDisplayMode}
+                      label={`${task.sample?.label ?? 'Probe'} öffnen`}
+                      visibleLabel="Probe öffnen"
+                      onClick={() => onOpenSample(task.sampleId!)} />}
                   {task.caseId > 0 && onOpenCase && !caseId &&
                     <IconButton icon="open" className="ghost" mode={buttonDisplayMode}
                       label={completed ? 'Verlauf öffnen' : 'Fallakte öffnen'}
@@ -523,8 +540,10 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           <div className="tasks-main">
           <p className="tasks-date">{date ? formatGermanWeekdayDate(date) : 'Heute'}
             {' · '}{open} offen{overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
-          {groups.length === 0 ? <p>{tasks.length === 0 ? `Für ${dayLabel} sind keine Aufgaben in dieser Auswahl vorhanden.` : caseId ? 'Keine Fallaufgaben – Hinweise stehen unten.' : 'Keine Fallaufgaben in dieser Auswahl – Termine stehen rechts, Meldungen unten.'}</p>
-            : groups.map(group => <article key={group[0].caseId} className="tasks-case-card">
+          {groups.length === 0 ? <p>{tasks.length === 0 ? `Für ${dayLabel} sind keine Aufgaben in dieser Auswahl vorhanden.` : caseId ? 'Keine Fallaufgaben – Hinweise stehen unten.' : 'Keine Fallaufgaben in dieser Auswahl – Termine stehen rechts, Meldungen oben.'}</p>
+            : groups.map(group => {
+              const collapsed = collapsedCases.has(group[0].caseId);
+              return <article key={group[0].caseId} className="tasks-case-card">
               <header>
                 <h3>{onOpenCase && !caseId
                   ? <button type="button" className="tasks-case-title"
@@ -532,9 +551,21 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                       onClick={() => onOpenCase(group[0].caseId)}>
                       {group[0].animalName || group[0].caseNumber}</button>
                   : group[0].animalName || group[0].caseNumber}</h3>
-                <span>{group[0].caseNumber} · {group[0].phaseLabel} · {group[0].stationName}</span>
+                <span>{group[0].caseNumber} · {group[0].phaseLabel} · {group[0].stationName}
+                  {group[0].placeName ? ` · ${group[0].placeName}` : ''}</span>
                 {group.some(task => task.overdue && !isTaskCompleted(task))
                   && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}
+                <IconButton icon={collapsed ? 'more' : 'collapse'}
+                  className="ghost tasks-case-toggle" mode={buttonDisplayMode}
+                  aria-expanded={!collapsed}
+                  label={`Aufgaben von ${group[0].animalName || group[0].caseNumber} ${collapsed ? 'aufklappen' : 'einklappen'}`}
+                  visibleLabel={collapsed ? 'Aufklappen' : 'Einklappen'}
+                  onClick={() => setCollapsedCases(current => {
+                    const next = new Set(current);
+                    if (next.has(group[0].caseId)) next.delete(group[0].caseId);
+                    else next.add(group[0].caseId);
+                    return next;
+                  })} />
                 {onOpenCase && !caseId &&
                   <IconButton icon="open" className="ghost tasks-case-open"
                     mode={buttonDisplayMode}
@@ -542,8 +573,8 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                     visibleLabel="Fallakte öffnen"
                     onClick={() => onOpenCase(group[0].caseId)} />}
               </header>
-              <ul className="tasks-list">{group.map(renderTask)}</ul>
-            </article>)}
+              {!collapsed && <ul className="tasks-list">{group.map(renderTask)}</ul>}
+            </article>; })}
           </div>
           <aside className="tasks-aside">
             <section className="tasks-panel" aria-label={isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}>

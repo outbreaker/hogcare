@@ -82,6 +82,7 @@ function hogcare_tasks_due_dto(array $case, array $due, array $state): ?array {
         'caseNumber' => (string)$case['caseNumber'],
         'stationName' => (string)$case['stationName'],
         'animalName' => $case['animalName'] ?? null,
+        'placeName' => $case['placeName'] ?? null,
         'phaseLabel' => (string)($case['phaseLabel'] ?? 'Station'),
         'orderId' => (int)$due['orderId'],
         'versionId' => (int)$due['versionId'],
@@ -144,15 +145,24 @@ function hogcare_tasks_visible_cases(PDO $db, int $tenantId, array $membership, 
     elseif ($scope === 'innen') { $where[] = "($phaseExpr) IN ('innen', 'innenpflege')"; }
     elseif ($scope === 'aussen') { $where[] = "($phaseExpr) IN ('aussen', 'aussenpflege')"; }
     $targetSelect = $hasTargets ? 'a.target_type' : 'NULL';
+    // Box-/Platzbezeichnung der aktiven Zuweisung fuer die
+    // Eintraege unter der Fallkarte (#163); Altbestand ohne
+    // places-Tabelle/place_id-Spalte liefert null statt Fehler.
+    $hasPlaces = hogcare_tasks_table_exists($db, 'places')
+        && hogcare_tasks_column_exists($db, 'case_assignments', 'place_id');
+    $placeSelect = $hasPlaces ? 'p.name' : 'NULL';
+    $placeJoin = $hasPlaces
+        ? ' LEFT JOIN places p ON p.id = a.place_id AND p.tenant_id = c.tenant_id'
+        : '';
     $stmt = $db->prepare(
         'SELECT c.id, c.case_number, c.animal_name, s.name AS station_name, a.id AS assignment_id,
                 a.phase AS phase, ' . $targetSelect . ' AS target_type,
-                a.membership_id AS assignee_id,
+                a.membership_id AS assignee_id, ' . $placeSelect . ' AS place_name,
                 m.is_active AS assignee_active, m.offboarded_at AS assignee_offboarded_at
          FROM cases c
          JOIN stations s ON s.id = c.station_id AND s.tenant_id = c.tenant_id
          LEFT JOIN case_assignments a ON a.case_id = c.id AND a.tenant_id = c.tenant_id AND a.ended_at IS NULL
-         LEFT JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = c.tenant_id
+         LEFT JOIN tenant_memberships m ON m.id = a.membership_id AND m.tenant_id = c.tenant_id' . $placeJoin . '
          WHERE ' . implode(' AND ', $where) . ' ORDER BY c.id'
     );
     $stmt->execute($params);
@@ -167,6 +177,7 @@ function hogcare_tasks_visible_cases(PDO $db, int $tenantId, array $membership, 
             'caseNumber' => (string)$row['case_number'],
             'animalName' => ($row['animal_name'] ?? null) !== null && trim((string)$row['animal_name']) !== '' ? (string)$row['animal_name'] : null,
             'stationName' => (string)$row['station_name'],
+            'placeName' => ($row['place_name'] ?? null) !== null && trim((string)$row['place_name']) !== '' ? (string)$row['place_name'] : null,
             'phase' => $phase,
             'targetType' => $row['assignment_id'] === null ? null : $phase,
             'phaseLabel' => hogcare_tasks_phase_label($phase),
@@ -265,6 +276,7 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
         $base = [
             'caseId' => $case['id'],
             'caseNumber' => $case['caseNumber'], 'animalName' => $case['animalName'] ?? null,
+            'placeName' => $case['placeName'] ?? null,
             'stationName' => $case['stationName'],
             'phaseLabel' => $case['phaseLabel'],
             'dueAt' => $window['from'],
@@ -329,6 +341,18 @@ function hogcare_tasks_care_tasks(PDO $db, int $tenantId, array $cases, array $w
 }
 
 
+function hogcare_tasks_column_exists(PDO $db, string $table, string $column): bool {
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+        $cols = array_column(
+            $db->query('PRAGMA table_info(' . $table . ')')->fetchAll(PDO::FETCH_ASSOC), 'name');
+        return in_array($column, $cols, true);
+    }
+    $stmt = $db->prepare(
+        'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+    $stmt->execute([$table, $column]);
+    return (int)$stmt->fetchColumn() > 0;
+}
+
 function hogcare_tasks_table_exists(PDO $db, string $table): bool {
     if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
         $stmt = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
@@ -361,6 +385,7 @@ function hogcare_tasks_extra_tasks(
     $tasks = [];
     $base = static fn(array $case): array => [
         'caseId' => $case['id'], 'caseNumber' => $case['caseNumber'], 'animalName' => $case['animalName'] ?? null,
+        'placeName' => $case['placeName'] ?? null,
         'stationName' => $case['stationName'], 'phaseLabel' => $case['phaseLabel'],
         'event' => null, 'canComplete' => false,
         'handoverToStationLead' => false,
@@ -636,6 +661,8 @@ function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $wi
                 $grantsByCase[$task['caseId']] ?? []);
         }
         $task['phaseLabel'] = $case['phaseLabel'];
+        $task['animalName'] = $case['animalName'] ?? null;
+        $task['placeName'] = $case['placeName'] ?? null;
         if (in_array($task['type'], ['sample', 'warning'], true)) {
             // Probe-/Warnungskarten sind keine abhakbaren Aufgaben,
             // sondern Hinweise mit eigenem Sichtbarkeitspraedikat
