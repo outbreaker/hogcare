@@ -22,7 +22,7 @@ export type IconName =
   | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash'
   | 'assign' | 'collapse' | 'void'
   | 'today' | 'week' | 'day'
-  | 'expand-all' | 'collapse-all';
+  | 'expand-all' | 'collapse-all' | 'cleaning' | 'warning';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -71,6 +71,10 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   // Doppel-Chevrons: Baum komplett auf-/zuklappen (#208).
   'expand-all': <path d="M6 5l6 6 6-6M6 12l6 6 6-6" />,
   'collapse-all': <path d="M6 12l6-6 6 6M6 19l6-6 6 6" />,
+  // Spruehflasche mit Tropfen: Box saeubern (Tagesliste #163).
+  cleaning: <><path d="M10 8h4v13h-4z" /><path d="M11 8V5h5l-1.5 3" /><path d="M18.5 4.5h.01M20 7h.01M18.5 9.5h.01" /></>,
+  // Warndreieck: offene Auffaelligkeit/Entscheidung (Tagesliste #163).
+  warning: <><path d="M12 4 21 20H3z" /><path d="M12 10v4.5M12 17.2h.01" /></>,
 };
 
 export function ButtonIcon({ name }: { name: IconName }) {

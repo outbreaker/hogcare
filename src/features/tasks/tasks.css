@@ -42,3 +42,23 @@
 .tasks-case-open{min-width:44px;min-height:44px;display:inline-grid;place-items:center}
 .tasks-view--case .tasks-layout{grid-template-columns:minmax(0,1fr)}
 @media(max-width:600px){.tasks-day-count{font-size:.75em}}
+.tasks-case-title{font:inherit;font-weight:700;background:none;border:0;padding:0;cursor:pointer;color:inherit;text-align:left;min-height:44px}
+.tasks-case-title:hover{text-decoration:underline}
+.tasks-case-open{margin-left:auto;min-width:44px;min-height:44px;display:inline-grid;place-items:center}
+.tasks-view--case .tasks-layout{grid-template-columns:minmax(0,1fr)}
+@media(max-width:600px){.tasks-day-count{font-size:.75em}}
+/* Verlauf links je Akte (#163): Icon im Kreis, Eintraege einer
+   Akte mit senkrechter Linie verbunden. Kreis ist Button, wenn es
+   eine sinnvolle Aktenstelle gibt; Saeubern/Termin statisch. */
+.tasks-list li{position:relative;align-items:flex-start}
+.tasks-list li::before{content:"";position:absolute;left:35px;top:58px;bottom:-13px;width:2px;background:var(--border,#ccc)}
+.tasks-list li:last-child::before{display:none}
+.tasks-rail{flex:0 0 44px;display:grid;justify-items:center;padding-top:2px}
+.tasks-entry{flex:1 1 auto}
+.tasks-timeline-icon{width:44px;height:44px;border-radius:50%;border:2px solid var(--border,#ccc);background:var(--card,#fff);color:inherit;display:grid;place-items:center;padding:0;box-sizing:border-box}
+button.tasks-timeline-icon{cursor:pointer}
+button.tasks-timeline-icon:hover{border-color:#14532d}
+button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offset:2px}
+.tasks-timeline-overdue{border-color:#b3261e;color:#b3261e}
+.tasks-timeline-done{border-color:#65a30d;color:#3f6212}
+@media(max-width:600px){.tasks-list li{flex-direction:row;flex-wrap:wrap}.tasks-actions{margin-left:60px;width:calc(100% - 60px)}}

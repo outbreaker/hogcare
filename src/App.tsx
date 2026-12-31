@@ -1822,10 +1822,10 @@ export default function App() {
   // Die Akte lädt asynchron, daher bis zum Erscheinen des
   // Formulars kurz wiederholen statt ins Leere zu senden.
   const openCaseQuick = useCallback((caseId: number, tab: string,
-    action: CaregiverAction) => {
+    action: CaregiverAction, returnTo: CaseReturnView = 'uebersicht') => {
     const targetTenantId = tenantIdRef.current;
     if (!targetTenantId) return;
-    openCase(targetTenantId, caseId, 'uebersicht', `#tab=${tab}`);
+    openCase(targetTenantId, caseId, returnTo, `#tab=${tab}`);
     if (action === 'open' || action === 'history') return;
     // Gabe dokumentieren und Ablehnung melden öffnen ihre
     // Formulare per Event statt nur den Tab zu zeigen
@@ -2789,7 +2789,9 @@ export default function App() {
               setLabFocusSampleId(sampleId);
               setView('labor');
             }}
-            onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
+            onOpenCase={(caseId, tab) => tab
+              ? openCaseQuick(caseId, tab, 'open', 'tagesliste')
+              : openCase(tenant.id, caseId, 'tagesliste')} />
           <FeedingOverview key={tenant.id} tenantId={tenant.id}
             returnReloadCounter={taskListReturnReload}
             onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />

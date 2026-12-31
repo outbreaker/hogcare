@@ -558,7 +558,15 @@ beschrieben, dann umgesetzt.
   zuständiger Person sichtbar (Übergabe-Hinweis), abhakbare
   Aufgaben gehen dann an die Stationsleitung. Alle
   Aktions-Buttons folgen der persönlichen Button-Darstellung
-  (Symbol/Symbol+Text/Text) und stehen rechtsbündig. Die
+  (Symbol/Symbol+Text/Text) und stehen rechtsbündig. Links steht
+  je Eintrag ein Verlauf: passendes Icon im Kreis (Medikation,
+  Fütterung, Wiegen, Säubern, Kot-/Urin-Probe, Warnung, Termin),
+  die Einträge einer Akte sind mit einer Linie verbunden.
+  Klick auf den Kreis öffnet die passende Stelle der Akte
+  (Medikation, Pflege, Übersicht bei Warnungen) bzw. bei Proben
+  direkt die Probe, mit Rückkehr zur Tagesliste; Säubern hat
+  keine Aktenstelle und wird nur bestätigt, Termine gehören zu
+  keiner Akte. Überfällige Kreise sind rot, erledigte grün. Die
   Wochenleiste öffnet jeden Tag der aktuellen Woche (heute
   eingefärbt, gewählter Tag markiert; Aufgaben/Fortschritt/
   Termine gelten für den gewählten Tag, Abhaken nur heute).

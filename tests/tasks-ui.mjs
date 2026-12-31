@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 process.env.TZ = 'Pacific/Honolulu';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt, canCompleteCareTask, taskProgress, taskCompletionKey, markTaskCompleted, reconcileCompletedKeys } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
+  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt, canCompleteCareTask, taskProgress, taskCompletionKey, markTaskCompleted, reconcileCompletedKeys, taskTimelineIcon, taskTargetTab } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
   assert.equal(displayTime('2026-01-01T00:00:00Z'), '01:00 MEZ');
   assert.equal(displayTime('2026-07-01T00:00:00Z'), '02:00 MESZ');
   assert.equal(displayTime('invalid'), 'Ungültige Uhrzeit');
@@ -162,6 +162,34 @@ try {
   assert.ok(app.indexOf('<AlertsOverview') < app.indexOf('<TaskList'),
     'Meldungen stehen ueber der Tagesliste');
   assert.match(app, /onOpenSample=\{sampleId => \{[\s\S]{0,120}setLabFocusSampleId\(sampleId\);[\s\S]{0,60}setView\('labor'\);/);
+  // Verlauf links je Akte: Icon im Kreis + Linie, Klick an die
+  // passende Aktenstelle bzw. Probe direkt; Saeubern/Termin ohne
+  // Ziel (nur bestaetigen bzw. keine Akte).
+  assert.equal(taskTimelineIcon({ type: 'medication' }), 'medication');
+  assert.equal(taskTimelineIcon({ type: 'feeding' }), 'feeding');
+  assert.equal(taskTimelineIcon({ type: 'weighing' }), 'weight');
+  assert.equal(taskTimelineIcon({ type: 'cleaning' }), 'cleaning');
+  assert.equal(taskTimelineIcon({ type: 'warning' }), 'warning');
+  assert.equal(taskTimelineIcon({ type: 'appointment' }), 'today');
+  assert.equal(taskTimelineIcon({ type: 'sample', sample: { label: 'Kot-Probe' } }), 'feces');
+  assert.equal(taskTimelineIcon({ type: 'sample', sample: { label: 'Urin-Probe' } }), 'urine');
+  assert.equal(taskTimelineIcon({ type: 'sample', sample: { label: 'Probe' } }), 'observation');
+  assert.equal(taskTargetTab({ type: 'medication' }), 'medikation');
+  assert.equal(taskTargetTab({ type: 'feeding' }), 'pflege');
+  assert.equal(taskTargetTab({ type: 'weighing' }), 'pflege');
+  assert.equal(taskTargetTab({ type: 'sample' }), 'behandlung');
+  assert.equal(taskTargetTab({ type: 'warning' }), 'uebersicht');
+  assert.equal(taskTargetTab({ type: 'cleaning' }), null, 'Saeubern nur bestaetigen');
+  assert.equal(taskTargetTab({ type: 'appointment' }), null);
+  assert.match(source, /tasks-rail/);
+  assert.match(source, /onOpenCase\(task\.caseId, targetTab\)/);
+  assert.match(source, /onOpenSample\(task\.sampleId!\)/);
+  const tasksCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
+  assert.match(tasksCss, /\.tasks-list li::before/, 'Verlaufslinie');
+  assert.match(tasksCss, /\.tasks-timeline-icon\{[^}]*border-radius:50%/);
+  assert.match(readFileSync('src/App.tsx', 'utf8'),
+    /openCaseQuick\(caseId, tab, 'open', 'tagesliste'\)/,
+    'Rueckkehr aus der Akte bleibt Tagesliste');
   console.log('tasks UI tests ok');
 } finally {
   await server.close();

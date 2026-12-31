@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './tasks.css';
-import IconButton, { type ButtonDisplayMode } from '../../IconButton';
+import IconButton, { ButtonIcon, type ButtonDisplayMode, type IconName } from '../../IconButton';
 import {
   berlinDateTimeInput, formatGermanDateTime, formatGermanNumber,
   formatGermanNumberString, formatGermanTime, formatGermanWeekdayDate,
@@ -48,6 +48,42 @@ const typeLabels: Record<TaskType, string> = {
   medication: 'Medikation', feeding: 'Fütterung', weighing: 'Wiegen', cleaning: 'Säubern',
   sample: 'Probe', warning: 'Warnung', appointment: 'Termin',
 };
+/**
+ * Verlauf links je Akte (#163, Nutzervorgabe 31.12.2026): passendes
+ * Icon im Kreis, Eintraege einer Akte mit Linie verbunden. Klick
+ * fuehrt an die passende Stelle der Akte; Saeubern hat keine
+ * sinnvolle Aktenstelle und wird nur bestaetigt (kein Ziel),
+ * Termine gehoeren zu keiner Akte.
+ */
+export function taskTimelineIcon(
+  task: Pick<Task, 'type' | 'sample'>,
+): IconName {
+  switch (task.type) {
+    case 'medication': return 'medication';
+    case 'feeding': return 'feeding';
+    case 'weighing': return 'weight';
+    case 'cleaning': return 'cleaning';
+    case 'warning': return 'warning';
+    case 'appointment': return 'today';
+    case 'sample': {
+      const label = task.sample?.label ?? '';
+      if (/kot/i.test(label)) return 'feces';
+      if (/urin/i.test(label)) return 'urine';
+      return 'observation';
+    }
+  }
+}
+
+export function taskTargetTab(task: Pick<Task, 'type'>): string | null {
+  switch (task.type) {
+    case 'medication': return 'medikation';
+    case 'feeding': case 'weighing': return 'pflege';
+    case 'sample': return 'behandlung';
+    case 'warning': return 'uebersicht';
+    case 'cleaning': case 'appointment': return null;
+  }
+}
+
 const scopes = [
   ['alle', 'Alle'], ['eigene', 'Meine Fälle'], ['station', 'Station'],
   ['innen', 'Innenpflege'], ['aussen', 'Außenpflege'],
@@ -181,7 +217,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   csrfToken?: string;
   onCsrfToken?: (token: string) => void;
   returnReloadCounter: number;
-  onOpenCase?: (caseId: number) => void;
+  onOpenCase?: (caseId: number, tab?: string) => void;
   // Probe direkt an ihrer Stelle oeffnen (Labor-Detail), statt
   // erst die Fallakte zu oeffnen (#163, Christians Wunsch).
   onOpenSample?: (sampleId: number) => void;
@@ -416,8 +452,34 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
               const caseMeta = [task.animalName || task.caseNumber,
                 task.placeName ?? null]
                 .filter(Boolean).join(' · ');
+              const targetTab = taskTargetTab(task);
+              const openSampleDirect = task.type === 'sample' && task.sampleId
+                && onOpenSample && !caseId;
+              const timelineAction = openSampleDirect
+                ? () => onOpenSample(task.sampleId!)
+                : targetTab && task.caseId > 0 && onOpenCase && !caseId
+                  ? () => onOpenCase(task.caseId, targetTab) : null;
+              const timelineLabel = openSampleDirect
+                ? `${task.sample?.label ?? 'Probe'} öffnen`
+                : targetTab ? `${typeLabels[task.type]} in der Fallakte öffnen`
+                : typeLabels[task.type];
+              const timelineClass = 'tasks-timeline-icon'
+                + (task.overdue && !completed ? ' tasks-timeline-overdue' : '')
+                + (completed ? ' tasks-timeline-done' : '');
               return <li key={key} className={task.overdue && !completed ? 'tasks-overdue' : undefined}>
-                <div>
+                <span className="tasks-rail">
+                  {timelineAction
+                    ? <button type="button" className={timelineClass}
+                        aria-label={timelineLabel} title={timelineLabel}
+                        onClick={timelineAction}>
+                        <ButtonIcon name={taskTimelineIcon(task)} />
+                      </button>
+                    : <span aria-hidden="true" title={timelineLabel}
+                        className={`${timelineClass} tasks-timeline-static`}>
+                        <ButtonIcon name={taskTimelineIcon(task)} />
+                      </span>}
+                </span>
+                <div className="tasks-entry">
                   <span className="tasks-chips">
                     <span className="tasks-chip">{typeLabels[task.type]}</span>
                     <span className="tasks-chip">{task.phaseLabel}</span>
