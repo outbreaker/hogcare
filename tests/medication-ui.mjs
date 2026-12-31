@@ -86,6 +86,20 @@ try {
     'abgesetzte Anordnung ist nicht aktuell wirksam');
   assert.equal(medicationOverviewItems(futureData, 'abgeschlossen', now)[0]
     .nextDueAt, null, 'abgeschlossen ohne Fälligkeit');
+  // Regression (Copilot #240): order.nextDueAt wird serverseitig
+  // über alle Versionen berechnet. Endet die aktuell wirksame
+  // Version vor der nächsten Fälligkeit (hier: Revision startet
+  // in 10 Minuten, Fälligkeit erst dann), darf die Übersicht die
+  // alte Dosierung nicht mit der Fälligkeit der Revision zeigen.
+  const revisionDueData = { ...futureData, orders: [{ ...futureData.orders[0],
+    nextDueAt: future.startsAt }] };
+  assert.equal(medicationOverviewItems(revisionDueData, 'aktiv', now)[0]
+    .nextDueAt, null, 'Fälligkeit der späteren Revision wird nicht vermischt');
+  const justBeforeData = { ...futureData, orders: [{ ...futureData.orders[0],
+    nextDueAt: new Date(now + 599000).toISOString() }] };
+  assert.equal(medicationOverviewItems(justBeforeData, 'aktiv', now)[0]
+    .nextDueAt, justBeforeData.orders[0].nextDueAt,
+    'Fälligkeit innerhalb der wirksamen Version bleibt sichtbar');
   const overview = state => renderToStaticMarkup(React.createElement(
     MedicationOverviewSummary, { overview: state, tenantId: 1, caseId: 2 }));
   const ready = overview({ tenantId: 1, caseId: 2, state: 'ready',

@@ -157,7 +157,14 @@ export function medicationOverviewItems(data: Pick<ResponseData, 'orders'>,
       intervalMinutes,
       // Abgeschlossen: keine Fälligkeit mehr behaupten (die API
       // liefert dann bereits null, hier zusätzlich abgesichert).
-      nextDueAt: status === 'aktiv' ? order.nextDueAt : null }];
+      // order.nextDueAt gilt serverseitig über alle Versionen:
+      // Liegt sie am/nach dem effektiven Ende der aktuell
+      // wirksamen Version, gehört sie zu einer späteren Revision
+      // und darf nicht mit deren Dosierung vermischt werden
+      // (Copilot #240) — dann lieber keine Fälligkeit zeigen.
+      nextDueAt: status === 'aktiv' && order.nextDueAt
+        && new Date(order.nextDueAt).getTime() < active.effectiveEndsAt
+        ? order.nextDueAt : null }];
   });
 }
 export function MedicationOverviewSummary({ overview, tenantId, caseId }: {
