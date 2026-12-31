@@ -373,11 +373,12 @@ function hogcare_attachments_list(
             throw new DomainException('case_not_found');
         }
     }
-    $where = 'a.tenant_id = ? AND a.case_id = ?'
-        . ' AND (a.alert_id IS NULL OR ? = 1 OR al.reporter_membership_id = ?)';
-    $params = [$tenantId, $caseId,
-        hogcare_attachment_is_staff($membership['roles']) ? 1 : 0,
-        (int)$membership['id']];
+    $where = 'a.tenant_id = ? AND a.case_id = ?';
+    $params = [$tenantId, $caseId];
+    if (!hogcare_attachment_is_staff($membership['roles'])) {
+        $where .= ' AND (a.alert_id IS NULL OR al.reporter_membership_id = ?)';
+        $params[] = (int)$membership['id'];
+    }
     if ($alertId !== null) { $where .= ' AND a.alert_id = ?'; $params[] = $alertId; }
     if ($clinicalEntryId !== null) {
         $where .= ' AND a.clinical_entry_id = ?'; $params[] = $clinicalEntryId;
