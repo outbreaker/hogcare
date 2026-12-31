@@ -43,10 +43,11 @@ function storedExpanded(tenantId: number, userId: number): string[] | null {
   } catch { return null; }
 }
 
-export default function OrganisationView({ tenantId, userId, buttonDisplayMode }: {
+export default function OrganisationView({ tenantId, userId, buttonDisplayMode, reloadCounter = 0 }: {
   tenantId: number;
   userId: number;
   buttonDisplayMode?: ButtonDisplayMode;
+  reloadCounter?: number;
 }) {
   const [data, setData] = useState<OrganisationData | null>(null);
   const [error, setError] = useState('');
@@ -57,12 +58,21 @@ export default function OrganisationView({ tenantId, userId, buttonDisplayMode }
   // Generation guard wie TeamsView: späte Antworten für einen
   // früheren Verein dürfen nie unter dem neuen rendern.
   const generationRef = useRef(0);
+  // Load-Sequenz je GET: ueberlappende Refreshes (wiederholtes
+  // Umschalten, #237) duerfen nicht mit derselben Generation
+  // laufen, sonst ersetzt eine spaete alte Antwort den aktuellen
+  // Baum (Copilot-Fund PR #242).
+  const loadSeqRef = useRef(0);
+  // Reload-Zaehler beim Mount merken: der Erst-Load laeuft schon,
+  // nur spaetere Aenderungen laden erneut (#237, kein Doppel-GET).
+  const seenReloadCounterRef = useRef(reloadCounter);
 
   const load = useCallback(async (generation: number) => {
+    const seq = ++loadSeqRef.current;
     try {
       const response = await fetch(`api/organisation.php?tenantId=${tenantId}`);
       const body = await response.json().catch(() => ({}));
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
       if (!response.ok) throw new Error(body.error || 'Organisation konnte nicht geladen werden.');
       const loaded = body as OrganisationData;
       setData(loaded);
@@ -77,7 +87,7 @@ export default function OrganisationView({ tenantId, userId, buttonDisplayMode }
         : stored.filter(id => valid.has(id))));
       setFocusedId(root.id);
     } catch (e) {
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
       setError(e instanceof Error ? e.message : 'Organisation konnte nicht geladen werden.');
     }
   }, [tenantId, userId]);
@@ -92,6 +102,14 @@ export default function OrganisationView({ tenantId, userId, buttonDisplayMode }
       if (generationRef.current === generation) generationRef.current += 1;
     };
   }, [load]);
+
+  // Umschalten im gemeinsamen Bereich (#237) laedt frisch, ohne
+  // Suche/Aufklappzustand zu verwerfen.
+  useEffect(() => {
+    if (reloadCounter === seenReloadCounterRef.current) return;
+    seenReloadCounterRef.current = reloadCounter;
+    if (reloadCounter > 0) void load(generationRef.current);
+  }, [reloadCounter, load]);
 
   const root = useMemo(() => (data ? buildOrganisationTree(data) : null), [data]);
   const searching = search.trim() !== '';

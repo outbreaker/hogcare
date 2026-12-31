@@ -22,7 +22,8 @@ export type IconName =
   | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash'
   | 'assign' | 'collapse' | 'void'
   | 'today' | 'week' | 'day'
-  | 'expand-all' | 'collapse-all' | 'cleaning' | 'warning' | 'sample';
+  | 'expand-all' | 'collapse-all' | 'cleaning' | 'warning' | 'sample'
+  | 'hierarchy';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -78,6 +79,39 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   // Probengefaess mit Deckel und Etikett: Probe direkt im Labor
   // oeffnen, bewusst anders als das allgemeine Akte-Oeffnen (#163).
   sample: <><path d="M7 3.5h10M8.5 3.5v3h7v-3" /><path d="M6.5 6.5h11v11a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3z" /><path d="M9.5 11h5v4.5h-5z" /></>,
+  // Hierarchie (Organisation, #237): Person oben, Linien zu drei
+  // Personen darunter, davon zu je zwei kleineren Personen.
+  // currentColor, damit aktiv hell auf dunklem Grund funktioniert.
+  hierarchy: <g strokeWidth="1.15">
+    <path d="M12 6.6v2.2M4 8.8h16M4 8.8v1.3M12 8.8v1.3M20 8.8v1.3" />
+    <path d="M4 15.5v1.8M1.9 17.3h4.2M1.9 17.3v1.6M6.1 17.3v1.6" />
+    <path d="M12 15.5v1.8M9.9 17.3h4.2M9.9 17.3v1.6M14.1 17.3v1.6" />
+    <path d="M20 15.5v1.8M17.9 17.3h4.2M17.9 17.3v1.6M22.1 17.3v1.6" />
+    <circle cx="12" cy="3.6" r="3" />
+    <circle cx="4" cy="12.8" r="2.7" /><circle cx="12" cy="12.8" r="2.7" />
+    <circle cx="20" cy="12.8" r="2.7" />
+    <circle cx="1.9" cy="20.6" r="1.7" /><circle cx="6.1" cy="20.6" r="1.7" />
+    <circle cx="9.9" cy="20.6" r="1.7" /><circle cx="14.1" cy="20.6" r="1.7" />
+    <circle cx="17.9" cy="20.6" r="1.7" /><circle cx="22.1" cy="20.6" r="1.7" />
+    <g fill="currentColor" stroke="none">
+      <circle cx="12" cy="2.9" r=".95" />
+      <path d="M10.1 5.9c.35-1.25 1.05-1.9 1.9-1.9s1.55.65 1.9 1.9z" />
+      <circle cx="4" cy="12.2" r=".8" /><circle cx="12" cy="12.2" r=".8" />
+      <circle cx="20" cy="12.2" r=".8" />
+      <path d="M2.5 15c.3-1 .85-1.5 1.5-1.5s1.2.5 1.5 1.5z" />
+      <path d="M10.5 15c.3-1 .85-1.5 1.5-1.5s1.2.5 1.5 1.5z" />
+      <path d="M18.5 15c.3-1 .85-1.5 1.5-1.5s1.2.5 1.5 1.5z" />
+      <circle cx="1.9" cy="20.1" r=".55" /><circle cx="6.1" cy="20.1" r=".55" />
+      <circle cx="9.9" cy="20.1" r=".55" /><circle cx="14.1" cy="20.1" r=".55" />
+      <circle cx="17.9" cy="20.1" r=".55" /><circle cx="22.1" cy="20.1" r=".55" />
+      <path d="M.9 22c.2-.7.55-1 1-1s.8.3 1 1z" />
+      <path d="M5.1 22c.2-.7.55-1 1-1s.8.3 1 1z" />
+      <path d="M8.9 22c.2-.7.55-1 1-1s.8.3 1 1z" />
+      <path d="M13.1 22c.2-.7.55-1 1-1s.8.3 1 1z" />
+      <path d="M16.9 22c.2-.7.55-1 1-1s.8.3 1 1z" />
+      <path d="M21.1 22c.2-.7.55-1 1-1s.8.3 1 1z" />
+    </g>
+  </g>,
 };
 
 export function ButtonIcon({ name }: { name: IconName }) {

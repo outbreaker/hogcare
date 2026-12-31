@@ -10,7 +10,7 @@ const items = [
   { view: 'faelle', label: 'Fälle', icon: '🦔' },
   { view: 'labor', label: 'Labor', icon: '🧪' },
   { view: 'plaetze', label: 'Plätze', icon: '▦' },
-  { view: 'teams', label: 'Teams', icon: '👥' },
+  { view: 'teams-organisation', label: 'Teams', icon: '👥' },
   { view: 'schichten', label: 'Schichten', icon: '🗓' },
   { view: 'verwaltung', label: 'Verwaltung', icon: '⚙' },
 ];
@@ -44,12 +44,12 @@ try {
   // berechtigte/unbekannte Schluessel machen nichts sichtbar.
   const permitted = items.filter(item => item.view !== 'verwaltung');
   assert.deepEqual(
-    orderMobileNavItems(permitted, ['teams', 'verwaltung', 'unbekannt', 'teams', 'faelle']).map(i => i.view),
-    ['teams', 'faelle', 'uebersicht', 'tagesliste', 'labor', 'plaetze', 'schichten'],
+    orderMobileNavItems(permitted, ['organisation', 'verwaltung', 'unbekannt', 'teams', 'faelle']).map(i => i.view),
+    ['teams-organisation', 'faelle', 'uebersicht', 'tagesliste', 'labor', 'plaetze', 'schichten'],
   );
   assert.deepEqual(orderMobileNavItems(items, null).map(i => i.view), items.map(i => i.view));
   assert.deepEqual(orderMobileNavItems(items, []).map(i => i.view), items.map(i => i.view));
-  const reordered = orderMobileNavItems(items, ['verwaltung', 'schichten', 'teams', 'plaetze']);
+  const reordered = orderMobileNavItems(items, ['verwaltung', 'schichten', 'teams-organisation', 'plaetze']);
   const navHtml = render(reordered, 'uebersicht');
   assert.ok(navHtml.indexOf('>Verwaltung</button>') < navHtml.indexOf('>Mehr</button>'), 'erste vier primaer');
   // Editor: deutsche Labels, Enden deaktiviert, Reset, Feedback.

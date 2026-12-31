@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { normalizeMobileNavOrder } from './teams-organisation-nav.js';
 
 export type MobileNavItem = { view: string; label: string; icon: string };
 
@@ -21,7 +22,7 @@ export function orderMobileNavItems<T extends MobileNavItem>(items: T[], order: 
   if (!order || order.length === 0) return items;
   const byView = new Map(items.map(item => [item.view, item]));
   const ranked: T[] = [];
-  for (const view of order) {
+  for (const view of normalizeMobileNavOrder(order) ?? []) {
     const item = byView.get(view);
     if (item && !ranked.includes(item)) ranked.push(item);
   }
