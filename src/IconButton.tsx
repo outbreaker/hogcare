@@ -22,7 +22,7 @@ export type IconName =
   | 'check' | 'close' | 'search' | 'save' | 'person-plus' | 'edit' | 'trash'
   | 'assign' | 'collapse' | 'void'
   | 'today' | 'week' | 'day'
-  | 'expand-all' | 'collapse-all';
+  | 'expand-all' | 'collapse-all' | 'cleaning' | 'warning' | 'sample';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -71,6 +71,13 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   // Doppel-Chevrons: Baum komplett auf-/zuklappen (#208).
   'expand-all': <path d="M6 5l6 6 6-6M6 12l6 6 6-6" />,
   'collapse-all': <path d="M6 12l6-6 6 6M6 19l6-6 6 6" />,
+  // Wischmopp: diagonaler Stiel mit Fransen-Kopf, Box saeubern (#163).
+  cleaning: <><path d="M19 3l-7.5 9" /><path d="M11.5 12c-2 .5-4 2.5-5 7l1.8-1.2L10 20l1.8-2.2L13.5 20l1.7-2.2L17 19c-1-4.5-3-6.5-5.5-7z" /><path d="M9 14.5L8 18M12 14v4M15 14.5l1 3.5" /></>,
+  // Warndreieck: offene Auffaelligkeit/Entscheidung (Tagesliste #163).
+  warning: <><path d="M12 4 21 20H3z" /><path d="M12 10v4.5M12 17.2h.01" /></>,
+  // Probengefaess mit Deckel und Etikett: Probe direkt im Labor
+  // oeffnen, bewusst anders als das allgemeine Akte-Oeffnen (#163).
+  sample: <><path d="M7 3.5h10M8.5 3.5v3h7v-3" /><path d="M6.5 6.5h11v11a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3z" /><path d="M9.5 11h5v4.5h-5z" /></>,
 };
 
 export function ButtonIcon({ name }: { name: IconName }) {

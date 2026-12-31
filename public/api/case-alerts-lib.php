@@ -254,29 +254,46 @@ function hogcare_case_alerts_for_case(
 /**
  * Liste ohne Fall: Station sieht offene entscheidungsbeduerftige
  * Meldungen (aelteste zuerst, Arbeitsliste; in der Fallakte gilt
- * dagegen neueste oben, #215),
- * alle anderen nur die eigenen (inkl. Entscheidung/Rueckmeldung,
+ * dagegen neueste oben, #215) plus alle heute (Europe/Berlin) neu
+ * angelegten Meldungen aktiver Faelle, auch dokumentierte/
+ * entschiedene (#163, Copilot-Review #239) - sonst kaeme die
+ * Tagesliste-Regel "offen oder heute neu" bei der Station nie an.
+ * Alle anderen nur die eigenen (inkl. Entscheidung/Rueckmeldung,
  * auch nach Uebergabe, wenn der Fall nicht mehr sichtbar ist).
  * Labor allein: leere Liste, kein Zugriff auf Meldungen.
  */
 function hogcare_case_alerts_overview(PDO $db, int $tenantId, array $membership): array {
     $staff = hogcare_case_alert_is_staff($membership['roles']);
     if ($staff) {
+        // Heute = Berliner Kalendertag; created_at ist naive UTC
+        // (MySQL-Session +00:00, SQLite CURRENT_TIMESTAMP), daher
+        // die Tagesgrenzen als UTC-Zeichenketten vergleichen.
+        $berlin = new DateTimeZone('Europe/Berlin');
+        $todayStart = new DateTimeImmutable('today', $berlin);
+        $utc = new DateTimeZone('UTC');
+        $fromUtc = $todayStart->setTimezone($utc)->format('Y-m-d H:i:s');
+        $toUtc = $todayStart->modify('+1 day')->setTimezone($utc)
+            ->format('Y-m-d H:i:s');
+        // Offen nur entscheidungsbeduerftig (#215): dokumentierte
+        // Beobachtungen sind kein offener Vorgang. Ohne Spalte
+        // (vor 042) ist jede offene Meldung entscheidungsbeduerftig.
+        $openDecision = "a.status = 'offen'"
+            . (hogcare_case_alert_has_decision_column($db)
+                ? " AND (a.decision_requested = 1 OR a.category = 'verschlechterung')"
+                : '');
         $stmt = $db->prepare(
             hogcare_case_alert_select($db)
             // Defensiv nur aktive Faelle: Beim Abschluss werden offene
             // Meldungen zurueckgezogen, Altbestand darf die Liste
             // trotzdem nicht mit unbearbeitbaren Eintraegen fuellen.
-            . " WHERE a.tenant_id = ? AND a.status = 'offen' AND c.status = 'aktiv'"
-            // Nur entscheidungsbeduerftig (#215): dokumentierte
-            // Beobachtungen sind kein offener Vorgang. Ohne Spalte
-            // (vor 042) ist jede offene Meldung entscheidungsbeduerftig.
-            . (hogcare_case_alert_has_decision_column($db)
-                ? " AND (a.decision_requested = 1 OR a.category = 'verschlechterung')"
-                : '')
-            . ' ORDER BY a.created_at, a.id LIMIT 200'
+            . " WHERE a.tenant_id = ? AND c.status = 'aktiv'"
+            . " AND (($openDecision)"
+            . ' OR (a.created_at >= ? AND a.created_at < ?))'
+            // Offene Arbeitsliste zuerst (aelteste oben), danach die
+            // heute neuen; Limit darf Offene nie verdraengen.
+            . " ORDER BY (a.status = 'offen') DESC, a.created_at, a.id LIMIT 200"
         );
-        $stmt->execute([$tenantId]);
+        $stmt->execute([$tenantId, $fromUtc, $toUtc]);
     } elseif (array_intersect($membership['roles'], HOGCARE_CASE_ALERT_CARER_ROLES) !== []) {
         $stmt = $db->prepare(
             hogcare_case_alert_select($db)

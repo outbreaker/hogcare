@@ -11,11 +11,14 @@ export function caregiverSections(roles = []) {
   });
   return sections;
 }
-const TASK_LABELS = { medication: 'Medikation geben', feeding: 'Fütterung', weighing: 'Wiegen' };
+const TASK_LABELS = { medication: 'Medikation geben', feeding: 'Fütterung', weighing: 'Wiegen', cleaning: 'Säubern', sample: 'Probe', warning: 'Warnung', appointment: 'Termin' };
 export function nextTaskByCase(tasks = []) {
   const next = new Map();
   for (const task of tasks) {
-    if (task.event) continue;
+    // Nur abhakbare Pflegeaufgaben sind die naechste Aufgabe;
+    // Probe-/Warnungs-/Termin-Karten sind Hinweise ohne Abhaken
+    // und wuerden sonst eine faellige Medikation verdraengen.
+    if (task.event || !['medication', 'feeding', 'weighing', 'cleaning'].includes(task.type)) continue;
     const current = next.get(task.caseId);
     if (!current || String(task.dueAt) < String(current.dueAt)) next.set(task.caseId, task);
   }

@@ -28,6 +28,14 @@ const next = nextTaskByCase([
     event: null, medication: { name: 'Demo-Mittel' } },
 ]);
 assert.equal(next.get(1).type, 'weighing');
+// Probe-/Warnungskarten sind Hinweise, keine naechste Aufgabe.
+const nextWithHints = nextTaskByCase([
+  { caseId: 3, type: 'warning', dueAt: '2026-12-29T08:00:00', event: null },
+  { caseId: 3, type: 'sample', dueAt: '2026-12-29T09:00:00', event: null },
+  { caseId: 3, type: 'medication', dueAt: '2026-12-30T09:00:00',
+    event: null, medication: { name: 'Demo-Mittel' } },
+]);
+assert.equal(nextWithHints.get(3).type, 'medication');
 assert.equal(taskLabel(next.get(2)), 'Medikation geben: Demo-Mittel');
 assert.equal(taskLabel(null), 'Keine Aufgabe heute');
 

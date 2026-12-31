@@ -9,7 +9,7 @@ try {
   const {
     GERMAN_LOCALE, BERLIN_TIME_ZONE, formatGermanDate, formatGermanDateTime,
     formatGermanDateTimeMedium, formatGermanTime, formatGermanMonth,
-    formatGermanWeekdayDate, berlinTodayInput, berlinDateTimeInput,
+    formatGermanWeekdayDate, berlinTodayInput, berlinDateTimeInput, berlinDateInput,
     formatGermanNumber, formatGermanPercent,
   } = await server.ssrLoadModule('/src/date-time.ts');
 
@@ -75,6 +75,13 @@ try {
   assert.equal(berlinTodayInput(new Date('2026-12-27T23:30:00Z')), '2026-12-28');
   assert.equal(berlinDateTimeInput(new Date('2026-07-01T12:30:00Z')),
     '2026-07-01T14:30');
+  // Kalendertag in Berlin: spaeter UTC-Abend ist schon Folgetag,
+  // naive Wandzeit bleibt ihr Tag, ungueltig ergibt null (#239).
+  assert.equal(berlinDateInput('2026-12-31T23:30:00Z'), '2027-01-01');
+  assert.equal(berlinDateInput('2026-12-30T23:30:00Z'), '2026-12-31');
+  assert.equal(berlinDateInput('2026-07-01T22:30:00Z'), '2026-07-02');
+  assert.equal(berlinDateInput('2026-12-31T23:30:00'), '2026-12-31');
+  assert.equal(berlinDateInput('kaputt'), null);
   // Deutsche Zahlen.
   assert.equal(formatGermanNumber(1234), '1.234');
   assert.equal(formatGermanNumber(12.5, { maximumFractionDigits: 2 }), '12,5');

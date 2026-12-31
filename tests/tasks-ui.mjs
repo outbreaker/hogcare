@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 process.env.TZ = 'Pacific/Honolulu';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt, canCompleteCareTask, taskCompletionKey, markTaskCompleted, reconcileCompletedKeys } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
+  const { TaskList, displayTime, displayDosage, pendingCompletionAttempt, canCompleteCareTask, taskProgress, taskCompletionKey, markTaskCompleted, reconcileCompletedKeys, taskTimelineIcon, taskTargetTab } = await server.ssrLoadModule('/src/features/tasks/TaskList.tsx');
   assert.equal(displayTime('2026-01-01T00:00:00Z'), '01:00 MEZ');
   assert.equal(displayTime('2026-07-01T00:00:00Z'), '02:00 MESZ');
   assert.equal(displayTime('invalid'), 'Ungültige Uhrzeit');
@@ -15,7 +15,12 @@ try {
   const markup = renderToStaticMarkup(React.createElement(TaskList, {
     tenantId: 1, returnReloadCounter: 0, onOpenCase: () => {},
   }));
-  assert.match(markup, /Heute: Tagesliste/);
+  assert.match(markup, /Heute – Tagesliste und Aufgaben/);
+  assert.match(markup, /Woche – Tag wählen/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Fortschritt heute/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Nächste Termine/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Hinweise für heute/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /tasks-case-card/);
   assert.match(markup, /Meine Fälle/);
   assert.match(markup, /Innenpflege/);
   assert.match(markup, /Außenpflege/);
@@ -32,7 +37,48 @@ try {
   assert.equal(canCompleteCareTask(['tierarzt', 'labor']), false);
   assert.equal(canCompleteCareTask(['tierarzt', 'stationspersonal']), true);
   assert.equal(canCompleteCareTask(['stationspersonal']), true);
+  // Fortschritt nur über selbst abschließbare Aufgaben: Nur lesbare
+  // Medikation (canComplete false, offen wie erledigt) und andere
+  // nicht abhakbare Aufgaben senken den Prozentsatz nicht.
+  const progressTask = (type, canComplete, done) => ({
+    type, canComplete, event: done ? { status: 'erledigt', administeredAt: '2026-12-26T08:00' } : null,
+  });
+  const isDone = task => Boolean(task.event);
+  assert.deepEqual(taskProgress([
+    progressTask('medication', false, false),
+    progressTask('medication', false, true),
+    progressTask('feeding', true, true),
+    progressTask('weighing', true, false),
+    progressTask('cleaning', false, false),
+    progressTask('sample', false, false),
+  ], ['innenpaeppler'], isDone), { done: 1, total: 2, percent: 50 },
+  'Päppler ohne Medikationsfreigabe: nur Pflegeaufgaben zählen');
+  assert.deepEqual(taskProgress([
+    progressTask('medication', false, false),
+    progressTask('feeding', true, false),
+    progressTask('weighing', true, true),
+  ], ['tierarzt'], isDone), { done: 0, total: 0, percent: 100 },
+  'Tierarzt allein: keine abschließbare Aufgabe im Nenner');
+  assert.deepEqual(taskProgress([
+    progressTask('medication', true, true),
+    progressTask('medication', true, false),
+    progressTask('medication', undefined, false),
+    progressTask('feeding', undefined, true),
+  ], ['innenpaeppler'], isDone), { done: 2, total: 3, percent: 67 },
+  'Mit Freigabe zählt Medikation; ohne canComplete-Angabe nur Pflege');
   assert.match(source, /Wiegen erledigt/);
+  assert.match(source, /Säubern erledigt/);
+  // Erledigt-Buttons zeigen sichtbar nur „Erledigt“ (aria-Label bleibt
+  // ausführlich), damit die Karten schmal bleiben.
+  for (const label of ['Wiegen erledigt', 'Fütterung erledigt',
+    'Säubern erledigt']) {
+    assert.match(source,
+      new RegExp(`label="${label}" visibleLabel="Erledigt"`), label);
+  }
+  assert.match(source, /cleaning: 'Säubern'/);
+  assert.match(source, /sample: 'Probe'/);
+  assert.match(source, /warning: 'Warnung'/);
+  assert.match(source, /appointment: 'Termin'/);
   assert.match(source, /scope=\$\{scope\}/);
   // Idempotenz: Schlüssel + Zeitpunkt bleiben pro Aufgabe stabil,
   // bis der Erfolg bestätigt ist; erst dann wird rotiert.
@@ -82,7 +128,157 @@ try {
   assert.match(markup, /role="status"/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
     /handoverToStationLead && <span>Übernahme durch Stationsleitung<\/span>/);
-  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /setError\(''\);[\s\S]*?if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
+  // Tag-/Scope-Wechsel laedt sichtbar statt alte Zeilen bedienbar
+  // zu lassen; stiller Reload nur bei gleicher Auswahl (#239).
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
+    /const requestKey = `\$\{tenantId\}:\$\{scope\}:\$\{selectedDate\}:\$\{caseId \?\? ''\}`;[\s\S]*?if \(loadedRequestRef\.current !== requestKey\) setLoading\(true\);/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
+    /if \(loading\) return;/);
+  // Wochenleiste: Tage sind Buttons, gewaehlter Tag laedt per date=,
+  // heute bleibt markiert; Fallkarten-Titel + Oeffnen-Icon klickbar.
+  assert.match(source, /className=\{'tasks-day'/);
+  assert.match(source, /setSelectedDate\(isToday \? '' : dayKey\)/);
+  assert.match(source, /&date=\$\{selectedDate\}/);
+  assert.match(source, /aria-pressed=\{isSelected\}/);
+  assert.match(source, /tasks-case-title/);
+  assert.match(source, /tasks-case-open/);
+  assert.match(source, /icon="open" className="ghost tasks-case-open"/);
+  // Button-Modi (#180/#193): alle Aktions-Buttons als IconButton
+  // mit persoenlichem Modus, kein festes Text-/Icon-Button mehr.
+  for (const label of ['Medikation gegeben', 'Wiegen erledigt',
+    'Fütterung erledigt', 'Säubern erledigt', 'Erneut laden']) {
+    assert.match(source, new RegExp(`label="${label}"[\\s\\S]{0,120}mode=\\{buttonDisplayMode\\}`), label);
+  }
+  assert.match(source, /buttonDisplayMode\?: ButtonDisplayMode/);
+  assert.doesNotMatch(source, />Medikation gegeben<\/button>/);
+  // Warnungen nicht doppelt: Hinweise-Panel nur im Aufgaben-Tab,
+  // Tagesliste zaehlt sie nicht (Meldungen stehen darunter).
+  assert.match(source, /\{caseId && <section className="tasks-panel" aria-label=\{isTodaySelected \? 'Hinweise/);
+  assert.match(source, /countedTasks = caseId \? tasks : tasks\.filter\(task => task\.type !== 'warning'\)/);
+  assert.match(source, /caseId \? 'Aufgaben dieser Akte'/);
+  assert.match(source, /&caseId=\$\{caseId\}/);
+  assert.match(source, /isTodaySelected && !completed && task\.type === 'cleaning'/);
+  // #163 Christians Wuensche: Eintraege mit Igelname + Box statt
+  // Station, Probe-Direktbutton, Fallkarten einklappbar.
+  assert.match(source, /const caseMeta = \[task\.animalName \|\| task\.caseNumber,/);
+  assert.match(source, /task\.placeName \?\? null\]/);
+  assert.doesNotMatch(source, /task\.caseNumber\} · \{task\.stationName/);
+  assert.match(source, /label=\{`\$\{task\.sample\?\.label \?\? 'Probe'\} öffnen`\}/);
+  assert.match(source, /visibleLabel="Probe öffnen"/);
+  // Probe oeffnen hat ein eigenes Probengefaess-Symbol, nicht das
+  // allgemeine Akte-Oeffnen-Icon daneben.
+  assert.match(source, /<IconButton icon="sample" mode=\{buttonDisplayMode\}[\s\S]{0,160}visibleLabel="Probe öffnen"/);
+  assert.doesNotMatch(source, /<IconButton icon="open" mode=\{buttonDisplayMode\}[\s\S]{0,160}visibleLabel="Probe öffnen"/);
+  assert.match(readFileSync('src/IconButton.tsx', 'utf8'), /sample: <>/);
+  assert.match(source, /onOpenSample\(task\.sampleId!\)/);
+  assert.match(source, /const \[collapsedCases, setCollapsedCases\]/);
+  assert.match(source, /aria-expanded=\{!collapsed\}/);
+  // Kopf-Aktionen rechts oben auf Titelhoehe, Meta darunter.
+  assert.match(source, /className="tasks-case-actions"/);
+  // Ueberfaellig-Label direkt an der Ueberschrift, nicht bei den
+  // Buttons; Einklappen immer nur Symbol rechts in der Zeile,
+  // unabhaengig von der Button-Darstellung; Fallakte-Button mit
+  // kurzem Text statt "Fallakte oeffnen".
+  assert.match(source, /group\[0\]\.animalName \|\| group\[0\]\.caseNumber\}\s*\{\/\* Ueberfaellig-Label direkt an der Ueberschrift[\s\S]{0,200}tasks-chip-overdue">Überfällig<\/span>\}<\/h3>/,
+    'Ueberfaellig-Label direkt an der Ueberschrift');
+  assert.doesNotMatch(source, /tasks-case-actions">\s*\{group\.some\(task => task\.overdue/,
+    'Ueberfaellig-Label nicht mehr bei den Buttons');
+  assert.match(source, /className="ghost tasks-case-toggle" mode="icon"/,
+    'Einklappen immer Symbol, unabhaengig von der Button-Darstellung');
+  assert.doesNotMatch(source, /visibleLabel=\{collapsed \? 'Aufklappen' : 'Einklappen'\}/,
+    'Einklappen ohne sichtbaren Text');
+  assert.match(source, /visibleLabel="Fallakte"/, 'Fallakte-Button kurz beschriftet');
+  // Reihenfolge im Kartenkopf: Fallakte links mit Symbol+Text
+  // nebeneinander, Einklappen-Symbol rechts daneben.
+  assert.match(source, /className="ghost tasks-case-open"\s*mode="icon-text"[\s\S]{0,300}className="ghost tasks-case-toggle" mode="icon"/,
+    'Fallakte Symbol+Text links, Einklappen-Symbol rechts');
+  assert.doesNotMatch(source, /visibleLabel="Fallakte öffnen"/,
+    'Kein langes Fallakte-oeffnen als Button-Text');
+  assert.match(source, /className="tasks-case-meta"/);
+  const caseHeadCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
+  assert.match(caseHeadCss, /grid-template-areas:"title actions" "meta meta"/);
+  assert.match(caseHeadCss, /\.tasks-case-actions\{grid-area:actions/);
+  // Fallnummer mobil nicht senkrecht: kein overflow-wrap:anywhere
+  // am Kartenkopf-Titel, Aktions-Buttons duerfen zweizeilig werden.
+  assert.match(caseHeadCss, /\.tasks-case-card header h3,\.tasks-case-title,\.tasks-case-meta\{overflow-wrap:normal;word-break:normal;hyphens:none\}/);
+  assert.match(caseHeadCss, /\.tasks-case-actions \.tasks-case-toggle,\.tasks-case-actions \.tasks-case-open\{padding-inline:8px;white-space:normal/);
+  // Fallakte Symbol+Text nebeneinander, nicht uebereinander:
+  // kein inline-grid auf dem IconButton (stapelt Icon ueber Text).
+  assert.match(caseHeadCss, /\.tasks-case-actions \.icon-button\.tasks-case-open\{display:inline-flex;flex-direction:row;[^}]*white-space:nowrap\}/,
+    'Fallakte-Icon und -Text nebeneinander');
+  assert.match(source, /\{!collapsed && <ul className="tasks-list">/);
+  assert.match(source, /group\[0\]\.placeName \? ` · \$\{group\[0\]\.placeName\}` : ''/);
+  const app = readFileSync('src/App.tsx', 'utf8');
+  // Meldungen direkt unter der Datumsleiste: App gibt sie als
+  // belowWeek an die Tagesliste, gerendert zwischen Wochenleiste
+  // und Filtern, nicht ueber der Tagesliste.
+  assert.match(app, /belowWeek=\{<AlertsOverview/);
+  assert.ok(source.indexOf('className="tasks-week"')
+    < source.indexOf('className="tasks-below-week"')
+    && source.indexOf('className="tasks-below-week"')
+    < source.indexOf('className="tasks-filters"'),
+    'Meldungen stehen direkt unter der Datumsleiste');
+  assert.match(source, /belowWeek\?: ReactNode/);
+  assert.match(app, /onOpenSample=\{sampleId => \{[\s\S]{0,120}setLabFocusSampleId\(sampleId\);[\s\S]{0,60}setView\('labor'\);/);
+  // Verlauf links je Akte: Icon im Kreis + Linie, Klick an die
+  // passende Aktenstelle bzw. Probe direkt; Saeubern/Termin ohne
+  // Ziel (nur bestaetigen bzw. keine Akte).
+  assert.equal(taskTimelineIcon({ type: 'medication' }), 'medication');
+  assert.equal(taskTimelineIcon({ type: 'feeding' }), 'feeding');
+  assert.equal(taskTimelineIcon({ type: 'weighing' }), 'weight');
+  assert.equal(taskTimelineIcon({ type: 'cleaning' }), 'cleaning');
+  assert.equal(taskTimelineIcon({ type: 'warning' }), 'warning');
+  assert.equal(taskTimelineIcon({ type: 'appointment' }), 'today');
+  assert.equal(taskTimelineIcon({ type: 'sample', sample: { label: 'Kot-Probe' } }), 'feces');
+  assert.equal(taskTimelineIcon({ type: 'sample', sample: { label: 'Urin-Probe' } }), 'urine');
+  assert.equal(taskTimelineIcon({ type: 'sample', sample: { label: 'Probe' } }), 'observation');
+  assert.equal(taskTargetTab({ type: 'medication' }), 'medikation');
+  assert.equal(taskTargetTab({ type: 'feeding' }), 'pflege');
+  assert.equal(taskTargetTab({ type: 'weighing' }), 'pflege');
+  assert.equal(taskTargetTab({ type: 'sample' }), 'behandlung');
+  assert.equal(taskTargetTab({ type: 'warning' }), 'uebersicht');
+  assert.equal(taskTargetTab({ type: 'cleaning' }), null, 'Saeubern nur bestaetigen');
+  assert.equal(taskTargetTab({ type: 'appointment' }), null);
+  assert.match(source, /tasks-rail/);
+  assert.match(source, /onOpenCase\(task\.caseId, targetTab\)/);
+  assert.match(source, /onOpenSample\(task\.sampleId!\)/);
+  const tasksCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
+  assert.match(tasksCss, /\.tasks-list li::before/, 'Verlaufslinie');
+  assert.match(tasksCss, /\.tasks-timeline-icon\{[^}]*border-radius:50%/);
+  // Mobil-Funde: Woche/Filter nicht abgeschnitten, Linie nur in
+  // der Icon-Spalte (Grid), Zahlen mit erklaertem Nenner.
+  assert.match(tasksCss, /\.tasks-list li\{display:grid;grid-template-columns:44px minmax\(0,1fr\)/);
+  assert.match(tasksCss, /\.tasks-entry\{grid-column:2/);
+  assert.match(tasksCss, /\.tasks-day-count-label\{display:none\}/);
+  assert.match(tasksCss, /\.tasks-filters\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/, 'Filter mobil zweispaltig, Aussenpflege ohne Ueberlauf');
+  assert.match(tasksCss, /\.tasks-case-card header\{grid-template-columns:minmax\(11rem,1fr\) minmax\(0,auto\)\}/, 'Titel-Mindestbreite, Fallnummer eine Zeile');
+  assert.match(tasksCss, /\.tasks-case-actions\{flex-wrap:wrap;max-width:9rem\}/, 'Einklappen weicht aus statt zu ueberlagern');
+  assert.match(source, /tasks-day-count-label/);
+  assert.match(source, /abhakbare Aufgaben erledigt/);
+  assert.match(source, /von \{countedTasks\.length\} Aufgaben offen/);
+  assert.match(readFileSync('src/App.tsx', 'utf8'),
+    /openCaseQuick\(caseId, tab, 'open', 'tagesliste'\)/,
+    'Rueckkehr aus der Akte bleibt Tagesliste');
+  // Verlauf-Icons mittig zur Kartenhoehe, Linie ohne
+  // Unterbrechung von Icon-Mitte zu Icon-Mitte.
+  assert.match(tasksCss, /\.tasks-rail\{align-self:stretch;place-items:center;padding-top:0\}/,
+    'Icon-Kreis mittig zur Kartenhoehe');
+  assert.match(tasksCss, /\.tasks-list li::before\{top:0;bottom:-13px\}/,
+    'Linie durch Kartenkante und Listenabstand weiter');
+  assert.match(tasksCss, /\.tasks-list li:first-child::before\{top:50%\}/,
+    'Linie beginnt an der Mitte des ersten Icons');
+  assert.match(tasksCss, /\.tasks-list li:last-child::before\{display:block;bottom:50%\}/,
+    'Linie endet an der Mitte des letzten Icons');
+  assert.match(tasksCss, /\.tasks-list li:only-child::before\{display:none\}/,
+    'Einzelne Karte ohne Linie');
+  assert.match(tasksCss, /\.tasks-rail\{grid-row:1\/3\}/,
+    'Mobil mittig ueber Eintrag- und Aktionszeile');
+  // Termine sind keine Akten-Verlaufseintraege: keine
+  // Verbindungslinie zwischen den Termin-Karten.
+  assert.match(source, /tasks-list tasks-list--appointments/,
+    'Terminliste eigens gekennzeichnet');
+  assert.match(tasksCss, /\.tasks-list\.tasks-list--appointments li::before,\s*\.tasks-list\.tasks-list--appointments li:last-child::before\{display:none\}/,
+    'Keine Verbindungslinie bei Terminen, auch nicht beim letzten (Spezifitaet gegen li:last-child)');
   console.log('tasks UI tests ok');
 } finally {
   await server.close();

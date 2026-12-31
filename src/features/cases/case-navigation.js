@@ -172,6 +172,8 @@ export const CASE_TABS = [
   { key: 'uebersicht', label: 'Übersicht' },
   // Pflege bewusst weit vorne (#207): tägliche Arbeit der Päppler.
   { key: 'pflege', label: 'Pflege' },
+  // Aufgaben genau dieser Akte (Tageslisten-Logik, #163).
+  { key: 'aufgaben', label: 'Aufgaben' },
   { key: 'stammdaten', label: 'Stammdaten' },
   { key: 'medikation', label: 'Medikation' },
   { key: 'behandlung', label: 'Behandlung' },
@@ -222,16 +224,18 @@ export function deepLinkCaseTabHashSuffix(hash, tenantId, caseId) {
  * Aktivierung): Pfeile wechseln mit Umlauf, Home/End ans
  * erste/letzte Tab. Andere Tasten: null (kein Eingriff).
  */
-export function nextCaseTabKey(current, key) {
-  const index = CASE_TAB_KEYS.indexOf(current);
+export function nextCaseTabKey(current, key, keys = CASE_TAB_KEYS) {
+  const visible = keys.filter(tabKey => CASE_TAB_KEYS.includes(tabKey));
+  const list = visible.length > 0 ? visible : CASE_TAB_KEYS;
+  const index = list.indexOf(current);
   const from = index < 0 ? 0 : index;
-  if (key === 'Home') return CASE_TAB_KEYS[0];
-  if (key === 'End') return CASE_TAB_KEYS[CASE_TAB_KEYS.length - 1];
+  if (key === 'Home') return list[0];
+  if (key === 'End') return list[list.length - 1];
   if (key === 'ArrowRight' || key === 'ArrowDown') {
-    return CASE_TAB_KEYS[(from + 1) % CASE_TAB_KEYS.length];
+    return list[(from + 1) % list.length];
   }
   if (key === 'ArrowLeft' || key === 'ArrowUp') {
-    return CASE_TAB_KEYS[(from - 1 + CASE_TAB_KEYS.length) % CASE_TAB_KEYS.length];
+    return list[(from - 1 + list.length) % list.length];
   }
   return null;
 }

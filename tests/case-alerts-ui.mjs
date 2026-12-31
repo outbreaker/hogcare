@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime, alertStatusLabel, sortCaseAlerts, filterCaseAlerts, canEditAlert } =
+  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime, alertStatusLabel, sortCaseAlerts, filterCaseAlerts, canEditAlert, alertsOverviewRelevant } =
     await server.ssrLoadModule('/src/features/alerts/CaseAlerts.tsx');
   assert.deepEqual(ALERT_CATEGORIES.map(([value]) => value),
     ['verschlechterung', 'futterverweigerung', 'verletzt', 'rueckkehrbedarf', 'sonstige']);
@@ -64,14 +64,28 @@ try {
     ...base, caseId: 2, closed: true, roles: ['stationspersonal'],
   }));
   assert.match(closed, /abgeschlossen/);
+  // #163: Liste nur bei offenen oder heute neuen Meldungen;
+  // ohne geladene relevante Meldung kein leerer Kasten oben.
+  assert.deepEqual(alertsOverviewRelevant([
+    { id: 1, status: 'offen', createdAt: '2026-12-20T09:00:00' },
+    { id: 2, status: 'entschieden', createdAt: '2026-12-31T09:00:00' },
+    { id: 3, status: 'entschieden', createdAt: '2026-12-20T09:00:00' },
+    { id: 4, status: 'dokumentiert', createdAt: '2026-12-31T10:00:00' },
+    { id: 5, status: 'zurueckgezogen', createdAt: '2026-12-20T09:00:00' },
+    // UTC-Zeitpunkt spaet abends: Berlin-Tag entscheidet (#239).
+    { id: 6, status: 'entschieden', createdAt: '2026-12-30T23:30:00Z' },
+    { id: 7, status: 'entschieden', createdAt: '2026-12-31T23:30:00Z' },
+  ], '2026-12-31').map(a => a.id), [1, 2, 4, 6]);
   const overview = renderToStaticMarkup(React.createElement(AlertsOverview, {
     ...base, roles: ['stationspersonal'], onOpenCase: () => {},
   }));
-  assert.match(overview, /Offene Auffälligkeitsmeldungen/);
+  assert.match(overview, /Meldungen werden geladen/,
+    'Erstes Laden zeigt Ladehinweis statt leerem Block');
   const own = renderToStaticMarkup(React.createElement(AlertsOverview, {
     ...base, roles: ['innenpaeppler'], onOpenCase: () => {},
   }));
-  assert.match(own, /Meine Auffälligkeitsmeldungen/);
+  assert.match(own, /Meldungen werden geladen/,
+    'Erstes Laden zeigt Ladehinweis auch fuer Melder');
   const lab = renderToStaticMarkup(React.createElement(AlertsOverview, {
     ...base, roles: ['labor'], onOpenCase: () => {},
   }));
@@ -178,6 +192,20 @@ try {
   assert.match(component, /disabled=\{saving \|\| stale\}>Änderungen speichern/);
   assert.match(alertsCss, /\.alerts-status--edited\{/);
   assert.match(docs, /als „Bearbeitet“ gekennzeichnet/);
+  // #163: einklappbar mit Zaehler, relevante Meldungen statt aller.
+  assert.match(component, /const \[collapsed, setCollapsed\] = useState\(false\);/);
+  assert.match(component, /alertsOverviewRelevant\(state\.alerts, berlinTodayInput\(\)\)/);
+  assert.match(component, /if \(!state\.error && relevant\.length === 0\) \{[\s\S]*?state\.loading[\s\S]*?Meldungen werden geladen/);
+  assert.match(component, /aria-expanded=\{!collapsed\}/);
+  // Toggle immer nur Pfeil ohne Wort, unabhaengig von der
+  // persoenlichen Button-Darstellung (#163).
+  assert.match(component, /className="ghost alerts-toggle" mode="icon"/);
+  assert.doesNotMatch(component, /visibleLabel=\{collapsed \? 'Aufklappen' : 'Einklappen'\}/);
+  assert.match(component, /<div hidden=\{collapsed\}><AlertList alerts=\{relevant\}/);
+  // Eingeklappt gelb hinterlegt, damit offene Meldungen sichtbar
+  // bleiben; aufgeklappt ohne Hervorhebung.
+  assert.match(component, /collapsed\s*\n?\s*\? 'alerts-view alerts-view--collapsed' : 'alerts-view'/);
+  assert.match(alertsCss, /\.alerts-view--collapsed\{background:#fff3d6;border:1px solid #c79a2e/);
 } finally {
   await server.close();
 }

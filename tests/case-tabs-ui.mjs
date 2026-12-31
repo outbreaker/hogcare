@@ -6,11 +6,12 @@ import {
   nextCaseTabKey, parseCaseTab,
 } from '../src/features/cases/case-navigation.js';
 
-// Fünf Tabs in fester Reihenfolge, Pflege weit vorne (#207),
+// Sechs Tabs in fester Reihenfolge, Pflege/Aufgaben weit vorne,
 // ohne Chips/Badges (Issue #185).
 assert.deepEqual(CASE_TABS, [
   { key: 'uebersicht', label: 'Übersicht' },
   { key: 'pflege', label: 'Pflege' },
+  { key: 'aufgaben', label: 'Aufgaben' },
   { key: 'stammdaten', label: 'Stammdaten' },
   { key: 'medikation', label: 'Medikation' },
   { key: 'behandlung', label: 'Behandlung' },
@@ -49,7 +50,13 @@ assert.equal(deepLinkCaseTabHashSuffix('#tenant=1&case=2', 1, 2), '');
 
 // Tastatur: Pfeile mit Umlauf, Home/End, andere Tasten ohne Eingriff.
 assert.equal(nextCaseTabKey('uebersicht', 'ArrowRight'), 'pflege');
-assert.equal(nextCaseTabKey('pflege', 'ArrowRight'), 'stammdaten');
+assert.equal(nextCaseTabKey('pflege', 'ArrowRight'), 'aufgaben');
+assert.equal(nextCaseTabKey('aufgaben', 'ArrowRight'), 'stammdaten');
+assert.equal(parseCaseTab('#tab=aufgaben'), 'aufgaben');
+// Ohne Aufgaben-Tab (reines Labor) ueberspringt die Tastatur ihn.
+const withoutTasks = CASE_TAB_KEYS.filter(key => key !== 'aufgaben');
+assert.equal(nextCaseTabKey('pflege', 'ArrowRight', withoutTasks), 'stammdaten');
+assert.equal(nextCaseTabKey('stammdaten', 'ArrowLeft', withoutTasks), 'pflege');
 assert.equal(parseCaseTab('#tab=pflege'), 'pflege');
 assert.equal(nextCaseTabKey('behandlung', 'ArrowRight'), 'uebersicht');
 assert.equal(nextCaseTabKey('uebersicht', 'ArrowLeft'), 'behandlung');
@@ -72,7 +79,7 @@ assert.match(view, /role="tablist" aria-label="Bereiche der Fallakte"/);
 assert.match(view, /role="tab"\n\s+id=\{`fall-tab-\$\{tab\.key\}`\} aria-selected=\{activeTab === tab\.key\}/);
 assert.match(view, /aria-controls=\{`fall-panel-\$\{tab\.key\}`\}/);
 assert.match(view, /tabIndex=\{activeTab === tab\.key \? 0 : -1\}/);
-assert.match(view, /nextCaseTabKey\(tab\.key, event\.key\)/);
+assert.match(view, /nextCaseTabKey\(tab\.key, event\.key, visibleCaseTabKeys\)/);
 assert.match(view, /document\.getElementById\(`fall-tab-\$\{next\}`\)\?\.focus\(\)/);
 for (const key of CASE_TAB_KEYS) {
   assert.match(view, new RegExp(`role="tabpanel" id="fall-panel-${key}"`));
@@ -187,7 +194,11 @@ assert.match(app, /<FeedingPlan key=\{`feeding-\$\{tenant\.id\}-\$\{caseId\}`\}/
 
 // Deep-Link-Verdrahtung: Öffnen liest Hash, Tabwechsel per
 // replaceState mit erhaltenem History-State, Nachbar behält Tab.
-assert.match(view, /const tab = parseCaseTab\(window\.location\.hash\);/);
+assert.match(view, /const parsedTab = parseCaseTab\(window\.location\.hash\);/);
+// Aufgaben-Tab lazy: erst beim ersten Oeffnen laden, danach
+// gemountet; ungeoeffnet kein Tageslisten-Fetch/Intervall.
+assert.match(view, /caseTasksVisitedFor/);
+assert.match(view, /activeTab === 'aufgaben' \|\| caseTasksVisitedFor === detail\.id/);
 assert.match(view, /window\.history\.replaceState\(window\.history\.state, '',/);
 assert.doesNotMatch(view, /history\.pushState/, 'Tabwechsel stapelt keine History');
 assert.match(view, /addEventListener\('hashchange', onHashChange\)/);

@@ -503,7 +503,10 @@ beschrieben, dann umgesetzt.
   zurückziehbar; nach Fallabschluss nur noch offene
   Altmeldungen, dokumentierte nicht mehr. Offene
   entscheidungsbedürftige Meldungen sieht die Station in der
-  Tagesliste (älteste zuerst, Arbeitsliste) und entscheidet:
+  Tagesliste (älteste zuerst, Arbeitsliste) und entscheidet;
+  zusätzlich stehen dort alle heute (Europe/Berlin) neu
+  angelegten Meldungen aktiver Fälle, auch dokumentierte/
+  entschiedene, ohne Badge oder Entscheidungsbedarf:
   Rückkehr auf Station, Tierarzt (Phase, Fall bleibt aktiv),
   Weiterleitung oder begründet keine Änderung. Akten mit
   offener entscheidungsbedürftiger Auffälligkeit sind in der
@@ -523,7 +526,8 @@ beschrieben, dann umgesetzt.
   wirken über ihre Sicht). Beispielverein:
   Demo e.V.
 - Die Tagesliste ist eine Heute-Ansicht (#163) mit Karten je Aufgabe
-  und Aufgabenart-Chips (Medikation, Fütterung, Wiegen), deutscher
+  und Aufgabenart-Chips (Medikation, Fütterung, Wiegen, Säubern,
+  Probe, Warnung, Termin), deutscher
   Phase (Station/Innenpflege/Außenpflege) und serverseitigem Filter
   Alle/Meine Fälle/Station/Innenpflege/Außenpflege. Sie zeigt nur
   Fälle, die die angemeldete Rolle sehen darf (Päppler nur eigene,
@@ -538,8 +542,60 @@ beschrieben, dann umgesetzt.
   Pflegeperson, Intervall-Warnung nur nach ausdrücklicher
   Bestätigung); reiner Tierarzt sieht Medikation nur lesend und
   keine Fütterungs-/Wiege-Aufgaben. Keine Warnschwellen, keine Diagnose-/Therapieempfehlung,
-  keine Säubern-/Probe-Aufgaben und keine Erinnerungen in dieser
-  Umsetzung. Beispielverein: Demo e.V.
+  Säubern ist eine tägliche Aufgabe je Fall und wird als
+  append-only Verlaufstyp abgehakt (Migration 046). Offene Proben
+  (erstellt/angenommen) und offene entscheidungsbedürftige
+  Meldungen erscheinen als Probe-Karten ohne Freitext (Warnungen
+  stehen in der Tagesliste nur einmal, als entscheidbare
+  Meldungen direkt unter der Datumsleiste der Tagesliste –
+  die Meldungsliste erscheint
+  nur bei offenen oder heute neuen Meldungen und ist
+  einklappbar (eingeklappt bleibt die Zeile gelb hinterlegt,
+  damit offene Meldungen nicht übersehen werden); im
+  Aufgaben-Tab der Akte als
+  Hinweise-Panel), heutige Schichten als Termine (eigene
+  Teilnahme bzw. Stationstermine für Stationsrollen). Überfällig
+  heißt einheitlich: offen und Frist verstrichen – Medikation
+  nach ihrer Fälligkeitszeit, Termin nach Schichtende,
+  Fütterung/Wiegen/Säubern nach Ablauf ihres Tages, Probe/
+  Warnung seit vor heute offen; keine erfundenen Schwellen und
+  keine Erinnerungen. Probe-/Warnungskarten bleiben für
+  Admin/Stationsleitung/Stationspersonal auch bei offboardeter
+  zuständiger Person sichtbar (Übergabe-Hinweis), abhakbare
+  Aufgaben gehen dann an die Stationsleitung. Alle
+  Aktions-Buttons folgen der persönlichen Button-Darstellung
+  (Symbol/Symbol+Text/Text) und stehen rechtsbündig; nur das
+  Einklappen der Fallkarten und der Auffälligkeiten ist immer
+  ein Symbol (Auffälligkeiten: Pfeil ohne Wort). Links steht
+  je Eintrag ein Verlauf: passendes Icon im Kreis (Medikation,
+  Fütterung, Wiegen, Säubern, Kot-/Urin-Probe, Warnung, Termin),
+  die Einträge einer Akte sind mit einer Linie verbunden.
+  Klick auf den Kreis öffnet die passende Stelle der Akte
+  (Medikation, Pflege, Übersicht bei Warnungen) bzw. bei Proben
+  direkt die Probe, mit Rückkehr zur Tagesliste; Säubern hat
+  keine Aktenstelle und wird nur bestätigt, Termine gehören zu
+  keiner Akte. Überfällige Kreise sind rot, erledigte grün. Die
+  Wochenleiste öffnet jeden Tag der aktuellen Woche (heute
+  eingefärbt, gewählter Tag markiert; Aufgaben/Fortschritt/
+  Termine gelten für den gewählten Tag, Abhaken nur heute).
+  Fallkarten öffnen die Akte über Titel oder „Fallakte“-Button und
+  sind je Fall einklappbar; Einklappen steht immer als Symbol
+  rechts in der Titelzeile, links daneben der Fallakte-Button mit
+  Symbol und Text nebeneinander (beides unabhängig von der
+  Button-Darstellung),
+  das Überfällig-Label direkt an der Überschrift, die Meta-Zeile
+  darunter; ihre Einträge nennen Igelname und
+  ggf. Box-Bezeichnung statt der Station (die steht im
+  Kartenkopf). Probe-Karten haben einen Direkt-Button zur Probe
+  in der Laboransicht. In
+  der Fallakte zeigt der Tab „Aufgaben“ die Aufgaben genau
+  dieser Akte (reines Labor sieht ihn nicht); er lädt erst beim
+  ersten Öffnen. Die aktive Hauptansicht steht als `#view=<key>`
+  im URL-Hash (Tagesliste: `#view=tagesliste`), sodass ein Reload
+  in der Tagesliste bleibt statt auf die Übersicht zurückzufallen;
+  Fallakte (`#tab=<key>`) und Fallaufnahme behalten ihre eigenen
+  History-Einträge, Token-/Etikett-Deep-Links haben Vorrang.
+  Beispielverein: Demo e.V.
 
 - Päppler-Startansichten (#168) auf der Übersicht: Innenpäppler
   sehen die „Stationsrunde“, Außenpäppler „Meine Pflegefälle“ –
@@ -1125,6 +1181,10 @@ beschrieben, dann umgesetzt.
 - Nach dem Login zeigt HogCare eine App-Shell wie in den Konzeptbildern:
   Sidebar auf PC/Tablet, Bottom-Navigation auf dem Handy, Ansichten
   Übersicht, Tagesliste, Fälle, Teams und Verwaltung (rollenabhängig sichtbar).
+  Die aktive Hauptansicht steht als `#view=<key>` im URL-Hash und
+  wird beim Reload wiederhergestellt (ohne neuen History-Eintrag;
+  Rechte prüft weiter das Backend, eine nicht berechtigte Ansicht
+  fällt auf die Übersicht zurück).
 - Seitenmenü einklappen (Issue #183): Auf PC/Tablet lässt sich die
   Sidebar per Panel-Symbol in der Fußzeile rechts neben Name/Rolle
   (eingeklappt zentriert unten; Rechteck mit Seitenleiste und Pfeil,

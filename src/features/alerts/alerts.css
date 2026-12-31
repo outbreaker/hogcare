@@ -1,6 +1,10 @@
 .alerts-view{margin:24px 0;min-width:0}
+/* Eingeklappt bleibt die Zeile gelb hinterlegt, damit offene
+   Meldungen nicht übersehen werden (#163). */
+.alerts-view--collapsed{background:#fff3d6;border:1px solid #c79a2e;border-radius:12px;padding:8px 12px;color:#4a3500}
 .alerts-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.alerts-head h3{margin:0}
+.alerts-head h3,.alerts-head h2{margin:0}
+.alerts-toggle{min-height:44px}
 .alerts-head button{min-height:44px}
 .alerts-list{list-style:none;padding:0}
 .alerts-list li{padding:12px 0;border-bottom:1px solid var(--border,#ccc);overflow-wrap:anywhere}

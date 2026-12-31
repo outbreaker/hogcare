@@ -141,16 +141,18 @@ assert.match(cases, /const silent = listReload > 0 \|\| returnReloadCounter !== 
 assert.match(app, /const finishLogout = \(\) => \{[\s\S]*?leaveCaseViaNavigation\(\);[\s\S]*?setUser\(null\);/);
 // Copilot R2: Tagesliste bleibt über den Aktenwechsel gemountet
 // (nur ausgeblendet), Reload ohne sichtbaren Ladezustand.
-assert.match(app, /activeView === 'fallakte' && caseTarget\?\.returnTo === 'tagesliste'[\s\S]*?<div hidden=\{activeView !== 'tagesliste'\}>\s*<TaskList/);
+assert.match(app, /activeView === 'fallakte' && caseTarget\?\.returnTo === 'tagesliste'[\s\S]*?<div hidden=\{activeView !== 'tagesliste'\}>[\s\S]*?<TaskList[\s\S]*?belowWeek=\{<AlertsOverview/);
 const tasks = readFileSync('src/features/tasks/TaskList.tsx', 'utf8');
-assert.match(tasks, /if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
+// Stiller Reload nur bei gleicher Auswahl; Tag-/Scope-Wechsel
+// zeigt Ladezustand statt alter Zeilen (#239).
+assert.match(tasks, /if \(loadedRequestRef\.current !== requestKey\) setLoading\(true\);/);
 // Rückkehr aus der Akte erhöht den Reload-Zähler, obwohl TaskList
 // gemountet bleibt; der Zähler löst den stillen Lade-Effect aus.
 assert.match(app, /const \[taskListReturnReload, setTaskListReturnReload\] = useState\(0\);/);
 assert.match(app, /const closeCaseTo = useCallback\(\(returnTo: CaseReturnView\) => \{\s*if \(returnTo === 'tagesliste'\) \{\s*setTaskListReturnReload\(value => value \+ 1\);\s*\}/);
 assert.match(app, /<TaskList tenantId=\{tenant\.id\} roles=\{tenant\.roles\} csrfToken=\{csrfToken\}\s*onCsrfToken=\{setCsrfToken\}\s*returnReloadCounter=\{taskListReturnReload\}/);
 assert.match(tasks, /returnReloadCounter: number;/);
-assert.match(tasks, /\}, \[tenantId, scope, attempt, returnReloadCounter\]\);/);
+assert.match(tasks, /\}, \[tenantId, scope, attempt, returnReloadCounter, selectedDate, caseId\]\);/);
 // Copilot R2: stiller Listen-Reload beendet den Ladezustand.
 assert.match(cases, /\.finally\(\(\) => \{ if \(listGeneration\.current === current\) setLoading\(false\); \}\);/);
 assert.doesNotMatch(cases, /!cancelled && !silent/);

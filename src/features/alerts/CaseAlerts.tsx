@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './alerts.css';
-import { formatGermanDateTime } from '../../date-time';
+import { berlinDateInput, berlinTodayInput, formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { ALERT_REPORT_OPEN_EVENT } from '../cases/case-navigation.js';
@@ -86,6 +86,20 @@ export function filterCaseAlerts<T extends Pick<CaseAlert,
     (options.showWithdrawn || alert.status !== 'zurueckgezogen')
     && (!options.onlyOpenDecisions
       || (alert.status === 'offen' && alert.decisionNeeded)));
+}
+
+/**
+ * Tagesliste (#163): Meldungsliste nur zeigen, wenn es offene
+ * oder heute neue Meldungen gibt; alte entschiedene/zurueck-
+ * gezogene eigene Meldungen bleiben in der Fallakte erreichbar.
+ * createdAt kommt als UTC-Zeitpunkt (Z), der Tag wird deshalb in
+ * Europe/Berlin bestimmt, nicht aus den ersten 10 Zeichen
+ * (Copilot-Review #239).
+ */
+export function alertsOverviewRelevant<T extends Pick<CaseAlert,
+  'status' | 'createdAt'>>(alerts: T[], today: string): T[] {
+  return alerts.filter(alert => alert.status === 'offen'
+    || berlinDateInput(alert.createdAt) === today);
 }
 
 // Bearbeiten darf nur der Melder die eigene offene/dokumentierte
@@ -671,20 +685,45 @@ export function AlertsOverview(props: Props & {
   onOpenCase: (caseId: number) => void; returnReloadCounter?: number;
 }) {
   const state = useAlerts(props, null, props.returnReloadCounter ?? 0);
+  const [collapsed, setCollapsed] = useState(false);
   const staff = props.roles.some(role =>
     ['admin', 'stationsleitung', 'stationspersonal'].includes(role));
   if (!staff && !props.roles.some(role =>
     ['innenpaeppler', 'aussenpaeppler'].includes(role))) return null;
-  return <section className="alerts-view" aria-label="Auffälligkeitsmeldungen">
-    <h2>{staff ? 'Offene Auffälligkeitsmeldungen' : 'Meine Auffälligkeitsmeldungen'}</h2>
-    {state.loading && <p>Meldungen werden geladen …</p>}
+  // Nur bei offenen oder heute neuen Meldungen direkt unter der
+  // Datumsleiste der Tagesliste stehen (#163); ohne solche
+  // Meldungen kein leerer Kasten, Ladefehler bleibt sichtbar.
+  const relevant = alertsOverviewRelevant(state.alerts, berlinTodayInput());
+  // Beim ersten Laden gibt es noch keine relevanten Meldungen:
+  // Ladehinweis statt leerem Block oder gar keiner Rueckmeldung
+  // (Copilot-Review #239); ohne Meldungen danach kein Kasten.
+  if (!state.error && relevant.length === 0) {
+    return state.loading
+      ? <p role="status">Meldungen werden geladen …</p> : null;
+  }
+  const heading = staff ? 'Offene und heute neue Auffälligkeitsmeldungen'
+    : 'Meine Auffälligkeitsmeldungen';
+  return <section className={collapsed
+      ? 'alerts-view alerts-view--collapsed' : 'alerts-view'}
+    aria-label="Auffälligkeitsmeldungen">
+    <div className="alerts-head">
+      <h2>{heading}{relevant.length > 0 ? ` (${relevant.length})` : ''}</h2>
+      {/* Auffaelligkeiten-Toggle immer nur Pfeil ohne Wort,
+          unabhaengig von der Button-Darstellung (#163). */}
+      <IconButton icon={collapsed ? 'more' : 'collapse'}
+        className="ghost alerts-toggle" mode="icon"
+        aria-expanded={!collapsed}
+        label={`${heading} ${collapsed ? 'aufklappen' : 'einklappen'}`}
+        onClick={() => setCollapsed(value => !value)} />
+    </div>
     {state.error && <p role="alert">{state.error}</p>}
-    {!state.loading && <AlertList alerts={state.alerts} canDecide={state.canDecide}
+    {state.loading && <p role="status">Meldungen werden geladen …</p>}
+    {!state.loading && <div hidden={collapsed}><AlertList alerts={relevant} canDecide={state.canDecide}
       canWithdraw={state.canWithdraw} canEdit={state.canEdit}
       viewerMembershipId={state.viewerMembershipId}
       tenantId={props.tenantId} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
-      onOpenCase={props.onOpenCase} ownOnly={!staff} />}
+      onOpenCase={props.onOpenCase} ownOnly={!staff} /></div>}
   </section>;
 }

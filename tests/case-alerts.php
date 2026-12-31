@@ -334,8 +334,21 @@ assertTrue($doc['status'] === 'dokumentiert' && $doc['decisionRequested'] === fa
 expectAlertError(fn() => hogcare_case_alert_decide($db, 1, $member(2), $doc['id'],
     ['decision' => 'keine_aenderung', 'decisionNote' => 'Demo', 'expectedVersion' => 1]),
     409, 'alert_no_decision_needed', 'dokumentiert nicht entscheidbar');
-assertTrue(hogcare_case_alerts_overview($db, 1, $member(2))['alerts'] === [],
-    'dokumentiert nicht in stationsliste');
+// #163/#239: Heute neue dokumentierte/entschiedene Meldungen
+// stehen in der Stations-Tagesliste, alte entschiedene nicht;
+// Badge/Entscheidungsbedarf bleiben davon unberuehrt.
+$db->exec("INSERT INTO case_alerts (tenant_id, case_id, reporter_membership_id, category, status, decision_requested, idempotency_key, created_at)
+  VALUES (1, 1, 3, 'sonstige', 'entschieden', 0, 'alert-test-old-decided', '2000-01-01 00:00:00')");
+$oldDecidedId = (int)$db->lastInsertId();
+$staffToday = hogcare_case_alerts_overview($db, 1, $member(2))['alerts'];
+$staffTodayIds = array_column($staffToday, 'id');
+assertTrue(in_array($doc['id'], $staffTodayIds, true),
+    'heute dokumentiert in stations-tagesliste');
+assertTrue(!in_array($oldDecidedId, $staffTodayIds, true),
+    'alte entschiedene nicht in stations-tagesliste');
+assertTrue(array_filter($staffToday,
+    static fn(array $a): bool => $a['id'] === $doc['id'] && $a['decisionNeeded']) === [],
+    'heute dokumentiert ohne entscheidungsbedarf');
 assertTrue((hogcare_case_open_alert_counts($db, 1, [1], 2, ['stationspersonal'])[1] ?? 0) === 0,
     'dokumentiert kein falllisten-badge');
 // Verschlechterung ohne Anfrage-Option ist immer entscheidungsbeduerftig.
