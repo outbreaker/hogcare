@@ -137,3 +137,21 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
    Termin-Karten - der Verlauf gehoert zu den Eintraegen
    einer Akte, Termine sind eigenstaendige Karten. */
 .tasks-list--appointments li::before{display:none}
+
+/* Mobil: Fallueberschrift, Einklappen, Filter (#163).
+   Breite Text-Buttons draengten den Titel in eine schmale
+   Spalte (Fallnummer brach an den Bindestrichen um) und
+   konnten Meta/Titel ueberlagern. Der Titel bekommt eine
+   Mindestbreite fuer eine Fallnummer in einer Zeile, die
+   Aktionen weichen dafuer rechtsbuendig in eine zweite
+   Zeile aus statt zu ueberlagern. Filter zweispaltig, damit
+   "Aussenpflege" ohne Ueberlauf in seine Zelle passt. */
+@media(max-width:600px){
+  .tasks-case-card header{grid-template-columns:minmax(11rem,1fr) minmax(0,auto)}
+  .tasks-case-card header h3{min-width:0}
+  .tasks-case-title{max-width:100%;white-space:normal}
+  .tasks-case-actions{flex-wrap:wrap;max-width:9rem}
+  .tasks-case-actions .tasks-case-toggle,.tasks-case-actions .tasks-case-open{flex:0 1 auto;max-width:100%}
+  .tasks-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tasks-filters button{white-space:nowrap;font-size:.95em}
+}
