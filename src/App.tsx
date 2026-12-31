@@ -21,6 +21,7 @@ import {
 import HistoryView, { WeightCurveOverview } from './features/history/HistoryView';
 import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
+import CaseAttachments from './features/attachments/CaseAttachments';
 import CaseAlerts, { AlertsOverview } from './features/alerts/CaseAlerts';
 import PlacesOverview from './features/places/PlacesOverview';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, normalizeBranding, type Branding } from './branding';
@@ -3038,6 +3039,11 @@ export default function App() {
               onCsrfToken={setCsrfToken} caseId={caseId}
               buttonDisplayMode={buttonDisplayMode}
               returnReloadCounter={taskListReturnReload} />}
+            renderAttachments={(caseId, closed) => <CaseAttachments
+              key={`attachments-${tenant.id}-${caseId}`}
+              tenantId={tenant.id} caseId={caseId} closed={closed}
+              csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+              buttonDisplayMode={buttonDisplayMode} />}
             renderHistory={(caseId, closed, part, intakeWeight) => part === 'uebersicht'
               ? <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
                   tenantId={tenant.id} caseId={caseId} closed={closed}

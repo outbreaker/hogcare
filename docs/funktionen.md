@@ -218,7 +218,7 @@ beschrieben, dann umgesetzt.
   Fallnummer, Tiername, Station und Box-Status ohne Finder-/
   Kontakt-/Überbringer-Daten und bietet Boxenetikett drucken
   (bestehende Druckvorschau der Fallakte), Fall öffnen, weiteren
-  Fall aufnehmen und Zurück. Foto bei Aufnahme bleibt #29.
+  Fall aufnehmen und Zurück. Foto bei Aufnahme über den Anhänge-Tab der Akte (#29).
 - Aufnahmegründe/Diagnosen/Befunde als erweiterbare Auswahllisten mit
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
@@ -294,7 +294,7 @@ beschrieben, dann umgesetzt.
   Station und Aufnahme, Status/Phase/Verantwortlich/Platz und
   letztes Gewicht als kompakte Liste (keine ovalen Chips; die
   Übersicht dupliziert diese Angaben nicht mehr; Foto-Platz
-  als Initiale, echte Fotos bleiben #29), eine Phasenleiste (Aufnahme, Station,
+  als Initiale, echte Fotos im Anhänge-Tab #29), eine Phasenleiste (Aufnahme, Station,
   Innenpflege, Außenpflege, Tierarzt, Abschluss;
   erreicht/aktuell/offen aus Zuweisung und Historie; auf Tablet-
   breite drei, auf Mobilbreite zwei Schritte je Reihe, damit Labels
@@ -398,6 +398,22 @@ beschrieben, dann umgesetzt.
   direkt eine Erstdiagnose aus der Liste und/oder als Freitext erfasst werden.
 - Fotos jederzeit mit Beschreibung und Zeitstempel; Dokumente wie
   Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
+  Umgesetzt (#29, Migration 047): eigener Anhänge-Tab in der Fallakte,
+  Upload oben als Formular-Overlay (Kategorie Eingang/Verletzung/Verlauf/
+  Auswilderung/Labor/Röntgen/Tierarzt/Behörde/Sonstiges, Beschreibung
+  optional, Kamera/Datei mobil), Galerie/Liste mit Vorschau, Öffnen und
+  Herunterladen. Erlaubt sind JPG/PNG/WebP/PDF bis 10 MB (Inhalt wird
+  geprüft, SVG/ausführbare Dateien abgelehnt), Bilder werden ohne
+  Metadaten (EXIF/GPS) gespeichert. Storage wie bei FeWoDashboard:
+  Hauptordner im Root des Webspace außerhalb des Webroots
+  (`HOGCARE_STORAGE_PATH` per Runtime-Konfiguration, sonst
+  `<Parent des App-Ordners>/hogcare-storage`, Vorschau/Produktion
+  getrennt), darunter `<Stationsname>-<Stations-ID>/<Aktennummer>/
+  fotos|dokumente/` mit zufälligen Dateinamen und 0600. Auslieferung
+  nur über den rechtegeprüften Endpunkt (Fallzugriff wie Akte, Labor
+  allein nie, fremd/nicht zugeordnet 404), keine Direktlinks.
+  Abgeschlossene Fälle sind nur lesbar. Probenbezogene Labor-Anhänge
+  und Lösch-/Retention-Regeln bleiben Folgeschritte (#29/#38).
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
   Abschluss Pflicht. Abschlussarten: Auswilderung, Euthanasie, zurück
   an Finder, Tod, Verlegung. Tierarzt ist keine Abschlussart, sondern
@@ -629,8 +645,8 @@ beschrieben, dann umgesetzt.
   änderbar) und Ablehnung melden (mit Grund, geht an die Station
   zurück). Keine stationsweiten Aggregate in diesen Karten, keine
   fremden Fälle, Labor sieht diese Ansicht nicht und erhält keine
-  Finder-PII. Foto-Upload bleibt aus, bis der Storage (#29)
-  geklärt ist; die Ansicht vermerkt das statt einer Attrappe.
+  Finder-PII. Fotos werden über den Anhänge-Tab der Fallakte
+  hochgeladen (#29); diese Ansicht bleibt ohne Upload.
   Beispielverein: Demo e.V.
 
 ## Medikation und Behandlung

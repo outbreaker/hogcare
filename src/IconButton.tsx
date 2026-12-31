@@ -23,7 +23,7 @@ export type IconName =
   | 'assign' | 'collapse' | 'void'
   | 'today' | 'week' | 'day'
   | 'expand-all' | 'collapse-all' | 'cleaning' | 'warning' | 'sample'
-  | 'hierarchy';
+  | 'hierarchy' | 'upload' | 'download' | 'camera';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -82,6 +82,10 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   // Hierarchie (Organisation, #237): Person oben, Linien zu drei
   // Personen darunter, davon zu je zwei kleineren Personen.
   // currentColor, damit aktiv hell auf dunklem Grund funktioniert.
+  // Hochladen/Herunterladen/Kamera: Anhaenge der Fallakte (#29).
+  upload: <><path d="M12 16V4M6.5 9.5 12 4l5.5 5.5" /><path d="M4 16v4h16v-4" /></>,
+  download: <><path d="M12 4v12M6.5 10.5 12 16l5.5-5.5" /><path d="M4 16v4h16v-4" /></>,
+  camera: <><path d="M4 8h3l2-2.5h6L17 8h3v11H4z" /><circle cx="12" cy="13.5" r="3.5" /></>,
   hierarchy: <g strokeWidth="1.15">
     <path d="M12 6.6v2.2M4 8.8h16M4 8.8v1.3M12 8.8v1.3M20 8.8v1.3" />
     <path d="M4 15.5v1.8M1.9 17.3h4.2M1.9 17.3v1.6M6.1 17.3v1.6" />

@@ -6,7 +6,7 @@ import {
   nextCaseTabKey, parseCaseTab,
 } from '../src/features/cases/case-navigation.js';
 
-// Sechs Tabs in fester Reihenfolge, Pflege/Aufgaben weit vorne,
+// Sieben Tabs in fester Reihenfolge, Pflege/Aufgaben weit vorne,
 // ohne Chips/Badges (Issue #185).
 assert.deepEqual(CASE_TABS, [
   { key: 'uebersicht', label: 'Übersicht' },
@@ -15,6 +15,7 @@ assert.deepEqual(CASE_TABS, [
   { key: 'stammdaten', label: 'Stammdaten' },
   { key: 'medikation', label: 'Medikation' },
   { key: 'behandlung', label: 'Behandlung' },
+  { key: 'anhaenge', label: 'Anhänge' },
 ]);
 assert.equal(DEFAULT_CASE_TAB, 'uebersicht');
 
@@ -58,12 +59,12 @@ const withoutTasks = CASE_TAB_KEYS.filter(key => key !== 'aufgaben');
 assert.equal(nextCaseTabKey('pflege', 'ArrowRight', withoutTasks), 'stammdaten');
 assert.equal(nextCaseTabKey('stammdaten', 'ArrowLeft', withoutTasks), 'pflege');
 assert.equal(parseCaseTab('#tab=pflege'), 'pflege');
-assert.equal(nextCaseTabKey('behandlung', 'ArrowRight'), 'uebersicht');
-assert.equal(nextCaseTabKey('uebersicht', 'ArrowLeft'), 'behandlung');
+assert.equal(nextCaseTabKey('behandlung', 'ArrowRight'), 'anhaenge');
+assert.equal(nextCaseTabKey('uebersicht', 'ArrowLeft'), 'anhaenge');
 assert.equal(nextCaseTabKey('medikation', 'ArrowDown'), 'behandlung');
 assert.equal(nextCaseTabKey('medikation', 'ArrowUp'), 'stammdaten');
 assert.equal(nextCaseTabKey('medikation', 'Home'), 'uebersicht');
-assert.equal(nextCaseTabKey('medikation', 'End'), 'behandlung');
+assert.equal(nextCaseTabKey('medikation', 'End'), 'anhaenge');
 assert.equal(nextCaseTabKey('medikation', 'Enter'), null);
 assert.equal(nextCaseTabKey('medikation', 'Tab'), null);
 for (const key of CASE_TAB_KEYS) {
@@ -147,6 +148,7 @@ assert.match(panel('stammdaten'), /<CaseMasterDataSection/);
 assert.match(panel('medikation'), /<MedicationSection/);
 assert.doesNotMatch(panel('medikation'), /ClinicalSection|AssignmentSection/);
 assert.match(panel('behandlung'), /<ClinicalSection/);
+assert.match(panel('anhaenge'), /renderAttachments/);
 // Pflege-Einträge nicht doppelt in Behandlung (#207): kein
 // Verlauf/Plan und kein Pflege-Hinweis dort.
 assert.doesNotMatch(panel('behandlung'), /id="fall-verlauf"|renderHistory/);

@@ -177,6 +177,8 @@ export const CASE_TABS = [
   { key: 'stammdaten', label: 'Stammdaten' },
   { key: 'medikation', label: 'Medikation' },
   { key: 'behandlung', label: 'Behandlung' },
+  // Fotos/Dokumente der Akte (#29).
+  { key: 'anhaenge', label: 'Anhänge' },
 ];
 export const CASE_TAB_KEYS = CASE_TABS.map(tab => tab.key);
 export const DEFAULT_CASE_TAB = 'uebersicht';

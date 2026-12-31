@@ -64,6 +64,24 @@ Die Bedingung sorgt dafür, dass ohne gesetztes dev-Secret weiterhin ein leerer 
 4. Gegenprobe ohne Secrets bzw. mit unbekannter Adresse: gleiche generische Antwort, kein Versand, Admin-Reset-Link in der Mitgliederverwaltung funktioniert weiter als Fallback.
 5. Kommt keine Mail an: zuerst `api/health.php` prüfen (`mail.mailFromSet`/`publicUrlSet` müssen `true` sein, sonst fehlen die Environment-Secrets im jeweiligen Environment `dev`/`prod` oder der Deploy lief vor dem Setzen), dann Hosting-/SMTP-Einstellung (1blu), Absenderberechtigung (SPF/DKIM) und PHP-Fehlerlog (`hogcare password reset mail REJECTED by mail()`) beim Provider prüfen; die App meldet bewusst keinen Unterschied zwischen bekannter/unbekannter Adresse.
 
+### Anhänge-Storage (#29)
+
+Fotos/Dokumente liegen wie bei FeWoDashboard in einem Hauptordner im
+Root des Webspace außerhalb des Webroots, darunter
+`<Stationsname>-<Stations-ID>/<Aktennummer>/fotos|dokumente/` mit
+zufälligen Dateinamen (0600). Ohne Konfiguration leitet die API
+`<Parent des App-Ordners>/hogcare-storage` ab (Produktion und
+Vorschau getrennt); der Ordner wird beim ersten Upload angelegt und
+muss für PHP schreibbar sein. Optional kann der Owner je Environment
+das Secret `HOGCARE_STORAGE_PATH` (absoluter Pfad ohne `..`) setzen
+und in beiden Workflows im Runtime-Config-Schritt durchreichen
+(`HOGCARE_STORAGE_PATH: ${{ secrets.HOGCARE_STORAGE_PATH }}`);
+`scripts/create-runtime-config.php` validiert und übernimmt es
+fail-closed. Workflow-Dateien kann `robodev2026` nicht schreiben.
+Backup/Restore muss den Hauptordner zusammen mit der DB sichern;
+Preview-Dateien sind Testdaten und werden beim PR-Cleanup nicht
+automatisch gelöscht.
+
 Die Admin-Werte als GitHub-Environment-Secrets jeweils in `dev` und `prod`
 anlegen. Nach erfolgreichem Upload verwendet der Deploy die vorhandene CLI-
 Bootstrap-Logik. Fehlt eines der drei Secrets, wird der Bootstrap mit einer

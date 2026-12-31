@@ -1,0 +1,46 @@
+/* Anhaenge der Fallakte (#29): Galerie/Liste, mobil einspaltig. */
+.attachments-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.75rem; flex-wrap: wrap;
+}
+.attachments-list {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+.attachments-item {
+  display: flex; flex-direction: column; gap: 0.5rem;
+  border: 1px solid var(--border, #d8ddd2); border-radius: 12px;
+  padding: 0.75rem; min-width: 0;
+}
+.attachments-item img {
+  width: 100%; height: 160px; object-fit: cover; border-radius: 8px;
+  display: block; background: #eef1e8;
+}
+.attachments-doc {
+  display: flex; align-items: center; justify-content: center;
+  height: 160px; border-radius: 8px; background: #eef1e8;
+  font-weight: 700; letter-spacing: 0.08em;
+}
+.attachments-meta { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.attachments-meta span { overflow-wrap: anywhere; }
+.attachments-actions {
+  display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap;
+  margin-top: auto;
+}
+.attachments-download {
+  display: inline-flex; align-items: center; min-height: 44px;
+  padding: 0.35rem 0.8rem; border-radius: 999px; text-decoration: none;
+}
+.attachments-fields { display: flex; flex-direction: column; gap: 0.75rem; border: 0; padding: 0; margin: 0; }
+.attachments-fields label { display: flex; flex-direction: column; gap: 0.3rem; }
+.attachments-form-actions {
+  display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap;
+  margin-top: 1rem;
+}
+/* Abbrechen leicht rot, wie ueberall (#176/#193). */
+.attachments-cancel { background: #fbe9e7; color: #8c2b1f; }
+@media (max-width: 640px) {
+  .attachments-list { grid-template-columns: 1fr; }
+  .attachments-item img, .attachments-doc { height: 200px; }
+}

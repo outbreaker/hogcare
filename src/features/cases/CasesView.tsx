@@ -352,7 +352,7 @@ export function formatPrintDate(date = new Date()) {
 }
 
 export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, buttonDisplayMode,
-  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onNavigateCase, onCloseCase, renderHistory, renderCaseTasks }: {
+  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onNavigateCase, onCloseCase, renderHistory, renderCaseTasks, renderAttachments }: {
   tenant: Tenant; roles: string[]; csrfToken: string;
   // Persoenliche Button-Darstellung (#180), Default Icon.
   buttonDisplayMode?: ButtonDisplayMode;
@@ -380,6 +380,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // Aufgaben-Tab: Tageslisten-Aufgaben genau dieser Akte (#163),
   // von App gerendert (Features importieren nicht gegenseitig).
   renderCaseTasks?: (caseId: number) => ReactNode;
+  // Anhaenge-Tab (#29), von App gerendert wie Aufgaben.
+  renderAttachments?: (caseId: number, closed: boolean) => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [detail, setDetail] = useState<CaseDetail | null>(null);
@@ -1369,6 +1371,13 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           caseId={detail.id} status={detail.status}
           isAssignedToMe={detail.isAssignedToMe} /></div>
+        </div>
+        <div role="tabpanel" id="fall-panel-anhaenge"
+          aria-labelledby="fall-tab-anhaenge"
+          className="cases-tabpanel cases-tabpanel--anhaenge"
+          hidden={activeTab !== 'anhaenge'}>
+        <div id="fall-anhaenge">{detail.id === detailCaseId
+          && renderAttachments?.(detail.id, detail.status === 'abgeschlossen')}</div>
         </div>
       </>}
     </section>

@@ -1,0 +1,150 @@
+<?php
+declare(strict_types=1);
+// Anhaenge (#29): Storage ausserhalb Webroot (FeWoDashboard-Muster),
+// Rechte ueber hogcare_case_access, Typ/Groesse, EXIF-Strip,
+// Idempotenz, Traversal-Schutz. Bewusst keine Finder-Tabelle.
+$storage = sys_get_temp_dir() . '/hogcare-attachments-test-' . bin2hex(random_bytes(4));
+putenv('HOGCARE_STORAGE_PATH=' . $storage);
+require_once __DIR__ . '/../public/api/case-attachments-lib.php';
+function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
+if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    echo "case attachments tests ok (sqlite skipped)\n"; exit(0);
+}
+$db = new PDO('sqlite::memory:', null, null, [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+]);
+$db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY)');
+$db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, display_name TEXT, is_active INTEGER NOT NULL DEFAULT 1)');
+$db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER,
+  is_active INTEGER NOT NULL DEFAULT 1, offboarded_at TEXT, offboard_label TEXT, UNIQUE(tenant_id, id))');
+$db->exec('CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)');
+$db->exec('CREATE TABLE stations (id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, UNIQUE(tenant_id, id))');
+$db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, station_id INTEGER,
+  case_number TEXT, status TEXT NOT NULL DEFAULT 'aktiv', UNIQUE(tenant_id, id))");
+$db->exec('CREATE TABLE case_assignments (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER,
+  membership_id INTEGER, phase TEXT, ended_at TEXT)');
+$db->exec('CREATE TABLE case_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
+  case_id INTEGER NOT NULL, category TEXT NOT NULL, description TEXT, original_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_key TEXT NOT NULL,
+  uploaded_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(storage_key), UNIQUE(tenant_id, idempotency_key))');
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER,
+  action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
+$db->exec('INSERT INTO tenants VALUES (1),(2)');
+$db->exec("INSERT INTO users (id, display_name) VALUES (1,'Demo Station'),(2,'Demo Innen'),
+  (3,'Demo Aussen'),(4,'Demo Labor'),(5,'Demo Tierarzt')");
+$db->exec('INSERT INTO tenant_memberships (id, tenant_id, user_id) VALUES (1,1,1),(2,1,2),(3,1,3),(4,1,4),(5,1,5)');
+$db->exec("INSERT INTO membership_roles VALUES (1,'stationspersonal'),(2,'innenpaeppler'),
+  (3,'aussenpaeppler'),(4,'labor'),(5,'tierarzt')");
+$db->exec("INSERT INTO stations VALUES (1,1,'Demo-Station Süd'),(2,2,'Demo-Station Süd')");
+$db->exec("INSERT INTO cases VALUES (1,1,1,'2026-DEMO-0001','aktiv'),(2,1,1,'2026-DEMO-0002','abgeschlossen')");
+$db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
+
+$station = ['id' => 1, 'userId' => 1, 'roles' => ['stationspersonal']];
+$assigned = ['id' => 2, 'userId' => 2, 'roles' => ['innenpaeppler']];
+$unassigned = ['id' => 3, 'userId' => 3, 'roles' => ['aussenpaeppler']];
+$lab = ['id' => 4, 'userId' => 4, 'roles' => ['labor']];
+$vet = ['id' => 5, 'userId' => 5, 'roles' => ['tierarzt']];
+$mover = static fn(string $from, string $to): bool => rename($from, $to);
+$upload = static function (string $name, string $content): array {
+    $tmp = tempnam(sys_get_temp_dir(), 'hogcare-upload-');
+    file_put_contents($tmp, $content);
+    return ['tmp_name' => $tmp, 'name' => $name, 'size' => strlen($content), 'error' => UPLOAD_ERR_OK];
+};
+// 1x1 PNG.
+$png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=');
+
+// Segment-Sanitizing: kein Traversal aus DB-Werten.
+assertTrue(hogcare_attachment_segment('../../etc/passwd', 'x') === 'etc-passwd', 'segment traversal');
+assertTrue(hogcare_attachment_segment('Demo-Station Süd', 'x') === 'Demo-Station-Sued', 'segment umlaut');
+assertTrue(hogcare_attachment_storage_root() === $storage, 'storage root aus env');
+
+// Upload Foto durch Station: Ablage Hauptordner/Station-ID/Akte/fotos.
+$created = hogcare_attachments_create($db, 1, $station, 1, 'eingang', 'Demo-Foto',
+    $upload('eingang.png', $png), 'attachment-key-0001', $mover);
+assertTrue($created['replayed'] === false, 'upload neu');
+assertTrue($created['attachment']['categoryLabel'] === 'Eingang', 'kategorie label');
+$key = (string)$db->query('SELECT storage_key FROM case_attachments')->fetchColumn();
+assertTrue((bool)preg_match('#^Demo-Station-Sued-1/2026-DEMO-0001/fotos/[a-f0-9]{48}\.png$#', $key),
+    'storage key struktur: ' . $key);
+$path = hogcare_attachment_file_path($key);
+assertTrue(is_file($path), 'datei im storage');
+assertTrue((fileperms($path) & 0777) === 0600, 'datei 0600');
+assertTrue(is_file($storage . '/.htaccess'), 'htaccess guard');
+// DTO ohne Storage-Key/Pfad.
+assertTrue(!isset($created['attachment']['storageKey']), 'dto ohne storage key');
+
+// Replay gleicher Key+Inhalt, Konflikt bei anderem Inhalt.
+$replay = hogcare_attachments_create($db, 1, $station, 1, 'eingang', 'Demo-Foto',
+    $upload('eingang.png', $png), 'attachment-key-0001', $mover);
+assertTrue($replay['replayed'] === true
+    && $replay['attachment']['id'] === $created['attachment']['id'], 'replay');
+try {
+    hogcare_attachments_create($db, 1, $station, 1, 'eingang', 'Demo-Foto',
+        $upload('bericht.pdf', "%PDF-1.4\nDemo\n"), 'attachment-key-0001', $mover);
+    assertTrue(false, 'idempotenz konflikt');
+} catch (HogcareAttachmentException $e) { assertTrue($e->status === 409, 'idempotenz konflikt 409'); }
+
+// PDF durch zugeordneten Paeppler + Tierarzt lesen; Liste ohne Finder.
+$pdf = hogcare_attachments_create($db, 1, $assigned, 1, 'tierarzt', '',
+    $upload('../bericht.pdf', "%PDF-1.4\nDemo\n"), null, $mover);
+assertTrue($pdf['attachment']['originalName'] === 'bericht.pdf', 'originalname basename');
+$pdfKey = (string)$db->query('SELECT storage_key FROM case_attachments WHERE id = ' . (int)$pdf['attachment']['id'])->fetchColumn();
+assertTrue(str_contains($pdfKey, '/dokumente/'), 'pdf in dokumente');
+assertTrue(count(hogcare_attachments_list($db, 1, $vet, 1)['attachments']) === 2, 'tierarzt liest liste');
+$found = hogcare_attachments_find($db, 1, $assigned, 1, (int)$pdf['attachment']['id']);
+assertTrue(is_file($found['path']), 'download pfad nach rechtepruefung');
+
+// Nicht zugeordnet + Labor + cross-tenant: 404, Existenz verborgen.
+foreach ([$unassigned, $lab] as $member) {
+    try {
+        hogcare_attachments_list($db, 1, $member, 1);
+        assertTrue(false, 'fremd/labor liste verboten');
+    } catch (DomainException $e) { assertTrue(true, 'fremd/labor 404'); }
+    try {
+        hogcare_attachments_find($db, 1, $member, 1, (int)$pdf['attachment']['id']);
+        assertTrue(false, 'fremd/labor download verboten');
+    } catch (DomainException $e) { assertTrue(true, 'fremd/labor download 404'); }
+}
+try {
+    hogcare_attachments_list($db, 2, $station, 1);
+    assertTrue(false, 'cross tenant');
+} catch (DomainException $e) { assertTrue(true, 'cross tenant 404'); }
+
+// Unerlaubte Typen: PHP/SVG als Bild getarnt, falsche Erweiterung.
+foreach ([['shell.php', '<?php echo 1;'], ['bild.svg', '<svg onload=alert(1)>'],
+          ['foto.jpg', $png], ['bericht.pdf', 'kein pdf']] as [$name, $content]) {
+    try {
+        hogcare_attachments_create($db, 1, $station, 1, 'sonstiges', '',
+            $upload($name, $content), null, $mover);
+        assertTrue(false, "typ abgelehnt $name");
+    } catch (HogcareAttachmentException $e) { assertTrue($e->status === 422, "typ 422 $name"); }
+}
+// Zu gross + abgeschlossener Fall + falsche Kategorie.
+try {
+    hogcare_attachments_create($db, 1, $station, 1, 'sonstiges', '',
+        $upload('gross.pdf', "%PDF-1.4\n" . str_repeat('x', HOGCARE_ATTACHMENT_MAX_BYTES)), null, $mover);
+    assertTrue(false, 'zu gross');
+} catch (HogcareAttachmentException $e) { assertTrue($e->status === 413, 'zu gross 413'); }
+try {
+    hogcare_attachments_create($db, 1, $station, 2, 'verlauf', '',
+        $upload('foto.png', $png), null, $mover);
+    assertTrue(false, 'abgeschlossen');
+} catch (HogcareAttachmentException $e) { assertTrue($e->status === 409, 'abgeschlossen 409'); }
+try {
+    hogcare_attachments_create($db, 1, $station, 1, 'unbekannt', '',
+        $upload('foto.png', $png), null, $mover);
+    assertTrue(false, 'kategorie');
+} catch (HogcareAttachmentException $e) { assertTrue($e->status === 422, 'kategorie 422'); }
+// Traversal-Key aus DB wird nie Pfad.
+try {
+    hogcare_attachment_file_path('../../etc/passwd');
+    assertTrue(false, 'traversal key');
+} catch (HogcareAttachmentException $e) { assertTrue($e->status === 404, 'traversal key 404'); }
+// Audit ohne Dateiname/Freitext.
+$audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
+assertTrue(!str_contains($audit, 'eingang.png') && !str_contains($audit, 'Demo-Foto'), 'audit ohne pii');
+
+echo "case attachments tests ok\n";

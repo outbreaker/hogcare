@@ -77,6 +77,25 @@ if ($mailFrom !== '') {
     $config['HOGCARE_PUBLIC_URL'] = $publicUrl;
 }
 
+// Optional: Hauptordner fuer Anhaenge (#29) im Root des Webspace,
+// ausserhalb des Webroots (FeWoDashboard-Muster APP_STORAGE_PATH).
+// Ohne Wert leitet die API <Parent des App-Ordners>/hogcare-storage
+// ab; gesetzt muss es ein absoluter Pfad ohne .. sein, sonst
+// fail-closed statt stiller Ablage an unerwarteter Stelle. Der
+// Workflow muss das Secret erst durchreichen (Owner), bis dahin
+// gilt der abgeleitete Default je Umgebung.
+$storageRaw = getenv('HOGCARE_STORAGE_PATH');
+if ($storageRaw !== false && $storageRaw !== '') {
+    $storagePath = trim($storageRaw);
+    if ($storagePath === '' || !str_starts_with($storagePath, '/')
+        || preg_match('/[\x00-\x1F\x7F]/', $storageRaw) === 1
+        || in_array('..', explode('/', $storagePath), true)) {
+        fwrite(STDERR, "HOGCARE_STORAGE_PATH ungueltig (absoluter Pfad ohne .. erforderlich).\n");
+        exit(1);
+    }
+    $config['HOGCARE_STORAGE_PATH'] = rtrim($storagePath, '/');
+}
+
 $configFile = rtrim($targetDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'hogcare-config.php';
 $contents = "<?php\ndeclare(strict_types=1);\n\nreturn " . var_export($config, true) . ";\n";
 if (file_put_contents($configFile, $contents, LOCK_EX) === false) {
