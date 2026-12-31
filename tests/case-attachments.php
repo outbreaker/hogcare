@@ -11,7 +11,9 @@ set_exception_handler(static function (Throwable $e): void {
         . ' @ ' . basename($e->getFile()) . ':' . $e->getLine() . "\n");
     exit(1);
 });
-function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
+function assertTrue(bool $c, string $m): void {
+    if (!$c) { fwrite(STDERR, "::error title=Anhaenge-Test::FAIL: $m\n"); exit(1); }
+}
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     echo "case attachments tests ok (sqlite skipped)\n"; exit(0);
 }
