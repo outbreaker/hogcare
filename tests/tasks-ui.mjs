@@ -242,8 +242,8 @@ try {
   // Verbindungslinie zwischen den Termin-Karten.
   assert.match(source, /tasks-list tasks-list--appointments/,
     'Terminliste eigens gekennzeichnet');
-  assert.match(tasksCss, /\.tasks-list--appointments li::before\{display:none\}/,
-    'Keine Verbindungslinie bei Terminen');
+  assert.match(tasksCss, /\.tasks-list\.tasks-list--appointments li::before,\s*\.tasks-list\.tasks-list--appointments li:last-child::before\{display:none\}/,
+    'Keine Verbindungslinie bei Terminen, auch nicht beim letzten (Spezifitaet gegen li:last-child)');
   console.log('tasks UI tests ok');
 } finally {
   await server.close();
