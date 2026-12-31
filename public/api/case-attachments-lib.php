@@ -81,10 +81,15 @@ function hogcare_attachment_storage_root(?string $appRoot = null): string {
         // generierten Konfiguration: ein direkt gesetzter relativer
         // Wert wie ../public wuerde sonst lexikalisch am Webroot-
         // Check vorbeilaufen und im Webroot landen.
-        $normalized = str_replace('\\', '/', $root);
-        $isAbsolute = str_starts_with($normalized, '/')
-            || (bool)preg_match('#^[A-Za-z]:/#', $normalized);
-        if (!$isAbsolute
+        // Nur POSIX-absolut wie in create-runtime-config.php: die
+        // App laeuft auf Linux, ein Windows-Pfad wie C:/uploads
+        // oder \\server\\share waere dort relativ zum
+        // Arbeitsverzeichnis und wuerde die Garantie ausserhalb
+        // des Webroots brechen. Backslashes fallen deshalb ganz
+        // raus statt normalisiert zu werden.
+        $normalized = $root;
+        if (!str_starts_with($normalized, '/')
+            || str_contains($root, '\\')
             || preg_match('/[\x00-\x1F\x7F]/', $root)
             || in_array('..', explode('/', $normalized), true)) {
             throw new HogcareAttachmentException(

@@ -76,8 +76,10 @@ $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nG
 assertTrue(hogcare_attachment_segment('../../etc/passwd', 'x') === 'etc-passwd', 'segment traversal');
 assertTrue(hogcare_attachment_segment('Demo-Station Süd', 'x') === 'Demo-Station-Sued', 'segment umlaut');
 assertTrue(hogcare_attachment_storage_root() === $storage, 'storage root aus env');
-// Runtime-Validierung: relativ, ..-Segment und Steuerzeichen fallen raus.
-foreach (['../public', 'relativ/storage', '/tmp/../public', "/tmp/sto\x01rage"] as $badPath) {
+// Runtime-Validierung: relativ, ..-Segment, Steuerzeichen und
+// Windows-Pfade (auf Linux relativ) fallen raus.
+foreach (['../public', 'relativ/storage', '/tmp/../public', "/tmp/sto\x01rage",
+          'C:/uploads', 'C:\\uploads', '\\\\server\\share', '\\tmp\\storage'] as $badPath) {
     putenv('HOGCARE_STORAGE_PATH=' . $badPath);
     try {
         hogcare_attachment_storage_root();
