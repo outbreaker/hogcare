@@ -138,7 +138,10 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
   // 409, aber Reload fehlgeschlagen: aktuelle Version unbekannt,
   // offenes Formular dieser Meldung bleibt gesperrt (fail closed),
   // statt dieselbe abgelehnte expectedVersion erneut zu senden.
-  const [unresolvedConflictId, setUnresolvedConflictId] = useState<number | null>(null);
+  // Pro Meldung, nicht global: Bearbeiten- und Entscheidungs-
+  // Sheet koennen gleichzeitig offen sein und beide einen 409
+  // mit fehlgeschlagenem Reload bekommen.
+  const [unresolvedConflictIds, setUnresolvedConflictIds] = useState<string[]>([]);
   const alive = useRef(true);
   const request = useRef(0);
   const savingRef = useRef(false);
@@ -175,7 +178,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
       setCanEdit(Boolean(data.canEdit));
       setViewerMembershipId(typeof data.viewerMembershipId === 'number' ? data.viewerMembershipId : null);
       setError('');
-      setUnresolvedConflictId(null);
+      setUnresolvedConflictIds([]);
       return true;
     } catch (e) {
       if (alive.current && generation === request.current) {
@@ -222,7 +225,9 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
           pending.current = null;
           const refreshed = await load();
           if (!refreshed && typeof payload.alertId === 'number') {
-            setUnresolvedConflictId(payload.alertId);
+            const conflictKey = `${String(payload.action)}:${payload.alertId}`;
+            setUnresolvedConflictIds(ids => ids.includes(conflictKey)
+              ? ids : [...ids, conflictKey]);
           }
           if (alive.current) {
             const message = data.error || 'Die Meldung wurde inzwischen geändert. Sie wurde neu geladen.';
@@ -251,7 +256,8 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
     }
   }
 
-  return { alerts, canReport, canDecide, canWithdraw, canEdit, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, post, pending, load, unresolvedConflictId, clearUnresolvedConflict: () => setUnresolvedConflictId(null) };
+  return { alerts, canReport, canDecide, canWithdraw, canEdit, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, post, pending, load, unresolvedConflictIds, clearUnresolvedConflict: (conflictKey: string) =>
+    setUnresolvedConflictIds(ids => ids.filter(id => id !== conflictKey)) };
 }
 
 function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCancel, buttonDisplayMode }: {
@@ -449,15 +455,15 @@ function EditForm({ alert, stale, saving, error, onSubmit, onCancel, buttonDispl
   </form></FormSheet>;
 }
 
-function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, tenantId, saving, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText, unresolvedConflictId, clearUnresolvedConflict }: {
+function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, tenantId, saving, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText, unresolvedConflictIds = [], clearUnresolvedConflict }: {
   alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean; canEdit: boolean;
   viewerMembershipId: number | null; tenantId: number; saving: boolean;
   formError: string; setFormError: (message: string) => void;
   post: (payload: Record<string, unknown>, inForm?: boolean) => Promise<boolean>;
   onOpenCase?: (caseId: number) => void; ownOnly?: boolean;
   buttonDisplayMode?: ButtonDisplayMode; emptyText?: string;
-  unresolvedConflictId?: number | null;
-  clearUnresolvedConflict?: () => void;
+  unresolvedConflictIds?: string[];
+  clearUnresolvedConflict?: (conflictKey: string) => void;
 }) {
   // Snapshot der Meldung im Entscheidungs-Sheet: Verschwindet sie
   // beim 409-Reload aus der Liste (Übersicht: inzwischen
@@ -475,7 +481,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
   const decidingStale = decidingAlert !== null
     && (currentDeciding === null || currentDeciding.status !== 'offen'
       || currentDeciding.version !== decidingAlert.version
-      || unresolvedConflictId === decidingAlert.id);
+      || unresolvedConflictIds.includes(`decide:${decidingAlert.id}`));
   // Wie beim Entscheiden: Snapshot + aktueller Stand nach
   // 409-Reload, Entwurf bleibt, nicht mehr bearbeitbar = gesperrt.
   const [editingAlert, setEditingAlert] = useState<CaseAlert | null>(null);
@@ -484,7 +490,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
   const editingStale = editingAlert !== null
     && (currentEditing === null
       || currentEditing.version !== editingAlert.version
-      || unresolvedConflictId === editingAlert.id
+      || unresolvedConflictIds.includes(`edit:${editingAlert.id}`)
       || !canEditAlert(currentEditing, viewerMembershipId));
   const [showWithdrawn, setShowWithdrawn] = useState(false);
   const [onlyOpenDecisions, setOnlyOpenDecisions] = useState(false);
@@ -542,11 +548,11 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
           <IconButton icon="edit" label={`Meldung zu ${alert.caseNumber} bearbeiten`}
             visibleLabel="Bearbeiten" alwaysText
             mode={buttonDisplayMode} className="ghost" disabled={saving}
-            onClick={() => { setFormError(''); clearUnresolvedConflict?.(); setEditingAlert(alert); }} />}
+            onClick={() => { setFormError(''); clearUnresolvedConflict?.(`edit:${alert.id}`); setEditingAlert(alert); }} />}
         {canDecide && alert.decisionNeeded && decidingAlert?.id !== alert.id &&
           <IconButton icon="check" label={`Entscheiden zu ${alert.caseNumber}`} visibleLabel="Entscheiden" alwaysText
             mode={buttonDisplayMode} disabled={saving}
-            onClick={() => { setFormError(''); clearUnresolvedConflict?.(); setDecidingAlert(alert); }} />}
+            onClick={() => { setFormError(''); clearUnresolvedConflict?.(`decide:${alert.id}`); setDecidingAlert(alert); }} />}
         {canWithdraw && ((alert.caseStatus === 'aktiv'
             && (alert.status === 'offen' || alert.status === 'dokumentiert'))
           // Offene Altmeldung an abgeschlossenem Fall: bereinigbar.
@@ -657,7 +663,7 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
       viewerMembershipId={state.viewerMembershipId}
       tenantId={props.tenantId} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
-      unresolvedConflictId={state.unresolvedConflictId}
+      unresolvedConflictIds={state.unresolvedConflictIds}
       clearUnresolvedConflict={state.clearUnresolvedConflict}
       buttonDisplayMode={props.buttonDisplayMode}
       emptyText={state.canDecide ? 'Keine Meldungen.' : undefined}
@@ -749,7 +755,7 @@ export function AlertsOverview(props: Props & {
       viewerMembershipId={state.viewerMembershipId}
       tenantId={props.tenantId} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
-      unresolvedConflictId={state.unresolvedConflictId}
+      unresolvedConflictIds={state.unresolvedConflictIds}
       clearUnresolvedConflict={state.clearUnresolvedConflict}
       buttonDisplayMode={props.buttonDisplayMode}
       onOpenCase={props.onOpenCase} ownOnly={!staff} /></div>}

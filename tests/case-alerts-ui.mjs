@@ -201,10 +201,16 @@ try {
   // sperrt), 409 mit fehlgeschlagenem Reload sperrt fail-closed,
   // Stale-Text nennt keine falsche Ursache.
   assert.doesNotMatch(component, /label="Abbrechen" disabled=\{saving \|\| stale\}/);
-  assert.match(component, /const refreshed = await load\(\);[\s\S]*?setUnresolvedConflictId\(payload\.alertId\)/);
-  assert.match(component, /unresolvedConflictId === decidingAlert\.id/);
-  assert.match(component, /unresolvedConflictId === editingAlert\.id/);
+  assert.match(component, /const refreshed = await load\(\);[\s\S]*?setUnresolvedConflictIds\(ids =>/);
+  assert.match(component, /unresolvedConflictIds\.includes\(`decide:\$\{decidingAlert\.id\}`\)/);
+  assert.match(component, /unresolvedConflictIds\.includes\(`edit:\$\{editingAlert\.id\}`\)/);
   assert.doesNotMatch(component, /Diese Meldung ist nicht mehr offen/);
+  // Copilot #251 Runde 2: Konflikt-IDs pro Meldung, Oeffnen eines
+  // Formulars loescht nur dessen eigene ID, nicht die des anderen.
+  assert.match(component, /useState<string\[\]>\(\[\]\)/);
+  assert.match(component, /clearUnresolvedConflict\?\.\(`edit:\$\{alert\.id\}`\); setEditingAlert\(alert\)/);
+  assert.match(component, /clearUnresolvedConflict\?\.\(`decide:\$\{alert\.id\}`\); setDecidingAlert\(alert\)/);
+  assert.doesNotMatch(component, /unresolvedConflictId[^s]/);
   assert.match(alertsCss, /\.alerts-status--edited\{/);
   assert.match(docs, /als „Bearbeitet“ gekennzeichnet/);
   // #163: einklappbar mit Zaehler, relevante Meldungen statt aller.
