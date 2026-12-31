@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import './icon-button.css';
 
 // Zentrale Icon-Buttons (Issue #180, Versuchsscheibe Fallakte/Listen).
@@ -93,15 +93,16 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'title'>
   // docs/funktionen.md): nie nur ein Symbol, wenn die Folge oder der
   // Hauptweg sonst missverstanden werden koennte.
   alwaysText?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 };
 
-export default function IconButton({ icon, label, visibleLabel, mode, alwaysText, className, type, ...rest }: Props) {
+export default function IconButton({ icon, label, visibleLabel, mode, alwaysText, className, type, ref, ...rest }: Props) {
   const effective = normalizeButtonDisplayMode(mode);
   // alwaysText erzwingt nur den Text; im Nur-Text-Modus bleibt das
   // Symbol aus, sonst wuerde die Ausnahme die Einstellung brechen.
   const showIcon = effective !== 'text';
   const showText = alwaysText || effective !== 'icon';
-  return <button type={type ?? 'button'}
+  return <button ref={ref} type={type ?? 'button'}
     className={`icon-button icon-button--${alwaysText ? 'always-text' : effective}${className ? ` ${className}` : ''}`}
     aria-label={label} title={label} {...rest}>
     {showIcon && <ButtonIcon name={icon} />}

@@ -4,6 +4,7 @@ import { buildCaseQrUrl } from './label-url.js';
 import {
   caseListNeighbors, caseReturnLabel, caseTabHash, parseCaseTab, nextCaseTabKey,
   CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
+  CASE_CLOSE_OPEN_EVENT,
   type CaseReturnView, type CaseTabKey,
 } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
@@ -77,7 +78,10 @@ const formatDate = (value: string) => formatGermanDate(value);
 // Fokusfalle/Scrollsperre/History-Marker aktiv blieben. Maus ist
 // durchs Overlay blockiert, Tastatur/Screenreader/programmatische
 // Aktivierung sind es nicht (Copilot #200).
-const formSheetOpen = () => document.querySelector('.form-sheet') !== null;
+// Auch der Kontakt-Dialog (eigenes aria-modal, kein FormSheet)
+// blockiert Navigation/Aktionen aus dem Menüband (Review #162).
+const formSheetOpen = () => document.querySelector(
+  '.form-sheet, .cases-contact-overlay') !== null;
 
 // Druckmodus am body, damit Fallakte und Boxenetikett nicht
 // gegenseitig ihre Druckansicht verdrängen (beide window.print).
@@ -157,9 +161,8 @@ export function caseQuickActions(roles: string[], status: string,
   hasCandidates = false): string[] {
   const actions: string[] = [];
   if (status === 'aktiv') {
-    const carer = roles.some(role => ['admin', 'stationsleitung',
-      'stationspersonal', 'innenpaeppler', 'aussenpaeppler'].includes(role));
-    if (carer) actions.push('gewicht', 'fuetterung');
+    // Gewicht/Fütterung stehen im Menüband unter „Neuer Eintrag“
+    // (alle Erfassungsarten), nicht doppelt als Schnellbuttons.
     const medication = roles.some(role => ['admin', 'stationsleitung',
       'stationspersonal', 'tierarzt'].includes(role)) || isAssignedToMe;
     if (medication) actions.push('medikation');
@@ -374,6 +377,20 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   const [labelSize, setLabelSize] = useState<LabelSize>('gross');
   const [copies, setCopies] = useState('1');
   const [labelOpen, setLabelOpen] = useState(false);
+  // Menüband „Neuer Eintrag“ (#162): Auswahl der Erfassungsart.
+  const [entryMenuOpen, setEntryMenuOpen] = useState(false);
+  const entryMenuRef = useRef<HTMLSpanElement>(null);
+  const entryMenuButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!entryMenuOpen) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!entryMenuRef.current?.contains(event.target as Node)) {
+        setEntryMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [entryMenuOpen]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
@@ -428,6 +445,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     // aktiv blieben. Gilt für Klick, Tastatur und Schnellaktionen
     // (Hashwechsel ist unten ebenso blockiert).
     if (formSheetOpen()) return false;
+    setEntryMenuOpen(false);
     pendingTabScrollRef.current = scrollTab;
     setActiveTab(tab);
     window.history.replaceState(window.history.state, '',
@@ -499,6 +517,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
 
   useEffect(() => {
     setPendingHistorySwitch(null);
+    setEntryMenuOpen(false);
     if (detailCaseId !== null) detailHeadingRef.current?.focus();
   }, [detailCaseId]);
   useEffect(() => {
@@ -851,9 +870,34 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         : !detail ? <p role="status">Fallakte wird geprüft …</p> : <>
         <div className="cases-file-head">
           <div className="cases-file-title">
+            {/* Designreferenz #162: Foto-Platz im Kartenkopf.
+                Echte Fotos bleiben #29, daher ehrlich nur die
+                Initiale statt eines Fake-Fotos. */}
+            <span className="cases-file-avatar" aria-hidden="true">
+              {(detail.animalName?.trim() || 'Igel').charAt(0).toUpperCase()}</span>
             <strong>{detail.caseNumber}{detail.animalName ? ` · ${detail.animalName}` : ''}</strong>
             <span>{detail.stationName ?? 'Station unbekannt'} · Aufnahme {formatDate(detail.intakeAt)}</span>
           </div>
+          {/* Status/Phase/Verantwortlich/Platz/Gewicht direkt im
+              Kartenkopf (#162), als kompakte Liste statt ovaler
+              Chips; die Übersicht dupliziert sie nicht mehr. */}
+          <dl className="cases-detail cases-file-meta"
+            aria-label="Status, Phase, Verantwortlich, Platz und Gewicht">
+            <div><dt>Status</dt><dd>{detail.status === 'abgeschlossen'
+              ? `Abgeschlossen${detail.closureLabel ? ` · ${detail.closureLabel}` : ''}`
+              : 'Aktiv'}</dd></div>
+            <div><dt>Phase</dt><dd>{detail.assignment
+              ? germanPhaseLabel(detail.assignment.phase, detail.assignment.phaseLabel)
+              : 'Nicht zugewiesen'}</dd></div>
+            <div><dt>Verantwortlich</dt>
+              <dd>{detail.assignment?.memberName ?? detail.assignment?.veterinarianName ?? detail.assignment?.stationName ?? '—'}</dd></div>
+            <div><dt>Platz</dt>
+              <dd>{detail.assignment?.placeName ?? 'Kein Platz'}</dd></div>
+            {(detail.latestWeightGrams ?? detail.weightGrams) !== null
+              && <div><dt>Gewicht</dt><dd>{detail.latestWeightGrams ?? detail.weightGrams} g
+                {detail.latestWeightAt
+                  ? ` (${formatDate(detail.latestWeightAt)})` : ' (Aufnahme)'}</dd></div>}
+          </dl>
           <ol className="cases-phase-bar" aria-label="Phasen des Falls">
             {CASE_PHASE_STEPS.map(step => {
               const reached = reachedCasePhases(detail.status, detail.assignment,
@@ -868,18 +912,63 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
               </li>;
             })}
           </ol>
-          <nav className="cases-quick-actions" aria-label="Schnellaktionen">
+          <nav className="cases-quick-actions" aria-label="Menüband der Fallakte">
+            {/* Menüband (#162): Neuer Eintrag mit Art-Auswahl,
+                Zeitraumfilter und klar abgesetztes Fall
+                abschließen neben den Schnellaktionen. */}
+            {careEntryActions(roles, detail.status).length > 0
+              && <span className="cases-entry-menu" ref={entryMenuRef}>
+                <IconButton ref={entryMenuButtonRef} icon="plus" label="Neuer Eintrag"
+                  visibleLabel="Neuer Eintrag" mode={buttonDisplayMode}
+                  aria-haspopup="menu" aria-expanded={entryMenuOpen}
+                  aria-controls="cases-entry-menu-items"
+                  onClick={() => setEntryMenuOpen(open => !open)}
+                  onKeyDown={event => {
+                    if (event.key === 'Escape') setEntryMenuOpen(false);
+                    if (event.key === 'ArrowDown') {
+                      event.preventDefault();
+                      setEntryMenuOpen(true);
+                      window.requestAnimationFrame(() =>
+                        document.querySelector<HTMLButtonElement>(
+                          '#cases-entry-menu-items button')?.focus());
+                    }
+                  }} />
+                {entryMenuOpen && <span className="cases-entry-menu-items" role="menu"
+                  id="cases-entry-menu-items"
+                  aria-label="Art des neuen Eintrags"
+                  onKeyDown={event => {
+                    const items = [...event.currentTarget
+                      .querySelectorAll<HTMLButtonElement>('button')];
+                    const index = items.indexOf(
+                      document.activeElement as HTMLButtonElement);
+                    if (event.key === 'Escape') {
+                      setEntryMenuOpen(false);
+                      entryMenuButtonRef.current?.focus();
+                    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                      event.preventDefault();
+                      const next = event.key === 'ArrowDown'
+                        ? items[(index + 1) % items.length]
+                        : items[(index - 1 + items.length) % items.length];
+                      next?.focus();
+                    } else if (event.key === 'Home') {
+                      event.preventDefault(); items[0]?.focus();
+                    } else if (event.key === 'End') {
+                      event.preventDefault(); items[items.length - 1]?.focus();
+                    }
+                  }}>
+                  {careEntryActions(roles, detail.status).map(type =>
+                    <button key={type} type="button" role="menuitem"
+                      onClick={() => {
+                        setEntryMenuOpen(false);
+                        goToTabSection('pflege', () =>
+                          requestHistoryQuickAction(tenant.id, detail.id, type,
+                            setPendingHistorySwitch));
+                      }}>{CARE_ACTION_CONFIG[type].label} erfassen</button>)}
+                </span>}
+              </span>}
             {caseQuickActions(roles, detail.status, detail.isAssignedToMe,
               detail.canAssign, Boolean(candidates)).map(action => {
               const config: Record<string, { label: string; icon: IconName; run: () => void }> = {
-                gewicht: { label: 'Gewicht erfassen', icon: 'weight',
-                  run: () => goToTabSection('pflege', () =>
-                    requestHistoryQuickAction(tenant.id, detail.id, 'weight',
-                      setPendingHistorySwitch)) },
-                fuetterung: { label: 'Fütterung erfassen', icon: 'feeding',
-                  run: () => goToTabSection('pflege', () =>
-                    requestHistoryQuickAction(tenant.id, detail.id, 'feeding',
-                      setPendingHistorySwitch)) },
                 medikation: { label: 'Medikation', icon: 'medication',
                   run: () => goToTabSection('medikation', () =>
                     scrollToCaseSection('fall-medikation')) },
@@ -920,6 +1009,24 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                 label={item.label} mode={buttonDisplayMode} className="ghost"
                 onClick={item.run} />;
             })}
+            <IconButton icon="week" label="Zeitraumfilter im Verlauf"
+              visibleLabel="Zeitraumfilter" mode={buttonDisplayMode}
+              className="ghost"
+              onClick={() => goToTabSection('pflege', () => {
+                const select = document.getElementById(
+                  'history-period-filter') as HTMLSelectElement | null;
+                select?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if (select && !select.disabled) {
+                  select.focus({ preventScroll: true });
+                }
+              })} />
+            {detail.status === 'aktiv' && detail.canClose
+              && <button type="button" className="cases-close-action"
+                onClick={() => goToTabSection('stammdaten', () => {
+                  scrollToCaseSection('fall-stammdaten');
+                  window.dispatchEvent(new CustomEvent(CASE_CLOSE_OPEN_EVENT,
+                    { detail: { tenantId: tenant.id, caseId: detail.id } }));
+                })}>Fall abschließen</button>}
           </nav>
           {pendingHistorySwitch && <div className="cases-history-switch"
             role="alert">
@@ -961,28 +1068,48 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           aria-labelledby="fall-tab-uebersicht"
           className="cases-tabpanel cases-tabpanel--uebersicht"
           hidden={activeTab !== 'uebersicht'}>
-        {/* Kompakte Zusammenfassung (#185): nur Status/Phase/Ort,
-            Verantwortlich/Platz, Aufnahme und Gewicht auf einen
-            Blick. Fallnummer steht im Kartenkopf, Aufnahmegrund/
-            Zustand/Notizen sind Stammdaten und werden hier nicht
-            dupliziert. */}
-        <dl className="cases-detail cases-overview-summary"
-          aria-label="Kompakte Zusammenfassung">
-          <div><dt>Status</dt><dd>{detail.status === 'abgeschlossen'
-            ? `Abgeschlossen${detail.closureLabel ? ` · ${detail.closureLabel}` : ''}`
-            : 'Aktiv'}</dd></div>
-          <div><dt>Phase</dt><dd>{detail.assignment
-            ? germanPhaseLabel(detail.assignment.phase, detail.assignment.phaseLabel)
-            : 'Nicht zugewiesen'}</dd></div>
-          <div><dt>Verantwortlich</dt>
-            <dd>{detail.assignment?.memberName ?? detail.assignment?.veterinarianName ?? detail.assignment?.stationName ?? '—'}</dd></div>
-          <div><dt>Platz</dt>
-            <dd>{detail.assignment?.placeName ?? 'Kein Platz'}</dd></div>
-          {detail.stationName && <div><dt>Station</dt><dd>{detail.stationName}</dd></div>}
-          <div><dt>Aufnahme</dt><dd>{formatDate(detail.intakeAt)}</dd></div>
-          {detail.weightGrams !== null && <div><dt>Gewicht</dt><dd>{detail.weightGrams} g</dd></div>}
-        </dl>
-        {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'uebersicht', detail.weightGrams !== null ? { occurredAt: detail.intakeAt, weightGrams: detail.weightGrams } : null)}
+        {/* Status/Phase/Verantwortlich/Platz/Gewicht stehen im
+            Kartenkopf (#162) und werden hier nicht dupliziert;
+            die Übersicht zeigt die Auffälligkeiten. */}
+        {/* Designreferenz #162: Verlauf/Auffälligkeiten links,
+            rechte Spalte Gewicht/Medikation/nächste Schritte.
+            Nur echte Detaildaten und Links in die bestehenden
+            Tabs, keine neue Fachlogik, keine Fake-Werte. */}
+        <div className="cases-overview-layout">
+          <div className="cases-overview-main">
+            {detail.id === detailCaseId && renderHistory(detail.id, detail.status === 'abgeschlossen', 'uebersicht', detail.weightGrams !== null ? { occurredAt: detail.intakeAt, weightGrams: detail.weightGrams } : null)}
+          </div>
+          <aside className="cases-overview-side" aria-label="Gewicht, Medikation und nächste Schritte">
+            <section className="cases-side-card" aria-label="Gewicht">
+              <h3>Gewicht</h3>
+              {(detail.latestWeightGrams ?? detail.weightGrams) !== null
+                ? <p><strong>{detail.latestWeightGrams ?? detail.weightGrams} g</strong>
+                    {detail.latestWeightAt
+                      ? ` · ${formatDate(detail.latestWeightAt)}` : ' · bei Aufnahme'}</p>
+                : <p>Noch kein Gewicht erfasst.</p>}
+              <button type="button" className="ghost"
+                onClick={() => goToTabSection('pflege', () =>
+                  scrollToCaseSection('fall-verlauf'))}>Gewichtskurve im Pflege-Tab</button>
+            </section>
+            <section className="cases-side-card" aria-label="Medikation">
+              <h3>Medikation</h3>
+              <p>Anordnungen und Gaben stehen im Medikation-Tab.</p>
+              <button type="button" className="ghost"
+                onClick={() => goToTabSection('medikation', () =>
+                  scrollToCaseSection('fall-medikation'))}>Medikation öffnen</button>
+            </section>
+            <section className="cases-side-card" aria-label="Nächste Schritte">
+              <h3>Nächste Schritte</h3>
+              {detail.status === 'abgeschlossen'
+                ? <p>Fall abgeschlossen{detail.closureLabel ? ` · ${detail.closureLabel}` : ''}. Keine weiteren Schritte.</p>
+                : !detail.assignment
+                  ? <p>Fall ist nicht zugewiesen. Zuweisung in den Stammdaten festlegen.</p>
+                  : detail.releaseRequestedAt
+                    ? <p>Auswilderung markiert. Abschluss durch die Station steht aus.</p>
+                    : <p>Pflege im Pflege-Tab dokumentieren, Auffälligkeiten hier in der Übersicht melden.</p>}
+            </section>
+          </aside>
+        </div>
         {/* Boxenetikett nur über die Schnellaktion oben (#185):
             Felder und Druckvorschau öffnen als Overlay, statt die
             Übersicht dauerhaft mit Button oder Vorschau zu füllen. */}

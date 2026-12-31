@@ -96,29 +96,27 @@ const panel = (key) => {
   const next = view.indexOf('role="tabpanel"', start + 1);
   return view.slice(start, next < 0 ? view.indexOf('</section>', start) : next);
 };
-assert.match(panel('uebersicht'), /<dl className="cases-detail cases-overview-summary"/);
-assert.match(panel('uebersicht'), /aria-label="Kompakte Zusammenfassung"/);
-// Kompakt: Status/Phase/Verantwortlich/Platz/Aufnahme/Gewicht,
-// keine Stammdaten-Duplikate (Aufnahmegrund/Zustand/Notizen) und
-// keine Fallnummer (steht im Kartenkopf).
-for (const label of ['Status', 'Phase', 'Verantwortlich', 'Platz', 'Aufnahme', 'Gewicht']) {
-  assert.match(panel('uebersicht'), new RegExp(`<dt>${label}</dt>`));
+// Status/Phase/Verantwortlich/Platz/Gewicht stehen im Kartenkopf
+// (#162, keine ovalen Chips) und werden in der Übersicht nicht
+// dupliziert; Station/Aufnahme stehen im Kopftitel.
+assert.doesNotMatch(panel('uebersicht'), /cases-overview-summary/);
+assert.match(view, /<dl className="cases-detail cases-file-meta"/);
+for (const label of ['Status', 'Phase', 'Verantwortlich', 'Platz', 'Gewicht']) {
+  assert.match(view, new RegExp(`<dt>${label}</dt>`));
 }
-// Nur die kompakte Zusammenfassung prüfen: Die Etiketten-Vorschau im
-// Overlay darf den Zustand fürs Etikett anzeigen (#199).
-const summaryStart = panel('uebersicht').indexOf('cases-overview-summary');
-const summary = panel('uebersicht').slice(summaryStart,
-  panel('uebersicht').indexOf('</dl>', summaryStart));
-assert.doesNotMatch(summary,
-  /detail\.(intakeReason|condition|notes)|<dt>(Fallnummer|Aufnahmegrund|Zustand|Notizen)<\/dt>/);
-assert.match(panel('uebersicht'), /'Nicht zugewiesen'/);
-assert.match(panel('uebersicht'), /'Kein Platz'/);
-assert.match(css, /\.cases-overview-summary\{[^}]*overflow-wrap:normal\}/);
+const metaStart = view.indexOf('cases-file-meta');
+const meta = view.slice(metaStart, view.indexOf('</dl>', metaStart));
+assert.doesNotMatch(meta,
+  /detail\.(intakeReason|condition|notes|finder)|<dt>(Fallnummer|Aufnahmegrund|Zustand|Notizen)<\/dt>/);
+assert.match(meta, /'Nicht zugewiesen'/);
+assert.match(meta, /'Kein Platz'/);
+assert.match(css, /\.cases-file-meta\{[^}]*overflow-wrap:normal\}/);
 // Lange ungetrennte Werte (Namen/Plätze/Stationen) müssen
-// umbrechen können, statt die Übersichtskarte zu sprengen.
-assert.match(css, /\.cases-overview-summary>\*\{min-width:0\}/);
-assert.match(css, /\.cases-overview-summary dd\{overflow-wrap:anywhere\}/);
-assert.doesNotMatch(css, /\.cases-overview-summary dd\{[^}]*overflow-wrap:normal\}/);
+// umbrechen können, statt den Kartenkopf zu sprengen.
+assert.match(css, /\.cases-file-meta>\*\{min-width:0\}/);
+assert.match(css, /\.cases-file-meta dd\{overflow-wrap:anywhere\}/);
+assert.doesNotMatch(css, /\.cases-file-meta dd\{[^}]*overflow-wrap:normal\}/);
+assert.doesNotMatch(css, /cases-overview-summary/);
 assert.match(panel('uebersicht'), /renderHistory\(detail\.id, detail\.status === 'abgeschlossen', 'uebersicht',/);
 // Boxenetikett nur über die Schnellaktion im Kartenkopf (#185):
 // kein zweiter Button unten in der Übersicht, Felder/Vorschau
@@ -199,14 +197,14 @@ assert.match(view, /if \(formSheetOpen\(\)\) \{[\s\S]*?caseTabHash\(window\.loca
 // Auch Klick/Tastatur/Schnellaktion dürfen bei offenem FormSheet
 // nicht wechseln: activateTab bricht vor jeder Änderung ab und
 // meldet den Block, Schnellaktion und Fokuswechsel unterbleiben.
-assert.match(view, /const activateTab = \(tab: CaseTabKey, scrollTab = true\) => \{[\s\S]*?if \(formSheetOpen\(\)\) return false;[\s\S]*?setActiveTab\(tab\);[\s\S]*?return true;\s*\n\s*\};/);
+assert.match(view, /const activateTab = \(tab: CaseTabKey, scrollTab = true\) => \{[\s\S]*?if \(formSheetOpen\(\)\) return false;\s*setEntryMenuOpen\(false\);[\s\S]*?setActiveTab\(tab\);[\s\S]*?return true;\s*\n\s*\};/);
 assert.match(view, /if \(!activateTab\(tab, false\)\) return;\s*\n\s*window\.requestAnimationFrame\(run\);/);
 assert.match(view, /if \(activateTab\(next\)\) \{\s*\n\s*document\.getElementById\(`fall-tab-\$\{next\}`\)\?\.focus\(\);/);
 // Navigation bei offenem FormSheet blockiert (Copilot #200):
 // Zurück (oben+unten), Vorherige/Nächste inkl. Nachladen, sowie
 // in App Akte öffnen/wechseln/schließen, Haupt-/Mobilnavigation,
 // Vereinswechsel und Einstellungen. Overlay blockiert nur Maus.
-assert.match(view, /const formSheetOpen = \(\) => document\.querySelector\('\.form-sheet'\) !== null;/);
+assert.match(view, /const formSheetOpen = \(\) => document\.querySelector\(\s*'\.form-sheet, \.cases-contact-overlay'\) !== null;/);
 assert.match(view, /const closeCase = \(\) => \{ if \(!formSheetOpen\(\)\) onCloseCase\(\); \};/);
 assert.equal((view.match(/onClick=\{closeCase\}/g) ?? []).length, 2);
 assert.doesNotMatch(view, /onClick=\{onCloseCase\}/);
@@ -238,9 +236,10 @@ assert.match(app, /const tabHash = caseTabHashSuffix\(window\.location\.hash\);[
 assert.match(app, /window\.location\.pathname \+ window\.location\.search \+ tabHash/);
 assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{[\s\S]*?caseTabHashSuffix\(window\.location\.hash\)/);
 
-// Schnellaktionen wechseln in den Ziel-Tab, Druck bleibt.
-assert.match(view, /goToTabSection\('pflege', \(\) =>\s*\n\s*requestHistoryQuickAction\(tenant\.id, detail\.id, 'weight'/);
-assert.match(view, /goToTabSection\('pflege', \(\) =>\s*\n\s*requestHistoryQuickAction\(tenant\.id, detail\.id, 'feeding'/);
+// Menüband-Aktionen wechseln in den Ziel-Tab, Druck bleibt.
+// Gewicht/Fütterung nur über „Neuer Eintrag“ (kein Duplikat).
+assert.match(view, /goToTabSection\('pflege', \(\) =>\s*\n\s*requestHistoryQuickAction\(tenant\.id, detail\.id, type,/);
+assert.doesNotMatch(view, /gewicht: \{ label: 'Gewicht erfassen'/);
 assert.match(view, /goToTabSection\('medikation', \(\) =>\s*\n\s*scrollToCaseSection\('fall-medikation'\)\)/);
 assert.match(view, /goToTabSection\('uebersicht', \(\) =>\s*\n\s*setLabelOpen\(true\)\)/,
   'Schnellaktion öffnet Etikett-Overlay statt zu scrollen');

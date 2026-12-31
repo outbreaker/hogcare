@@ -277,7 +277,9 @@
 
 /* Fallakte Kartenkopf/Phasenleiste (Issue #162). */
 .cases-file-head{display:grid;gap:12px;border:1px solid var(--sage);border-radius:14px;padding:16px;background:linear-gradient(135deg,var(--cream),#fff);min-width:0}
-.cases-file-title{display:grid;gap:2px;min-width:0}
+.cases-file-title{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center;min-width:0}
+.cases-file-title span{grid-column:2}
+.cases-file-avatar{grid-row:1/span 2;display:grid;place-items:center;width:52px;height:52px;border-radius:12px;background:var(--sage);color:var(--dark);font-size:1.4rem;font-weight:800}
 .cases-file-title strong{font-size:1.35rem;color:var(--dark);overflow-wrap:normal}
 .cases-file-title span{color:#43543f;overflow-wrap:normal}
 .cases-phase-bar{list-style:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0;padding:0}
@@ -286,9 +288,17 @@
 .cases-phase-bar li span{font-weight:600}
 .cases-phase-bar li.is-reached{border-top-color:var(--green);color:var(--dark)}
 .cases-phase-bar li.is-current{border-top-color:var(--lime);color:var(--dark)}
-.cases-phase-bar li.is-current span{background:var(--lime);border-radius:999px;padding:2px 10px}
+.cases-phase-bar li.is-current span{font-weight:800;text-decoration:underline;text-decoration-color:var(--lime);text-decoration-thickness:3px;text-underline-offset:3px}
 .cases-quick-actions{display:flex;flex-wrap:wrap;gap:8px}
 .cases-quick-actions button{min-height:44px}
+/* Menüband (#162): Neuer-Eintrag-Menü, Zeitraumfilter und klar
+   abgesetztes Fall abschließen (rechts, rot umrandet, immer Text). */
+.cases-entry-menu{position:relative;display:inline-flex}
+.cases-entry-menu-items{position:absolute;top:calc(100% + 6px);left:0;z-index:20;display:grid;gap:2px;min-width:220px;padding:6px;border:1px solid var(--sage);border-radius:12px;background:#fff;box-shadow:0 8px 24px rgb(0 0 0/.18)}
+.cases-entry-menu-items button{min-height:44px;text-align:left;background:transparent;border:0;border-radius:8px;padding:8px 10px;font:inherit;color:var(--dark);cursor:pointer;overflow-wrap:normal}
+.cases-entry-menu-items button:hover,.cases-entry-menu-items button:focus-visible{background:var(--cream)}
+.cases-close-action{margin-left:auto;min-height:44px;border:1px solid #b3261e;border-radius:10px;background:#fff5f5;color:#8c1d18;font:inherit;font-weight:700;padding:8px 14px;cursor:pointer;overflow-wrap:normal}
+.cases-close-action:hover,.cases-close-action:focus-visible{background:#fde8e8}
 .cases-history-switch{display:grid;gap:10px;border:1px solid var(--green);border-radius:10px;padding:12px;background:#fff;min-width:0}
 .cases-history-switch p{margin:0;overflow-wrap:normal}
 .cases-history-switch-actions{display:flex;flex-wrap:wrap;gap:8px}
@@ -309,6 +319,7 @@
 }
 @media print{
   body:not(.cases-printing-labels) .cases-quick-actions,
+  body:not(.cases-printing-labels) .cases-entry-menu-items,
   body:not(.cases-printing-labels) .cases-history-switch{display:none!important}
   body:not(.cases-printing-labels) .cases-file-head{background:#fff;border-color:#999}
 }
@@ -324,14 +335,15 @@
 .cases-tabs button.is-active{background:var(--green);color:#fff;border-color:var(--green)}
 .cases-tabs button:focus-visible{outline:3px solid var(--lime);outline-offset:-3px}
 .cases-tabpanel{display:grid;gap:14px;min-width:0}
-/* Übersicht: kompakte Zusammenfassung statt Stammdaten-Duplikat. */
-.cases-overview-summary{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px 14px;border:1px solid var(--sage);border-radius:12px;padding:12px 14px;background:var(--cream);overflow-wrap:normal}
-.cases-overview-summary>*{min-width:0}
+/* Kartenkopf-Meta (#162): Status/Phase/Verantwortlich/Platz/
+   Gewicht als kompakte Liste, keine ovalen Chips. */
+.cases-file-meta{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:8px 14px;border:1px solid var(--sage);border-radius:12px;padding:12px 14px;background:var(--cream);overflow-wrap:normal}
+.cases-file-meta>*{min-width:0}
 /* Werte (Namen/Plätze/Stationen) dürfen bei langen, ungetrennten
    Angaben notfalls umbrechen, statt die Karte zu sprengen;
    die dt-Labels bleiben über overflow-wrap:normal am Container
    ohne Wortbruch mitten im Wort. */
-.cases-overview-summary dd{overflow-wrap:anywhere}
+.cases-file-meta dd{overflow-wrap:anywhere}
 .cases-tabpanel[hidden]{display:none}
 @media print{
   /* Druck zeigt alle Panels, Tab-Leiste bleibt draußen. Im
@@ -339,6 +351,16 @@
   body:not(.cases-printing-labels) .cases-tabs{display:none!important}
   body:not(.cases-printing-labels) .cases-tabpanel[hidden]{display:grid!important}
 }
+
+/* Übersicht mit rechter Spalte (Designreferenz #162): mobil
+   gestapelt, Desktop Verlauf links und Karten rechts. */
+.cases-overview-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,300px);gap:14px;align-items:start;min-width:0}
+.cases-overview-main,.cases-overview-side{display:grid;gap:14px;min-width:0}
+.cases-side-card{border:1px solid var(--sage);border-radius:12px;padding:12px 14px;background:#fff;display:grid;gap:8px;min-width:0}
+.cases-side-card h3,.cases-side-card p{margin:0;overflow-wrap:normal}
+.cases-side-card button{min-height:44px;justify-self:start}
+@media(max-width:900px){.cases-overview-layout{grid-template-columns:minmax(0,1fr)}}
+@media print{body:not(.cases-printing-labels) .cases-side-card button{display:none!important}}
 
 /* Pflege-Aktionsleiste (#207): direkt unter der Tab-Leiste,
    sticky beim Scrollen im Pflege-Tab (über dem Inhalt, unter

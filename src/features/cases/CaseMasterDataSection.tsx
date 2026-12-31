@@ -3,6 +3,7 @@ import { formatGermanDateTimeMedium } from '../../date-time';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './ContactEditor';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import FormSheet from '../../FormSheet';
+import { CASE_CLOSE_OPEN_EVENT } from './case-navigation.js';
 
 export type CasePersonDetails = {
   name: string | null; street: string | null; postalCode: string | null;
@@ -243,6 +244,26 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     setInitialEdit(JSON.stringify(values));
     setError(''); setNotice(''); setSheet('edit');
   }
+  // Menüband „Fall abschließen“ im Kartenkopf (#162): öffnet
+  // dasselbe Abschluss-Formular wie der Button unten, nur für
+  // genau diesen Fall/Verein, nur aktiv mit serverseitigem
+  // canClose und nie über ein offenes Formular hinweg (Entwurf
+  // wird nicht ersetzt). Die API prüft den Abschluss erneut.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detailEvent = (event as CustomEvent<{ tenantId?: unknown; caseId?: unknown }>).detail;
+      if (detailEvent?.tenantId !== tenantId || detailEvent?.caseId !== caseId) return;
+      if (detail.status === 'abgeschlossen' || !detail.canClose || sheet || busy
+        || contactEditorOpen) return;
+      openSheet('close');
+    };
+    window.addEventListener(CASE_CLOSE_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(CASE_CLOSE_OPEN_EVENT, onOpen);
+    // openSheet liest nur Setter, kein eigener Trigger nötig.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId, caseId, detail.status, detail.canClose, sheet, busy,
+    contactEditorOpen]);
+
   function openSheet(next: 'close' | 'release') {
     if (next === 'close') {
       setClosureType(''); setClosureNote(''); setClosureConfirmed(false);

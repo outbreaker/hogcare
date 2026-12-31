@@ -21,6 +21,9 @@ export const MEDICATION_EVENT_OPEN_EVENT = 'hogcare:case-medication-event-open';
 // öffnet das Ablehnungs-Formular (AssignmentSection,
 // Stammdaten-Tab) per Event, gleiche Referenzlogik (Copilot #231).
 export const ASSIGNMENT_DECLINE_OPEN_EVENT = 'hogcare:case-assignment-decline-open';
+// Menüband „Fall abschließen“ (CasesView) öffnet das Abschluss-
+// Formular (CaseMasterDataSection, Stammdaten-Tab) per Event (#162).
+export const CASE_CLOSE_OPEN_EVENT = 'hogcare:case-close-open';
 export const INTAKE_RETURN_VIEWS = ['faelle', 'uebersicht'];
 
 export function caseReturnLabel(returnTo) {

@@ -33,7 +33,7 @@ try {
   // Schnellaktionen nur erlaubte bestehende Aktionen.
   assert.deepEqual(mod.caseQuickActions(['labor'], 'aktiv', false), ['etikett', 'druck']);
   assert.deepEqual(mod.caseQuickActions(['innenpaeppler'], 'aktiv', true),
-    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'auffaelligkeit']);
+    ['medikation', 'etikett', 'druck', 'auffaelligkeit']);
   // Tierarzt darf Medikation anordnen und bekommt die Schnellaktion
   // auch ohne eigene Zuweisung, aber keine Pflege-Schnellaktionen.
   assert.deepEqual(mod.caseQuickActions(['tierarzt'], 'aktiv', false),
@@ -48,22 +48,22 @@ try {
   // nicht über eine eigene Zuweisung.
   for (const role of ['stationsleitung', 'stationspersonal', 'admin']) {
     assert.deepEqual(mod.caseQuickActions([role], 'aktiv', false, true, true),
-      ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'zuweisung',
+      ['medikation', 'etikett', 'druck', 'zuweisung',
         'auffaelligkeit'], role);
     // Ohne Kandidaten kein Button: der Klick könnte kein
     // Formular öffnen, nur den Hinweis im Abschnitt zeigen.
     assert.deepEqual(mod.caseQuickActions([role], 'aktiv', false, true, false),
-      ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck',
+      ['medikation', 'etikett', 'druck',
         'auffaelligkeit'], role);
   }
   assert.deepEqual(mod.caseQuickActions(['stationsleitung'], 'aktiv', false, false, true),
-    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'auffaelligkeit']);
+    ['medikation', 'etikett', 'druck', 'auffaelligkeit']);
   assert.deepEqual(mod.caseQuickActions(['innenpaeppler'], 'aktiv', true, false),
-    ['gewicht', 'fuetterung', 'medikation', 'etikett', 'druck', 'auffaelligkeit']);
+    ['medikation', 'etikett', 'druck', 'auffaelligkeit']);
   // Auffälligkeit melden spiegelt canReport: Päppler nur bei
   // eigener Zuweisung, Tierarzt/Labor nie (auch nicht zugewiesen).
   assert.deepEqual(mod.caseQuickActions(['aussenpaeppler'], 'aktiv', false),
-    ['gewicht', 'fuetterung', 'etikett', 'druck']);
+    ['etikett', 'druck']);
   assert.ok(!mod.caseQuickActions(['tierarzt'], 'aktiv', true)
     .includes('auffaelligkeit'));
   assert.ok(!mod.caseQuickActions(['labor'], 'aktiv', true)
@@ -129,7 +129,9 @@ assert.match(view, /Entwurf verwerfen und zu/);
 assert.match(view, /historySwitchKeepRef\.current\?\.focus\(\)/);
 assert.doesNotMatch(view, /window\.confirm|[^a-z]confirm\(/);
 assert.match(css, /\.cases-history-switch-actions button\{min-height:44px\}/);
-assert.doesNotMatch(css, /cases-(file|phase)[^{]*\{[^}]*overflow-wrap:anywhere/);
+// Labels im Kopf/Phasenleiste nie mitten im Wort umbrechen;
+// nur Meta-Werte (lange Namen/Plätze) dürfen anywhere umbrechen.
+assert.doesNotMatch(css, /\.cases-(file-head|file-title|phase-bar)[^{]*\{[^}]*overflow-wrap:anywhere/);
 assert.match(css, /overflow-wrap:normal/);
 assert.match(css, /\.cases-phase-bar\{[^}]*grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
 // Tablet-Breakpoint: zwei Reihen à drei Schritte, keine Label-Überlappung.
@@ -137,6 +139,51 @@ assert.match(css, /@media\(max-width:900px\)\{\s*\.cases-phase-bar\{grid-templat
 // Mobil: Phasenleiste zwei Spalten unter 640px.
 assert.match(css, /@media\(max-width:640px\)\{\s*\.cases-file-head\{padding:14px\}\s*\.cases-phase-bar\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
 assert.match(css, /\.cases-phase-bar li span,\.cases-phase-bar li small\{max-width:100%;min-width:0;overflow-wrap:normal\}/);
+// Menüband (#162): Neuer Eintrag mit Art-Auswahl (rechteabhängig
+// über careEntryActions), Zeitraumfilter-Zugang und klar
+// abgesetztes Fall abschließen nur mit serverseitigem canClose.
+assert.match(view, /aria-label="Menüband der Fallakte"/);
+assert.match(view, /label="Neuer Eintrag"/);
+assert.match(view, /aria-haspopup="menu" aria-expanded=\{entryMenuOpen\}/);
+assert.match(view, /role="menuitem"/);
+assert.match(view, /careEntryActions\(roles, detail\.status\)\.map\(type =>/);
+assert.match(view, /label="Zeitraumfilter im Verlauf"/);
+assert.match(view, /document\.getElementById\(\s*'history-period-filter'\)/);
+assert.match(historyView, /id="history-period-filter"/);
+assert.match(view, /detail\.status === 'aktiv' && detail\.canClose/);
+assert.match(view, /className="cases-close-action"/);
+assert.match(view, /CASE_CLOSE_OPEN_EVENT/);
+const master = readFileSync('src/features/cases/CaseMasterDataSection.tsx', 'utf8');
+assert.match(master, /CASE_CLOSE_OPEN_EVENT/);
+assert.match(master, /detailEvent\?\.tenantId !== tenantId \|\| detailEvent\?\.caseId !== caseId/);
+assert.match(master, /detail\.status === 'abgeschlossen' \|\| !detail\.canClose \|\| sheet \|\| busy\s*\|\| contactEditorOpen/);
+assert.match(css, /\.cases-close-action\{margin-left:auto;min-height:44px/);
+assert.match(css, /\.cases-entry-menu-items button\{min-height:44px/);
+// Keine ovale Pille/Chips im Kartenkopf: aktuelle Phase nur
+// fett/unterstrichen, Meta als Liste.
+assert.doesNotMatch(css, /\.cases-phase-bar li\.is-current span\{[^}]*border-radius:999px/);
+assert.match(css, /\.cases-phase-bar li\.is-current span\{font-weight:800;text-decoration:underline/);
+assert.match(view, /cases-file-meta/);
+// Designreferenz #162: Foto-Platz als Initiale (kein Fake-Foto,
+// Fotos bleiben #29), rechte Spalte Gewicht/Medikation/nächste
+// Schritte mit echten Daten/Links, mobil gestapelt.
+assert.match(view, /cases-file-avatar/);
+assert.match(view, /cases-overview-layout/);
+assert.match(view, /aria-label="Gewicht, Medikation und nächste Schritte"/);
+for (const label of ['Gewicht', 'Medikation', 'Nächste Schritte']) {
+  assert.match(view, new RegExp(`<h3>${label}</h3>`));
+}
+assert.match(view, /Noch kein Gewicht erfasst\./);
+assert.match(view, /Fall ist nicht zugewiesen\./);
+assert.match(css, /\.cases-overview-layout\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(220px,300px\)/);
+assert.match(css, /@media\(max-width:900px\)\{\.cases-overview-layout\{grid-template-columns:minmax\(0,1fr\)\}\}/);
+assert.match(css, /\.cases-side-card button\{min-height:44px/);
+assert.match(view, /cases-contact-overlay/);
+assert.match(view, /aria-controls="cases-entry-menu-items"/);
+assert.match(view, /entryMenuButtonRef\.current\?\.focus\(\)/);
+assert.match(view, /document\.addEventListener\('pointerdown', onPointerDown\)/);
+assert.match(view, /if \(select && !select\.disabled\)/);
+assert.doesNotMatch(view, /actions\.push\('gewicht'/);
 console.log('case file head ui tests ok');
 
 // Preview-Neuanstoß nach Concurrency-Cancel.

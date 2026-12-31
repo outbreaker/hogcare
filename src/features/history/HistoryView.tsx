@@ -629,7 +629,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     <label>Zeitraum
-      <select value={periodDays} disabled={loading || saving || uncertain}
+      <select id="history-period-filter" value={periodDays} disabled={loading || saving || uncertain}
         onChange={e => {
           const days = e.target.value;
           setJumpTarget(null);
