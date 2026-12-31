@@ -637,10 +637,17 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                     && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}</h3>
                 <span className="tasks-case-meta">{group[0].caseNumber} · {group[0].phaseLabel} · {group[0].stationName}
                   {group[0].placeName ? ` · ${group[0].placeName}` : ''}</span>
-                {/* Einklappen immer als Symbol rechts in der Zeile,
-                    unabhaengig von der Button-Darstellung; Fallakte
-                    folgt der Einstellung, aber mit kurzem Text (#163). */}
+                {/* Fallakte links mit Symbol und Text nebeneinander,
+                    Einklappen immer als Symbol rechts daneben -
+                    beides unabhaengig von der Button-Darstellung
+                    (#163, Christians Vorgabe). */}
                 <div className="tasks-case-actions">
+                {onOpenCase && !caseId &&
+                  <IconButton icon="open" className="ghost tasks-case-open"
+                    mode="icon-text"
+                    label={`Fallakte ${group[0].caseNumber} öffnen`}
+                    visibleLabel="Fallakte"
+                    onClick={() => onOpenCase(group[0].caseId)} />}
                 <IconButton icon={collapsed ? 'more' : 'collapse'}
                   className="ghost tasks-case-toggle" mode="icon"
                   aria-expanded={!collapsed}
@@ -651,12 +658,6 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                     else next.add(group[0].caseId);
                     return next;
                   })} />
-                {onOpenCase && !caseId &&
-                  <IconButton icon="open" className="ghost tasks-case-open"
-                    mode={buttonDisplayMode}
-                    label={`Fallakte ${group[0].caseNumber} öffnen`}
-                    visibleLabel="Fallakte"
-                    onClick={() => onOpenCase(group[0].caseId)} />}
                 </div>
               </header>
               {!collapsed && <ul className="tasks-list">{group.map(renderTask)}</ul>}

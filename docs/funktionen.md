@@ -579,7 +579,9 @@ beschrieben, dann umgesetzt.
   Termine gelten für den gewählten Tag, Abhaken nur heute).
   Fallkarten öffnen die Akte über Titel oder „Fallakte“-Button und
   sind je Fall einklappbar; Einklappen steht immer als Symbol
-  rechts in der Titelzeile (unabhängig von der Button-Darstellung),
+  rechts in der Titelzeile, links daneben der Fallakte-Button mit
+  Symbol und Text nebeneinander (beides unabhängig von der
+  Button-Darstellung),
   das Überfällig-Label direkt an der Überschrift, die Meta-Zeile
   darunter; ihre Einträge nennen Igelname und
   ggf. Box-Bezeichnung statt der Station (die steht im

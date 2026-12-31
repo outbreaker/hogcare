@@ -181,6 +181,10 @@ try {
   assert.doesNotMatch(source, /visibleLabel=\{collapsed \? 'Aufklappen' : 'Einklappen'\}/,
     'Einklappen ohne sichtbaren Text');
   assert.match(source, /visibleLabel="Fallakte"/, 'Fallakte-Button kurz beschriftet');
+  // Reihenfolge im Kartenkopf: Fallakte links mit Symbol+Text
+  // nebeneinander, Einklappen-Symbol rechts daneben.
+  assert.match(source, /className="ghost tasks-case-open"\s*mode="icon-text"[\s\S]{0,300}className="ghost tasks-case-toggle" mode="icon"/,
+    'Fallakte Symbol+Text links, Einklappen-Symbol rechts');
   assert.doesNotMatch(source, /visibleLabel="Fallakte öffnen"/,
     'Kein langes Fallakte-oeffnen als Button-Text');
   assert.match(source, /className="tasks-case-meta"/);
