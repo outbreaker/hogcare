@@ -66,8 +66,11 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 .intake-form{max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
 .intake-form .wide{grid-column:1/-1}
 /* Aufnahme-Aktionen nebeneinander rechtsbuendig statt gestapelt;
-   beide folgen der Button-Darstellung, Nur-Symbol quadratisch. */
-.intake-actions{display:flex;gap:8px;flex-wrap:nowrap;align-items:center;justify-content:flex-end}
+   beide folgen der Button-Darstellung, Nur-Symbol quadratisch.
+   Sticky unten (#169, Designreferenz): bleibt beim Scrollen
+   erreichbar, liegt aber im Fluss und verdeckt am Formularende
+   keine Felder. */
+.intake-actions{position:sticky;bottom:16px;margin-top:16px;z-index:5;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;justify-content:flex-end;padding:10px;background:color-mix(in srgb,var(--cream) 92%,white);border:1px solid var(--sage);border-radius:14px;box-shadow:0 10px 28px rgba(47,61,47,.16)}
 .intake-actions .icon-button{min-height:48px}
 .intake-actions .icon-button--icon{width:48px;height:48px;aspect-ratio:1;padding:0;flex:none}
 .intake-actions .intake-cancel{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0}
@@ -80,6 +83,8 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
   .intake-actions .intake-cancel:not(.icon-button--icon){flex:0 1 auto;padding-inline:12px;white-space:nowrap}
   .intake-form .intake-actions button{width:auto}
   .intake-form .intake-actions .icon-button--icon{width:48px}
+  /* Über der Bottom-Navigation kleben, nicht darunter. */
+  .intake-actions{bottom:calc(84px + env(safe-area-inset-bottom));padding:8px}
 }
 @media(max-width:640px){
   .intake-form{grid-template-columns:1fr}
@@ -210,6 +215,45 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .intake-group label{min-width:0}
 .intake-group input,.intake-group select,.intake-group textarea{width:100%}
 .intake-form .wide{grid-column:1/-1}
+.intake-group-hint{margin:0;color:#5a6b5a;overflow-wrap:normal}
+.intake-group label{overflow-wrap:normal}
+.intake-group input,.intake-group select,.intake-group textarea{min-height:44px;min-width:0}
+.intake-place-status{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+.intake-place-status p{margin:0;min-width:0;overflow-wrap:normal}
+.intake-place-status .icon-button{flex:none;min-height:44px}
+.intake-summary{display:grid;gap:6px;min-width:0}
+.intake-summary p{margin:0;overflow-wrap:normal}
+.intake-success-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;margin:18px 0}
+.intake-success-details div{border:1px solid var(--sage);border-radius:12px;padding:12px;background:var(--cream);min-width:0}
+.intake-success-details dt{font-size:.85rem;color:#5a6b5a}
+.intake-success-details dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
+.intake-success-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
+.intake-success-actions .icon-button{min-height:48px}
+.intake-success>.icon-button{min-height:48px;margin:8px 8px 0 0}
+/* Designreferenz #169: nummerierte Karten, auf breiten Bildschirmen
+   Box als rechte Spalte neben Igel/Fund/Kontakt; DOM- und
+   Mobilreihenfolge bleiben 1 bis 5. Foto bleibt #29 und wird hier
+   nicht als Attrappe angedeutet. */
+@media(min-width:1361px){
+  .intake-form{grid-template-columns:minmax(0,1fr) 340px;align-items:start}
+  .intake-section-igel{grid-column:1/-1}
+  /* Zustand wie in der Referenz in der rechten Spalte des
+     Igel-Abschnitts; übrige Igel-Felder links in zwei Spalten. */
+  .intake-section-igel{grid-template-columns:repeat(2,minmax(0,1fr)) 340px}
+  .intake-section-igel .wide{grid-column:1/span 2}
+  .intake-section-igel .intake-condition{grid-column:3;grid-row:2/span 4}
+  .intake-section-igel .intake-condition textarea{min-height:180px}
+  .intake-section-fund,.intake-section-kontakt{grid-column:1}
+  .intake-section-box{grid-column:2;grid-row:2/span 2;position:sticky;top:16px}
+  .intake-section-abschluss,.intake-form>.error{grid-column:1/-1}
+  .intake-section-box .wide{grid-column:1/-1}
+  .intake-section-box{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  .intake-place-status{align-items:stretch;flex-direction:column}
+  .intake-place-status .icon-button{align-self:flex-end}
+  .intake-success-actions{justify-content:flex-end}
+}
 .login-screen{max-width:1100px;min-height:100vh;display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:0 32px}
 .login-screen header{grid-row:1 / span 2;border:0;border-radius:20px;padding:clamp(28px,5vw,56px);background:var(--green);color:#fff;align-self:stretch}
 .login-screen header .eyebrow{color:color-mix(in srgb,var(--lime) 25%,white)}

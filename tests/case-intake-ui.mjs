@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+// Fallaufnahme #169: nummerierte Abschnitte, Sticky-Aktion,
+// Box-Reservierung über die bestehende Zuweisung und Erfolgsseite
+// mit Etikett/Fall öffnen. Designreferenz aus dem Ticket:
+// Kartenlayout, rechte Spalte Zustand/Box, Sticky-Aktion unten.
+// Foto bleibt #29 und darf nicht als Attrappe erscheinen.
+const app = readFileSync('src/App.tsx', 'utf8');
+const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
+const navigation = readFileSync(
+  'src/features/cases/case-navigation.js', 'utf8');
+const css = readFileSync('src/styles.css', 'utf8');
+const endpoint = readFileSync('public/api/case-assignments.php', 'utf8');
+
+const intake = app.slice(app.indexOf('function IntakeForm'),
+  app.indexOf('function ContactDetails'));
+assert.ok(intake.length > 1000, 'IntakeForm gefunden');
+
+// Fünf nummerierte Abschnitte in der Reihenfolge des Issues.
+const legends = [...intake.matchAll(/<legend>([^<]+)<\/legend>/g)]
+  .map(match => match[1]);
+assert.deepEqual(legends, [
+  '1. Igel',
+  '2. Fundort und Finder',
+  '3. Kontakt und Überbringer',
+  '4. Platz/Box (optional)',
+  '5. Abschluss',
+]);
+
+// Pflichtfelder klar markiert, optionale Felder als optional erkennbar.
+for (const label of ['Station *', 'Datum/Uhrzeit der Aufnahme *',
+  'Finder *', 'Fundort *']) {
+  assert.ok(intake.includes(label), `Pflichtfeld ${label}`);
+}
+for (const label of ['Tiername (optional)', 'Aufnahmegrund (optional)',
+  'Erstdiagnose (optional)', 'Gewicht in Gramm (optional)',
+  'Geschlecht (optional)', 'Alter (optional)', 'Zustand (optional)',
+  'Freitext (optional)', 'Freie Box an der gewählten Station (optional)']) {
+  assert.ok(intake.includes(label), `optionales Feld ${label}`);
+}
+assert.match(intake, /Alle Angaben in diesem Schritt sind freiwillig/);
+assert.equal((intake.match(/aria-required="true"/g) ?? []).length, 4);
+
+// Keine Roh-Codes in der Aufnahme: Geschlecht/Alter sind deutsche
+// Auswahlen statt Freitext, in dem z. B. adult stehen könnte.
+assert.match(intake, /<option value="Weiblich">Weiblich<\/option>/);
+assert.match(intake, /<option value="Männlich">Männlich<\/option>/);
+assert.match(intake, /<option value="Ausgewachsen">Ausgewachsen<\/option>/);
+assert.doesNotMatch(intake, /value=\{fields\.sex\} onChange=\{set\('sex'\)\}/);
+assert.doesNotMatch(intake, /value=\{fields\.ageClass\} onChange=\{set\('ageClass'\)\}/);
+assert.doesNotMatch(intake, />adult</);
+
+// Kontakt-/Überbringer-Overlay und Button-Modi nicht zurückgebaut.
+assert.match(intake, /<ContactEditor open=\{contactEditorOpen\}/);
+assert.match(intake, /buttonDisplayMode=\{buttonDisplayMode\}/);
+assert.match(intake, /label=\{finderContact \? 'Kontakt bearbeiten' : 'Kontakt hinzufügen'\}/);
+assert.match(intake, /label=\{deliveredBy \? 'Überbringer bearbeiten' : 'Überbringer hinzufügen'\}/);
+assert.match(intake, /initialQuery=\{editorTarget === 'finderContact' \? fields\.finderName : ''\}/);
+
+// Sticky-Aktion rechtsbündig, Abbrechen leicht rot und verwirft,
+// Zurück oben erhält den Entwurf (nur onBack, kein resetForm).
+assert.match(css, /\.intake-actions\{position:sticky;bottom:16px;margin-top:16px;z-index:5;display:flex;[^}]*justify-content:flex-end/);
+assert.match(css, /\.intake-actions\{bottom:calc\(84px \+ env\(safe-area-inset-bottom\)\)/);
+assert.match(css, /\.intake-actions \.intake-cancel\{background:#fdecec;color:#8f1d1d/);
+assert.match(intake, /icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}[\s\S]*?onClick=\{\(\) => \{ resetForm\(\); onBack\(\); \}\}/);
+assert.match(intake, /className="ghost" disabled=\{submitting\} onClick=\{onBack\}>← \{intakeReturnLabel\(returnTo\)\}/);
+assert.match(css, /\.intake-group input,\.intake-group select,\.intake-group textarea\{min-height:44px/);
+
+// Designreferenz: Desktop rechte Spalte für Zustand und Box,
+// Mobilreihenfolge bleibt die DOM-Reihenfolge 1 bis 5.
+assert.match(css, /@media\(min-width:1361px\)\{[\s\S]*?\.intake-section-box\{grid-column:2;grid-row:2\/span 2;position:sticky;top:16px\}/);
+assert.match(css, /\.intake-section-igel \.intake-condition\{grid-column:3;grid-row:2\/span 4\}/);
+assert.doesNotMatch(intake, /Foto hochladen|Foto aufnehmen/);
+
+// Box nur über bestehende Zuweisungs-/Kapazitätslogik: Kandidaten
+// laden, freie Stationsplätze der gewählten Station filtern, nach
+// Fallanlage als Station mit Platz und expectedCurrentAssignmentId
+// null zuweisen. Keine eigene Kapazitätsrechnung im Frontend.
+assert.match(intake, /api\/case-assignments\.php\?tenantId=\$\{tenant\.id\}&candidates=1/);
+assert.match(intake, /place\.ownerMembershipId === null && place\.free > 0/);
+assert.match(intake, /intakePlaces\.filter\(place => place\.stationId === stationId\)/);
+assert.match(intake, /targetType: 'station', stationId: targetStationId,\s*placeId: place\.id, expectedCurrentAssignmentId: null/);
+assert.match(intake, /setSelectedPlaceId\(''\);\s*\}\}>/);
+assert.match(intake, /Freie Plätze werden geladen …/);
+assert.match(intake, /keine freie Box verfügbar\. Die Aufnahme ist auch ohne Box möglich/);
+assert.match(intake, /Die Aufnahme ist auch ohne Box möglich/);
+assert.match(intake, /Sie dürfen keine Fälle zuweisen/);
+assert.match(intake, /if \(!visible \|\| !canAssign \|\| \(createdNumber && !assignmentError\)\) return undefined;/);
+
+// Kandidaten-Endpunkt: ohne cases.assign 403 ohne Daten,
+// Cross-Tenant bleibt vorher 404, keine Finder-PII in Kandidaten.
+assert.match(endpoint, /filter_input\(INPUT_GET, 'candidates', FILTER_UNSAFE_RAW\) === '1'/);
+assert.match(endpoint, /hogcare_case_intake_station_places\(\$db, \$tenantId, \$roles\)/);
+assert.match(endpoint, /'code' => 'assignment_forbidden'/);
+assert.ok(endpoint.indexOf("hogcare_cases_membership")
+  < endpoint.indexOf("'candidates'"), 'Mitgliedschaft vor Kandidaten');
+
+// Erfolgsseite: Fallnummer, Box-Status, Etikett drucken, Fall
+// öffnen, weiterer Fall, zurück. Keine Finder-/Kontakt-PII dort.
+const success = intake.slice(
+  intake.indexOf('if (createdNumber) {\n    const successBusy'),
+  intake.indexOf('return <section className="card intake-card">'));
+for (const label of ['Fall aufgenommen', 'Fallnummer', 'Box/Platz',
+  'Boxenetikett drucken', 'Fall öffnen', 'Weiteren Fall aufnehmen',
+  'Keine Box zugewiesen', 'Über die Aufnahme nicht reserviert']) {
+  assert.ok(success.includes(label), `Erfolgsseite ${label}`);
+}
+assert.doesNotMatch(success, /finderName|findLocation|finderContact|deliveredBy|ContactDetails/);
+assert.match(success, /onOpenCase\(createdCaseId, true\)/);
+assert.match(success, /onOpenCase\(createdCaseId, false\)/);
+assert.match(success, /Box erneut reservieren/);
+assert.match(success, /Erstdiagnose erneut speichern/);
+
+// Etikett über die bestehende Druckvorschau der Fallakte öffnen,
+// nicht über eine zweite Etikett-Logik in der Aufnahme.
+assert.match(navigation, /CASE_LABEL_OPEN_EVENT = 'hogcare:case-label-open'/);
+assert.match(app, /openCase\(targetTenantId, caseId, returnTo, '#tab=uebersicht'\)/);
+assert.match(app, /new CustomEvent\(CASE_LABEL_OPEN_EVENT/);
+assert.match(cases, /addEventListener\(CASE_LABEL_OPEN_EVENT, onLabelOpen\)/);
+assert.match(cases, /detailEvent\.caseId !== detailCaseId/);
+assert.match(cases, /setPendingLabelCaseId\(detailCaseId\)/);
+assert.match(cases, /setLabelName\(detail\.animalName\?\.trim\(\) \|\| 'Igel'\)/);
+assert.match(cases, /setLabelOpen\(true\)/);
+assert.doesNotMatch(intake, /cases-print-label|QRCode|window\.print/);
+
+// Review-Fixes: Sticky-Leiste außerhalb des Formular-Grids (sonst
+// kein Mitlaufweg), Submit per form-Attribut verbunden.
+assert.match(intake, /<form id="fallaufnahme-form" className="intake-form"/);
+assert.ok(intake.indexOf('</form>') < intake.indexOf('className="intake-actions"'),
+  'Sticky-Aktion nach dem Formular');
+assert.match(intake, /type="submit" form="fallaufnahme-form"/);
+// Gleichnamige Boxen per ID unterscheidbar, Alternativbox auf der
+// Erfolgsseite wählbar, Fokus auf Erfolgs-Überschrift.
+assert.match(app, /`\$\{place\.name\} \(#\$\{place\.id\}\)/);
+assert.match(success, /Andere freie Box wählen \(optional\)/);
+assert.match(intake, /if \(visible && createdNumber\) headingRef\.current\?\.focus\(\);/);
+// Kandidaten-Endpunkt liefert serverseitig nur freie Stationsplätze
+// ueber die dedizierte leichte Abfrage, nicht die vollen Kandidaten;
+// das Verhalten prueft tests/case-intake-places-endpoint.php per HTTP.
+assert.match(endpoint, /\['candidates' => \['places' => \$stationPlaces\]\]/);
+const intakeBranch = endpoint.slice(endpoint.indexOf("'candidates', FILTER_UNSAFE_RAW"),
+  endpoint.indexOf("$stationId = filter_input"));
+assert.doesNotMatch(intakeBranch, /hogcare_case_assignment_candidates/);
+// Etikett-Intervall stoppt bei Navigation weg von der Akte.
+assert.match(app, /current\.caseId !== caseId\s*\n\s*\|\| current\.tenantId !== targetTenantId/);
+
+console.log('case intake ui tests ok');

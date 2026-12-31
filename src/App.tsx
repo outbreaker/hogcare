@@ -30,7 +30,7 @@ import {
   isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
   parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
   caseTabHashSuffix, deepLinkCaseTabHashSuffix, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
-  MEDICATION_EVENT_OPEN_EVENT, ASSIGNMENT_DECLINE_OPEN_EVENT,
+  MEDICATION_EVENT_OPEN_EVENT, ASSIGNMENT_DECLINE_OPEN_EVENT, CASE_LABEL_OPEN_EVENT,
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
 import { isDeadFormSheetEntry } from './form-sheet-history.js';
@@ -621,10 +621,32 @@ const emptyIntake = (): IntakeFields => ({
   condition: '', notes: '',
 });
 
-function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack, onCreated, buttonDisplayMode }: {
+// Freie Stationsplätze aus den bestehenden Zuweisungs-Kandidaten
+// (#169). Die Aufnahme reserviert keine eigene Kapazität: Nach dem
+// Anlegen läuft die normale Stations-Zuweisung mit Platz, deren
+// Serverprüfung Überbuchung auch bei parallelen Aufnahmen verhindert.
+type IntakePlace = {
+  id: number; name: string; stationId: number;
+  ownerMembershipId: number | null; locationLabel?: string;
+  purposeLabels?: string[]; capacity: number; occupied: number; free: number;
+};
+function intakePlaceLabel(place: IntakePlace): string {
+  const details = [
+    place.locationLabel,
+    ...(place.purposeLabels ?? []),
+    `${place.free} von ${place.capacity} frei`,
+  ].filter(Boolean).join(' · ');
+  // Platznamen sind nicht eindeutig: ID wie in der Zuweisung
+  // mit anzeigen, damit gleichnamige Boxen unterscheidbar sind.
+  return details ? `${place.name} (#${place.id}) (${details})`
+    : `${place.name} (#${place.id})`;
+}
+
+function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack, onCreated, onOpenCase, buttonDisplayMode }: {
   tenant: Tenant; csrfToken: string; onCsrfToken: (token: string) => void;
   buttonDisplayMode?: ButtonDisplayMode;
   visible: boolean; returnTo: IntakeReturnView; onBack: () => void; onCreated: () => void;
+  onOpenCase: (caseId: number, openLabel: boolean) => void;
 }) {
   const [fields, setFields] = useState<IntakeFields>(emptyIntake);
   const activeStations = tenant.stations.filter(s => s.isActive !== false);
@@ -634,6 +656,17 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   const [submitting, setSubmitting] = useState(false);
   const [createdNumber, setCreatedNumber] = useState('');
   const [createdCaseId, setCreatedCaseId] = useState<number | null>(null);
+  const canAssign = tenant.permissions.includes('*')
+    || tenant.permissions.includes('cases.assign');
+  const [intakePlaces, setIntakePlaces] = useState<IntakePlace[]>([]);
+  const [placesLoading, setPlacesLoading] = useState(false);
+  const [placesError, setPlacesError] = useState('');
+  const [placesReload, setPlacesReload] = useState(0);
+  const [selectedPlaceId, setSelectedPlaceId] = useState('');
+  const [reservedPlaceName, setReservedPlaceName] = useState('');
+  const [assignmentError, setAssignmentError] = useState('');
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const intakeRunRef = useRef(0);
   // Strukturierte Kontakt-/Ueberbringer-Angaben (#159) wie
   // Kontaktperson: Overlay + Zusammenfassung statt Freitext.
   const [finderContact, setFinderContact] = useState<ContactPerson | null>(null);
@@ -649,12 +682,24 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   const contactTriggerRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (visible) headingRef.current?.focus(); }, [visible]);
+  // Wechsel Formular -> Erfolgsseite: Submit-Button wird unmountet,
+  // Fokus auf die Erfolgs-Überschrift statt ans Dokumentende.
+  useEffect(() => {
+    if (visible && createdNumber) headingRef.current?.focus();
+  }, [visible, createdNumber]);
   const resetForm = useCallback(() => {
+    intakeRunRef.current += 1;
     setFields(emptyIntake()); setErrors({}); setGeneralError('');
     setFinderContact(null); setDeliveredBy(null);
     setCreatedCaseId(null); setCreatedNumber(''); setEditorTarget(null);
     setContactErrorsByTarget({}); setDiagnosisId(''); setDiagnosisText('');
     setClinicalError(''); setClinicalKey(newClinicalKey());
+    setSelectedPlaceId(''); setReservedPlaceName('');
+    setAssignmentError(''); setAssignmentSaving(false);
+    // Belegung kann sich durch die Aufnahme geändert haben: freie
+    // Plätze beim nächsten Öffnen frisch laden statt alte Auswahl
+    // oder alte Freizahlen zu zeigen.
+    setPlacesReload(value => value + 1);
     setIdempotencyKey(newIdempotencyKey());
   }, []);
   // Erfolg nur auf der Formularseite zeigen: Verlassen setzt zurück,
@@ -665,7 +710,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   }, [visible, createdNumber, resetForm]);
   // Unberührtes Formular bekommt beim Öffnen eine frische Aufnahmezeit.
   useEffect(() => {
-    if (!visible || createdNumber || finderContact || deliveredBy || diagnosisId || diagnosisText) return;
+    if (!visible || createdNumber || finderContact || deliveredBy || diagnosisId || diagnosisText || selectedPlaceId) return;
     setFields(current => Object.entries(current).every(([key, value]) =>
       key === 'intakeAt' || value === '')
       ? { ...current, intakeAt: nowLocal() } : current);
@@ -689,6 +734,50 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       .catch(() => { if (!cancelled) setClinicalLists([]); });
     return () => { cancelled = true; };
   }, [tenant.id]);
+  // Freie Stationsplätze erst laden, wenn die Aufnahme sichtbar
+  // ist. Ohne cases.assign gar nicht anfragen; der Server prüft
+  // dasselbe Recht erneut und liefert sonst 403 ohne Daten.
+  useEffect(() => {
+    if (!visible || !canAssign || (createdNumber && !assignmentError)) return undefined;
+    let cancelled = false;
+    setPlacesLoading(true); setPlacesError('');
+    fetch(`api/case-assignments.php?tenantId=${tenant.id}&candidates=1`)
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.error
+            || 'Freie Plätze konnten nicht geladen werden.');
+        }
+        return data as { candidates?: { places?: IntakePlace[] } | null };
+      })
+      .then(data => {
+        if (cancelled) return;
+        const places = (data.candidates?.places ?? []).filter(place =>
+          place.ownerMembershipId === null && place.free > 0);
+        setIntakePlaces(places);
+        setSelectedPlaceId(current => current
+          && places.some(place => String(place.id) === current
+            && place.stationId === stationId) ? current : '');
+      })
+      .catch(loadError => {
+        if (!cancelled) {
+          setIntakePlaces([]);
+          setPlacesError(loadError instanceof Error ? loadError.message
+            : 'Freie Plätze konnten nicht geladen werden.');
+        }
+      })
+      .finally(() => { if (!cancelled) setPlacesLoading(false); });
+    return () => { cancelled = true; };
+    // stationId nur zur Bereinigung einer veralteten Auswahl beim
+    // Laden; Stationswechsel selbst lädt keine neue Liste, weil die
+    // Kandidaten alle Stationen des Vereins enthalten.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, createdNumber, assignmentError, canAssign, tenant.id, placesReload]);
+  const stationPlaces = stationId === null ? []
+    : intakePlaces.filter(place => place.stationId === stationId);
+  const selectedPlace = stationPlaces.find(place =>
+    String(place.id) === selectedPlaceId) ?? null;
+
   const set = (key: keyof IntakeFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setFields(f => ({ ...f, [key]: e.target.value }));
   const fieldError = (key: string) => errors[key]
@@ -726,10 +815,77 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     }
   }
 
+  // Gemeinsamer POST mit einmaligem CSRF-Retry für Fallanlage und
+  // anschließende Box-Reservierung. Der Idempotency-Key der
+  // Fallanlage bzw. der Replay der Zuweisung macht den Retry sicher.
+  async function postIntakeJson(url: string, payload: unknown) {
+    const request = (token: string) => fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-HogCare-Request': '1', 'X-CSRF-Token': token,
+      },
+      body: JSON.stringify(payload),
+    });
+    let response = await request(csrfToken);
+    let data = await response.json().catch(() => ({}));
+    if (response.status === 403 && data.code === 'csrf_invalid') {
+      const me = await fetch('api/me.php');
+      const fresh = me.ok
+        ? await me.json().catch(() => null) as AuthResponse | null : null;
+      if (fresh?.csrfToken) {
+        onCsrfToken(fresh.csrfToken);
+        response = await request(fresh.csrfToken);
+        data = await response.json().catch(() => ({}));
+      }
+    }
+    return { response, data };
+  }
+
+  // Box über die bestehende Zuweisungslogik reservieren (#169):
+  // Ziel Station + konkreter Stationsplatz, Kapazität prüft der
+  // Server transaktionssicher. Ein Fehler macht die Aufnahme nicht
+  // rückgängig, sondern steht ehrlich auf der Erfolgsseite mit
+  // erneutem Versuch (z. B. wenn der Platz parallel belegt wurde).
+  async function reserveSelectedPlace(caseId: number, place: IntakePlace,
+    targetStationId: number, run: number) {
+    setAssignmentSaving(true); setAssignmentError('');
+    try {
+      const { response, data } = await postIntakeJson(
+        'api/case-assignments.php', {
+          tenantId: tenant.id, caseId, action: 'assign',
+          targetType: 'station', stationId: targetStationId,
+          placeId: place.id, expectedCurrentAssignmentId: null,
+        });
+      if (!response.ok) {
+        throw new Error(data.error
+          || 'Die Box konnte nicht reserviert werden.');
+      }
+      if (intakeRunRef.current === run) {
+        setReservedPlaceName(data.case?.assignment?.placeName ?? place.name);
+        setAssignmentError('');
+      }
+      return true;
+    } catch (error) {
+      if (intakeRunRef.current === run) {
+        setReservedPlaceName('');
+        setAssignmentError(error instanceof Error ? error.message
+          : 'Die Box konnte nicht reserviert werden.');
+      }
+      return false;
+    } finally {
+      if (intakeRunRef.current === run) setAssignmentSaving(false);
+    }
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (submitting || stationId === null) return;
     setSubmitting(true); setErrors({}); setGeneralError('');
+    setAssignmentError(''); setReservedPlaceName('');
+    const run = intakeRunRef.current;
+    const placeToReserve = selectedPlace;
+    const targetStationId = stationId;
     const payload = {
       tenantId: tenant.id, stationId, idempotencyKey,
       intakeAt: fields.intakeAt, finderName: fields.finderName, findLocation: fields.findLocation,
@@ -741,23 +897,8 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       sex: fields.sex || undefined, ageClass: fields.ageClass || undefined,
       condition: fields.condition || undefined, notes: fields.notes || undefined,
     };
-    const request = (token: string) => fetch('api/cases.php', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
-      body: JSON.stringify(payload),
-    });
     try {
-      let response = await request(csrfToken);
-      let data = await response.json().catch(() => ({}));
-      if (response.status === 403 && data.code === 'csrf_invalid') {
-        const me = await fetch('api/me.php');
-        const fresh = me.ok ? await me.json().catch(() => null) as AuthResponse | null : null;
-        if (fresh?.csrfToken) {
-          onCsrfToken(fresh.csrfToken);
-          response = await request(fresh.csrfToken);
-          data = await response.json().catch(() => ({}));
-        }
-      }
+      const { response, data } = await postIntakeJson('api/cases.php', payload);
       if (!response.ok) {
         if (data.fields) {
           const fieldErrors = Object.fromEntries(
@@ -793,6 +934,9 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       setCreatedNumber(data.case?.caseNumber ?? '');
       setCreatedCaseId(caseId);
       onCreated();
+      if (placeToReserve) {
+        await reserveSelectedPlace(caseId, placeToReserve, targetStationId, run);
+      }
       if (diagnosisId || diagnosisText.trim()) {
         await saveInitialDiagnosis(caseId);
       }
@@ -838,41 +982,147 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       <p>Für diesen Verein ist keine aktive Station verfügbar.</p></section>;
   }
   if (createdNumber) {
-    return <section className="card" aria-live="polite"><h2 ref={headingRef} tabIndex={-1}>Fall aufgenommen</h2>
+    const successBusy = submitting || assignmentSaving || clinicalSaving;
+    const createdStation = activeStations.find(station => station.id === stationId);
+    return <section className="card intake-success" aria-live="polite">
+      <p className="eyebrow">Aufnahme abgeschlossen</p>
+      <h2 ref={headingRef} tabIndex={-1}>Fall aufgenommen</h2>
       <p>Fallnummer</p><p className="big case-number">{createdNumber}</p>
+      <dl className="intake-success-details">
+        {fields.animalName.trim() && <div><dt>Tiername</dt><dd>{fields.animalName.trim()}</dd></div>}
+        {createdStation && <div><dt>Station</dt><dd>{createdStation.name}</dd></div>}
+        <div><dt>Box/Platz</dt><dd>{reservedPlaceName
+          ? `${reservedPlaceName} (reserviert)`
+          : assignmentSaving ? 'Reservierung läuft …'
+          : assignmentError ? 'Über die Aufnahme nicht reserviert'
+          : 'Keine Box zugewiesen'}</dd></div>
+      </dl>
+      {assignmentError && <>
+        <p className="error" role="alert">Der Fall ist aufgenommen, aber die Box konnte nicht reserviert werden: {assignmentError}</p>
+        {placesLoading
+          ? <p>Freie Plätze werden neu geladen …</p>
+          : stationPlaces.length > 0
+            ? <label>Andere freie Box wählen (optional)
+                <select value={selectedPlaceId} disabled={successBusy}
+                  onChange={e => setSelectedPlaceId(e.target.value)}>
+                  <option value="">Bitte wählen (optional)</option>
+                  {stationPlaces.map(place =>
+                    <option key={place.id} value={place.id}>{intakePlaceLabel(place)}</option>)}
+                </select>
+              </label>
+            : <p>Aktuell ist keine freie Box an dieser Station verfügbar. Die Zuweisung kann später in der Fallakte erfolgen.</p>}
+        {selectedPlace && stationId !== null && <IconButton icon="retry"
+          label={assignmentSaving ? 'Reservierung läuft …' : 'Box erneut reservieren'}
+          mode={buttonDisplayMode} disabled={successBusy || createdCaseId === null}
+          onClick={() => {
+            if (createdCaseId !== null) {
+              void reserveSelectedPlace(createdCaseId, selectedPlace,
+                stationId, intakeRunRef.current);
+            }
+          }} />}
+      </>}
       {clinicalError && <>
         <p className="error" role="alert">Der Fall ist aufgenommen, aber die Erstdiagnose fehlt noch: {clinicalError}</p>
-        <button type="button" disabled={clinicalSaving || createdCaseId === null}
-          onClick={() => { if (createdCaseId !== null) void saveInitialDiagnosis(createdCaseId); }}>
-          {clinicalSaving ? 'Speichert …' : 'Erstdiagnose erneut speichern'}</button>
+        <IconButton icon="retry" mode={buttonDisplayMode}
+          label={clinicalSaving ? 'Speichert …' : 'Erstdiagnose erneut speichern'}
+          disabled={successBusy || createdCaseId === null}
+          onClick={() => { if (createdCaseId !== null) void saveInitialDiagnosis(createdCaseId); }} />
       </>}
-      <button type="button" disabled={clinicalSaving} onClick={() => {
-        resetForm(); window.requestAnimationFrame(() => headingRef.current?.focus());
-      }}>Weiteren Fall aufnehmen</button>
-      <button type="button" className="ghost" disabled={clinicalSaving} onClick={onBack}>← {intakeReturnLabel(returnTo)}</button></section>;
+      <div className="intake-success-actions">
+        <IconButton icon="label" label="Boxenetikett drucken"
+          mode={buttonDisplayMode} disabled={successBusy || createdCaseId === null}
+          onClick={() => { if (createdCaseId !== null) onOpenCase(createdCaseId, true); }} />
+        <IconButton icon="open" label="Fall öffnen" className="ghost"
+          mode={buttonDisplayMode} disabled={successBusy || createdCaseId === null}
+          onClick={() => { if (createdCaseId !== null) onOpenCase(createdCaseId, false); }} />
+        <IconButton icon="plus" label="Weiteren Fall aufnehmen" className="ghost"
+          mode={buttonDisplayMode} disabled={successBusy} onClick={() => {
+            resetForm(); window.requestAnimationFrame(() => headingRef.current?.focus());
+          }} />
+        <IconButton icon="list" label={intakeReturnLabel(returnTo)} className="ghost"
+          mode={buttonDisplayMode} disabled={successBusy} onClick={onBack} />
+      </div>
+    </section>;
   }
   return <section className="card intake-card"><button type="button" className="ghost" disabled={submitting} onClick={onBack}>← {intakeReturnLabel(returnTo)}</button><div className="section-heading">
     <div><p className="eyebrow">Neue Aufnahme</p><h2 ref={headingRef} tabIndex={-1}>Fall aufnehmen</h2>
-      <p>Beginnen Sie mit den Angaben zur Aufnahme. Weitere Informationen können Sie ergänzen, soweit sie bekannt sind.</p></div>
+      <p>Die Aufnahme führt in fünf Schritten durch Igel, Fund, Kontakt, Box und Abschluss. Zurück erhält den Entwurf, Abbrechen verwirft ihn.</p></div>
     <span className="badge">* Pflichtangaben</span>
   </div>
-    <form className="intake-form" onSubmit={submit}>
-      <fieldset className="intake-group"><legend>Aufnahme und Fund</legend>
+    <form id="fallaufnahme-form" className="intake-form" onSubmit={submit}>
+      <fieldset className="intake-group intake-section-igel"><legend>1. Igel</legend>
+      <label>Tiername (optional)
+        <input autoComplete="off" maxLength={190} value={fields.animalName} onChange={set('animalName')} />{fieldError('animalName')}</label>
+      <label>Aufnahmegrund (optional)
+        {clinicalLists.some(i => i.key === 'intake_reason')
+          ? <select value={fields.intakeReason}
+              onChange={e => setFields(f => ({ ...f, intakeReason: e.target.value }))}>
+              <option value="">Bitte wählen (optional)</option>
+              {clinicalLists.filter(i => i.key === 'intake_reason')
+                .map(i => <option key={i.id} value={i.label}>{i.label}</option>)}
+            </select>
+          : <input autoComplete="off" value={fields.intakeReason} onChange={set('intakeReason')} />}
+        {fieldError('intakeReason')}</label>
+      <label>Erstdiagnose (optional)
+        <select value={diagnosisId} onChange={e => {
+          setDiagnosisId(e.target.value); setClinicalKey(newClinicalKey());
+        }}>
+          <option value="">Keine Auswahl (optional)</option>
+          {clinicalLists.filter(i => i.key === 'diagnosis')
+            .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
+        </select></label>
+      <label>Erstdiagnose Freitext (optional)
+        <textarea rows={2} maxLength={4000} value={diagnosisText}
+          onChange={e => { setDiagnosisText(e.target.value); setClinicalKey(newClinicalKey()); }} />
+      </label>
+      <label>Gewicht in Gramm (optional)
+        <input type="number" min="1" inputMode="numeric" value={fields.weightGrams} onChange={set('weightGrams')} />
+        {fieldError('weightGrams')}</label>
+      <label>Geschlecht (optional)
+        <select value={fields.sex}
+          onChange={e => setFields(f => ({ ...f, sex: e.target.value }))}>
+          <option value="">Bitte wählen (optional)</option>
+          <option value="Weiblich">Weiblich</option>
+          <option value="Männlich">Männlich</option>
+          <option value="Unbekannt">Unbekannt</option>
+        </select>{fieldError('sex')}</label>
+      <label>Alter (optional)
+        <select value={fields.ageClass}
+          onChange={e => setFields(f => ({ ...f, ageClass: e.target.value }))}>
+          <option value="">Bitte wählen (optional)</option>
+          <option value="Baby">Baby</option>
+          <option value="Jungtier">Jungtier</option>
+          <option value="Ausgewachsen">Ausgewachsen</option>
+          <option value="Unbekannt">Unbekannt</option>
+        </select>{fieldError('ageClass')}</label>
+      <label className="wide intake-condition">Zustand (optional)
+        <textarea rows={3} value={fields.condition} onChange={set('condition')} />{fieldError('condition')}</label>
+      <label>Freitext (optional)
+        <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
+      </fieldset>
+      <fieldset className="intake-group intake-section-fund"><legend>2. Fundort und Finder</legend>
       <label>Station *
-        <select required value={stationId ?? ''} onChange={e => setStationId(Number(e.target.value))}>
+        <select required aria-required="true" value={stationId ?? ''} onChange={e => {
+          setStationId(Number(e.target.value));
+          // Boxauswahl gilt nur für die bisherige Station.
+          setSelectedPlaceId('');
+        }}>
           {activeStations.map(s => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
         </select>{fieldError('stationId')}</label>
       <label>Datum/Uhrzeit der Aufnahme *
-        <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={fields.intakeAt} onChange={set('intakeAt')} />
+        <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required aria-required="true" value={fields.intakeAt} onChange={set('intakeAt')} />
         {fieldError('intakeAt')}</label>
       <label>Finder *
-        <input required autoComplete="off" value={fields.finderName} onChange={set('finderName')} />
+        <input required aria-required="true" autoComplete="off" value={fields.finderName} onChange={set('finderName')} />
         {fieldError('finderName')}</label>
       <label>Fundort *
-        <input required autoComplete="off" value={fields.findLocation} onChange={set('findLocation')} />
+        <input required aria-required="true" autoComplete="off" value={fields.findLocation} onChange={set('findLocation')} />
         {fieldError('findLocation')}</label>
+      </fieldset>
+      <fieldset className="intake-group intake-section-kontakt"><legend>3. Kontakt und Überbringer</legend>
+      <p className="wide intake-group-hint">Alle Angaben in diesem Schritt sind freiwillig.</p>
       <section className="cases-contact-summary" aria-label="Kontakt (soweit bekannt)">
-        <div><strong>Kontakt (soweit bekannt)</strong>
+        <div><strong>Kontakt (soweit bekannt, optional)</strong>
           {finderContact ? <ContactDetails contact={finderContact} />
             : <p>Keine Kontaktangaben angegeben.</p>}
           {fieldError('finderContact')}{personFieldErrors('finderContactDetails.')}</div>
@@ -889,7 +1139,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         </div>
       </section>
       <section className="cases-contact-summary" aria-label="Überbringer (falls abweichend)">
-        <div><strong>Überbringer (falls abweichend)</strong>
+        <div><strong>Überbringer (falls abweichend, optional)</strong>
           {deliveredBy ? <ContactDetails contact={deliveredBy} />
             : <p>Kein Überbringer angegeben.</p>}
           {fieldError('deliveredBy')}{personFieldErrors('deliveredByDetails.')}</div>
@@ -906,54 +1156,57 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         </div>
       </section>
       </fieldset>
-      <fieldset className="intake-group"><legend>Angaben zum Igel</legend>
-      <label>Tiername (optional)
-        <input autoComplete="off" maxLength={190} value={fields.animalName} onChange={set('animalName')} />{fieldError('animalName')}</label>
-      <label>Aufnahmegrund
-        {clinicalLists.some(i => i.key === 'intake_reason')
-          ? <select value={fields.intakeReason}
-              onChange={e => setFields(f => ({ ...f, intakeReason: e.target.value }))}>
-              <option value="">Bitte wählen (optional)</option>
-              {clinicalLists.filter(i => i.key === 'intake_reason')
-                .map(i => <option key={i.id} value={i.label}>{i.label}</option>)}
+      <fieldset className="intake-group intake-section-box"><legend>4. Platz/Box (optional)</legend>
+      {!canAssign
+        ? <p className="wide intake-group-hint">Sie dürfen keine Fälle zuweisen. Die Box kann nach der Aufnahme von Stationsleitung oder Stationspersonal zugewiesen werden.</p>
+        : <>
+          <label className="wide">Freie Box an der gewählten Station (optional)
+            <select value={selectedPlaceId} disabled={placesLoading || submitting}
+              onChange={e => setSelectedPlaceId(e.target.value)}>
+              <option value="">Keine Box reservieren (optional)</option>
+              {stationPlaces.map(place =>
+                <option key={place.id} value={place.id}>{intakePlaceLabel(place)}</option>)}
             </select>
-          : <input autoComplete="off" value={fields.intakeReason} onChange={set('intakeReason')} />}
-        {fieldError('intakeReason')}</label>
-      <label>Erstdiagnose (optional)
-        <select value={diagnosisId} onChange={e => {
-          setDiagnosisId(e.target.value); setClinicalKey(newClinicalKey());
-        }}>
-          <option value="">Keine Auswahl</option>
-          {clinicalLists.filter(i => i.key === 'diagnosis')
-            .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
-        </select></label>
-      <label className="wide">Erstdiagnose Freitext (optional)
-        <textarea rows={2} maxLength={4000} value={diagnosisText}
-          onChange={e => { setDiagnosisText(e.target.value); setClinicalKey(newClinicalKey()); }} />
-      </label>
-      <label>Gewicht (Gramm)
-        <input type="number" min="1" inputMode="numeric" value={fields.weightGrams} onChange={set('weightGrams')} />
-        {fieldError('weightGrams')}</label>
-      <label>Geschlecht
-        <input autoComplete="off" value={fields.sex} onChange={set('sex')} />{fieldError('sex')}</label>
-      <label>Alter
-        <input autoComplete="off" value={fields.ageClass} onChange={set('ageClass')} />{fieldError('ageClass')}</label>
-      <label className="wide">Zustand
-        <textarea rows={3} value={fields.condition} onChange={set('condition')} />{fieldError('condition')}</label>
-      <label className="wide">Freitext
-        <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
+          </label>
+          <div className="wide intake-place-status" aria-live="polite">
+            {placesLoading
+              ? <p>Freie Plätze werden geladen …</p>
+              : placesError
+                ? <p className="error" role="alert">{placesError} Die Aufnahme ist auch ohne Box möglich.</p>
+                : stationPlaces.length === 0
+                  ? <p>An dieser Station ist aktuell keine freie Box verfügbar. Die Aufnahme ist auch ohne Box möglich.</p>
+                  : <p>{selectedPlace
+                      ? `„${selectedPlace.name}“ wird nach dem Speichern über die Zuweisung reserviert. Die Kapazität prüft der Server.`
+                      : 'Ohne Auswahl wird keine Box reserviert. Die Zuweisung kann später in der Fallakte erfolgen.'}</p>}
+            <IconButton icon="reset" label="Freie Plätze neu laden" className="ghost"
+              mode={buttonDisplayMode} disabled={placesLoading || submitting}
+              onClick={() => setPlacesReload(value => value + 1)} />
+          </div>
+        </>}
+      </fieldset>
+      <fieldset className="intake-group intake-section-abschluss"><legend>5. Abschluss</legend>
+      <div className="wide intake-summary">
+        <p><strong>Pflichtangaben:</strong> Station, Datum/Uhrzeit, Finder und Fundort.</p>
+        <p><strong>Box:</strong> {selectedPlace
+          ? `„${selectedPlace.name}“ wird nach dem Speichern reserviert.`
+          : 'Keine Box ausgewählt.'}</p>
+        <p>Nach dem Speichern erscheinen Fallnummer, Boxenetikett und der direkte Weg in die Fallakte.</p>
+      </div>
       </fieldset>
       {generalError && <p className="error wide" role="alert">{generalError}</p>}
-      {/* Aufnahme/Abbrechen nebeneinander rechts, beide folgen der
-          Button-Darstellung (Nur Symbol / Symbol+Text / Nur Text). */}
-      <div className="intake-actions">
-        <IconButton icon="plus" type="submit" disabled={submitting} mode={buttonDisplayMode}
-          label={submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'} />
-        <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
-          className="ghost intake-cancel" disabled={submitting}
-          onClick={() => { resetForm(); onBack(); }} />
-      </div>
     </form>
+    {/* Sticky-Aktion (#169) bewusst ausserhalb des Formular-Grids:
+        Als Grid-Item in eigener Zeile haette sie keinen Weg zum
+        Mitlaufen. Submit bleibt per form-Attribut mit dem Formular
+        verbunden; Abbrechen leicht rot und verwirft den Entwurf. */}
+    <div className="intake-actions">
+      <IconButton icon="plus" type="submit" form="fallaufnahme-form"
+        disabled={submitting} mode={buttonDisplayMode}
+        label={submitting ? 'Aufnahme läuft …' : 'Fall aufnehmen'} />
+      <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+        className="ghost intake-cancel" disabled={submitting}
+        onClick={() => { resetForm(); onBack(); }} />
+    </div>
     <ContactEditor open={contactEditorOpen}
         label={editorTarget === 'deliveredBy' ? 'Überbringer' : 'Kontakt'}
         initialValue={editorTarget === 'deliveredBy' ? deliveredBy : finderContact}
@@ -1583,6 +1836,33 @@ export default function App() {
       // Empfänger bestätigt die Übernahme (Formular geöffnet,
       // vorgemerkt oder Hinweis gesetzt): nicht weiter senden,
       // sonst öffnete ein schnelles Abbrechen das Formular erneut.
+      if (detail.handled) window.clearInterval(timer);
+    }, 300);
+  }, [openCase]);
+  // Aufnahme-Erfolgsseite (#169): Fall direkt öffnen oder dieselbe
+  // Akte mit der bestehenden Boxenetikett-Druckvorschau öffnen.
+  // Rückkehrziel bleibt die Ansicht, aus der die Aufnahme kam.
+  const openCreatedCase = useCallback((caseId: number, openLabel: boolean) => {
+    const targetTenantId = tenantIdRef.current;
+    if (!targetTenantId) return;
+    const returnTo = intakeTargetRef.current?.returnTo ?? 'faelle';
+    openCase(targetTenantId, caseId, returnTo, '#tab=uebersicht');
+    if (!openLabel) return;
+    const detail: { tenantId: number; caseId: number; handled?: boolean } =
+      { tenantId: targetTenantId, caseId };
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      // Akte wieder verlassen oder gewechselt: nicht weiter senden,
+      // sonst öffnete ein späteres normales Öffnen desselben Falls
+      // unerwartet die Etikett-Vorschau.
+      const current = caseTargetRef.current;
+      if (document.querySelector('.cases-label-preview') || tries > 20
+        || !current || current.caseId !== caseId
+        || current.tenantId !== targetTenantId) {
+        window.clearInterval(timer); return;
+      }
+      window.dispatchEvent(new CustomEvent(CASE_LABEL_OPEN_EVENT, { detail }));
       if (detail.handled) window.clearInterval(timer);
     }, 300);
   }, [openCase]);
@@ -2539,7 +2819,8 @@ export default function App() {
           buttonDisplayMode={buttonDisplayMode}
           visible={activeView === 'fallaufnahme'}
           returnTo={intakeTarget?.returnTo ?? 'faelle'} onBack={closeIntake}
-          onCreated={() => setCaseListReturnReload(value => value + 1)} />
+          onCreated={() => setCaseListReturnReload(value => value + 1)}
+          onOpenCase={openCreatedCase} />
       </div>}
       {activeView === 'labor' && sampleLabelLinkDenied
         ? <section className="card empty" role="alert">
