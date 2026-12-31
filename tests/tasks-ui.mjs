@@ -187,6 +187,15 @@ try {
   const tasksCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
   assert.match(tasksCss, /\.tasks-list li::before/, 'Verlaufslinie');
   assert.match(tasksCss, /\.tasks-timeline-icon\{[^}]*border-radius:50%/);
+  // Mobil-Funde: Woche/Filter nicht abgeschnitten, Linie nur in
+  // der Icon-Spalte (Grid), Zahlen mit erklaertem Nenner.
+  assert.match(tasksCss, /\.tasks-list li\{display:grid;grid-template-columns:44px minmax\(0,1fr\)/);
+  assert.match(tasksCss, /\.tasks-entry\{grid-column:2/);
+  assert.match(tasksCss, /\.tasks-day-count-label\{display:none\}/);
+  assert.match(tasksCss, /\.tasks-filters\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(source, /tasks-day-count-label/);
+  assert.match(source, /abhakbare Aufgaben erledigt/);
+  assert.match(source, /von \{countedTasks\.length\} Aufgaben offen/);
   assert.match(readFileSync('src/App.tsx', 'utf8'),
     /openCaseQuick\(caseId, tab, 'open', 'tagesliste'\)/,
     'Rueckkehr aus der Akte bleibt Tagesliste');

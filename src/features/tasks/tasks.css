@@ -62,3 +62,24 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
 .tasks-timeline-overdue{border-color:#b3261e;color:#b3261e}
 .tasks-timeline-done{border-color:#65a30d;color:#3f6212}
 @media(max-width:600px){.tasks-list li{flex-direction:row;flex-wrap:wrap}.tasks-actions{margin-left:60px;width:calc(100% - 60px)}}
+/* Mobil-Funde 31.12.2026: Wochenleiste/Filter abgeschnitten,
+   Verlaufslinie durch Text. Eintraege als Grid mit fester
+   Icon-Spalte, damit Text nie unter die Linie rutscht; Woche
+   und Filter kompakt in der Kartenbreite. */
+.tasks-list li{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,auto);column-gap:16px}
+.tasks-rail{grid-column:1;grid-row:1}
+.tasks-entry{grid-column:2;grid-row:1;min-width:0}
+.tasks-actions{grid-column:3;grid-row:1}
+.tasks-list li::before{left:35px;z-index:0}
+.tasks-rail,.tasks-entry,.tasks-actions{position:relative;z-index:1}
+@media(max-width:600px){
+  .tasks-week{gap:3px}
+  .tasks-day{padding:6px 1px;font-size:.8em;min-height:56px;overflow-wrap:normal}
+  .tasks-day-count-label{display:none}
+  .tasks-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .tasks-filters button{min-width:0;padding-inline:6px;white-space:normal;overflow-wrap:normal;hyphens:none;font-size:.92em}
+  .tasks-list li{grid-template-columns:44px minmax(0,1fr);column-gap:10px;padding:12px}
+  .tasks-actions{grid-column:2;grid-row:2}
+  .tasks-list li::before{left:33px}
+  .tasks-actions{margin-left:0;width:auto}
+}

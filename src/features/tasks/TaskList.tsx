@@ -583,7 +583,8 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           onClick={() => setSelectedDate(isToday ? '' : dayKey)}>
           <strong>{formatGermanWeekdayShort(dayKey)}</strong>
           <span>{formatGermanDayMonth(dayKey)}</span>
-          {isSelected && <span className="tasks-day-count">{countedTasks.length} Aufgaben</span>}
+          {isSelected && <span className="tasks-day-count">{countedTasks.length}
+            <span className="tasks-day-count-label"> Aufgaben</span></span>}
           {isToday && !isSelected && <span className="tasks-day-count">Heute</span>}
         </button>;
       })}
@@ -646,7 +647,12 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                 aria-valuemin={0} aria-valuemax={100} aria-label="Erledigte Aufgaben">
                 <span style={{ width: `${percent}%` }} />
               </div>
-              <p>{done} / {completableTotal} Aufgaben erledigt · {open} offen
+              {/* Nenner erklaeren: Fortschritt zaehlt nur selbst
+                  abhakbare Aufgaben, die Gesamtzahl daneben alle
+                  gezaehlten (inkl. Probe/Termin) - sonst wirken
+                  z. B. 0/16 und 19 Aufgaben widerspruechlich. */}
+              <p>{done} / {completableTotal} abhakbare Aufgaben erledigt
+                {' · '}{open} von {countedTasks.length} Aufgaben offen
                 {overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
             </section>
             {!caseId && <section className="tasks-panel" aria-label="Nächste Termine">
