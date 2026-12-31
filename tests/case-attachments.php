@@ -65,6 +65,15 @@ $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nG
 assertTrue(hogcare_attachment_segment('../../etc/passwd', 'x') === 'etc-passwd', 'segment traversal');
 assertTrue(hogcare_attachment_segment('Demo-Station Süd', 'x') === 'Demo-Station-Sued', 'segment umlaut');
 assertTrue(hogcare_attachment_storage_root() === $storage, 'storage root aus env');
+// Runtime-Validierung: relativ, ..-Segment und Steuerzeichen fallen raus.
+foreach (['../public', 'relativ/storage', '/tmp/../public', "/tmp/storage\n"] as $badPath) {
+    putenv('HOGCARE_STORAGE_PATH=' . $badPath);
+    try {
+        hogcare_attachment_storage_root();
+        assertTrue(false, 'storage pfad abgelehnt: ' . $badPath);
+    } catch (HogcareAttachmentException $e) { assertTrue($e->status === 500, 'storage pfad 500'); }
+}
+putenv('HOGCARE_STORAGE_PATH=' . $storage);
 
 // Upload Foto durch Station: Ablage Hauptordner/Station-ID/Akte/fotos.
 $created = hogcare_attachments_create($db, 1, $station, 1, 'eingang', 'Demo-Foto',
@@ -120,7 +129,8 @@ try {
 
 // Unerlaubte Typen: PHP/SVG als Bild getarnt, falsche Erweiterung.
 foreach ([['shell.php', '<?php echo 1;'], ['bild.svg', '<svg onload=alert(1)>'],
-          ['foto.jpg', $png], ['bericht.pdf', 'kein pdf']] as [$name, $content]) {
+          ['foto.jpg', $png], ['bericht.pdf', 'kein pdf'],
+          ['bericht.pdf', "<?php echo 1; ?>%PDF-1.4\n"]] as [$name, $content]) {
     try {
         hogcare_attachments_create($db, 1, $station, 1, 'sonstiges', '',
             $upload($name, $content), null, $mover);
@@ -143,11 +153,47 @@ try {
         $upload('foto.png', $png), null, $mover);
     assertTrue(false, 'kategorie');
 } catch (HogcareAttachmentException $e) { assertTrue($e->status === 422, 'kategorie 422'); }
-// Traversal-Key aus DB wird nie Pfad.
-try {
-    hogcare_attachment_file_path('../../etc/passwd');
-    assertTrue(false, 'traversal key');
-} catch (HogcareAttachmentException $e) { assertTrue($e->status === 404, 'traversal key 404'); }
+// Traversal-Key aus DB wird nie Pfad, auch nicht mit gueltigem Rest.
+foreach (['../../etc/passwd',
+          '../x/fotos/' . str_repeat('a', 48) . '.jpg',
+          'station/../fotos/' . str_repeat('a', 48) . '.jpg',
+          './x/fotos/' . str_repeat('a', 48) . '.jpg'] as $badKey) {
+    try {
+        hogcare_attachment_file_path($badKey);
+        assertTrue(false, 'traversal key: ' . $badKey);
+    } catch (HogcareAttachmentException $e) { assertTrue($e->status === 404, 'traversal key 404'); }
+}
+// Bild ohne injizierten Mover: re-encodierte Temp-Datei muss mit dem
+// Default-Mover im Storage landen (move_uploaded_file wuerde sie
+// ablehnen, weil sie kein Upload ist).
+$defaultMoved = hogcare_attachments_create($db, 1, $station, 1, 'verlauf', '',
+    $upload('verlauf.png', $png), 'attachment-key-default-mover');
+assertTrue($defaultMoved['replayed'] === false, 'default mover bild');
+$defaultKey = (string)$db->query('SELECT storage_key FROM case_attachments WHERE id = '
+    . (int)$defaultMoved['attachment']['id'])->fetchColumn();
+assertTrue(is_file(hogcare_attachment_file_path($defaultKey)), 'default mover datei im storage');
+// EXIF-Orientierungen 4/5/7 vollstaendig (nicht nur horizontal).
+if (extension_loaded('gd')) {
+    $probe = static function (int $orientation): array {
+        $img = imagecreatetruecolor(2, 1);
+        imagesetpixel($img, 0, 0, imagecolorallocate($img, 255, 0, 0));
+        imagesetpixel($img, 1, 0, imagecolorallocate($img, 0, 0, 255));
+        $out = hogcare_attachment_apply_orientation($img, $orientation);
+        $pixels = [];
+        for ($y = 0; $y < imagesy($out); $y++) {
+            for ($x = 0; $x < imagesx($out); $x++) {
+                $pixels[] = (imagecolorat($out, $x, $y) >> 16) & 0xFF;
+            }
+        }
+        return [imagesx($out), imagesy($out), $pixels];
+    };
+    // 5 Transpose: 2x1 -> 1x2, rot oben, blau unten.
+    assertTrue($probe(5) === [1, 2, [255, 0]], 'exif 5 transpose');
+    // 7 Transverse: 2x1 -> 1x2, blau oben, rot unten.
+    assertTrue($probe(7) === [1, 2, [0, 255]], 'exif 7 transverse');
+    // 4 vertikal spiegeln: Zeile bleibt, Reihenfolge unveraendert.
+    assertTrue($probe(4) === [2, 1, [255, 0]], 'exif 4 vertikal');
+}
 // Audit ohne Dateiname/Freitext.
 $audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
 assertTrue(!str_contains($audit, 'eingang.png') && !str_contains($audit, 'Demo-Foto'), 'audit ohne pii');

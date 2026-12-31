@@ -63,13 +63,44 @@ function hogcare_attachment_segment(string $value, string $fallback): string {
 function hogcare_attachment_storage_root(): string {
     $configured = hogcare_env('HOGCARE_STORAGE_PATH');
     $appRoot = dirname(__DIR__);
-    $root = $configured !== null && trim($configured) !== ''
-        ? rtrim(trim($configured), DIRECTORY_SEPARATOR)
-        : dirname($appRoot) . DIRECTORY_SEPARATOR . 'hogcare-storage';
+    if ($configured !== null && trim($configured) !== '') {
+        $root = rtrim(trim($configured), "/\\");
+        // Auch an der Runtime-Grenze validieren, nicht nur in der
+        // generierten Konfiguration: ein direkt gesetzter relativer
+        // Wert wie ../public wuerde sonst lexikalisch am Webroot-
+        // Check vorbeilaufen und im Webroot landen.
+        $normalized = str_replace('\\', '/', $root);
+        $isAbsolute = str_starts_with($normalized, '/')
+            || (bool)preg_match('#^[A-Za-z]:/#', $normalized);
+        if (!$isAbsolute
+            || preg_match('/[\x00-\x1F\x7F]/', $root)
+            || in_array('..', explode('/', $normalized), true)) {
+            throw new HogcareAttachmentException(
+                'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
+        }
+    } else {
+        $root = dirname($appRoot) . DIRECTORY_SEPARATOR . 'hogcare-storage';
+    }
     // Fail-closed: Storage darf nie im App-/Webroot-Ordner liegen,
-    // sonst waeren Dateien direkt per URL erreichbar.
-    $normalizedRoot = str_replace('\\', '/', $root);
-    $normalizedApp = str_replace('\\', '/', $appRoot);
+    // sonst waeren Dateien direkt per URL erreichbar. Existiert der
+    // Ordner schon, zaehlt der aufgeloeste Pfad (Symlinks).
+    // Existierenden Vorfahren aufloesen, damit auch ein Symlink
+    // im Pfad nicht in den Webroot zeigen kann, wenn der
+    // Storage-Ordner selbst noch nicht existiert.
+    $ancestor = $root;
+    $rest = [];
+    while (!file_exists($ancestor) && dirname($ancestor) !== $ancestor) {
+        $rest[] = basename($ancestor);
+        $ancestor = dirname($ancestor);
+    }
+    $realAncestor = realpath($ancestor);
+    $resolvedRoot = $realAncestor !== false
+        ? $realAncestor . ($rest === [] ? '' : DIRECTORY_SEPARATOR
+            . implode(DIRECTORY_SEPARATOR, array_reverse($rest)))
+        : $root;
+    $normalizedRoot = str_replace('\\', '/', $resolvedRoot);
+    $realApp = realpath($appRoot);
+    $normalizedApp = str_replace('\\', '/', $realApp !== false ? $realApp : $appRoot);
     if ($normalizedRoot === $normalizedApp
         || str_starts_with($normalizedRoot . '/', $normalizedApp . '/')) {
         throw new HogcareAttachmentException(
@@ -91,6 +122,13 @@ function hogcare_attachment_storage_key(array $station, array $case, string $mim
 function hogcare_attachment_file_path(string $storageKey): string {
     // Key kommt aus der DB, wird aber trotzdem gegen Traversal
     // geprueft, bevor er einen Pfad bildet.
+    // Punktsegmente ausdruecklich ablehnen: die Regex allein liesse
+    // ../x/fotos/<hex>.jpg als gueltigen Key durch.
+    foreach (explode('/', $storageKey) as $segment) {
+        if ($segment === '.' || $segment === '..') {
+            throw new HogcareAttachmentException('Anhang nicht gefunden.', 404);
+        }
+    }
     if (!preg_match('#^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/(fotos|dokumente)/[a-f0-9]{48}\.(jpg|jpeg|png|webp|pdf)$#', $storageKey)) {
         throw new HogcareAttachmentException('Anhang nicht gefunden.', 404);
     }
@@ -107,8 +145,11 @@ function hogcare_attachment_mime(string $file, string $extension): ?string {
     $expected = HOGCARE_ATTACHMENT_TYPES[$extension] ?? null;
     if ($expected === null || !is_file($file)) return null;
     if ($expected === 'application/pdf') {
-        $header = @file_get_contents($file, false, null, 0, 1024);
-        return is_string($header) && str_contains($header, '%PDF-') ? $expected : null;
+        // Signatur muss am Dateianfang stehen: ein Marker irgendwo
+        // in den ersten Bytes macht aus PHP/HTML kein PDF.
+        $header = @file_get_contents($file, false, null, 0, 8);
+        return is_string($header)
+            && (bool)preg_match('/^%PDF-\d\.\d/', $header) ? $expected : null;
     }
     $image = @getimagesize($file);
     if ($image === false || ($image['mime'] ?? '') !== $expected) return null;
@@ -116,6 +157,29 @@ function hogcare_attachment_mime(string $file, string $extension): ?string {
     if ((int)$image[0] < 1 || (int)$image[1] < 1
         || (int)$image[0] * (int)$image[1] > 40_000_000) return null;
     return $expected;
+}
+
+/** Vollstaendige EXIF-Orientierung 1-8 auf das Bild anwenden. */
+function hogcare_attachment_apply_orientation(GdImage $image, int $orientation): GdImage {
+    $flip = static function (GdImage $img, int $mode): GdImage {
+        imageflip($img, $mode);
+        return $img;
+    };
+    $rotate = static function (GdImage $img, int $angle): GdImage {
+        $rotated = imagerotate($img, $angle, 0);
+        return $rotated === false ? $img : $rotated;
+    };
+    return match ($orientation) {
+        2 => $flip($image, IMG_FLIP_HORIZONTAL),
+        3 => $rotate($image, 180),
+        4 => $flip($image, IMG_FLIP_VERTICAL),
+        // 5 Transpose (Hauptdiagonale), 7 Transverse (Nebendiagonale).
+        5 => $flip($rotate($image, -90), IMG_FLIP_HORIZONTAL),
+        6 => $rotate($image, -90),
+        7 => $flip($rotate($image, -90), IMG_FLIP_VERTICAL),
+        8 => $rotate($image, 90),
+        default => $image,
+    };
 }
 
 /**
@@ -142,14 +206,7 @@ function hogcare_attachment_reencode_image(string $file, string $mime): string {
     if ($mime === 'image/jpeg' && function_exists('exif_read_data')) {
         $exif = @exif_read_data($file);
         $orientation = is_array($exif) ? (int)($exif['Orientation'] ?? 1) : 1;
-        $rotated = match ($orientation) {
-            3 => imagerotate($image, 180, 0),
-            6 => imagerotate($image, -90, 0),
-            8 => imagerotate($image, 90, 0),
-            default => $image,
-        };
-        if ($rotated !== false) $image = $rotated;
-        if (in_array($orientation, [2, 4, 5, 7], true)) imageflip($image, IMG_FLIP_HORIZONTAL);
+        $image = hogcare_attachment_apply_orientation($image, $orientation);
     }
     $tmp = tempnam(sys_get_temp_dir(), 'hogcare-attachment-');
     if ($tmp === false) {
@@ -222,6 +279,35 @@ function hogcare_attachments_list(PDO $db, int $tenantId, array $membership, int
     ];
 }
 
+/** Bereinigte Temp-Datei in den Storage bewegen (kein Upload). */
+function hogcare_attachment_move_cleaned(string $from, string $to): bool {
+    if (@rename($from, $to)) return true;
+    // Temp- und Storage-Ordner koennen auf verschiedenen
+    // Dateisystemen liegen: dann kopieren und Quelle entfernen.
+    if (!@copy($from, $to)) return false;
+    @unlink($from);
+    return true;
+}
+
+/** Idempotenz-Treffer oder null; Konflikt bei anderem Fall/Inhalt. */
+function hogcare_attachment_idempotent_existing(
+    PDO $db, int $tenantId, string $idempotencyKey, int $caseId, string $hash
+): ?array {
+    $stmt = $db->prepare(
+        'SELECT a.*, u.display_name AS uploaded_by_name FROM case_attachments a
+         JOIN tenant_memberships m ON m.tenant_id = a.tenant_id AND m.id = a.uploaded_by_membership_id
+         JOIN users u ON u.id = m.user_id
+         WHERE a.tenant_id = ? AND a.idempotency_key = ? LIMIT 1');
+    $stmt->execute([$tenantId, $idempotencyKey]);
+    $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$existing) return null;
+    if ((int)$existing['case_id'] !== $caseId || (string)$existing['sha256'] !== $hash) {
+        throw new HogcareAttachmentException(
+            'Dieser Upload wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.', 409);
+    }
+    return $existing;
+}
+
 /**
  * Upload: erst Rechte + Validierung, Datei atomar in den Storage,
  * dann DB-Zeile in Transaktion; DB-Fehler raeumt die Datei weg.
@@ -280,18 +366,9 @@ function hogcare_attachments_create(
 
     try {
         if ($idempotencyKey !== null && $idempotencyKey !== '') {
-            $stmt = $db->prepare(
-                'SELECT a.*, u.display_name AS uploaded_by_name FROM case_attachments a
-                 JOIN tenant_memberships m ON m.tenant_id = a.tenant_id AND m.id = a.uploaded_by_membership_id
-                 JOIN users u ON u.id = m.user_id
-                 WHERE a.tenant_id = ? AND a.idempotency_key = ? LIMIT 1');
-            $stmt->execute([$tenantId, $idempotencyKey]);
-            $existing = $stmt->fetch(PDO::FETCH_ASSOC);
-            if ($existing) {
-                if ((int)$existing['case_id'] !== $caseId || (string)$existing['sha256'] !== $hash) {
-                    throw new HogcareAttachmentException(
-                        'Dieser Upload wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.', 409);
-                }
+            $existing = hogcare_attachment_idempotent_existing(
+                $db, $tenantId, $idempotencyKey, $caseId, $hash);
+            if ($existing !== null) {
                 return ['attachment' => hogcare_attachment_dto($existing), 'replayed' => true];
             }
         }
@@ -320,6 +397,17 @@ function hogcare_attachments_create(
         try {
             // Fallzeile sperren: Quota + Idempotenz race-frei pruefen.
             hogcare_case_find($db, $tenantId, $caseId, true);
+            // Idempotenz unter der Sperre erneut pruefen: ein
+            // paralleler gleicher Upload kann inzwischen committet
+            // haben; das ist ein Replay, kein Unique-Fehler (500).
+            if ($idempotencyKey !== null && $idempotencyKey !== '') {
+                $existing = hogcare_attachment_idempotent_existing(
+                    $db, $tenantId, $idempotencyKey, $caseId, $hash);
+                if ($existing !== null) {
+                    $db->rollBack();
+                    return ['attachment' => hogcare_attachment_dto($existing), 'replayed' => true];
+                }
+            }
             $quota = $db->prepare(
                 'SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS bytes
                  FROM case_attachments WHERE tenant_id = ? AND case_id = ?');
@@ -330,22 +418,39 @@ function hogcare_attachments_create(
                 throw new HogcareAttachmentException(
                     'Für diese Akte sind keine weiteren Anhänge möglich (Limit erreicht).', 409);
             }
-            $move = $mover ?? static fn(string $from, string $to): bool => move_uploaded_file($from, $to);
+            // Re-encodierte Bilder sind Temp-Dateien, keine Uploads:
+            // move_uploaded_file wuerde sie ablehnen. Nur das
+            // unveraenderte PDF kommt direkt aus dem Upload.
+            $move = $mover ?? ($cleaned !== null
+                ? hogcare_attachment_move_cleaned(...)
+                : static fn(string $from, string $to): bool => move_uploaded_file($from, $to));
             if (!$move($source, $target) || !@chmod($target, 0600)) {
                 throw new HogcareAttachmentException(
                     'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
             }
-            $db->prepare(
-                'INSERT INTO case_attachments
-                   (tenant_id, case_id, category, description, original_name, mime_type,
-                    size_bytes, sha256, storage_key, uploaded_by_membership_id, idempotency_key)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([
-                $tenantId, $caseId, $category, $description === '' ? null : $description,
-                $originalName, $mime, $size, $hash, $storageKey,
-                (int)$membership['id'],
-                $idempotencyKey === null || $idempotencyKey === '' ? null : $idempotencyKey,
-            ]);
+            try {
+                $db->prepare(
+                    'INSERT INTO case_attachments
+                       (tenant_id, case_id, category, description, original_name, mime_type,
+                        size_bytes, sha256, storage_key, uploaded_by_membership_id, idempotency_key)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $tenantId, $caseId, $category, $description === '' ? null : $description,
+                    $originalName, $mime, $size, $hash, $storageKey,
+                    (int)$membership['id'],
+                    $idempotencyKey === null || $idempotencyKey === '' ? null : $idempotencyKey,
+                ]);
+            } catch (PDOException $error) {
+                // Gleicher Key parallel in einem anderen Fall: die
+                // Unique-Verletzung ist ein Konflikt, kein 500.
+                if ((string)$error->getCode() === '23000'
+                    && (str_contains($error->getMessage(), 'uq_attachment_tenant_idempotency')
+                        || str_contains($error->getMessage(), 'case_attachments.tenant_id'))) {
+                    throw new HogcareAttachmentException(
+                        'Dieser Upload wurde bereits mit anderen Angaben gespeichert. Bitte laden Sie die Seite neu.', 409);
+                }
+                throw $error;
+            }
             $attachmentId = (int)$db->lastInsertId();
             hogcare_case_assignment_audit($db, $tenantId, (int)$membership['userId'],
                 'case.attachment_created', $caseId,

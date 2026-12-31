@@ -128,11 +128,9 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
         }
       }
       if (!response.ok) throw new Error(body.error || 'Upload fehlgeschlagen.');
-      pendingKey.current = null;
       if (!alive.current) return;
       setFormOpen(false);
-      setFile(null);
-      setDescription('');
+      resetDraft();
       setNotice(body.replayed ? 'Anhang war bereits gespeichert.' : 'Anhang hochgeladen.');
       await load();
     } catch (saveError) {
@@ -146,6 +144,16 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
   }
 
   const dirty = file !== null || description.trim() !== '' || category !== 'verlauf';
+
+  // Verwerfen setzt den Entwurf wirklich zurueck, sonst taucht die
+  // verworfene Datei beim erneuten Oeffnen wieder auf.
+  function resetDraft() {
+    setFile(null);
+    setDescription('');
+    setCategory('verlauf');
+    setFormError('');
+    pendingKey.current = null;
+  }
 
   return <section className="card attachments" aria-label="Anhänge">
     <div className="attachments-head">
@@ -196,7 +204,7 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
       title="Foto oder Dokument hochladen"
       subtitle="Die Datei wird nur für Berechtigte dieser Akte ausgeliefert."
       dirty={dirty} busy={saving} buttonDisplayMode={buttonDisplayMode}
-      onClose={() => { setFormOpen(false); setFormError(''); }}>
+      onClose={() => { setFormOpen(false); resetDraft(); }}>
       <form className="attachments-form" onSubmit={submit}>
         <fieldset disabled={saving} className="attachments-fields">
           <label>Kategorie

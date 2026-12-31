@@ -32,4 +32,17 @@ assert.match(lib, /'dokumente' : 'fotos'/);
 assert.match(lib, /random_bytes\(24\)/);
 assert.match(lib, /0600/);
 assert.match(lib, /hogcare_case_access/);
+// Copilot-Funde: Draft-Reset beim Verwerfen, Runtime-Pfadvalidierung,
+// Punktsegmente, PDF-Signatur am Anfang, Temp-Datei-Mover,
+// EXIF 1-8, Idempotenz-Recheck unter Sperre.
+assert.match(ui, /function resetDraft\(\)/);
+assert.match(ui, /onClose=\{\(\) => \{ setFormOpen\(false\); resetDraft\(\); \}\}/);
+assert.match(ui, /pendingKey\.current = null;/);
+assert.match(lib, /in_array\('\.\.', explode\('\/', \$normalized\), true\)/);
+assert.match(lib, /\$segment === '\.' \|\| \$segment === '\.\.'/);
+assert.match(lib, /preg_match\('\/\^%PDF-/);
+assert.match(lib, /hogcare_attachment_move_cleaned/);
+assert.match(lib, /IMG_FLIP_VERTICAL/);
+assert.match(lib, /hogcare_attachment_idempotent_existing/);
+assert.match(lib, /uq_attachment_tenant_idempotency/);
 console.log('case attachments ui tests ok');
