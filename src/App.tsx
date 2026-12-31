@@ -22,6 +22,7 @@ import HistoryView, { WeightCurveOverview } from './features/history/HistoryView
 import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
 import CaseAlerts, { AlertsOverview } from './features/alerts/CaseAlerts';
+import PlacesOverview from './features/places/PlacesOverview';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, normalizeBranding, type Branding } from './branding';
 import { ContactEditor, type ContactPerson } from './features/cases/ContactEditor';
 import { MobileNavigation, MobileNavOrderEditor, orderMobileNavItems } from './MobileNavigation';
@@ -2975,6 +2976,10 @@ export default function App() {
             <p>{health ? `${health.app} für ${health.tenant} (${health.status})` : healthError || 'Verbindung wird geprüft.'}</p></section>
         </div>
       </>}
+      {activeView === 'uebersicht'
+        && can(tenant, 'places.view_all')
+        && <PlacesOverview key={`places-overview-${tenant.id}`} tenantId={tenant.id}
+          buttonDisplayMode={buttonDisplayMode} onOpenPlaces={() => setView('plaetze')} />}
       {activeView === 'uebersicht' && <CaregiverHome key={tenant.id}
         tenantId={tenant.id} roles={tenant.roles} onOpenCase={openCaseQuick} />}
       <CaseSearch open={caseSearchOpen} tenantId={tenant.id}

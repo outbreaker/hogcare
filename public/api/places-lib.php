@@ -219,6 +219,57 @@ function hogcare_places_caregiver_summary(PDO $db, int $tenantId): array {
     return array_values($summary);
 }
 
+/** Zusammengefasste Platz-Zahlen fuer die Uebersicht (#243), nur
+ * Aggregate ohne Personen-/Finderdaten: Innen-/Aussenpaeppler-
+ * Plaetze (aktive Plaetze aktiver Personen mit passender
+ * Paeppler-Rolle an aktiver Station) und Stationsplaetze (ohne
+ * Person, aktive Station). Persoenliche Plaetze ohne passende
+ * Rolle (z. B. eigene Plaetze von Admin/Stationsleitung/
+ * Stationspersonal ohne Paeppler-Rolle oder Altbestand mit
+ * unpassender Art) zaehlen in keiner Kategorie. Deaktivierte
+ * Plaetze sowie Plaetze inaktiver Personen/Stationen zaehlen
+ * nicht (auch nicht als belegt); belegt ist die transaktions-
+ * sicher aus aktiven Zuweisungen fortgeschriebene occupied_count.
+ * Rechte prueft der Endpunkt (nur places.view_all,
+ * Admin/Stationsleitung). */
+function hogcare_places_overview_summary(PDO $db, int $tenantId): array {
+    $empty = ['places' => 0, 'capacity' => 0, 'occupied' => 0, 'free' => 0];
+    $summary = ['innen' => $empty, 'aussen' => $empty, 'station' => $empty];
+    $stmt = $db->prepare(
+        "SELECT CASE WHEN p.owner_membership_id IS NULL THEN 'station'
+                     ELSE p.location_kind END AS category,
+                COUNT(p.id) AS places, SUM(p.capacity) AS capacity,
+                SUM(p.occupied_count) AS occupied
+         FROM places p
+         JOIN stations s ON s.id = p.station_id AND s.tenant_id = p.tenant_id
+           AND s.is_active = 1
+         LEFT JOIN tenant_memberships om
+           ON om.id = p.owner_membership_id AND om.tenant_id = p.tenant_id
+           AND om.is_active = 1 AND om.offboarded_at IS NULL
+           AND om.offboard_label IS NULL
+         LEFT JOIN users u ON u.id = om.user_id AND u.is_active = 1
+         LEFT JOIN membership_roles mr
+           ON mr.membership_id = om.id
+           AND mr.role_key = CASE WHEN p.location_kind = 'innen'
+                                  THEN 'innenpaeppler'
+                                  ELSE 'aussenpaeppler' END
+         WHERE p.tenant_id = ? AND p.is_active = 1
+           AND (p.owner_membership_id IS NULL
+             OR (om.id IS NOT NULL AND u.id IS NOT NULL
+                 AND mr.membership_id IS NOT NULL))
+         GROUP BY category"
+    );
+    $stmt->execute([$tenantId]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $category = (string)$row['category'];
+        if (!isset($summary[$category])) continue;
+        $capacity = (int)$row['capacity']; $occupied = (int)$row['occupied'];
+        $summary[$category] = ['places' => (int)$row['places'], 'capacity' => $capacity,
+            'occupied' => $occupied, 'free' => max(0, $capacity - $occupied)];
+    }
+    return $summary;
+}
+
 function hogcare_place_payload(array $row, array $purposes, bool $canEdit, array $ownerTeams = []): array {
     $capacity = (int)$row['capacity'];
     $occupied = (int)$row['occupied_count'];

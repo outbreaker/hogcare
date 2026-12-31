@@ -14,6 +14,7 @@ hierher verschoben.
 | `shifts/` | E | Schichtkalender, eine Person je Eintrag |
 | `statistics/` | – | Statistik-Ansicht auf bestehender API (#39) |
 | `organisation/` | – | Organisations-Baum Stationen/Teams/Personen (#208) |
+| `places/` | – | Plätze-Übersicht frei/belegt auf der Übersicht (#243) |
 
 Konventionen:
 

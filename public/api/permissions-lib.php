@@ -38,6 +38,8 @@ const HOGCARE_PERMISSIONS = [
     // statistics.configure (Konfiguration aendern) nur Admin.
     // Plaetze (#32): eigene Plaetze selbst pflegen, Stationsleitung alle;
     // Labor/Tierarzt bewusst keine Platz-Rechte (nur Zusatzrolle).
+    // Vereinsweite Platz-Aggregate (#243) nur mit places.view_all
+    // (Admin/Stationsleitung) wie die Team-Summen (#166).
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
         'cases.assign', 'cases.close', 'cases.create', 'finder.view',

@@ -21,6 +21,15 @@ foreach (['stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaepple
     assertTrue(hogcare_role_can($role, 'places.manage_own'), "$role places manage own");
 }
 assertTrue(hogcare_role_can('stationsleitung', 'places.view_all'), 'leitung places view all');
+// #243: Vereins-Aggregate nur mit places.view_all (Admin via *,
+// Leitung); Stationspersonal/Paeppler nur view_own, Labor/Tierarzt
+// keine Platz-Summen.
+foreach (['admin', 'stationsleitung'] as $role) {
+    assertTrue(hogcare_role_can($role, 'places.view_all'), "$role places view all summary");
+}
+foreach (['stationspersonal', 'innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
+    assertTrue(!hogcare_role_can($role, 'places.view_all'), "$role no places view all summary");
+}
 assertTrue(hogcare_role_can('stationsleitung', 'places.manage_all'), 'leitung places manage all');
 foreach (['stationspersonal', 'innenpaeppler', 'aussenpaeppler'] as $role) {
     assertTrue(!hogcare_role_can($role, 'places.view_all'), "$role no places view all");
@@ -294,5 +303,34 @@ $winterOut = hogcare_place_create($db, 1, 14, false, array_merge($valid, ['name'
 assertTrue($winterOut['purposes'] === ['gehege', 'winterschlaf'], 'aussen winter purpose allowed');
 $shortName = hogcare_place_create($db, 1, 14, false, array_merge($valid, ['name' => 'G', 'locationKind' => 'aussen', 'purposes' => ['gehege']]));
 assertTrue($shortName['name'] === 'G', 'short personal name allowed');
+
+
+// #243: Uebersicht-Aggregate je Kategorie, nur aktive Plaetze,
+// Kapazitaet > 1, deaktiviert/inaktive Station/fremder Verein zaehlen
+// nicht. IDs ab 910: Nach dem Altplatz (900) vergibt SQLite die
+// naechsten Auto-IDs 901/902 an Winter-/Kurzname-Platz, explizite
+// 901+ wuerden hier mit UNIQUE places.id kollidieren (Exit 255).
+// Persoenliche Plaetze ohne passende Paeppler-Rolle zaehlen nicht als
+// Paeppler-Kapazitaet: Leitung (11) ohne Paeppler-Rolle innen/aussen,
+// Innenpaeppler (12) mit Aussen-Altbestand, Aussenpaeppler (14) mit
+// Innen-Altbestand. Erwartungen unten bleiben dadurch unveraendert.
+$db->exec("INSERT INTO places (id, tenant_id, station_id, owner_membership_id, created_by_membership_id, name, location_kind, notes, capacity, occupied_count, is_active)
+  VALUES (910, 1, 1, NULL, 11, 'Stationsbox', 'innen', NULL, 4, 2, 1),
+         (911, 1, 1, NULL, 11, 'Inaktive Stationsbox', 'innen', NULL, 9, 0, 0),
+         (912, 1, 3, NULL, 11, 'Alte Stationsbox', 'innen', NULL, 9, 0, 1),
+         (913, 2, 2, NULL, 21, 'Fremde Stationsbox', 'innen', NULL, 7, 1, 1),
+         (914, 1, 1, 11, 11, 'Leitungsbox innen', 'innen', NULL, 6, 3, 1),
+         (915, 1, 1, 11, 11, 'Leitungsgehege aussen', 'aussen', NULL, 5, 2, 1),
+         (916, 1, 1, 12, 12, 'Innenpaeppler Aussen-Altbestand', 'aussen', NULL, 7, 1, 1),
+         (917, 1, 1, 14, 14, 'Aussenpaeppler Innen-Altbestand', 'innen', NULL, 8, 1, 1)");
+$overview = hogcare_places_overview_summary($db, 1);
+assertTrue($overview['innen'] === ['places' => 3, 'capacity' => 5, 'occupied' => 0, 'free' => 5], 'overview innen');
+assertTrue($overview['aussen'] === ['places' => 4, 'capacity' => 9, 'occupied' => 1, 'free' => 8], 'overview aussen');
+assertTrue($overview['station'] === ['places' => 2, 'capacity' => 7, 'occupied' => 2, 'free' => 5], 'overview station');
+assertTrue(hogcare_places_overview_summary($db, 99) === [
+    'innen' => ['places' => 0, 'capacity' => 0, 'occupied' => 0, 'free' => 0],
+    'aussen' => ['places' => 0, 'capacity' => 0, 'occupied' => 0, 'free' => 0],
+    'station' => ['places' => 0, 'capacity' => 0, 'occupied' => 0, 'free' => 0],
+], 'overview empty tenant zeros');
 
 echo "place tests ok\n";
