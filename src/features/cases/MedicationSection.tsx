@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { berlinDateTimeInput, formatGermanDateTime, formatGermanNumberString } from '../../date-time';
 import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { MEDICATION_EVENT_OPEN_EVENT } from './case-navigation.js';
 
 type Data = {
@@ -29,7 +30,7 @@ export type MedicationOverviewState = { tenantId: number; caseId: number;
 type Props = { tenantId: number; caseId: number; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void; status: string; isAssignedToMe: boolean;
   assignment: { membershipId: number | null; memberName: string | null } | null;
-  initialData?: ResponseData;
+  initialData?: ResponseData; buttonDisplayMode?: ButtonDisplayMode;
   onOverviewChange?: (overview: MedicationOverviewState) => void };
 type Mode = { kind: 'order' | 'revise' | 'stop' | 'grant' | 'revoke' | 'event' | 'correction' | 'void';
   order?: Order; due?: Due; event?: DoseEvent; version?: RecordRow };
@@ -63,9 +64,9 @@ export function MedicationWarnings({ warnings }: { warnings: Warning[] }) {
       {' · '}{statuses[warning.status] ?? warning.status} · Zeitpunkt {display(warning.administeredAt)}</li>)}</ul>
   </div>;
 }
-export function MedicationSubmitFeedback({ error, pending, saving, retry, edit, cancel }: {
+export function MedicationSubmitFeedback({ error, pending, saving, retry, edit, cancel, buttonDisplayMode }: {
   error: string; pending: Pending | null; saving: boolean; retry: () => void; edit: () => void;
-  cancel?: ReactNode;
+  cancel?: ReactNode; buttonDisplayMode?: ButtonDisplayMode;
 }) {
   // Fehler/Warnungen über der Aktionsleiste; Speichern/Wiederholen
   // und Abbrechen sticky am Sheet-Fuß (form-sheet-actions, #185).
@@ -76,10 +77,12 @@ export function MedicationSubmitFeedback({ error, pending, saving, retry, edit, 
     {pending?.uncertain && <p role="alert">Die Antwort ist unsicher. Die Änderung könnte bereits gespeichert sein. Erneut versuchen oder mit diesem Hinweis abbrechen und neu laden.</p>}
     <div className="form-sheet-actions">
       {pending ? <>
-        <button type="button" disabled={saving} onClick={retry}>
-          {pending.uncertain ? 'Unverändert erneut versuchen' : 'Geprüft und trotzdem speichern'}</button>
-        {!pending.uncertain && <button type="button" disabled={saving} onClick={edit}>Eingaben bearbeiten</button>}
-      </> : <button type="submit" disabled={saving}>{saving ? 'Speichert …' : 'Speichern'}</button>}
+        <IconButton icon="retry" mode={buttonDisplayMode} alwaysText disabled={saving} onClick={retry}
+          label={pending.uncertain ? 'Unverändert erneut versuchen' : 'Geprüft und trotzdem speichern'} />
+        {!pending.uncertain && <IconButton icon="edit" mode={buttonDisplayMode}
+          className="ghost" disabled={saving} onClick={edit} label="Eingaben bearbeiten" />}
+      </> : <IconButton type="submit" icon="save" mode={buttonDisplayMode} disabled={saving}
+        label={saving ? 'Speichern läuft …' : 'Speichern'} />}
       {cancel}
     </div>
   </>;
@@ -209,7 +212,7 @@ function OffsetChoice({ label, value, onChange }: { label: string; value: string
 }
 
 export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfToken,
-  status, isAssignedToMe, assignment, initialData, onOverviewChange }: Props) {
+  status, isAssignedToMe, assignment, initialData, onOverviewChange, buttonDisplayMode }: Props) {
   const [data, setData] = useState<ResponseData | null>(initialData ?? null);
   const [windowInput, setWindowInput] = useState(initialWindow);
   const [windowRange, setWindowRange] = useState(windowInput);
@@ -426,7 +429,8 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
     {loading && <p role="status">Medikation wird aktualisiert …</p>}
     {!data && !loading && <button type="button" onClick={() => void load()}>Erneut laden</button>}
     {data && <>
-      {writable && prescriber && <button type="button" disabled={!!mode} onClick={() => open({ kind: 'order' })}>Medikation anordnen</button>}
+      {writable && prescriber && <IconButton icon="plus" mode={buttonDisplayMode} alwaysText
+        disabled={!!mode} onClick={() => open({ kind: 'order' })} label="Medikation anordnen" />}
       <h4>Anordnungen und Versionen</h4>
       {data.orders.length === 0 && <p>Keine Anordnungen vorhanden.</p>}
       <ul className="cases-medication-list">{data.orders.map(order => {
@@ -444,14 +448,19 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
             {' · '}{row.authorName} · {display(row.recordedAt)} · Grund: {row.data.reason}
           </li>)}</ul></details>
         {writable && prescriber && !order.stopped && <div className="cases-medication-actions">
-          <button type="button" disabled={!!mode} aria-label={`${order.data.name} ändern`} onClick={() => open({ kind: 'revise', order })}>Ändern</button>
-          <button type="button" disabled={!!mode} aria-label={`${order.data.name} absetzen`} onClick={() => open({ kind: 'stop', order })}>Absetzen</button>
+          <IconButton icon="edit" mode={buttonDisplayMode} className="ghost" disabled={!!mode}
+            label={`${order.data.name} ändern`} visibleLabel="Ändern"
+            onClick={() => open({ kind: 'revise', order })} />
+          <IconButton icon="void" mode={buttonDisplayMode} className="ghost" disabled={!!mode}
+            label={`${order.data.name} absetzen`} visibleLabel="Absetzen"
+            onClick={() => open({ kind: 'stop', order })} />
         </div>}
       </li>; })}</ul>
       {staff && assignee && <div><h4>Gabe durch zugewiesene Pflegeperson</h4>
         <p>{assignee.displayName || assignment?.memberName || 'Zugewiesene Person'}: {grant?.active ? 'Freigegeben' : 'Nicht freigegeben'}</p>
-        {writable && <button type="button" disabled={!!mode} onClick={() => open({ kind: grant?.active ? 'revoke' : 'grant' })}>
-          {grant?.active ? 'Freigabe entziehen' : 'Freigabe erteilen'}</button>}
+        {writable && <IconButton icon="check" mode={buttonDisplayMode} alwaysText disabled={!!mode}
+          onClick={() => open({ kind: grant?.active ? 'revoke' : 'grant' })}
+          label={grant?.active ? 'Freigabe entziehen' : 'Freigabe erteilen'} />}
       </div>}
       {data.grants.length > 0 && <details><summary>Freigabeverlauf</summary><ul>
         {data.grants.flatMap(item => item.history.map(row =>
@@ -480,8 +489,9 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
         return <li key={`${due.orderId}-${due.versionId}-${due.dueAt}`}>
           <span>{name} · {display(due.dueAt)}{due.eventId ? ' · dokumentiert' : ' · offen'}</span>
           {writable && canDocument && !due.eventId && new Date(due.dueAt).getTime() <= Date.now() && order &&
-            <button type="button" disabled={!!mode} aria-label={`${name}, fällig ${display(due.dueAt)}, dokumentieren`}
-              onClick={() => open({ kind: 'event', order, due, version })}>Dokumentieren</button>}
+            <IconButton icon="medication" mode={buttonDisplayMode} disabled={!!mode}
+              label={`${name}, fällig ${display(due.dueAt)}, dokumentieren`} visibleLabel="Dokumentieren"
+              onClick={() => open({ kind: 'event', order, due, version })} />}
         </li>;
       })}</ul>}
       <h4>Gaben und Verlauf</h4>
@@ -500,10 +510,12 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
               {` · ${row.authorName} · ${display(row.recordedAt)}`}
               {row.data.reason && ` · Grund: ${row.data.reason}`}</li>)}</ul></details>
           {writable && canDocument && canCorrect && !item.void && order && <div className="cases-medication-actions">
-            <button type="button" disabled={!!mode} aria-label={`${name}, ${display(item.dueAt)} korrigieren`}
-              onClick={() => open({ kind: 'correction', order, event: item, version })}>Korrigieren</button>
-            <button type="button" disabled={!!mode} aria-label={`${name}, ${display(item.dueAt)} stornieren`}
-              onClick={() => open({ kind: 'void', order, event: item, version })}>Stornieren</button></div>}
+            <IconButton icon="edit" mode={buttonDisplayMode} className="ghost" disabled={!!mode}
+              label={`${name}, ${display(item.dueAt)} korrigieren`} visibleLabel="Korrigieren"
+              onClick={() => open({ kind: 'correction', order, event: item, version })} />
+            <IconButton icon="void" mode={buttonDisplayMode} className="ghost" disabled={!!mode}
+              label={`${name}, ${display(item.dueAt)} stornieren`} visibleLabel="Stornieren"
+              onClick={() => open({ kind: 'void', order, event: item, version })} /></div>}
         </li>;
       })}</ul>
     </>}
@@ -514,7 +526,7 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
         correction: 'Gabe korrigieren', void: 'Gabe stornieren' })[mode.kind]}
       dirty={JSON.stringify([form, eventStatus, at,
         offsets.startsAt, offsets.endsAt, offsets.at]) !== initialForm}
-      busy={saving} onClose={cancel}>
+      busy={saving} buttonDisplayMode={buttonDisplayMode} onClose={cancel}>
     <form className="cases-medication-form" onSubmit={submit}>
       {mode.version ? <p>{summary(mode.version.data)} · fällig {display(mode.due?.dueAt ?? mode.event?.dueAt ?? '')}</p> : mode.order && <p>{mode.order.data.name}</p>}
       {(mode.kind === 'grant' || mode.kind === 'revoke') && <p>Person: {assignee?.displayName || assignment?.memberName || 'Zugewiesene Person'}</p>}
@@ -551,11 +563,13 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
           value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
       </fieldset>
       <MedicationSubmitFeedback error={formError} pending={pending} saving={saving}
+        buttonDisplayMode={buttonDisplayMode}
         retry={() => { if (pending) void send(pending.payload, pending.warnings); }} edit={() => setPending(null)}
-        cancel={<button type="button" className="ghost" disabled={saving} onClick={event => {
+        cancel={<IconButton icon="close" className="ghost form-sheet-cancel-action"
+          mode={buttonDisplayMode} label="Abbrechen" disabled={saving} onClick={event => {
           event.currentTarget.closest('.form-sheet')
             ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-        }}>Abbrechen</button>} />
+        }} />} />
     </form></FormSheet>}
   </section>;
 }

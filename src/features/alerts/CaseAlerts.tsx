@@ -244,8 +244,9 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
   return { alerts, canReport, canDecide, canWithdraw, canEdit, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, post, pending, load };
 }
 
-function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCancel }: {
+function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCancel, buttonDisplayMode }: {
   alert: CaseAlert; stale: boolean; tenantId: number; saving: boolean; error: string;
+  buttonDisplayMode?: ButtonDisplayMode;
   onSubmit: (payload: Record<string, unknown>) => Promise<boolean>;
   onCancel: () => void;
 }) {
@@ -313,7 +314,7 @@ function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCance
     subtitle={`${alert.categoryLabel} · gemeldet ${formatAlertTime(alert.createdAt)}`}
     dirty={decision !== 'rueckkehr' || membershipId !== '' || placeId !== ''
       || phase !== '' || decisionNote !== ''}
-    busy={saving} onClose={onCancel}>
+    busy={saving} buttonDisplayMode={buttonDisplayMode} onClose={onCancel}>
   <form className="alerts-form" onSubmit={submit}>
     {loadError && <p role="alert">{loadError}</p>}
     {error && <p className="error" role="alert">{error}</p>}
@@ -322,7 +323,7 @@ function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCance
       zurückgezogen). Der Entwurf kann nicht mehr gesendet werden;
       bitte das Formular schließen.</p>}
     <label>Entscheidung
-      <select value={decision} disabled={saving} onChange={e => {
+      <select value={decision} disabled={saving || stale} onChange={e => {
         setDecision(e.target.value); setMembershipId(''); setPlaceId(''); setPhase('');
       }} required>
         {ALERT_DECISIONS.map(([value, label]) =>
@@ -331,14 +332,14 @@ function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCance
     </label>
     {decision !== 'keine_aenderung' && <>
       <label>Verantwortliche Person
-        <select value={membershipId} disabled={saving} onChange={e => { setMembershipId(e.target.value); setPlaceId(''); }} required>
+        <select value={membershipId} disabled={saving || stale} onChange={e => { setMembershipId(e.target.value); setPlaceId(''); }} required>
           <option value="">Bitte auswählen</option>
           {eligible.map(member =>
             <option key={member.membershipId} value={member.membershipId}>{member.displayName}</option>)}
         </select>
       </label>
       {decision !== 'tierarzt' && <label>Platz (optional)
-        <select value={placeId} disabled={saving} onChange={e => setPlaceId(e.target.value)}>
+        <select value={placeId} disabled={saving || stale} onChange={e => setPlaceId(e.target.value)}>
           <option value="">Kein Platz</option>
           {eligiblePlaces.map(place =>
             <option key={place.id} value={place.id}>
@@ -348,7 +349,7 @@ function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCance
       </label>}
       {decision === 'weiterleitung' && phaseOptions.length > 1 && !placeId &&
         <label>Phase
-          <select value={phase} disabled={saving} onChange={e => setPhase(e.target.value)} required>
+          <select value={phase} disabled={saving || stale} onChange={e => setPhase(e.target.value)} required>
             <option value="">Bitte auswählen</option>
             {phaseOptions.map(([value, label]) =>
               <option key={value} value={value}>{label}</option>)}
@@ -356,22 +357,24 @@ function DecisionForm({ alert, stale, tenantId, saving, error, onSubmit, onCance
         </label>}
     </>}
     <label>Rückmeldung{decision === 'keine_aenderung' ? ' (Pflicht)' : ' (optional)'}
-      <textarea value={decisionNote} disabled={saving} onChange={e => setDecisionNote(e.target.value)}
+      <textarea value={decisionNote} disabled={saving || stale} onChange={e => setDecisionNote(e.target.value)}
         rows={3} maxLength={2000} required={decision === 'keine_aenderung'} />
     </label>
     <div className="alerts-actions form-sheet-actions">
-      <button type="submit" disabled={saving || stale}>Entscheidung speichern</button>
-      <button type="button" className="ghost" disabled={saving} onClick={event => {
+      <IconButton type="submit" icon="check" mode={buttonDisplayMode} disabled={saving || stale} label="Entscheidung speichern" />
+      <IconButton icon="close" className="ghost form-sheet-cancel-action"
+        mode={buttonDisplayMode} label="Abbrechen" disabled={saving || stale} onClick={event => {
         event.currentTarget.closest('.form-sheet')
           ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-      }}>Abbrechen</button>
+      }} />
     </div>
   </form></FormSheet>;
 }
 
 
-function EditForm({ alert, stale, saving, error, onSubmit, onCancel }: {
+function EditForm({ alert, stale, saving, error, onSubmit, onCancel, buttonDisplayMode }: {
   alert: CaseAlert; stale: boolean; saving: boolean; error: string;
+  buttonDisplayMode?: ButtonDisplayMode;
   onSubmit: (payload: Record<string, unknown>) => Promise<boolean>;
   onCancel: () => void;
 }) {
@@ -394,7 +397,7 @@ function EditForm({ alert, stale, saving, error, onSubmit, onCancel }: {
     subtitle="Die Meldung wird danach als „Bearbeitet“ gekennzeichnet."
     dirty={category !== alert.category || note !== (alert.note ?? '')
       || decisionRequested !== alert.decisionRequested}
-    busy={saving} onClose={onCancel}>
+    busy={saving} buttonDisplayMode={buttonDisplayMode} onClose={onCancel}>
   <form className="alerts-form" onSubmit={submit}>
     {error && <p className="error" role="alert">{error}</p>}
     {stale && <p className="error" role="alert">
@@ -403,18 +406,18 @@ function EditForm({ alert, stale, saving, error, onSubmit, onCancel }: {
       Entwurf kann nicht mehr gesendet werden; bitte das Formular
       schließen.</p>}
     <label>Kategorie
-      <select value={category} disabled={saving} onChange={e => setCategory(e.target.value)} required>
+      <select value={category} disabled={saving || stale} onChange={e => setCategory(e.target.value)} required>
         {ALERT_CATEGORIES.map(([value, label]) =>
           <option key={value} value={value}>{label}</option>)}
       </select>
     </label>
     <label>Notiz (optional)
-      <textarea value={note} disabled={saving} onChange={e => setNote(e.target.value)} rows={4} maxLength={2000} />
+      <textarea value={note} disabled={saving || stale} onChange={e => setNote(e.target.value)} rows={4} maxLength={2000} />
     </label>
     <label className="alerts-decision-request">
       <input type="checkbox"
         checked={decisionNeeded}
-        disabled={saving || category === 'verschlechterung'}
+        disabled={saving || stale || category === 'verschlechterung'}
         onChange={e => setDecisionRequested(e.target.checked)} />
       <span>Entscheidung der Station anfordern
         {category === 'verschlechterung'
@@ -424,11 +427,12 @@ function EditForm({ alert, stale, saving, error, onSubmit, onCancel }: {
       dokumentiert („Keine Entscheidung nötig“) und löst keine
       Hervorhebung in der Fallliste aus.</p>}
     <div className="alerts-actions form-sheet-actions">
-      <button type="submit" disabled={saving || stale}>Änderungen speichern</button>
-      <button type="button" className="ghost" disabled={saving} onClick={event => {
+      <IconButton type="submit" icon="save" mode={buttonDisplayMode} disabled={saving || stale} label="Änderungen speichern" />
+      <IconButton icon="close" className="ghost form-sheet-cancel-action"
+        mode={buttonDisplayMode} label="Abbrechen" disabled={saving || stale} onClick={event => {
         event.currentTarget.closest('.form-sheet')
           ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-      }}>Abbrechen</button>
+      }} />
     </div>
   </form></FormSheet>;
 }
@@ -455,7 +459,8 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
   const currentDeciding = decidingAlert
     ? alerts.find(alert => alert.id === decidingAlert.id) ?? null : null;
   const decidingStale = decidingAlert !== null
-    && (currentDeciding === null || currentDeciding.status !== 'offen');
+    && (currentDeciding === null || currentDeciding.status !== 'offen'
+      || currentDeciding.version !== decidingAlert.version);
   // Wie beim Entscheiden: Snapshot + aktueller Stand nach
   // 409-Reload, Entwurf bleibt, nicht mehr bearbeitbar = gesperrt.
   const [editingAlert, setEditingAlert] = useState<CaseAlert | null>(null);
@@ -463,6 +468,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
     ? alerts.find(alert => alert.id === editingAlert.id) ?? null : null;
   const editingStale = editingAlert !== null
     && (currentEditing === null
+      || currentEditing.version !== editingAlert.version
       || !canEditAlert(currentEditing, viewerMembershipId));
   const [showWithdrawn, setShowWithdrawn] = useState(false);
   const [onlyOpenDecisions, setOnlyOpenDecisions] = useState(false);
@@ -542,12 +548,13 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
     <EditForm key={editingAlert.id}
       alert={currentEditing ?? editingAlert} stale={editingStale}
       saving={saving} error={formError}
+      buttonDisplayMode={buttonDisplayMode}
       onSubmit={payload => post(payload, true)}
       onCancel={() => { setEditingAlert(null); setFormError(''); }} />}
   {decidingAlert &&
     <DecisionForm key={decidingAlert.id}
       alert={currentDeciding ?? decidingAlert} stale={decidingStale}
-      tenantId={tenantId} saving={saving}
+      tenantId={tenantId} saving={saving} buttonDisplayMode={buttonDisplayMode}
       error={formError}
       onSubmit={payload => post(payload, true)}
       onCancel={() => { setDecidingAlert(null); setFormError(''); }} />}
@@ -643,7 +650,7 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
         : 'Wird als Beobachtung dokumentiert, ohne Entscheidung der Station.'}
       dirty={category !== 'verschlechterung' || note !== ''
         || decisionRequested}
-      busy={state.saving}
+      busy={state.saving} buttonDisplayMode={props.buttonDisplayMode}
       onClose={() => { setShowForm(false); state.setFormError(''); }}>
     <form className="alerts-form" onSubmit={submit}>
       {state.formError && <p className="error" role="alert">{state.formError}</p>}
@@ -669,11 +676,12 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
         dokumentiert („Keine Entscheidung nötig“) und löst keine
         Hervorhebung in der Fallliste aus.</p>}
       <div className="alerts-actions form-sheet-actions">
-        <button type="submit" disabled={state.saving}>Meldung senden</button>
-        <button type="button" className="ghost" disabled={state.saving} onClick={event => {
+        <IconButton type="submit" icon="check" mode={props.buttonDisplayMode} disabled={state.saving} label="Meldung senden" />
+        <IconButton icon="close" className="ghost form-sheet-cancel-action"
+          mode={props.buttonDisplayMode} label="Abbrechen" disabled={state.saving} onClick={event => {
           event.currentTarget.closest('.form-sheet')
             ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-        }}>Abbrechen</button>
+        }} />
       </div>
     </form></FormSheet>}
     {props.closed && <p>Der Fall ist abgeschlossen. Es kann keine Auffälligkeit gemeldet werden.</p>}

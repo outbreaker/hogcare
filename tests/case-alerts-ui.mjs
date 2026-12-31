@@ -100,6 +100,11 @@ try {
   assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
   assert.match(component, /<FormSheet open title=\{`Entscheidung zu \$\{alert\.caseNumber\}`\}/);
   assert.match(component, /<FormSheet open title="Auffälligkeit melden"/);
+  // #176 Scheibe 3: Button-Darstellung + leicht rotes Abbrechen
+  // in allen drei Sheets (melden/bearbeiten/entscheiden).
+  assert.equal((component.match(/form-sheet-cancel-action/g) ?? []).length, 3);
+  assert.match(component, /busy=\{state\.saving\} buttonDisplayMode=\{props\.buttonDisplayMode\}/);
+  assert.match(component, /busy=\{saving\} buttonDisplayMode=\{buttonDisplayMode\} onClose=\{onCancel\}/);
   assert.match(component, /dirty=\{category !== 'verschlechterung' \|\| note !== ''/);
   // #215: Anfrage-Checkbox Standard aus, Verschlechterung erzwungen,
   // Entscheiden nur bei decisionNeeded, Zurückziehen auch dokumentiert.
@@ -175,7 +180,7 @@ try {
   assert.match(component, /const \[decidingAlert, setDecidingAlert\] = useState<CaseAlert \| null>\(null\);/);
   assert.match(component, /alert=\{currentDeciding \?\? decidingAlert\} stale=\{decidingStale\}/);
   assert.match(component, /currentDeciding\.status !== 'offen'/);
-  assert.match(component, /disabled=\{saving \|\| stale\}>Entscheidung speichern/);
+  assert.match(component, /disabled=\{saving \|\| stale\} label=\"Entscheidung speichern\"/);
   assert.doesNotMatch(component, /if \(alerts\.length === 0\) \{\s*\n\s*return/);
   assert.match(component, /onCancel=\{\(\) => \{ setDecidingAlert\(null\); setFormError\(''\); \}\}/);
   // Bearbeiten (#215): FormSheet mit vorbelegten Werten, Aktion
@@ -189,7 +194,9 @@ try {
   assert.match(component, /Bearbeitet\{alert\.editedByName/);
   assert.match(component, /canEdit && canEditAlert\(alert, viewerMembershipId\)/);
   assert.match(component, /icon="edit" label=\{`Meldung zu \$\{alert\.caseNumber\} bearbeiten`\}/);
-  assert.match(component, /disabled=\{saving \|\| stale\}>Änderungen speichern/);
+  assert.match(component, /disabled=\{saving \|\| stale\} label=\"Änderungen speichern\"/);
+  // Stale-Entwurf komplett read-only, auch die Entscheidungs-Checkbox.
+  assert.match(component, /disabled=\{saving \|\| stale \|\| category === 'verschlechterung'\}/);
   assert.match(alertsCss, /\.alerts-status--edited\{/);
   assert.match(docs, /als „Bearbeitet“ gekennzeichnet/);
   // #163: einklappbar mit Zaehler, relevante Meldungen statt aller.
