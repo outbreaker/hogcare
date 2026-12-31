@@ -104,20 +104,27 @@ export default function TeamsView({ tenantId, csrfToken, buttonDisplayMode, relo
   // late GET/POST response for the previous tenant must never render under
   // the new one.
   const generationRef = useRef(0);
+  // Load-Sequenz je GET: ueberlappende Refreshes (wiederholtes
+  // Umschalten, #237) duerfen nicht mit derselben Generation
+  // laufen, sonst ueberschreibt eine spaete alte Antwort die
+  // neuere (Copilot-Fund PR #242). Getrennt von der Generation,
+  // damit ein laufender POST nicht verworfen wird.
+  const loadSeqRef = useRef(0);
   // Reload-Zaehler beim Mount merken: der Erst-Load laeuft schon,
   // nur spaetere Aenderungen laden erneut (#237, kein Doppel-GET).
   const seenReloadCounterRef = useRef(reloadCounter);
 
   const load = useCallback(async (generation: number) => {
+    const seq = ++loadSeqRef.current;
     try {
       const response = await fetch(`api/teams.php?tenantId=${tenantId}`);
       const body = await response.json().catch(() => ({}));
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
       if (!response.ok) throw new Error(body.error || 'Teams konnten nicht geladen werden.');
       setData(body as TeamsData);
       setError('');
     } catch (e) {
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
       setError(e instanceof Error ? e.message : 'Teams konnten nicht geladen werden.');
     }
   }, [tenantId]);
@@ -158,6 +165,9 @@ export default function TeamsView({ tenantId, csrfToken, buttonDisplayMode, relo
       const body = await response.json().catch(() => ({}));
       if (generation !== generationRef.current) return false;
       if (!response.ok) throw new Error(body.error || 'Aktion fehlgeschlagen.');
+      // Laufende Refresh-GETs sind aelter als dieses POST-Ergebnis
+      // und duerfen es nicht mehr ueberschreiben.
+      loadSeqRef.current += 1;
       if (body.teams) setData(body as TeamsData); else await load(generation);
       if (generation !== generationRef.current) return false;
       reportError('');

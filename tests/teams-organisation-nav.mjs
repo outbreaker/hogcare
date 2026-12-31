@@ -98,6 +98,13 @@ for (const file of ['../src/TeamsView.tsx',
   assert.ok(view.includes('useRef(reloadCounter)'), `${file} ohne Mount-Zaehler`);
   assert.ok(view.includes('reloadCounter === seenReloadCounterRef.current'),
     `${file} ohne Erst-Mount-Guard`);
+  // Load-Sequenz je GET: eine spaete Antwort eines ueberholten
+  // Refreshes darf die neuere nicht ueberschreiben
+  // (Copilot-Fund PR #242).
+  assert.ok(view.includes('const seq = ++loadSeqRef.current'),
+    `${file} ohne Load-Sequenz je GET`);
+  assert.ok(view.includes('seq !== loadSeqRef.current'),
+    `${file} ohne Stale-Response-Guard`);
 }
 
 console.log('teams organisation nav tests ok');
