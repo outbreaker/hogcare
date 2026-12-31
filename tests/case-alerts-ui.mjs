@@ -193,6 +193,10 @@ try {
   assert.match(component, /if \(!state\.error && relevant\.length === 0\) return null;/);
   assert.match(component, /aria-expanded=\{!collapsed\}/);
   assert.match(component, /<div hidden=\{collapsed\}><AlertList alerts=\{relevant\}/);
+  // Eingeklappt gelb hinterlegt, damit offene Meldungen sichtbar
+  // bleiben; aufgeklappt ohne Hervorhebung.
+  assert.match(component, /collapsed\s*\n?\s*\? 'alerts-view alerts-view--collapsed' : 'alerts-view'/);
+  assert.match(alertsCss, /\.alerts-view--collapsed\{background:#fff3d6;border:1px solid #c79a2e/);
 } finally {
   await server.close();
 }

@@ -695,7 +695,9 @@ export function AlertsOverview(props: Props & {
   if (!state.error && relevant.length === 0) return null;
   const heading = staff ? 'Offene Auffälligkeitsmeldungen'
     : 'Meine Auffälligkeitsmeldungen';
-  return <section className="alerts-view" aria-label="Auffälligkeitsmeldungen">
+  return <section className={collapsed
+      ? 'alerts-view alerts-view--collapsed' : 'alerts-view'}
+    aria-label="Auffälligkeitsmeldungen">
     <div className="alerts-head">
       <h2>{heading}{relevant.length > 0 ? ` (${relevant.length})` : ''}</h2>
       <IconButton icon={collapsed ? 'more' : 'collapse'}

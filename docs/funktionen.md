@@ -547,7 +547,9 @@ beschrieben, dann umgesetzt.
   Meldungen direkt unter der Datumsleiste der Tagesliste –
   die Meldungsliste erscheint
   nur bei offenen oder heute neuen Meldungen und ist
-  einklappbar; im Aufgaben-Tab der Akte als
+  einklappbar (eingeklappt bleibt die Zeile gelb hinterlegt,
+  damit offene Meldungen nicht übersehen werden); im
+  Aufgaben-Tab der Akte als
   Hinweise-Panel), heutige Schichten als Termine (eigene
   Teilnahme bzw. Stationstermine für Stationsrollen). Überfällig
   heißt einheitlich: offen und Frist verstrichen – Medikation
