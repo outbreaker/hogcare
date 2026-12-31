@@ -184,7 +184,7 @@ try {
   // Event-Name nur in case-navigation.js, beide Seiten importieren.
   const nav = readFileSync('src/features/cases/case-navigation.js', 'utf8');
   assert.match(nav, /HISTORY_OPEN_EVENT = 'hogcare:case-history-open'/);
-  assert.match(component, /import \{ HISTORY_OPEN_EVENT \} from '..\/cases\/case-navigation\.js'/);
+  assert.match(component, /import \{ HISTORY_OPEN_EVENT, HISTORY_PERIOD_EVENT \} from '..\/cases\/case-navigation\.js'/);
   assert.match(cases, /HISTORY_OPEN_EVENT/);
   assert.doesNotMatch(cases, /'hogcare:case-history-open'/);
   // Zeitraum vollständig nachladen, Rückdatierung erweitert ihn.

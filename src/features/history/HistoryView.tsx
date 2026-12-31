@@ -6,7 +6,7 @@ import WeightChart, {
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
-import { HISTORY_OPEN_EVENT } from '../cases/case-navigation.js';
+import { HISTORY_OPEN_EVENT, HISTORY_PERIOD_EVENT } from '../cases/case-navigation.js';
 
 type EntryType = 'weight' | 'feeding' | 'observation' | 'urine' | 'feces';
 type Kind = 'normal' | 'correction' | 'void';
@@ -213,6 +213,12 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   // sichtbar und änderbar (14/30 Tage, alle). Seiten werden
   // automatisch nachgeladen, bis der Zeitraum vollständig ist.
   const [periodDays, setPeriodDays] = useState('5');
+  // Aktiven Zeitraum ans Menüband melden (#162), auch beim Mount
+  // und nach Erweiterung durch Speichern.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(HISTORY_PERIOD_EVENT,
+      { detail: { tenantId, caseId, periodDays } }));
+  }, [tenantId, caseId, periodDays]);
   const [periodIncomplete, setPeriodIncomplete] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -629,7 +635,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     <label>Zeitraum
-      <select value={periodDays} disabled={loading || saving || uncertain}
+      <select id="history-period-filter" value={periodDays} disabled={loading || saving || uncertain}
         onChange={e => {
           const days = e.target.value;
           setJumpTarget(null);

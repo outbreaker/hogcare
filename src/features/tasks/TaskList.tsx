@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import './tasks.css';
 import {
-  berlinDateTimeInput, formatGermanDateTime, formatGermanNumber, formatGermanTime,
-  formatGermanWeekdayDate,
+  berlinDateTimeInput, formatGermanDateTime, formatGermanNumber,
+  formatGermanNumberString, formatGermanTime, formatGermanWeekdayDate,
 } from '../../date-time';
 
 type TaskType = 'medication' | 'feeding' | 'weighing';
@@ -48,9 +48,7 @@ export function displayTime(value: string) {
 }
 
 export function displayDosage(value: string) {
-  const dosage = Number(value);
-  return Number.isFinite(dosage)
-    ? formatGermanNumber(dosage, { maximumFractionDigits: 6 }) : value;
+  return formatGermanNumberString(value);
 }
 
 function newKey() {

@@ -5,6 +5,8 @@ export const HISTORY_OPEN_EVENT: string;
 export const ALERT_REPORT_OPEN_EVENT: string;
 export const MEDICATION_EVENT_OPEN_EVENT: string;
 export const ASSIGNMENT_DECLINE_OPEN_EVENT: string;
+export const CASE_CLOSE_OPEN_EVENT: string;
+export const HISTORY_PERIOD_EVENT: string;
 export function caseReturnLabel(returnTo: CaseReturnView): string;
 export function caseListNeighbors<T extends { id: number }>(
   cases: readonly T[], caseId: number, returnTo?: CaseReturnView,
