@@ -8,7 +8,7 @@ const globalStyles = readFileSync('src/styles.css', 'utf8');
 
 assert.match(editor, /role="dialog" aria-modal="true"/);
 assert.match(editor, /event\.key === 'Escape'/);
-assert.match(editor, /Alle Angaben sind freiwillig/);
+assert.doesNotMatch(editor, /Alle Angaben sind freiwillig|\(optional\)/);
 assert.match(editor, /Bitte geben Sie eine gültige E-Mail-Adresse ein/);
 for (const field of ['name', 'street', 'postalCode', 'city', 'phone', 'mobile', 'email', 'relationship', 'note']) {
   assert.match(editor, new RegExp(`key: '${field}'|draft\\.${field}`), `${field} field`);

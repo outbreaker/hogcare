@@ -228,7 +228,7 @@ export function ContactEditor({ open, initialValue, externalErrors, onCancel, on
     <section ref={dialogRef} className="cases-contact-dialog" role="dialog" aria-modal="true" aria-labelledby="contact-title">
       <header className="cases-contact-dialog-head">
         <div><h2 id="contact-title">{initialValue ? `${label} bearbeiten` : `${label} hinzufügen`}</h2>
-          <p>Alle Angaben sind freiwillig.</p></div>
+</div>
         <IconButton icon="close" label="Schließen" mode={buttonDisplayMode}
           className="ghost cases-contact-close" disabled={saving} onClick={onCancel} />
       </header>

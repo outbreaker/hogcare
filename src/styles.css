@@ -242,7 +242,7 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
      Igel-Abschnitts; übrige Igel-Felder links in zwei Spalten. */
   .intake-section-igel{grid-template-columns:repeat(2,minmax(0,1fr)) 340px}
   .intake-section-igel .wide{grid-column:1/span 2}
-  .intake-section-igel .intake-condition{grid-column:3;grid-row:2/span 4}
+  .intake-section-igel .intake-condition{grid-column:3;grid-row:2/span 4;align-self:start;align-content:start}
   .intake-section-igel .intake-condition textarea{min-height:180px}
   .intake-section-fund,.intake-section-kontakt{grid-column:1}
   .intake-section-box{grid-column:2;grid-row:2/span 2;position:sticky;top:16px}

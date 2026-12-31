@@ -183,8 +183,8 @@ beschrieben, dann umgesetzt.
   offen und folgen in eigenen Schritten.
 - Umgesetzt (#169): Die Fallaufnahme ist nummeriert geführt
   (1. Igel, 2. Fundort und Finder, 3. Kontakt und Überbringer,
-  4. Platz/Box, 5. Abschluss), Pflichtfelder sind markiert und
-  optionale Felder als optional gekennzeichnet; Geschlecht und
+  4. Platz/Box, 5. Abschluss), Pflichtfelder sind mit * markiert,
+  alle übrigen Felder ohne Optional-Hinweis; Geschlecht und
   Alter sind deutsche Auswahlen statt Freitext mit Roh-Codes.
   Speichern/Abbrechen kleben als Sticky-Aktion unten (mobil über
   der Bottom-Navigation, rechtsbündig, Abbrechen leicht rot und

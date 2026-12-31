@@ -24,22 +24,22 @@ assert.deepEqual(legends, [
   '1. Igel',
   '2. Fundort und Finder',
   '3. Kontakt und Überbringer',
-  '4. Platz/Box (optional)',
+  '4. Platz/Box',
   '5. Abschluss',
 ]);
 
-// Pflichtfelder klar markiert, optionale Felder als optional erkennbar.
+// Nur Pflichtfelder mit * markiert, kein Optional-Hinweis.
 for (const label of ['Station *', 'Datum/Uhrzeit der Aufnahme *',
   'Finder *', 'Fundort *']) {
   assert.ok(intake.includes(label), `Pflichtfeld ${label}`);
 }
-for (const label of ['Tiername (optional)', 'Aufnahmegrund (optional)',
-  'Erstdiagnose (optional)', 'Gewicht in Gramm (optional)',
-  'Geschlecht (optional)', 'Alter (optional)', 'Zustand (optional)',
-  'Freitext (optional)', 'Freie Box an der gewählten Station (optional)']) {
-  assert.ok(intake.includes(label), `optionales Feld ${label}`);
+for (const label of ['Tiername', 'Aufnahmegrund', 'Erstdiagnose',
+  'Gewicht in Gramm', 'Geschlecht', 'Alter', 'Zustand', 'Freitext',
+  'Freie Box an der gewählten Station', 'Bitte wählen',
+  'Keine Auswahl', 'Keine Box reservieren']) {
+  assert.ok(intake.includes(label), `Feld ${label}`);
 }
-assert.match(intake, /Alle Angaben in diesem Schritt sind freiwillig/);
+assert.doesNotMatch(intake, /\(optional\)|freiwillig/);
 assert.equal((intake.match(/aria-required="true"/g) ?? []).length, 4);
 
 // Keine Roh-Codes in der Aufnahme: Geschlecht/Alter sind deutsche
@@ -70,7 +70,7 @@ assert.match(css, /\.intake-group input,\.intake-group select,\.intake-group tex
 // Designreferenz: Desktop rechte Spalte für Zustand und Box,
 // Mobilreihenfolge bleibt die DOM-Reihenfolge 1 bis 5.
 assert.match(css, /@media\(min-width:1361px\)\{[\s\S]*?\.intake-section-box\{grid-column:2;grid-row:2\/span 2;position:sticky;top:16px\}/);
-assert.match(css, /\.intake-section-igel \.intake-condition\{grid-column:3;grid-row:2\/span 4\}/);
+assert.match(css, /\.intake-section-igel \.intake-condition\{grid-column:3;grid-row:2\/span 4;align-self:start;align-content:start\}/);
 assert.doesNotMatch(intake, /Foto hochladen|Foto aufnehmen/);
 
 // Box nur über bestehende Zuweisungs-/Kapazitätslogik: Kandidaten
@@ -133,7 +133,7 @@ assert.match(intake, /type="submit" form="fallaufnahme-form"/);
 // Gleichnamige Boxen per ID unterscheidbar, Alternativbox auf der
 // Erfolgsseite wählbar, Fokus auf Erfolgs-Überschrift.
 assert.match(app, /`\$\{place\.name\} \(#\$\{place\.id\}\)/);
-assert.match(success, /Andere freie Box wählen \(optional\)/);
+assert.match(success, /Andere freie Box wählen/);
 assert.match(intake, /if \(visible && createdNumber\) headingRef\.current\?\.focus\(\);/);
 // Kandidaten-Endpunkt liefert serverseitig nur freie Stationsplätze
 // ueber die dedizierte leichte Abfrage, nicht die vollen Kandidaten;
