@@ -54,6 +54,7 @@ for (const testPath of tests) {
     process.exit(1);
   }
   if (result.status !== 0) {
+    console.error(`::error title=Test fehlgeschlagen::${testPath} (Exit ${result.status ?? 'Signal'})`);
     console.error(`${testPath} fehlgeschlagen (Exit ${result.status ?? 'Signal'}).`);
     process.exit(result.status ?? 1);
   }
