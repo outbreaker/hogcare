@@ -81,7 +81,7 @@ assert.match(app,/new URLSearchParams\(window\.location\.search\)\.get\('invite'
 // Teams: spaete Antworten des vorherigen Vereins nie unter neuem rendern.
 const teamsView=readFileSync('src/TeamsView.tsx','utf8');
 assert.match(teamsView,/generationRef = useRef\(0\)/);
-assert.match(teamsView,/if \(generation !== generationRef\.current\) return;/);
+assert.match(teamsView,/if \(generation !== generationRef\.current \|\| seq !== loadSeqRef\.current\) return;/);
 assert.match(teamsView,/if \(generation !== generationRef\.current\) return false;/);
 // Plätze-Formular (Desktop): Name/Station brauchen sichtbaren Abstand und
 // dürfen ihre Grid-Spalte nicht überlaufen.
