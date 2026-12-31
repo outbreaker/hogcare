@@ -11,7 +11,7 @@ export function caregiverSections(roles = []) {
   });
   return sections;
 }
-const TASK_LABELS = { medication: 'Medikation geben', feeding: 'Fütterung', weighing: 'Wiegen' };
+const TASK_LABELS = { medication: 'Medikation geben', feeding: 'Fütterung', weighing: 'Wiegen', cleaning: 'Säubern', sample: 'Probe', warning: 'Warnung', appointment: 'Termin' };
 export function nextTaskByCase(tasks = []) {
   const next = new Map();
   for (const task of tasks) {

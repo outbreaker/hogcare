@@ -15,7 +15,12 @@ try {
   const markup = renderToStaticMarkup(React.createElement(TaskList, {
     tenantId: 1, returnReloadCounter: 0, onOpenCase: () => {},
   }));
-  assert.match(markup, /Heute: Tagesliste/);
+  assert.match(markup, /Heute – Tagesliste und Aufgaben/);
+  assert.match(markup, /Aktuelle Woche/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Fortschritt heute/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Nächste Termine/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Hinweise für heute/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /tasks-case-card/);
   assert.match(markup, /Meine Fälle/);
   assert.match(markup, /Innenpflege/);
   assert.match(markup, /Außenpflege/);
@@ -33,6 +38,11 @@ try {
   assert.equal(canCompleteCareTask(['tierarzt', 'stationspersonal']), true);
   assert.equal(canCompleteCareTask(['stationspersonal']), true);
   assert.match(source, /Wiegen erledigt/);
+  assert.match(source, /Säubern erledigt/);
+  assert.match(source, /cleaning: 'Säubern'/);
+  assert.match(source, /sample: 'Probe'/);
+  assert.match(source, /warning: 'Warnung'/);
+  assert.match(source, /appointment: 'Termin'/);
   assert.match(source, /scope=\$\{scope\}/);
   // Idempotenz: Schlüssel + Zeitpunkt bleiben pro Aufgabe stabil,
   // bis der Erfolg bestätigt ist; erst dann wird rotiert.

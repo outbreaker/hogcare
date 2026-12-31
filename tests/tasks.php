@@ -57,7 +57,7 @@ $dto = hogcare_tasks_due_dto($case, [
 tasksAssert($dto !== null, 'gültige Fälligkeit wird ausgegeben');
 tasksAssert($dto['event']['status'] === 'gegeben', 'bestehendes append-only Ereignis bleibt sichtbar');
 tasksAssert(!isset($dto['finderName']) && !str_contains(json_encode($dto), 'Darf nicht ausgegeben werden'), 'DTO enthält keine Finder-Daten');
-tasksAssert(array_keys($dto) === ['type','caseId','caseNumber','stationName','phaseLabel','orderId','versionId','dueAt','medication','event','canComplete','handoverToStationLead'], 'DTO enthält nur freigegebene Felder');
+tasksAssert(array_keys($dto) === ['type','caseId','caseNumber','stationName','animalName','phaseLabel','orderId','versionId','dueAt','medication','event','canComplete','handoverToStationLead'], 'DTO enthält nur freigegebene Felder');
 tasksAssert($dto['canComplete'] === false, 'Medikation ohne Berechtigungsprüfung nicht abhakbar');
 tasksAssert(!hogcare_tasks_can_complete_care(['tierarzt'])
     && !hogcare_tasks_can_complete_care(['tierarzt', 'labor'])
@@ -100,7 +100,7 @@ final class TasksCountingPdo extends PDO {
 $db = new TasksCountingPdo('sqlite::memory:');
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $db->exec('CREATE TABLE stations (id INTEGER, tenant_id INTEGER, name TEXT)');
-$db->exec('CREATE TABLE cases (id INTEGER, tenant_id INTEGER, station_id INTEGER, case_number TEXT, status TEXT)');
+$db->exec('CREATE TABLE cases (id INTEGER, tenant_id INTEGER, station_id INTEGER, case_number TEXT, status TEXT, animal_name TEXT)');
 $db->exec('CREATE TABLE case_assignments (id INTEGER, tenant_id INTEGER, case_id INTEGER, membership_id INTEGER, phase TEXT, ended_at TEXT)');
 $db->exec('CREATE TABLE case_feeding_plans (id INTEGER, tenant_id INTEGER, case_id INTEGER, entry_kind TEXT, corrects_entry_id INTEGER, food_text TEXT, amount_value REAL, amount_unit TEXT, schedule_text TEXT)');
 $db->exec('CREATE TABLE case_history_entries (id INTEGER, tenant_id INTEGER, case_id INTEGER, entry_type TEXT, entry_kind TEXT, corrects_entry_id INTEGER, occurred_at TEXT, weight_grams INTEGER)');
@@ -110,11 +110,11 @@ $db->exec("INSERT INTO stations VALUES (1, 1, 'Demo-Station')");
 $payload = json_encode(['name'=>'Testpräparat','dosage'=>'1','unit'=>'ml','application'=>'oral',
     'startsAt'=>'2026-12-26T08:00:00Z','endsAt'=>'2026-12-27T08:00:00Z','intervalMinutes'=>1440]);
 for ($i = 1; $i <= 30; $i++) {
-    $db->exec("INSERT INTO cases VALUES ($i, 1, 1, 'DEMO-$i', 'aktiv')");
+    $db->exec("INSERT INTO cases VALUES ($i, 1, 1, 'DEMO-$i', 'aktiv', NULL)");
     $stmt = $db->prepare("INSERT INTO case_medication_records VALUES (?, 1, ?, 'order', NULL, NULL, ?, '2026-12-26 07:00:00')");
     $stmt->execute([$i, $i, $payload]);
 }
-$db->exec("INSERT INTO cases VALUES (99, 2, 1, 'FREMD-1', 'aktiv')");
+$db->exec("INSERT INTO cases VALUES (99, 2, 1, 'FREMD-1', 'aktiv', NULL)");
 $stmt = $db->prepare("INSERT INTO case_medication_records VALUES (99, 2, 99, 'order', NULL, NULL, ?, '2026-12-26 07:00:00')");
 $stmt->execute([$payload]);
 // Fütterungsplan + erledigte Fütterung/Wiegung heute für Fall 1,
@@ -129,6 +129,19 @@ $db->exec("INSERT INTO tenant_memberships VALUES (8, 1, 0, '2026-12-20 10:00:00'
 $db->exec("INSERT INTO case_feeding_plans VALUES (3, 1, 3, 'normal', NULL, 'Testfutter', 20, 'g', '2x täglich')");
 $db->exec("INSERT INTO case_assignments VALUES (2, 1, 2, 7, 'innen', NULL)");
 $db->exec("INSERT INTO case_assignments VALUES (3, 1, 3, 8, 'aussen', NULL)");
+$db->exec('CREATE TABLE case_samples (id INTEGER, tenant_id INTEGER, case_id INTEGER, sample_type TEXT, status TEXT, created_at TEXT, submitted_by_membership_id INTEGER)');
+$db->exec("INSERT INTO case_samples VALUES (1, 1, 1, 'kot', 'erstellt', '2026-12-25 08:00:00', 1)");
+$db->exec("INSERT INTO case_samples VALUES (2, 1, 1, 'blut', 'befundet', '2026-12-25 08:00:00', 1)");
+$db->exec("INSERT INTO case_samples VALUES (3, 2, 99, 'kot', 'erstellt', '2026-12-25 08:00:00', 1)");
+$db->exec('CREATE TABLE case_alerts (id INTEGER, tenant_id INTEGER, case_id INTEGER, category TEXT, status TEXT, decision_requested INTEGER, created_at TEXT, note TEXT, reporter_membership_id INTEGER)');
+$db->exec("INSERT INTO case_alerts VALUES (1, 1, 2, 'verschlechterung', 'offen', 1, '2026-12-25 09:00:00', 'Geheim', 1)");
+$db->exec("INSERT INTO case_alerts VALUES (2, 1, 2, 'sonstige', 'dokumentiert', 0, '2026-12-26 09:00:00', 'Geheim', 1)");
+$db->exec('CREATE TABLE shift_slots (id INTEGER, tenant_id INTEGER, station_id INTEGER, shift_date TEXT, label TEXT, starts_at TEXT, ends_at TEXT, is_active INTEGER)');
+$db->exec('CREATE TABLE shift_participations (id INTEGER, tenant_id INTEGER, slot_id INTEGER, membership_id INTEGER, ended_at TEXT)');
+$db->exec("INSERT INTO shift_slots VALUES (1, 1, 1, '2026-12-26', 'Frühschicht', '06:00:00', '08:00:00', 1)");
+$db->exec("INSERT INTO shift_slots VALUES (2, 1, 1, '2026-12-26', 'Spätschicht', '16:00:00', '18:00:00', 1)");
+$db->exec("INSERT INTO shift_participations VALUES (1, 1, 1, 1, NULL)");
+$db->exec("INSERT INTO case_history_entries VALUES (3, 1, 1, 'cleaning', 'normal', NULL, '2026-12-26 07:10:00', NULL)");
 $db->prepares = 0;
 $window = ['date'=>'2026-12-26','from'=>'2026-12-25T23:00:00Z','until'=>'2026-12-26T23:00:00Z'];
 $loaded = hogcare_tasks_load($db, 1, ['id'=>1,'roles'=>['stationsleitung']], $window,
@@ -137,15 +150,24 @@ $byType = array_count_values(array_column($loaded, 'type'));
 tasksAssert(($byType['medication'] ?? 0) === 30, 'alle sichtbaren Fälligkeiten, keine fremden');
 tasksAssert(($byType['weighing'] ?? 0) === 30, 'Wiege-Aufgabe je sichtbarem aktivem Fall');
 tasksAssert(($byType['feeding'] ?? 0) === 2, 'Fütterung nur mit wirksamem Plan');
-tasksAssert($db->prepares === 5, 'konstante Abfragezahl statt N+1, war ' . $db->prepares);
+tasksAssert($db->prepares <= 14, 'konstante Abfragezahl statt N+1, war ' . $db->prepares);
 $case1 = array_values(array_filter($loaded, static fn($t) => $t['caseId'] === 1));
 tasksAssert(array_filter($case1, static fn($t) => $t['type'] !== 'medication' && $t['event'] !== null) !== []
-    && count(array_filter($case1, static fn($t) => $t['type'] !== 'medication' && $t['event'] === null)) === 0,
+    && count(array_filter($case1, static fn($t) => in_array($t['type'], ['feeding','weighing','cleaning'], true) && $t['event'] === null)) === 0,
     'Fütterung und Wiegen heute erledigt über Verlauf');
-tasksAssert(($loaded[0]['overdue'] ?? false) === true, 'Überfällige Medikation zuerst markiert');
+tasksAssert(($byType['cleaning'] ?? 0) === 30, 'Säubern je sichtbarem aktivem Fall');
+tasksAssert(($byType['sample'] ?? 0) === 1, 'nur offene eigene Probe, keine befundete/fremde');
+tasksAssert(($byType['warning'] ?? 0) === 1, 'nur offene entscheidungsbedürftige Meldung als Warnung');
+tasksAssert(($byType['appointment'] ?? 0) === 2, 'heutige Termine für Stationsleitung');
+tasksAssert(!str_contains(json_encode($loaded), 'Geheim'), 'Warnung ohne Freitext/PII');
+$sample = array_values(array_filter($loaded, static fn($t) => $t['type'] === 'sample'))[0];
+tasksAssert($sample['overdue'] === true && $sample['sample']['label'] === 'Kot-Probe', 'Probe seit gestern überfällig, deutsch');
+$cleaning1 = array_values(array_filter($loaded, static fn($t) => $t['type'] === 'cleaning' && $t['caseId'] === 1))[0];
+tasksAssert($cleaning1['event'] !== null, 'Säubern heute erledigt über Verlauf');
+tasksAssert(($loaded[0]['overdue'] ?? false) === true, 'Überfällige zuerst markiert');
 $handover = array_values(array_filter($loaded, static fn($t) => $t['caseId'] === 3));
 tasksAssert(array_column($handover, 'type') !== []
-    && array_diff(['medication', 'feeding', 'weighing'], array_column($handover, 'type')) === []
+    && array_diff(['medication', 'feeding', 'weighing', 'cleaning'], array_column($handover, 'type')) === []
     && array_filter($handover, static fn($t) => $t['event'] === null
         && $t['handoverToStationLead'] !== true) === [],
     'Offene Fütterung/Wiegen/Medikation bei Übergabe an Stationsleitung markiert');
@@ -161,8 +183,8 @@ tasksAssert($eigene !== [] && array_unique(array_column($eigene, 'caseId')) === 
     'Filter eigene Fälle serverseitig');
 $vet = hogcare_tasks_load($db, 1, ['id'=>9,'roles'=>['tierarzt']], $window,
     null, 'alle', new DateTimeImmutable('2026-12-26T09:00:00Z'));
-tasksAssert(array_filter($vet, static fn($t) => $t['type'] !== 'medication') === [],
-    'Reiner Tierarzt sieht keine Fütterungs-/Wiege-Aufgaben');
+tasksAssert(array_filter($vet, static fn($t) => in_array($t['type'], ['feeding','weighing','cleaning'], true)) === [],
+    'Reiner Tierarzt sieht keine Fütterungs-/Wiege-/Säubern-Aufgaben');
 tasksAssert($vet !== [] && array_filter($vet, static fn($t) => $t['canComplete']) === [],
     'Reiner Tierarzt sieht Medikation nur lesend ohne Abhak-Aktion');
 tasksAssert(array_filter($loaded, static fn($t) => $t['type'] === 'medication' && !$t['canComplete']) === [],

@@ -8,7 +8,7 @@ import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 import { HISTORY_OPEN_EVENT } from '../cases/case-navigation.js';
 
-type EntryType = 'weight' | 'feeding' | 'observation' | 'urine' | 'feces';
+type EntryType = 'weight' | 'feeding' | 'observation' | 'urine' | 'feces' | 'cleaning';
 type Kind = 'normal' | 'correction' | 'void';
 type Entry = {
   id: number; entryType: EntryType; entryKind: Kind; occurredAt: string;
@@ -26,7 +26,7 @@ type Draft = {
   amountUnit: string; excretionStatus: string; note: string; correctionReason: string;
 };
 const labels: Record<EntryType, string> = {
-  weight: 'Gewicht', feeding: 'Fütterung', observation: 'Beobachtung', urine: 'Urin', feces: 'Kot',
+  weight: 'Gewicht', feeding: 'Fütterung', observation: 'Beobachtung', urine: 'Urin', feces: 'Kot', cleaning: 'Säubern',
 };
 const phases: Record<string, string> = {
   station: 'Station', innen: 'Innenpflege', aussen: 'Außenpflege',

@@ -470,7 +470,8 @@ beschrieben, dann umgesetzt.
   wirken über ihre Sicht). Beispielverein:
   Demo e.V.
 - Die Tagesliste ist eine Heute-Ansicht (#163) mit Karten je Aufgabe
-  und Aufgabenart-Chips (Medikation, Fütterung, Wiegen), deutscher
+  und Aufgabenart-Chips (Medikation, Fütterung, Wiegen, Säubern,
+  Probe, Warnung, Termin), deutscher
   Phase (Station/Innenpflege/Außenpflege) und serverseitigem Filter
   Alle/Meine Fälle/Station/Innenpflege/Außenpflege. Sie zeigt nur
   Fälle, die die angemeldete Rolle sehen darf (Päppler nur eigene,
@@ -485,8 +486,15 @@ beschrieben, dann umgesetzt.
   Pflegeperson, Intervall-Warnung nur nach ausdrücklicher
   Bestätigung); reiner Tierarzt sieht Medikation nur lesend und
   keine Fütterungs-/Wiege-Aufgaben. Keine Warnschwellen, keine Diagnose-/Therapieempfehlung,
-  keine Säubern-/Probe-Aufgaben und keine Erinnerungen in dieser
-  Umsetzung. Beispielverein: Demo e.V.
+  Säubern ist eine tägliche Aufgabe je Fall und wird als
+  append-only Verlaufstyp abgehakt (Migration 046). Offene Proben
+  (erstellt/angenommen) und offene entscheidungsbedürftige
+  Meldungen erscheinen als Probe-/Warnungs-Karten ohne Freitext,
+  heutige Schichten als Termine (eigene Teilnahme bzw.
+  Stationstermine für Stationsrollen); überfällig heißt dabei nur
+  seit vor heute offen bzw. Termin bereits beendet – keine
+  erfundenen Schwellen und keine Erinnerungen. Beispielverein:
+  Demo e.V.
 
 - Päppler-Startansichten (#168) auf der Übersicht: Innenpäppler
   sehen die „Stationsrunde“, Außenpäppler „Meine Pflegefälle“ –
