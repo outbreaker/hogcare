@@ -249,14 +249,18 @@ beschrieben, dann umgesetzt.
   Suche und Scrollposition, auch über Browser-Zurück. Speichern in der
   Akte navigiert nicht weg, der Listenkontext bleibt erhalten.
 - Die Fallakte beginnt mit einem Kartenkopf (#162): Fallnummer,
-  Station und Aufnahme, eine Phasenleiste (Aufnahme, Station,
+  Station und Aufnahme, Status/Phase/Verantwortlich/Platz und
+  letztes Gewicht als kompakte Liste (keine ovalen Chips; die
+  Übersicht dupliziert diese Angaben nicht mehr; Foto-Platz
+  als Initiale, echte Fotos bleiben #29), eine Phasenleiste (Aufnahme, Station,
   Innenpflege, Außenpflege, Tierarzt, Abschluss;
   erreicht/aktuell/offen aus Zuweisung und Historie; auf Tablet-
   breite drei, auf Mobilbreite zwei Schritte je Reihe, damit Labels
   nicht überlappen) und Schnellaktionen nur für erlaubte bestehende
-  Aktionen (Gewicht/Fütterung öffnen das jeweilige Verlaufsformular;
-  ist bereits dasselbe Formular offen, wird es fokussiert, bei einem
-  anderen offenen Verlauf-Entwurf fragt eine Bestätigung mit sicherer
+  Aktionen (Gewicht/Fütterung stehen unter „Neuer Eintrag“ im
+  Menüband und öffnen das jeweilige Verlaufsformular; ist bereits
+  dasselbe Formular offen, wird es fokussiert, bei einem anderen
+  offenen Verlauf-Entwurf fragt eine Bestätigung mit sicherer
   Vorauswahl „Entwurf behalten“, bevor der Entwurf verworfen wird,
   Medikation – auch
   für Tierarzt als Verordner – springen zum Abschnitt,
@@ -269,6 +273,15 @@ beschrieben, dann umgesetzt.
   Stationspersonal sowie zugewiesene Innen-/Außenpäppler bei
   aktivem Fall: wechselt in die Übersicht und öffnet dort das
   Meldeformular, sofern nicht schon ein Entwurf offen ist).
+  Das Menüband im Kartenkopf enthält zusätzlich „Neuer Eintrag“
+  mit Auswahl der Erfassungsart (rechteabhängig wie die
+  Pflege-Aktionsleiste, öffnet das jeweilige Formular im
+  Pflege-Tab), „Zeitraumfilter“ (wechselt in den Pflege-Tab und
+  fokussiert den Zeitraumfilter des Verlaufs; der aktive
+  Zeitraum steht schon im Menüband, Default letzte 5 Tage)
+  und – nur bei aktivem Fall mit serverseitigem
+  Abschlussrecht – klar abgesetzt rechts „Fall abschließen“,
+  das dasselbe Abschluss-Formular wie in den Stammdaten öffnet.
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
   Schnellaktion „Probe“ und keinen Labor-Schritt in der
   Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
@@ -278,9 +291,16 @@ beschrieben, dann umgesetzt.
   gebaut. Keine
   Fake-Funktionen, Labor erhält über den Kopf keine Finder-Daten.
 - Umgesetzt (#185, Teil A; Pflege-Tab #207): Unter dem Kartenkopf
-  gliedern fünf Tabs die Fallakte – Übersicht (kompakte
-  Zusammenfassung mit Status/Phase/Verantwortlich/Platz/Station/
-  Aufnahme/Gewicht, Auffälligkeiten), Pflege (Fütterungsplan,
+  gliedern fünf Tabs die Fallakte – Übersicht (Auffälligkeiten
+  links, rechte Spalte Gewicht/Medikation/nächste Schritte mit
+  echten Detaildaten und Links in die Tabs, mobil gestapelt; die
+  Medikationskarte zeigt die aktuell wirksamen Anordnungen mit
+  Dosierung, Anwendung, Intervall und nächster Fälligkeit aus
+  derselben berechtigten API-Antwort wie der Medikation-Tab –
+  reines Labor sieht sie nicht, sonst „Keine aktuell wirksame
+  Anordnung“, Lade-/Fehlerzustand ehrlich statt Altstand;
+  Status/Phase/Verantwortlich/Platz/Gewicht stehen im
+  Kartenkopf), Pflege (Fütterungsplan,
   Gewichtskurve/-liste, Verlauf mit Gewicht/Fütterung/Beobachtung/
   Urin/Kot), Stammdaten (Zuweisung und Stammdaten), Medikation
   und Behandlung (nur Diagnose/Klinik, ohne Pflege-Hinweis).
@@ -303,8 +323,8 @@ beschrieben, dann umgesetzt.
   URL-Hash (ungültig = Übersicht, andere Hash-Parameter bleiben
   erhalten, Tabwechsel ohne neuen History-Eintrag); Öffnen,
   Reload über den Fall-Link und Vorherige/Nächste Akte behalten
-  den Tab. Schnellaktionen wechseln in den Ziel-Tab (Gewicht/
-  Fütterung öffnen das bestehende Verlaufsformular im Pflege-Tab,
+  den Tab. Menüband-Aktionen wechseln in den Ziel-Tab („Neuer Eintrag“
+  öffnet das bestehende Verlaufsformular im Pflege-Tab,
   Medikation springt zum Abschnitt, Boxenetikett öffnet die
   Druckvorschau als Overlay, Druck wie bisher, Zuweisung
   wechselt in den Stammdaten-Tab und öffnet das Formular,
@@ -1156,3 +1176,4 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
 | `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, places.view_all, places.view_own, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
+

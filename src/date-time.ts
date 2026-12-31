@@ -224,6 +224,17 @@ export function formatGermanNumber(
   return new Intl.NumberFormat(GERMAN_LOCALE, options).format(value);
 }
 
+/**
+ * Deutsche Zahl aus einem API-Wert mit Dezimalpunkt, z. B.
+ * gespeicherte Dosierung "1.25" als "1,25". Nicht numerische
+ * Werte unverändert zurückgeben.
+ */
+export function formatGermanNumberString(value: string): string {
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? formatGermanNumber(number, { maximumFractionDigits: 6 }) : value;
+}
+
 /** Deutscher Prozentwert aus 0..1, z. B. 62,5 %. */
 export function formatGermanPercent(value: number): string {
   return formatGermanNumber(value, {

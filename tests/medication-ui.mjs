@@ -8,7 +8,8 @@ process.env.TZ = 'Pacific/Honolulu';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
   const { MedicationSection, MedicationWarnings, MedicationSubmitFeedback, medicationFailure, medicationInstant,
-    medicationReasonRequired, medicationDefaultAdministrationTime } =
+    medicationReasonRequired, medicationDefaultAdministrationTime,
+    MedicationOverviewSummary, medicationOverviewItems } =
     await server.ssrLoadModule('/src/features/cases/MedicationSection.tsx');
   assert.equal(medicationInstant('2026-03-01T12:34'), '2026-03-01T11:34:00Z');
   assert.equal(medicationInstant('2026-07-01T12:34'), '2026-07-01T10:34:00Z');
@@ -73,6 +74,57 @@ try {
   assert.match(scheduled, /Wirksam .* bis /);
   assert.match(scheduled, /Nächste Fälligkeit:/);
   assert.match(scheduled, /Zuletzt angeordnete Version: Künftig/);
+
+  // Übersichtskarte (#162, Copilot #240): echte Zusammenfassung
+  // der aktuell wirksamen Anordnung mit Dosierung statt reinem
+  // Navigationshinweis; künftige/abgesetzte Versionen zählen nicht.
+  const overviewItems = medicationOverviewItems(futureData, 'aktiv', now);
+  assert.deepEqual(overviewItems, [{ orderId: 1, name: 'Aktuell',
+    dosage: '1,2', unit: 'ml', application: 'oral', intervalMinutes: 60,
+    nextDueAt: futureData.orders[0].nextDueAt }]);
+  assert.deepEqual(medicationOverviewItems(data, 'aktiv', now), [],
+    'abgesetzte Anordnung ist nicht aktuell wirksam');
+  assert.equal(medicationOverviewItems(futureData, 'abgeschlossen', now)[0]
+    .nextDueAt, null, 'abgeschlossen ohne Fälligkeit');
+  // Regression (Copilot #240): order.nextDueAt wird serverseitig
+  // über alle Versionen berechnet. Endet die aktuell wirksame
+  // Version vor der nächsten Fälligkeit (hier: Revision startet
+  // in 10 Minuten, Fälligkeit erst dann), darf die Übersicht die
+  // alte Dosierung nicht mit der Fälligkeit der Revision zeigen.
+  const revisionDueData = { ...futureData, orders: [{ ...futureData.orders[0],
+    nextDueAt: future.startsAt }] };
+  assert.equal(medicationOverviewItems(revisionDueData, 'aktiv', now)[0]
+    .nextDueAt, null, 'Fälligkeit der späteren Revision wird nicht vermischt');
+  const justBeforeData = { ...futureData, orders: [{ ...futureData.orders[0],
+    nextDueAt: new Date(now + 599000).toISOString() }] };
+  assert.equal(medicationOverviewItems(justBeforeData, 'aktiv', now)[0]
+    .nextDueAt, justBeforeData.orders[0].nextDueAt,
+    'Fälligkeit innerhalb der wirksamen Version bleibt sichtbar');
+  const overview = state => renderToStaticMarkup(React.createElement(
+    MedicationOverviewSummary, { overview: state, tenantId: 1, caseId: 2 }));
+  const ready = overview({ tenantId: 1, caseId: 2, state: 'ready',
+    items: overviewItems });
+  assert.match(ready, /Aktuell<\/strong> · 1,2 ml · oral · alle 60 Minuten/);
+  assert.match(ready, /Nächste Fälligkeit:/);
+  // Regression (Copilot #240): Die API normalisiert deutsche
+  // Eingaben wie "1,25" beim Speichern zu "1.25"; die Übersicht
+  // muss wieder das deutsche Dezimalkomma zeigen.
+  const normalized = overview({ tenantId: 1, caseId: 2, state: 'ready',
+    items: [{ ...overviewItems[0], dosage: '1.25' }] });
+  assert.match(normalized, /Aktuell<\/strong> · 1,25 ml · oral/);
+  assert.doesNotMatch(normalized, /1\.25 ml/);
+  assert.doesNotMatch(ready, /Künftig/);
+  assert.match(overview({ tenantId: 1, caseId: 2, state: 'ready', items: [] }),
+    /Keine aktuell wirksame Anordnung\./);
+  assert.match(overview(null), /Medikation wird geladen …/);
+  assert.match(overview({ tenantId: 1, caseId: 2, state: 'error', items: [] }),
+    /role="alert">Medikation konnte nicht geladen werden\./);
+  // Fallwechsel: Zusammenfassung eines anderen Falls darf nie
+  // (auch nicht kurz) in dieser Akte erscheinen.
+  const foreign = overview({ tenantId: 1, caseId: 99, state: 'ready',
+    items: overviewItems });
+  assert.match(foreign, /Medikation wird geladen …/);
+  assert.doesNotMatch(foreign, /Aktuell|1,2 ml/);
 
   const source = readFileSync('src/features/cases/MedicationSection.tsx', 'utf8');
   const apiSource = readFileSync('public/api/medication.php', 'utf8');

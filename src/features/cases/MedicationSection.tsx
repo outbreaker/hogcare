@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
+import { berlinDateTimeInput, formatGermanDateTime, formatGermanNumberString } from '../../date-time';
 import FormSheet from '../../FormSheet';
 import { MEDICATION_EVENT_OPEN_EVENT } from './case-navigation.js';
 
@@ -15,10 +15,22 @@ type Due = { orderId: number; versionId: number; dueAt: string; eventId: number 
 type ResponseData = { orders: Order[]; events: DoseEvent[]; grants: { personId: number; active: boolean; history: RecordRow[] }[];
   eligibleAssignee: { personId: number; displayName?: string; assignmentId: number } | null;
   due: Due[]; dueWindow: { truncated: boolean; nextCursor: { dueAt: string; orderId: number; versionId: number } | null } };
+// Kompakte Übersicht für die Fallakten-Übersicht (#162): aktuell
+// wirksame Anordnungen mit Dosierung aus derselben, serverseitig
+// berechtigten Antwort wie der Medikation-Tab (kein zweiter
+// Request, keine veraltete Dosierung nach einer Änderung dort).
+// tenantId/caseId im Zustand verhindern, dass nach einem
+// Fallwechsel kurz die Medikation des vorigen Falls sichtbar ist.
+export type MedicationOverviewItem = { orderId: number; name: string;
+  dosage: string; unit: string; application: string;
+  intervalMinutes: number; nextDueAt: string | null };
+export type MedicationOverviewState = { tenantId: number; caseId: number;
+  state: 'loading' | 'error' | 'ready'; items: MedicationOverviewItem[] };
 type Props = { tenantId: number; caseId: number; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void; status: string; isAssignedToMe: boolean;
   assignment: { membershipId: number | null; memberName: string | null } | null;
-  initialData?: ResponseData };
+  initialData?: ResponseData;
+  onOverviewChange?: (overview: MedicationOverviewState) => void };
 type Mode = { kind: 'order' | 'revise' | 'stop' | 'grant' | 'revoke' | 'event' | 'correction' | 'void';
   order?: Order; due?: Due; event?: DoseEvent; version?: RecordRow };
 type Warning = { eventId: number; medication: string; dueAt: string; administeredAt: string; status: string };
@@ -122,7 +134,7 @@ function initialWindow() {
     until: `${new Date(midnight + 86400000).toISOString().slice(0, 10)}T00:00` };
 }
 function summary(data: Data) {
-  return `${data.name} · ${data.dosage} ${data.unit} · ${data.application} · alle ${data.intervalMinutes} Minuten${data.weightGramsContext ? ` · Kontextgewicht ${data.weightGramsContext} g` : ''}`;
+  return `${data.name} · ${formatGermanNumberString(data.dosage)} ${data.unit} · ${data.application} · alle ${data.intervalMinutes} Minuten${data.weightGramsContext ? ` · Kontextgewicht ${data.weightGramsContext} g` : ''}`;
 }
 function currentVersion(order: Order, now: number) {
   if (order.history.some(row => row.action === 'stop' && new Date(row.recordedAt).getTime() <= now)) return null;
@@ -134,6 +146,48 @@ function currentVersion(order: Order, now: number) {
     ? new Date(row.recordedAt).getTime() : new Date(row.data.startsAt).getTime());
   const effectiveEndsAt = Math.min(new Date(latest.data.endsAt).getTime(), ...boundaries);
   return effectiveEndsAt > now ? { row: latest, effectiveEndsAt } : null;
+}
+export function medicationOverviewItems(data: Pick<ResponseData, 'orders'>,
+  status: string, now = Date.now()): MedicationOverviewItem[] {
+  return data.orders.flatMap(order => {
+    const active = currentVersion(order, now);
+    if (!active) return [];
+    const { name, dosage, unit, application, intervalMinutes } = active.row.data;
+    return [{ orderId: order.id, name, dosage, unit, application,
+      intervalMinutes,
+      // Abgeschlossen: keine Fälligkeit mehr behaupten (die API
+      // liefert dann bereits null, hier zusätzlich abgesichert).
+      // order.nextDueAt gilt serverseitig über alle Versionen:
+      // Liegt sie am/nach dem effektiven Ende der aktuell
+      // wirksamen Version, gehört sie zu einer späteren Revision
+      // und darf nicht mit deren Dosierung vermischt werden
+      // (Copilot #240) — dann lieber keine Fälligkeit zeigen.
+      nextDueAt: status === 'aktiv' && order.nextDueAt
+        && new Date(order.nextDueAt).getTime() < active.effectiveEndsAt
+        ? order.nextDueAt : null }];
+  });
+}
+export function MedicationOverviewSummary({ overview, tenantId, caseId }: {
+  overview: MedicationOverviewState | null; tenantId: number; caseId: number;
+}) {
+  if (!overview || overview.tenantId !== tenantId || overview.caseId !== caseId
+      || overview.state === 'loading') {
+    return <p role="status">Medikation wird geladen …</p>;
+  }
+  if (overview.state === 'error') {
+    return <p role="alert">Medikation konnte nicht geladen werden.</p>;
+  }
+  if (overview.items.length === 0) {
+    return <p>Keine aktuell wirksame Anordnung.</p>;
+  }
+  return <ul className="cases-medication-overview">
+    {overview.items.map(item => <li key={item.orderId}>
+      <strong>{item.name}</strong>
+      {` · ${formatGermanNumberString(item.dosage)} ${item.unit} · ${item.application}`}
+      {` · alle ${item.intervalMinutes} Minuten`}
+      {item.nextDueAt && <><br />Nächste Fälligkeit: {display(item.nextDueAt)}</>}
+    </li>)}
+  </ul>;
 }
 function previewTimes(form: Data, startsOffset: string, endsOffset: string) {
   try {
@@ -155,7 +209,7 @@ function OffsetChoice({ label, value, onChange }: { label: string; value: string
 }
 
 export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfToken,
-  status, isAssignedToMe, assignment, initialData }: Props) {
+  status, isAssignedToMe, assignment, initialData, onOverviewChange }: Props) {
   const [data, setData] = useState<ResponseData | null>(initialData ?? null);
   const [windowInput, setWindowInput] = useState(initialWindow);
   const [windowRange, setWindowRange] = useState(windowInput);
@@ -182,6 +236,17 @@ export function MedicationSection({ tenantId, caseId, roles, csrfToken, onCsrfTo
   const grant = data?.grants.find(item => item.personId === assignee?.personId);
   const canDocument = staff || (isAssignedToMe && !!grant?.active
     && roles.some(role => ['innenpaeppler', 'aussenpaeppler'].includes(role)));
+  // Übersichtskarte (#162) aus demselben Ladezustand speisen.
+  // Fehler schlägt alte Daten: Eine möglicherweise veraltete
+  // Dosierung wird nicht ohne Warnung weiter angezeigt. Beim
+  // minütlichen Refresh mit vorhandenen Daten bleibt die Karte
+  // stehen statt zu flackern.
+  useEffect(() => {
+    if (!onOverviewChange) return;
+    onOverviewChange({ tenantId, caseId,
+      state: error ? 'error' : data ? 'ready' : 'loading',
+      items: data && !error ? medicationOverviewItems(data, status) : [] });
+  }, [data, error, tenantId, caseId, status, onOverviewChange]);
 
   const load = useCallback(async () => {
     const id = ++generation.current;
