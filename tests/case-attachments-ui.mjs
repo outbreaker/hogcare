@@ -46,3 +46,28 @@ assert.match(lib, /IMG_FLIP_VERTICAL/);
 assert.match(lib, /hogcare_attachment_idempotent_existing/);
 assert.match(lib, /uq_attachment_tenant_idempotency/);
 console.log('case attachments ui tests ok');
+
+// Bilder an Meldung/Behandlung (Migration 048): Auswahl in den
+// Formularen, Miniaturen am Eintrag, Teilfehler ohne Duplikat.
+const alertsUi = readFileSync('src/features/alerts/CaseAlerts.tsx', 'utf8');
+const clinicalUi = readFileSync('src/features/cases/ClinicalCases.tsx', 'utf8');
+assert.match(ui, /export function ImagePicker/);
+assert.match(ui, /multiple/);
+assert.match(ui, /export async function uploadLinkedImages/);
+assert.match(ui, /onUploaded/);
+assert.match(ui, /export function LinkedAttachments/);
+assert.match(ui, /attachments-thumbs/);
+assert.match(ui, /Bild hinzufügen/);
+assert.match(alertsUi, /<ImagePicker images=\{images\}/);
+assert.match(alertsUi, /link: \{ alertId \}/);
+assert.match(alertsUi, /Die Meldung ist gespeichert, aber nicht alle/);
+assert.match(alertsUi, /Bilder erneut hochladen/);
+assert.match(alertsUi, /<LinkedAttachments/);
+assert.match(clinicalUi, /<ImagePicker images=\{images\}/);
+assert.match(clinicalUi, /link: \{ clinicalEntryId: entryId \}/);
+assert.match(clinicalUi, /Der Eintrag ist gespeichert, aber nicht alle/);
+assert.match(clinicalUi, /entryType === 'treatment'/);
+assert.match(clinicalUi, /<LinkedAttachments/);
+assert.match(lib, /hogcare_attachment_link_target/);
+assert.match(lib, /hogcare_attachment_is_staff/);
+assert.match(lib, /MAX_PER_LINK/);

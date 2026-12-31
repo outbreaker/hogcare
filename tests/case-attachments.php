@@ -29,8 +29,13 @@ $db->exec("CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, statio
   case_number TEXT, status TEXT NOT NULL DEFAULT 'aktiv', UNIQUE(tenant_id, id))");
 $db->exec('CREATE TABLE case_assignments (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER,
   membership_id INTEGER, phase TEXT, ended_at TEXT)');
+$db->exec('CREATE TABLE case_alerts (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER,
+  reporter_membership_id INTEGER, status TEXT)');
+$db->exec('CREATE TABLE case_clinical_entries (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER,
+  entry_type TEXT, entry_kind TEXT, author_membership_id INTEGER, corrects_entry_id INTEGER)');
 $db->exec('CREATE TABLE case_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
-  case_id INTEGER NOT NULL, category TEXT NOT NULL, description TEXT, original_name TEXT NOT NULL,
+  case_id INTEGER NOT NULL, alert_id INTEGER, clinical_entry_id INTEGER,
+  category TEXT NOT NULL, description TEXT, original_name TEXT NOT NULL,
   mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_key TEXT NOT NULL,
   uploaded_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -46,6 +51,10 @@ $db->exec("INSERT INTO membership_roles VALUES (1,'stationspersonal'),(2,'innenp
 $db->exec("INSERT INTO stations VALUES (1,1,'Demo-Station Süd'),(2,2,'Demo-Station Süd')");
 $db->exec("INSERT INTO cases VALUES (1,1,1,'2026-DEMO-0001','aktiv'),(2,1,1,'2026-DEMO-0002','abgeschlossen')");
 $db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
+$db->exec("INSERT INTO case_alerts VALUES (1,1,1,2,'offen'),(2,1,1,2,'entschieden'),(3,1,2,2,'offen')");
+$db->exec("INSERT INTO case_clinical_entries VALUES (1,1,1,'treatment','normal',2,NULL),
+  (2,1,1,'treatment','normal',1,NULL),(3,1,1,'treatment','correction',2,1),
+  (4,1,1,'treatment','void',2,NULL),(5,1,1,'diagnosis','normal',1,NULL)");
 
 $station = ['id' => 1, 'userId' => 1, 'roles' => ['stationspersonal']];
 $assigned = ['id' => 2, 'userId' => 2, 'roles' => ['innenpaeppler']];
@@ -194,6 +203,104 @@ if (extension_loaded('gd')) {
     // 4 vertikal spiegeln: Zeile bleibt, Reihenfolge unveraendert.
     assertTrue($probe(4) === [2, 1, ['R', 'B']], 'exif 4 vertikal');
 }
+// Bilder an Meldung + Behandlungseintrag (Migration 048):
+// Kategorie folgt der Verknuepfung, DTO traegt die IDs.
+$alertImage = hogcare_attachments_create($db, 1, $assigned, 1, 'verlauf', '',
+    $upload('meldung.png', $png), 'attachment-key-alert', $mover, ['alertId' => 1]);
+assertTrue($alertImage['attachment']['category'] === 'auffaelligkeit'
+    && $alertImage['attachment']['alertId'] === 1
+    && $alertImage['attachment']['clinicalEntryId'] === null, 'bild an meldung');
+$clinicalImage = hogcare_attachments_create($db, 1, $station, 1, 'verlauf', '',
+    $upload('behandlung.png', $png), 'attachment-key-clinical', $mover,
+    ['clinicalEntryId' => 2]);
+assertTrue($clinicalImage['attachment']['category'] === 'behandlung'
+    && $clinicalImage['attachment']['clinicalEntryId'] === 2, 'bild an behandlung');
+// Gefilterte Listen + Gesamtliste enthaelt verknuepfte Bilder.
+assertTrue(count(hogcare_attachments_list($db, 1, $station, 1,
+    ['alertId' => 1])['attachments']) === 1, 'liste meldungsbilder');
+assertTrue(count(hogcare_attachments_list($db, 1, $station, 1,
+    ['clinicalEntryId' => 2])['attachments']) === 1, 'liste behandlungsbilder');
+// Melder liest eigene Meldungsbilder auch ohne Fallzugriff
+// (nach Uebergabe), fremde Paeppler/Labor nicht.
+assertTrue(count(hogcare_attachments_list($db, 1, $assigned, 1,
+    ['alertId' => 1])['attachments']) === 1, 'melder liest meldungsbild');
+$db->exec('DELETE FROM case_assignments WHERE id = 1');
+assertTrue(count(hogcare_attachments_list($db, 1, $assigned, 1,
+    ['alertId' => 1])['attachments']) === 1, 'melder liest nach uebergabe');
+assertTrue(is_file(hogcare_attachments_find($db, 1, $assigned, 1,
+    (int)$alertImage['attachment']['id'])['path']), 'melder download nach uebergabe');
+foreach ([$unassigned, $lab] as $member) {
+    try {
+        hogcare_attachments_list($db, 1, $member, 1, ['alertId' => 1]);
+        assertTrue(false, 'fremd/labor meldungsbilder verboten');
+    } catch (DomainException $e) { assertTrue(true, 'fremd/labor meldungsbilder 404'); }
+}
+$db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
+// PDF an Meldung, fremdes Ziel, entschiedene Meldung, fremder
+// Melder/Autor, korrigierter + stornierter Eintrag: abgelehnt.
+$linkRejects = [
+    [$assigned, 'auffaelligkeit', 'bericht.pdf', "%PDF-1.4\nDemo\n", ['alertId' => 1], 422],
+    [$assigned, 'auffaelligkeit', 'x.png', $png, ['alertId' => 3], 404],
+    [$assigned, 'auffaelligkeit', 'x.png', $png, ['alertId' => 2], 409],
+    [$station, 'auffaelligkeit', 'x.png', $png, ['alertId' => 1], 409],
+    [$assigned, 'behandlung', 'x.png', $png, ['clinicalEntryId' => 2], 409],
+    [$assigned, 'behandlung', 'x.png', $png, ['clinicalEntryId' => 1], 409],
+    [$assigned, 'behandlung', 'x.png', $png, ['clinicalEntryId' => 4], 409],
+    [$station, 'auffaelligkeit', 'x.png', $png, [], 422],
+    [$station, 'behandlung', 'x.png', $png, ['clinicalEntryId' => 5], 409],
+];
+foreach ($linkRejects as [$member, $cat, $name, $content, $link, $status]) {
+    try {
+        hogcare_attachments_create($db, 1, $member, 1, $cat, '',
+            $upload($name, $content), null, $mover, $link);
+        assertTrue(false, "verknuepfung abgelehnt $cat $status");
+    } catch (HogcareAttachmentException $e) {
+        assertTrue($e->status === $status, "verknuepfung $cat status $status");
+    } catch (DomainException $e) {
+        assertTrue($status === 404, "verknuepfung $cat 404");
+    }
+}
+// Meldungsbilder erben Meldungs-Sichtbarkeit: Tierarzt hat
+// Fallzugriff, sieht fremdes Meldungsbild aber nirgends.
+$vetList = hogcare_attachments_list($db, 1, $vet, 1)['attachments'];
+assertTrue(array_filter($vetList,
+    static fn(array $a): bool => $a['alertId'] !== null) === [],
+    'tierarzt ohne meldungsbild in liste');
+try {
+    hogcare_attachments_list($db, 1, $vet, 1, ['alertId' => 1]);
+    assertTrue(false, 'tierarzt meldungsbilder verboten');
+} catch (DomainException $e) { assertTrue(true, 'tierarzt meldungsbilder 404'); }
+try {
+    hogcare_attachments_find($db, 1, $vet, 1, (int)$alertImage['attachment']['id']);
+    assertTrue(false, 'tierarzt meldungsbild download verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 404, 'tierarzt meldungsbild download 404');
+}
+// Verknuepfter Upload ohne Idempotenz-Key ist ungueltig.
+try {
+    hogcare_attachments_create($db, 1, $assigned, 1, 'auffaelligkeit', '',
+        $upload('ohne-key.png', $png), null, $mover, ['alertId' => 1]);
+    assertTrue(false, 'verknuepft ohne key');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 400, 'verknuepft ohne key 400');
+}
+// Replay desselben Uploads geht auch nach Entscheidung durch,
+// neue Bilder an entschiedener Meldung nicht (oben 409).
+$db->exec("UPDATE case_alerts SET status = 'entschieden' WHERE id = 1");
+$alertReplay = hogcare_attachments_create($db, 1, $assigned, 1, 'auffaelligkeit', '',
+    $upload('meldung.png', $png), 'attachment-key-alert', $mover, ['alertId' => 1]);
+assertTrue($alertReplay['replayed'] === true, 'replay nach entscheidung');
+$db->exec("UPDATE case_alerts SET status = 'offen' WHERE id = 1");
+// Idempotenz-Key mit anderer Verknuepfung ist Konflikt.
+try {
+    hogcare_attachments_create($db, 1, $assigned, 1, 'behandlung', '',
+        $upload('meldung.png', $png), 'attachment-key-alert', $mover,
+        ['clinicalEntryId' => 3]);
+    assertTrue(false, 'idempotenz verknuepfung konflikt');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 409, 'idempotenz verknuepfung 409');
+}
+
 // Audit ohne Dateiname/Freitext.
 $audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
 assertTrue(!str_contains($audit, 'eingang.png') && !str_contains($audit, 'Demo-Foto'), 'audit ohne pii');

@@ -25,6 +25,16 @@ if ($method === 'GET') {
     $caseId = filter_input(INPUT_GET, 'caseId', FILTER_VALIDATE_INT);
     $attachmentRaw = filter_input(INPUT_GET, 'attachmentId', FILTER_VALIDATE_INT);
     $attachmentId = $attachmentRaw === false || $attachmentRaw === null ? null : $attachmentRaw;
+    // Optionale Verknuepfung: Bilder einer Meldung/eines Eintrags.
+    $link = [];
+    foreach (['alertId', 'clinicalEntryId'] as $field) {
+        if (!isset($_GET[$field])) continue;
+        $value = filter_input(INPUT_GET, $field, FILTER_VALIDATE_INT);
+        if (!is_int($value) || $value < 1) {
+            hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
+        }
+        $link[$field] = $value;
+    }
     if (!is_int($tenantId) || $tenantId < 1 || !is_int($caseId) || $caseId < 1
         || (isset($_GET['attachmentId']) && ($attachmentId === null || $attachmentId < 1))) {
         hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
@@ -41,6 +51,15 @@ if ($method === 'GET') {
     }
     $tenantId = filter_var($_POST['tenantId'] ?? null, FILTER_VALIDATE_INT);
     $caseId = filter_var($_POST['caseId'] ?? null, FILTER_VALIDATE_INT);
+    $link = [];
+    foreach (['alertId', 'clinicalEntryId'] as $field) {
+        if (!isset($_POST[$field]) || $_POST[$field] === '') continue;
+        $value = filter_var($_POST[$field], FILTER_VALIDATE_INT);
+        if (!is_int($value) || $value < 1) {
+            hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
+        }
+        $link[$field] = $value;
+    }
     if (!is_int($tenantId) || $tenantId < 1 || !is_int($caseId) || $caseId < 1) {
         hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
     }
@@ -64,7 +83,7 @@ $membership = [
 
 try {
     if ($method === 'GET' && $attachmentId === null) {
-        hogcare_respond(hogcare_attachments_list($db, $tenantId, $membership, $caseId));
+        hogcare_respond(hogcare_attachments_list($db, $tenantId, $membership, $caseId, $link));
     }
     if ($method === 'GET') {
         $found = hogcare_attachments_find($db, $tenantId, $membership, $caseId, $attachmentId);
@@ -110,6 +129,8 @@ try {
         (string)($_POST['description'] ?? ''),
         $upload,
         $idempotencyKey === '' ? null : $idempotencyKey,
+        null,
+        $link,
     );
     hogcare_respond($result, $result['replayed'] ? 200 : 201);
 } catch (DomainException) {

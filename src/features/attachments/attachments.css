@@ -44,3 +44,29 @@
   .attachments-list { grid-template-columns: 1fr; }
   .attachments-item img, .attachments-doc { height: 200px; }
 }
+/* Bilder an Meldung/Behandlungseintrag (Migration 048). */
+.attachments-linked { margin: 0.5rem 0; min-width: 0; }
+.attachments-thumbs {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 0.5rem;
+}
+.attachments-thumbs a { display: block; border-radius: 8px; }
+.attachments-thumbs img {
+  width: 96px; height: 96px; object-fit: cover; border-radius: 8px;
+  display: block; background: #eef1e8;
+}
+.attachments-linked-actions {
+  display: flex; justify-content: flex-end; margin-top: 0.5rem;
+}
+.attachments-picker label { display: flex; flex-direction: column; gap: 0.3rem; }
+.attachments-picker input[type="file"] { min-height: 44px; max-width: 100%; }
+.attachments-picker-list { list-style: none; margin: 0.5rem 0; padding: 0; }
+.attachments-picker-list li {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.5rem; padding: 0.25rem 0; min-width: 0;
+}
+.attachments-picker-list span { overflow-wrap: anywhere; }
+.attachments-picker-list button { min-height: 44px; flex: none; }
+@media (max-width: 640px) {
+  .attachments-thumbs img { width: 80px; height: 80px; }
+}

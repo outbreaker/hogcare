@@ -414,6 +414,19 @@ beschrieben, dann umgesetzt.
   allein nie, fremd/nicht zugeordnet 404), keine Direktlinks.
   Abgeschlossene Fälle sind nur lesbar. Probenbezogene Labor-Anhänge
   und Lösch-/Retention-Regeln bleiben Folgeschritte (#29/#38).
+  Bilder lassen sich zusätzlich direkt an eine Auffälligkeitsmeldung
+  („Auffälligkeit melden“, mehrere Bilder) und an einen
+  Behandlungseintrag (Art „Behandlung“, auch Korrektur) anhängen
+  (Migration 048); sie erscheinen als Miniaturen an Meldung/Eintrag
+  und im Anhänge-Tab, lassen sich dort vom Melder bzw. Autor auch
+  nachträglich ergänzen (Meldung offen/dokumentiert, Eintrag aktuell
+  und nicht storniert) und sind nur Bilder (JPG/PNG/WebP, max. 10
+  je Auswahl à 10 MB, max. 20 je Meldung/Eintrag). Meldungsbilder
+  sehen nur Station und Melder (auch nach Übergabe), Behandlungs-
+  bilder alle mit Fallzugriff außer reinem Labor. Scheitert ein
+  Bild-Upload nach dem Speichern von Meldung/Eintrag, bleibt der
+  Vorgang gespeichert und nur die restlichen Bilder werden erneut
+  hochgeladen (kein Duplikat).
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
   Abschluss Pflicht. Abschlussarten: Auswilderung, Euthanasie, zurück
   an Finder, Tod, Verlegung. Tierarzt ist keine Abschlussart, sondern

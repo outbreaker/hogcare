@@ -11,7 +11,9 @@ import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 // Download laufen ueber dieselbe API, keine Direktlinks in den
 // Storage. Labor allein sieht diesen Tab nie (kein Fallzugriff).
 export type CaseAttachment = {
-  id: number; caseId: number; category: string; categoryLabel: string;
+  id: number; caseId: number;
+  alertId: number | null; clinicalEntryId: number | null;
+  category: string; categoryLabel: string;
   description: string | null; originalName: string; mimeType: string;
   isImage: boolean; sizeBytes: number; uploadedByName: string | null;
   createdAt: string;
@@ -26,6 +28,235 @@ function formatSize(bytes: number): string {
 function newKey() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `attachment-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+// Bilder an Auffaelligkeitsmeldung / Behandlungseintrag
+// (Migration 048): Auswahl im Melde-/Eintragsformular, Anzeige
+// als Miniaturen am Eintrag, nachtraeglich hinzufuegbar. Upload
+// laeuft ueber denselben rechtegeprueften Endpunkt; Kategorie
+// bestimmt der Server aus der Verknuepfung, nur Bilder.
+export type AttachmentLink = { alertId?: number; clinicalEntryId?: number };
+export type PendingImage = { file: File; key: string };
+export const MAX_LINKED_IMAGES = 10;
+
+export function pendingImages(files: FileList | File[]): PendingImage[] {
+  return Array.from(files).map(file => ({ file, key: newKey() }));
+}
+
+/** Clientseitige Vorpruefung; der Server prueft Inhalt erneut. */
+export function linkedImagesError(images: PendingImage[]): string {
+  if (images.length > MAX_LINKED_IMAGES) {
+    return `Bitte höchstens ${MAX_LINKED_IMAGES} Bilder auf einmal wählen.`;
+  }
+  for (const { file } of images) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+      && !/\.(jpe?g|png|webp)$/i.test(file.name)) {
+      return `„${file.name}“ ist kein Bild. Erlaubt sind JPG, PNG und WebP.`;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      return `„${file.name}“ ist zu groß. Erlaubt sind maximal 10 MB je Bild.`;
+    }
+    if (file.size < 1) return `„${file.name}“ ist leer.`;
+  }
+  return '';
+}
+
+export function ImagePicker({ images, disabled, onChange, label }: {
+  images: PendingImage[]; disabled?: boolean;
+  onChange: (images: PendingImage[]) => void; label?: string;
+}) {
+  return <div className="attachments-picker">
+    <label>{label ?? 'Bilder (optional)'}
+      <input type="file" multiple disabled={disabled}
+        accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+        onChange={event => {
+          onChange([...images, ...pendingImages(event.target.files ?? [])]);
+          event.target.value = '';
+        }} /></label>
+    <p className="muted">JPG, PNG oder WebP, max. {MAX_LINKED_IMAGES} Bilder
+      à 10 MB; Bild-Metadaten (z. B. GPS) werden entfernt.</p>
+    {images.length > 0 && <ul className="attachments-picker-list">
+      {images.map(image => <li key={image.key}>
+        <span>{image.file.name} · {formatSize(image.file.size)}</span>
+        <button type="button" className="ghost" disabled={disabled}
+          aria-label={`Bild ${image.file.name} entfernen`}
+          onClick={() => onChange(images.filter(item => item.key !== image.key))}>
+          Entfernen</button>
+      </li>)}
+    </ul>}
+  </div>;
+}
+
+/**
+ * Bilder nacheinander an Meldung/Eintrag hochladen. Jeder Entwurf
+ * behaelt seinen Idempotenz-Key; bereits hochgeladene meldet
+ * onUploaded, damit ein Retry nur den Rest sendet und weder
+ * Meldung/Eintrag noch Bilder doppelt entstehen.
+ */
+export async function uploadLinkedImages(options: {
+  tenantId: number; caseId: number; link: AttachmentLink;
+  images: PendingImage[]; csrfToken: string;
+  onCsrfToken: (token: string) => void;
+  onUploaded?: (image: PendingImage) => void;
+}): Promise<void> {
+  let token = options.csrfToken;
+  for (const image of options.images) {
+    const send = (csrf: string) => {
+      const data = new FormData();
+      data.set('tenantId', String(options.tenantId));
+      data.set('caseId', String(options.caseId));
+      if (options.link.alertId) data.set('alertId', String(options.link.alertId));
+      if (options.link.clinicalEntryId) {
+        data.set('clinicalEntryId', String(options.link.clinicalEntryId));
+      }
+      data.set('category', options.link.alertId ? 'auffaelligkeit' : 'behandlung');
+      data.set('file', image.file);
+      return fetch('api/case-attachments.php', {
+        method: 'POST',
+        headers: {
+          'X-HogCare-Request': '1', 'X-CSRF-Token': csrf,
+          'Idempotency-Key': image.key,
+        },
+        body: data,
+      });
+    };
+    let response = await send(token);
+    let body = await response.json().catch(() => ({}));
+    if (response.status === 403 && body.code === 'csrf_invalid') {
+      const fresh = await fetch('api/me.php').then(r => r.json()).catch(() => null);
+      if (fresh?.csrfToken) {
+        token = fresh.csrfToken;
+        options.onCsrfToken(token);
+        response = await send(token);
+        body = await response.json().catch(() => ({}));
+      }
+    }
+    if (!response.ok) {
+      throw new Error(body.error
+        || `Bild „${image.file.name}“ konnte nicht hochgeladen werden.`);
+    }
+    options.onUploaded?.(image);
+  }
+}
+
+/** Miniaturen + optional „Bild hinzufügen“ an Meldung/Eintrag. */
+export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
+  csrfToken, onCsrfToken, buttonDisplayMode, reloadCounter = 0 }: {
+  tenantId: number; caseId: number; link: AttachmentLink;
+  canAdd: boolean; label: string; csrfToken: string;
+  onCsrfToken: (token: string) => void;
+  buttonDisplayMode?: ButtonDisplayMode; reloadCounter?: number;
+}) {
+  const [attachments, setAttachments] = useState<CaseAttachment[]>([]);
+  const [error, setError] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const alive = useRef(true);
+  const request = useRef(0);
+  const linkQuery = link.alertId ? `&alertId=${link.alertId}`
+    : `&clinicalEntryId=${link.clinicalEntryId}`;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
+  const load = useCallback(async () => {
+    const current = ++request.current;
+    try {
+      const response = await fetch(
+        `api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}${linkQuery}`);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(body.error || 'Bilder konnten nicht geladen werden.');
+      }
+      if (!alive.current || current !== request.current) return;
+      setAttachments(body.attachments ?? []);
+      setError('');
+    } catch (loadError) {
+      if (!alive.current || current !== request.current) return;
+      setError(loadError instanceof Error
+        ? loadError.message : 'Bilder konnten nicht geladen werden.');
+    }
+  }, [tenantId, caseId, linkQuery]);
+
+  useEffect(() => { void load(); }, [load, reloadCounter]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (saving || images.length === 0) return;
+    const invalid = linkedImagesError(images);
+    if (invalid) { setFormError(invalid); return; }
+    setSaving(true);
+    setFormError('');
+    try {
+      await uploadLinkedImages({
+        tenantId, caseId, link, images, csrfToken, onCsrfToken,
+        onUploaded: uploaded => setImages(previous =>
+          previous.filter(item => item.key !== uploaded.key)),
+      });
+      if (!alive.current) return;
+      setImages([]);
+      setFormOpen(false);
+      await load();
+    } catch (saveError) {
+      if (alive.current) {
+        setFormError(saveError instanceof Error
+          ? saveError.message : 'Bilder konnten nicht hochgeladen werden.');
+      }
+    } finally {
+      if (alive.current) setSaving(false);
+    }
+  }
+
+  if (attachments.length === 0 && !canAdd && !error) return null;
+  return <div className="attachments-linked">
+    {error && <p className="error" role="alert">{error}{' '}
+      <button type="button" className="ghost" onClick={() => void load()}>
+        Bilder neu laden</button></p>}
+    {attachments.length > 0 && <ul className="attachments-thumbs">
+      {attachments.map(attachment => <li key={attachment.id}>
+        <a href={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+            + `&attachmentId=${attachment.id}&inline=1`}
+          target="_blank" rel="noreferrer"
+          aria-label={`Bild groß ansehen: ${attachment.originalName}`}>
+          <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+              + `&attachmentId=${attachment.id}&inline=1`}
+            alt={attachment.description || attachment.originalName}
+            loading="lazy" /></a>
+      </li>)}
+    </ul>}
+    {canAdd && <div className="attachments-linked-actions">
+      <IconButton icon="upload" label={`Bild hinzufügen: ${label}`}
+        visibleLabel="Bild hinzufügen" mode={buttonDisplayMode}
+        className="ghost" disabled={saving}
+        onClick={() => { setFormError(''); setFormOpen(true); }} />
+    </div>}
+    {formOpen && <FormSheet open title="Bilder hinzufügen" subtitle={label}
+      dirty={images.length > 0} busy={saving}
+      buttonDisplayMode={buttonDisplayMode}
+      onClose={() => { setFormOpen(false); setImages([]); setFormError(''); }}>
+      <form className="attachments-form" onSubmit={submit}>
+        <fieldset disabled={saving} className="attachments-fields">
+          <ImagePicker images={images} disabled={saving} onChange={setImages} />
+        </fieldset>
+        {formError && <p className="error" role="alert">{formError}</p>}
+        <div className="attachments-form-actions form-sheet-actions">
+          <IconButton icon="upload" label="Bilder hochladen"
+            visibleLabel="Hochladen" mode={buttonDisplayMode}
+            type="submit" disabled={saving || images.length === 0} />
+          <button disabled={saving} type="button"
+            className="ghost attachments-cancel"
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }}>Abbrechen</button>
+        </div>
+      </form>
+    </FormSheet>}
+  </div>;
 }
 
 export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, onCsrfToken, buttonDisplayMode }: {
@@ -67,7 +298,9 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
       if (!response.ok) throw new Error(body.error || 'Anhänge konnten nicht geladen werden.');
       if (!alive.current || current !== request.current) return;
       setAttachments(body.attachments ?? []);
-      setCategories(body.categories ?? []);
+      // Verknuepfte Kategorien nur ueber Meldung/Eintrag, nicht frei.
+      setCategories((body.categories ?? []).filter((item: Category) =>
+        item.key !== 'auffaelligkeit' && item.key !== 'behandlung'));
       setCanUpload(body.canUpload === true);
       setError('');
     } catch (loadError) {
@@ -184,6 +417,10 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
               : <span className="attachments-doc" aria-hidden="true">PDF</span>}
             <div className="attachments-meta">
               <strong>{attachment.categoryLabel}</strong>
+              {attachment.alertId !== null
+                && <span>An Auffälligkeitsmeldung angehängt</span>}
+              {attachment.clinicalEntryId !== null
+                && <span>An Behandlungseintrag angehängt</span>}
               {attachment.description && <span>{attachment.description}</span>}
               <span>{attachment.originalName} · {formatSize(attachment.sizeBytes)}</span>
               <span>{formatGermanDateTime(attachment.createdAt, { fallback: attachment.createdAt })}
