@@ -249,10 +249,10 @@ $linkRejects = [
     [$station, 'auffaelligkeit', 'x.png', $png, [], 422],
     [$station, 'behandlung', 'x.png', $png, ['clinicalEntryId' => 5], 409],
 ];
-foreach ($linkRejects as [$member, $cat, $name, $content, $link, $status]) {
+foreach ($linkRejects as $rejectIndex => [$member, $cat, $name, $content, $link, $status]) {
     try {
         hogcare_attachments_create($db, 1, $member, 1, $cat, '',
-            $upload($name, $content), null, $mover, $link);
+            $upload($name, $content), 'attachment-key-reject-' . $rejectIndex, $mover, $link);
         assertTrue(false, "verknuepfung abgelehnt $cat $status");
     } catch (HogcareAttachmentException $e) {
         assertTrue($e->status === $status, "verknuepfung $cat status $status");
