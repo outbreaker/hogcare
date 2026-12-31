@@ -215,7 +215,9 @@ try {
   assert.match(tasksCss, /\.tasks-list li\{display:grid;grid-template-columns:44px minmax\(0,1fr\)/);
   assert.match(tasksCss, /\.tasks-entry\{grid-column:2/);
   assert.match(tasksCss, /\.tasks-day-count-label\{display:none\}/);
-  assert.match(tasksCss, /\.tasks-filters\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(tasksCss, /\.tasks-filters\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/, 'Filter mobil zweispaltig, Aussenpflege ohne Ueberlauf');
+  assert.match(tasksCss, /\.tasks-case-card header\{grid-template-columns:minmax\(11rem,1fr\) minmax\(0,auto\)\}/, 'Titel-Mindestbreite, Fallnummer eine Zeile');
+  assert.match(tasksCss, /\.tasks-case-actions\{flex-wrap:wrap;max-width:9rem\}/, 'Einklappen weicht aus statt zu ueberlagern');
   assert.match(source, /tasks-day-count-label/);
   assert.match(source, /abhakbare Aufgaben erledigt/);
   assert.match(source, /von \{countedTasks\.length\} Aufgaben offen/);
