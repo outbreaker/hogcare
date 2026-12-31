@@ -71,8 +71,8 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   // Doppel-Chevrons: Baum komplett auf-/zuklappen (#208).
   'expand-all': <path d="M6 5l6 6 6-6M6 12l6 6 6-6" />,
   'collapse-all': <path d="M6 12l6-6 6 6M6 19l6-6 6 6" />,
-  // Spruehflasche mit Tropfen: Box saeubern (Tagesliste #163).
-  cleaning: <><path d="M10 8h4v13h-4z" /><path d="M11 8V5h5l-1.5 3" /><path d="M18.5 4.5h.01M20 7h.01M18.5 9.5h.01" /></>,
+  // Wischmopp: diagonaler Stiel mit Fransen-Kopf, Box saeubern (#163).
+  cleaning: <><path d="M19 3l-7.5 9" /><path d="M11.5 12c-2 .5-4 2.5-5 7l1.8-1.2L10 20l1.8-2.2L13.5 20l1.7-2.2L17 19c-1-4.5-3-6.5-5.5-7z" /><path d="M9 14.5L8 18M12 14v4M15 14.5l1 3.5" /></>,
   // Warndreieck: offene Auffaelligkeit/Entscheidung (Tagesliste #163).
   warning: <><path d="M12 4 21 20H3z" /><path d="M12 10v4.5M12 17.2h.01" /></>,
 };
