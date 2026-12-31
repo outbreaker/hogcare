@@ -143,7 +143,9 @@ assert.match(app, /const finishLogout = \(\) => \{[\s\S]*?leaveCaseViaNavigation
 // (nur ausgeblendet), Reload ohne sichtbaren Ladezustand.
 assert.match(app, /activeView === 'fallakte' && caseTarget\?\.returnTo === 'tagesliste'[\s\S]*?<div hidden=\{activeView !== 'tagesliste'\}>[\s\S]*?<TaskList[\s\S]*?belowWeek=\{<AlertsOverview/);
 const tasks = readFileSync('src/features/tasks/TaskList.tsx', 'utf8');
-assert.match(tasks, /if \(loadedTenantRef\.current !== tenantId\) setLoading\(true\);/);
+// Stiller Reload nur bei gleicher Auswahl; Tag-/Scope-Wechsel
+// zeigt Ladezustand statt alter Zeilen (#239).
+assert.match(tasks, /if \(loadedRequestRef\.current !== requestKey\) setLoading\(true\);/);
 // Rückkehr aus der Akte erhöht den Reload-Zähler, obwohl TaskList
 // gemountet bleibt; der Zähler löst den stillen Lade-Effect aus.
 assert.match(app, /const \[taskListReturnReload, setTaskListReturnReload\] = useState\(0\);/);
