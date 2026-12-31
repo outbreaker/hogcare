@@ -6,6 +6,11 @@ declare(strict_types=1);
 $storage = sys_get_temp_dir() . '/hogcare-attachments-test-' . bin2hex(random_bytes(4));
 putenv('HOGCARE_STORAGE_PATH=' . $storage);
 require_once __DIR__ . '/../public/api/case-attachments-lib.php';
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, '::error title=Anhaenge-Test::' . $e::class . ': ' . $e->getMessage()
+        . ' @ ' . basename($e->getFile()) . ':' . $e->getLine() . "\n");
+    exit(1);
+});
 function assertTrue(bool $c, string $m): void { if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     echo "case attachments tests ok (sqlite skipped)\n"; exit(0);
