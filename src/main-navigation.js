@@ -10,8 +10,9 @@
 // Hauptansicht gelesen oder wieder in die URL geschrieben.
 
 export const MAIN_VIEWS = [
-  'uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams',
-  'organisation', 'schichten', 'statistik', 'verwaltung', 'einstellungen',
+  'uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze',
+  'teams-organisation', 'schichten', 'statistik', 'verwaltung',
+  'einstellungen',
 ];
 export const DEFAULT_MAIN_VIEW = 'uebersicht';
 
@@ -21,7 +22,7 @@ export const DEFAULT_MAIN_VIEW = 'uebersicht';
 // (Etikett-Link auf Akte/Probe). #tab gehört zur Fallakte und ist
 // in einer Hauptansicht nur ein veralteter Rest.
 const DEEP_LINK_PARAMS = ['invite', 'reset', 'tenant', 'case', 'sample'];
-const STALE_PARAMS = [...DEEP_LINK_PARAMS, 'tab'];
+const STALE_PARAMS = [...DEEP_LINK_PARAMS, 'tab', 'ansicht'];
 
 function hashParams(hash) {
   return new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
@@ -38,8 +39,17 @@ export function isMainView(view) {
  */
 export function parseMainView(hash) {
   const params = hashParams(hash);
-  if (DEEP_LINK_PARAMS.some(param => params.has(param))) return null;
   const view = params.get('view');
+  // Teams/Organisation (#237) traegt den Verein im eigenen
+  // Deep-Link; Alt-Links #view=teams/#view=organisation bilden
+  // auf den gemeinsamen Menuepunkt ab. Token-/Etikett-Links
+  // (invite/reset/case/sample) besitzen den Hash weiterhin.
+  const teamsLink = view === 'teams-organisation'
+    || view === 'teams' || view === 'organisation';
+  const blocking = DEEP_LINK_PARAMS.filter(param =>
+    param !== 'tenant' || !teamsLink);
+  if (blocking.some(param => params.has(param))) return null;
+  if (teamsLink) return 'teams-organisation';
   return isMainView(view) ? view : null;
 }
 

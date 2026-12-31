@@ -19,6 +19,16 @@ assert.equal(parseMainView(null), null);
 assert.equal(isMainView('tagesliste'), true);
 assert.equal(isMainView('fallakte'), false);
 assert.ok(MAIN_VIEWS.includes('tagesliste'));
+// Gemeinsamer Menuepunkt Teams/Organisation (#237): neuer und
+// Alt-Links bilden auf ihn ab, sein Vereins-Parameter ist kein
+// Etikett-Deep-Link; bei anderen Ansichten bleibt tenant fremd.
+assert.equal(parseMainView('#view=teams-organisation&ansicht=organisation&tenant=7'),
+  'teams-organisation');
+assert.equal(parseMainView('#view=teams'), 'teams-organisation');
+assert.equal(parseMainView('#view=organisation&tenant=7'), 'teams-organisation');
+assert.equal(parseMainView('#view=tagesliste&tenant=7'), null);
+assert.ok(!MAIN_VIEWS.includes('teams'));
+assert.ok(!MAIN_VIEWS.includes('organisation'));
 
 // Token-/Etikett-Deep-Links besitzen den Hash: nie als
 // Hauptansicht lesen, auch wenn zusätzlich ein view darin steht.
@@ -47,8 +57,11 @@ const app = readFileSync('src/App.tsx', 'utf8');
 assert.match(app, /useState<View>\(\(\) => parseMainView\(window\.location\.hash\) \?\? 'uebersicht'\)/);
 assert.match(app, /const hash = mainViewHash\(window\.location\.hash, view\);/);
 assert.match(app, /window\.history\.replaceState\(window\.history\.state, '',\s*window\.location\.pathname \+ window\.location\.search \+ hash\);/);
-assert.match(app, /if \(!isMainView\(view\) \|\| inviteToken \|\| resetToken\s*\|\| labelTarget \|\| sampleLabelTarget\) return;/);
-assert.match(app, /const mainView = parseMainView\(window\.location\.hash\);\s*if \(mainView && !caseTargetRef\.current && !intakeTargetRef\.current\) \{\s*setView\(mainView\);/);
+assert.match(app, /if \(!isMainView\(view\) \|\| view === 'teams-organisation'\s*\|\| inviteToken \|\| resetToken\s*\|\| labelTarget \|\| sampleLabelTarget\) return;/);
+assert.match(app, /const mainView = parseMainView\(window\.location\.hash\);\s*if \(mainView && !formSheetOpen\(\)\s*&& !caseTargetRef\.current && !intakeTargetRef\.current\) \{\s*setView\(mainView\);/);
+// Teams/Organisation synchronisiert seinen Hash selbst (#237),
+// generische Synchronisierung laesst ihn stehen.
+assert.match(app, /view === 'teams-organisation'\s*\|\| inviteToken/);
 // Nicht berechtigte Hash-Ansicht wird auf Uebersicht zurueckgesetzt
 // (State + Hash), Statistik behaelt ihre Verweigerungsansicht (#239).
 assert.match(app, /if \(!allowed\) setView\('uebersicht'\);/);

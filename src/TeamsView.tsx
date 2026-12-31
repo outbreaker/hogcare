@@ -82,8 +82,9 @@ type TeamForm =
   | { kind: 'rename'; teamId: number; teamName: string }
   | { kind: 'add'; teamId: number; teamName: string };
 
-export default function TeamsView({ tenantId, csrfToken, buttonDisplayMode }: {
+export default function TeamsView({ tenantId, csrfToken, buttonDisplayMode, reloadCounter = 0 }: {
   tenantId: number; csrfToken: string; buttonDisplayMode?: ButtonDisplayMode;
+  reloadCounter?: number;
 }) {
   const [data, setData] = useState<TeamsData | null>(null);
   const [error, setError] = useState('');
@@ -103,6 +104,9 @@ export default function TeamsView({ tenantId, csrfToken, buttonDisplayMode }: {
   // late GET/POST response for the previous tenant must never render under
   // the new one.
   const generationRef = useRef(0);
+  // Reload-Zaehler beim Mount merken: der Erst-Load laeuft schon,
+  // nur spaetere Aenderungen laden erneut (#237, kein Doppel-GET).
+  const seenReloadCounterRef = useRef(reloadCounter);
 
   const load = useCallback(async (generation: number) => {
     try {
@@ -132,6 +136,14 @@ export default function TeamsView({ tenantId, csrfToken, buttonDisplayMode }: {
       if (generationRef.current === generation) generationRef.current += 1;
     };
   }, [load]);
+
+  // Umschalten im gemeinsamen Bereich (#237) laedt frisch, ohne
+  // Suche/Formular zu verwerfen.
+  useEffect(() => {
+    if (reloadCounter === seenReloadCounterRef.current) return;
+    seenReloadCounterRef.current = reloadCounter;
+    if (reloadCounter > 0) void load(generationRef.current);
+  }, [reloadCounter, load]);
 
   async function act(payload: Record<string, unknown>,
     reportError: (message: string) => void = setError) {

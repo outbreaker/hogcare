@@ -1,5 +1,5 @@
 export type MainView = 'uebersicht' | 'tagesliste' | 'faelle' | 'labor'
-  | 'plaetze' | 'teams' | 'organisation' | 'schichten' | 'statistik'
+  | 'plaetze' | 'teams-organisation' | 'schichten' | 'statistik'
   | 'verwaltung' | 'einstellungen';
 export const MAIN_VIEWS: MainView[];
 export const DEFAULT_MAIN_VIEW: MainView;

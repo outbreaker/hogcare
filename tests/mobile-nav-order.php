@@ -14,9 +14,12 @@ assertTrue(hogcare_mobile_nav_order_decode('["unbekannt"]') === null, 'nur unbek
 // Validate: Reset, gueltig, Fehlerfaelle.
 assertTrue(hogcare_mobile_nav_order_validate(null) === null, 'reset');
 assertTrue(hogcare_mobile_nav_order_validate(['labor', 'faelle']) === ['labor', 'faelle'], 'teilmenge ok');
-assertTrue(hogcare_mobile_nav_order_validate(['teams', 'organisation', 'schichten']) === ['teams', 'organisation', 'schichten'], 'organisation speicherbar (#208)');
-assertTrue(hogcare_mobile_nav_order_decode('["organisation","teams"]') === ['organisation', 'teams'], 'organisation wird gelesen (#208)');
-foreach ([[], ['faelle', 'faelle'], ['unbekannt'], [42], 'faelle', ['faelle' => 'x']] as $bad) {
+assertTrue(hogcare_mobile_nav_order_validate(['teams-organisation', 'schichten']) === ['teams-organisation', 'schichten'], 'gemeinsamer Punkt speicherbar (#237)');
+// Alt-Reihenfolgen (#237): beide Alt-Schluessel migrieren auf den
+// gemeinsamen Punkt und werden dedupliziert, Position bleibt.
+assertTrue(hogcare_mobile_nav_order_decode('["organisation","faelle","teams"]') === ['teams-organisation', 'faelle'], 'alt-reihenfolge migriert (#237)');
+assertTrue(hogcare_mobile_nav_order_validate(['teams', 'organisation', 'schichten']) === ['teams-organisation', 'schichten'], 'alt-client dedupliziert (#237)');
+foreach ([[], ['faelle', 'faelle'], ['unbekannt'], [42], [['faelle']], 'faelle', ['faelle' => 'x']] as $bad) {
     $threw = false;
     try { hogcare_mobile_nav_order_validate($bad); } catch (InvalidArgumentException) { $threw = true; }
     assertTrue($threw, 'ungueltig abgelehnt: ' . json_encode($bad));

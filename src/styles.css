@@ -356,3 +356,18 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 @media(max-width:640px){.capacity-label{min-width:0}.place-filters>*{flex:1 1 100%}}
 
 /* preview retry */
+
+/* Teams/Organisation-Umschalter (#237): Segmented Control, mobil
+   ohne horizontales Scrollen, Touch-Ziele >= 48px. */
+.teams-organisation-switch{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;margin:0 0 16px;padding:4px;background:var(--surface,#eef0ea);border:1px solid var(--border,#d8ddd2);border-radius:14px;width:fit-content;max-width:100%;margin-left:auto}
+.teams-organisation-switch button{min-height:48px;min-width:48px;flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 18px;border-radius:10px;background:transparent;color:inherit;overflow-wrap:normal}
+.teams-organisation-switch button.active{background:var(--green);color:#fff}
+/* Aktives Icon hell auf dunklem Grund, sonst dunkel auf dunkel.
+   Teams-Emoji per Filter invertieren; das Hierarchie-SVG nutzt
+   currentColor und ist aktiv bereits weiss (kein Filter, sonst
+   wuerde es wieder dunkel). */
+.teams-organisation-icon{display:inline-flex;align-items:center;justify-content:center}
+.teams-organisation-icon svg{width:22px;height:22px}
+.teams-organisation-switch button.active .teams-organisation-icon--teams{filter:brightness(0) invert(1)}
+.teams-organisation-switch button:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+@media(max-width:640px){.teams-organisation-switch{width:100%;margin-left:0}.teams-organisation-switch button{padding:10px 8px}}
