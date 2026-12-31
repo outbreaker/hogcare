@@ -100,13 +100,13 @@ try {
   assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
   assert.match(component, /<FormSheet open title=\{`Entscheidung zu \$\{alert\.caseNumber\}`\}/);
   assert.match(component, /<FormSheet open title="Auffälligkeit melden"/);
-  assert.match(component, /dirty=\{createdAlertId !== null \|\| category !== 'verschlechterung' \|\| note !== '' \|\| images\.length > 0/);
+  assert.match(component, /dirty=\{category !== 'verschlechterung' \|\| note !== ''\s*\|\| decisionRequested \|\| images\.length > 0\}/);
   // #215: Anfrage-Checkbox Standard aus, Verschlechterung erzwungen,
   // Entscheiden nur bei decisionNeeded, Zurückziehen auch dokumentiert.
   assert.match(component, /Entscheidung der Station anfordern/);
   assert.match(component, /bei Verschlechterung immer erforderlich/);
   assert.match(component, /checked=\{decisionNeeded\}/);
-  assert.match(component, /disabled=\{state\.saving \|\| uploadingImages \|\| createdAlertId !== null \|\| category === 'verschlechterung'\}/);
+  assert.match(component, /disabled=\{state\.saving \|\| createdAlertId !== null \|\| category === 'verschlechterung'\}/);
   assert.match(component, /decisionRequested: decisionNeeded/);
   assert.match(component, /canDecide && alert\.decisionNeeded/);
   assert.match(component, /alert\.status === 'dokumentiert'\)/);
