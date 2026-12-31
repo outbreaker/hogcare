@@ -73,26 +73,21 @@ try {
             ]);
         }
         // Nur freie Stationsplätze für die Fallaufnahme (#169):
-        // keine Fallliste und keine Personen-Kandidaten laden, nur
+        // dedizierte leichte Abfrage statt der vollen Kandidaten
+        // (Mitglieder/Teams/Platzsummen/Stationen/Tierärzte), nur
         // um freie Boxen zu zeigen. Ohne cases.assign liefert der
         // Helper null und der Endpunkt antwortet 403 ohne Daten;
         // Cross-Tenant ist oben bereits 404. Ausgeliefert werden
         // serverseitig gefiltert nur freie Stationsplätze ohne
         // Besitzer, keine Mitglieder/Tierärzte und keine Finder-PII.
         if (filter_input(INPUT_GET, 'candidates', FILTER_UNSAFE_RAW) === '1') {
-            $candidates = hogcare_case_assignment_candidates($db, $tenantId, $roles);
-            if ($candidates === null) {
+            $stationPlaces = hogcare_case_intake_station_places($db, $tenantId, $roles);
+            if ($stationPlaces === null) {
                 hogcare_respond([
                     'error' => 'Sie dürfen keine Fälle zuweisen.',
                     'code' => 'assignment_forbidden',
                 ], 403);
             }
-            $stationPlaces = array_values(array_filter(
-                $candidates['places'] ?? [],
-                static fn(array $place): bool =>
-                    ($place['ownerMembershipId'] ?? null) === null
-                    && (int)($place['free'] ?? 0) > 0
-            ));
             hogcare_respond(['candidates' => ['places' => $stationPlaces]]);
         }
         $stationId = filter_input(INPUT_GET, 'stationId', FILTER_VALIDATE_INT);

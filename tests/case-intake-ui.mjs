@@ -91,7 +91,7 @@ assert.match(intake, /if \(!visible \|\| !canAssign \|\| \(createdNumber && !ass
 // Kandidaten-Endpunkt: ohne cases.assign 403 ohne Daten,
 // Cross-Tenant bleibt vorher 404, keine Finder-PII in Kandidaten.
 assert.match(endpoint, /filter_input\(INPUT_GET, 'candidates', FILTER_UNSAFE_RAW\) === '1'/);
-assert.match(endpoint, /hogcare_case_assignment_candidates\(\$db, \$tenantId, \$roles\)/);
+assert.match(endpoint, /hogcare_case_intake_station_places\(\$db, \$tenantId, \$roles\)/);
 assert.match(endpoint, /'code' => 'assignment_forbidden'/);
 assert.ok(endpoint.indexOf("hogcare_cases_membership")
   < endpoint.indexOf("'candidates'"), 'Mitgliedschaft vor Kandidaten');
@@ -135,9 +135,13 @@ assert.match(intake, /type="submit" form="fallaufnahme-form"/);
 assert.match(app, /`\$\{place\.name\} \(#\$\{place\.id\}\)/);
 assert.match(success, /Andere freie Box wählen \(optional\)/);
 assert.match(intake, /if \(visible && createdNumber\) headingRef\.current\?\.focus\(\);/);
-// Kandidaten-Endpunkt liefert serverseitig nur freie Stationsplätze.
-assert.match(endpoint, /\$stationPlaces = array_values\(array_filter\(/);
+// Kandidaten-Endpunkt liefert serverseitig nur freie Stationsplätze
+// ueber die dedizierte leichte Abfrage, nicht die vollen Kandidaten;
+// das Verhalten prueft tests/case-intake-places-endpoint.php per HTTP.
 assert.match(endpoint, /\['candidates' => \['places' => \$stationPlaces\]\]/);
+const intakeBranch = endpoint.slice(endpoint.indexOf("'candidates', FILTER_UNSAFE_RAW"),
+  endpoint.indexOf("$stationId = filter_input"));
+assert.doesNotMatch(intakeBranch, /hogcare_case_assignment_candidates/);
 // Etikett-Intervall stoppt bei Navigation weg von der Akte.
 assert.match(app, /current\.caseId !== caseId\s*\n\s*\|\| current\.tenantId !== targetTenantId/);
 
