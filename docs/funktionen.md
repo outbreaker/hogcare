@@ -561,7 +561,8 @@ beschrieben, dann umgesetzt.
   zuständiger Person sichtbar (Übergabe-Hinweis), abhakbare
   Aufgaben gehen dann an die Stationsleitung. Alle
   Aktions-Buttons folgen der persönlichen Button-Darstellung
-  (Symbol/Symbol+Text/Text) und stehen rechtsbündig. Links steht
+  (Symbol/Symbol+Text/Text) und stehen rechtsbündig; nur das
+  Einklappen der Fallkarten ist immer ein Symbol. Links steht
   je Eintrag ein Verlauf: passendes Icon im Kreis (Medikation,
   Fütterung, Wiegen, Säubern, Kot-/Urin-Probe, Warnung, Termin),
   die Einträge einer Akte sind mit einer Linie verbunden.
@@ -573,9 +574,11 @@ beschrieben, dann umgesetzt.
   Wochenleiste öffnet jeden Tag der aktuellen Woche (heute
   eingefärbt, gewählter Tag markiert; Aufgaben/Fortschritt/
   Termine gelten für den gewählten Tag, Abhaken nur heute).
-  Fallkarten öffnen die Akte über Titel oder Öffnen-Button und
-  sind je Fall einklappbar; Einklappen und Akte öffnen stehen als
-  Icons rechts oben auf Titelhöhe, die Meta-Zeile darunter; ihre Einträge nennen Igelname und
+  Fallkarten öffnen die Akte über Titel oder „Fallakte“-Button und
+  sind je Fall einklappbar; Einklappen steht immer als Symbol
+  rechts in der Titelzeile (unabhängig von der Button-Darstellung),
+  das Überfällig-Label direkt an der Überschrift, die Meta-Zeile
+  darunter; ihre Einträge nennen Igelname und
   ggf. Box-Bezeichnung statt der Station (die steht im
   Kartenkopf). Probe-Karten haben einen Direkt-Button zur Probe
   in der Laboransicht. In

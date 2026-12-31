@@ -163,7 +163,21 @@ try {
   assert.match(source, /aria-expanded=\{!collapsed\}/);
   // Kopf-Aktionen rechts oben auf Titelhoehe, Meta darunter.
   assert.match(source, /className="tasks-case-actions"/);
-  assert.match(source, /tasks-case-actions">\s*\{group\.some\(task => task\.overdue[^}]*tasks-chip-overdue">Überfällig/, 'Ueberfaellig-Label vor den Buttons auf Titelhoehe');
+  // Ueberfaellig-Label direkt an der Ueberschrift, nicht bei den
+  // Buttons; Einklappen immer nur Symbol rechts in der Zeile,
+  // unabhaengig von der Button-Darstellung; Fallakte-Button mit
+  // kurzem Text statt "Fallakte oeffnen".
+  assert.match(source, /group\[0\]\.animalName \|\| group\[0\]\.caseNumber\}\s*\{\/\* Ueberfaellig-Label direkt an der Ueberschrift[\s\S]{0,200}tasks-chip-overdue">Überfällig<\/span>\}<\/h3>/,
+    'Ueberfaellig-Label direkt an der Ueberschrift');
+  assert.doesNotMatch(source, /tasks-case-actions">\s*\{group\.some\(task => task\.overdue/,
+    'Ueberfaellig-Label nicht mehr bei den Buttons');
+  assert.match(source, /className="ghost tasks-case-toggle" mode="icon"/,
+    'Einklappen immer Symbol, unabhaengig von der Button-Darstellung');
+  assert.doesNotMatch(source, /visibleLabel=\{collapsed \? 'Aufklappen' : 'Einklappen'\}/,
+    'Einklappen ohne sichtbaren Text');
+  assert.match(source, /visibleLabel="Fallakte"/, 'Fallakte-Button kurz beschriftet');
+  assert.doesNotMatch(source, /visibleLabel="Fallakte öffnen"/,
+    'Kein langes Fallakte-oeffnen als Button-Text');
   assert.match(source, /className="tasks-case-meta"/);
   const caseHeadCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
   assert.match(caseHeadCss, /grid-template-areas:"title actions" "meta meta"/);

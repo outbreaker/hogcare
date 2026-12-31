@@ -566,6 +566,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                   {task.caseId > 0 && onOpenCase && !caseId &&
                     <IconButton icon="open" className="ghost" mode={buttonDisplayMode}
                       label={completed ? 'Verlauf öffnen' : 'Fallakte öffnen'}
+                      visibleLabel={completed ? 'Verlauf öffnen' : 'Fallakte'}
                       onClick={() => onOpenCase(task.caseId)} />}
                 </div>
               </li>;
@@ -619,20 +620,21 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                       aria-label={`Fallakte ${group[0].animalName || group[0].caseNumber} öffnen`}
                       onClick={() => onOpenCase(group[0].caseId)}>
                       {group[0].animalName || group[0].caseNumber}</button>
-                  : group[0].animalName || group[0].caseNumber}</h3>
+                  : group[0].animalName || group[0].caseNumber}
+                  {/* Ueberfaellig-Label direkt an der Ueberschrift
+                      statt bei den Buttons (#163). */}
+                  {group.some(task => task.overdue && !isTaskCompleted(task))
+                    && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}</h3>
                 <span className="tasks-case-meta">{group[0].caseNumber} · {group[0].phaseLabel} · {group[0].stationName}
                   {group[0].placeName ? ` · ${group[0].placeName}` : ''}</span>
-                {/* Ueberfaellig-Label eine Zeile hoeher vor den
-                    Buttons, Einklappen + Akte oeffnen als Icons
-                    rechts oben auf Titelhoehe (#163). */}
+                {/* Einklappen immer als Symbol rechts in der Zeile,
+                    unabhaengig von der Button-Darstellung; Fallakte
+                    folgt der Einstellung, aber mit kurzem Text (#163). */}
                 <div className="tasks-case-actions">
-                {group.some(task => task.overdue && !isTaskCompleted(task))
-                  && <span className="tasks-chip tasks-chip-overdue">Überfällig</span>}
                 <IconButton icon={collapsed ? 'more' : 'collapse'}
-                  className="ghost tasks-case-toggle" mode={buttonDisplayMode}
+                  className="ghost tasks-case-toggle" mode="icon"
                   aria-expanded={!collapsed}
                   label={`Aufgaben von ${group[0].animalName || group[0].caseNumber} ${collapsed ? 'aufklappen' : 'einklappen'}`}
-                  visibleLabel={collapsed ? 'Aufklappen' : 'Einklappen'}
                   onClick={() => setCollapsedCases(current => {
                     const next = new Set(current);
                     if (next.has(group[0].caseId)) next.delete(group[0].caseId);
@@ -643,7 +645,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                   <IconButton icon="open" className="ghost tasks-case-open"
                     mode={buttonDisplayMode}
                     label={`Fallakte ${group[0].caseNumber} öffnen`}
-                    visibleLabel="Fallakte öffnen"
+                    visibleLabel="Fallakte"
                     onClick={() => onOpenCase(group[0].caseId)} />}
                 </div>
               </header>

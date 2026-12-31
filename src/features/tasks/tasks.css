@@ -159,3 +159,9 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
   .tasks-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tasks-filters button{white-space:nowrap;font-size:.95em}
 }
+
+/* Ueberfaellig-Label direkt an der Fallkarten-Ueberschrift
+   (#163), Einklappen immer nur Symbol rechts in der Zeile. */
+.tasks-case-card header h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tasks-case-card header h3 .tasks-chip{font-size:.6em;line-height:1.4}
+.tasks-case-actions .tasks-case-toggle{flex:0 0 auto}
