@@ -28,7 +28,7 @@ assert.match(endpoint, /hogcare_require_csrf/);
 assert.match(endpoint, /Content-Security-Policy: default-src 'none'; sandbox/);
 assert.match(lib, /HOGCARE_STORAGE_PATH/);
 assert.match(lib, /hogcare-storage/);
-assert.match(lib, /'\/fotos\/'|'\/dokumente\/'|\/fotos|\/dokumente/);
+assert.match(lib, /'dokumente' : 'fotos'/);
 assert.match(lib, /random_bytes\(24\)/);
 assert.match(lib, /0600/);
 assert.match(lib, /hogcare_case_access/);
