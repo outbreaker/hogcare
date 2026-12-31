@@ -172,7 +172,7 @@ jobs:
         with:
           github-token: ${{ secrets.GH_TOKEN }}
           run-id: ${{ steps.preview-inputs.outputs.run_id }}
-          name: hogcare-pr-${{ steps.preview-inputs.outputs.pr_number }}-${{ steps.preview-inputs.outputs.run_id }}-${{ steps.preview-inputs.outputs.run_attempt }}
+          name: hogcare-pr-${{ steps.preview-inputs.outputs.pr_number }}-${{ steps.preview-inputs.outputs.run_id }}
           path: dist-package
       - name: Reject unsafe preview artifact files
         if: steps.configuration.outputs.enabled == 'true'
@@ -201,7 +201,7 @@ jobs:
         with:
           github-token: ${{ secrets.GH_TOKEN }}
           run-id: ${{ steps.preview-inputs.outputs.run_id }}
-          name: hogcare-pr-migrations-${{ steps.preview-inputs.outputs.pr_number }}-${{ steps.preview-inputs.outputs.run_id }}-${{ steps.preview-inputs.outputs.run_attempt }}
+          name: hogcare-pr-migrations-${{ steps.preview-inputs.outputs.pr_number }}-${{ steps.preview-inputs.outputs.run_id }}
           path: migration-input
       - name: Validate migration SQL artifact
         if: steps.configuration.outputs.enabled == 'true'
