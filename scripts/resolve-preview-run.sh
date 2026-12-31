@@ -17,9 +17,8 @@ case "$event_name" in
     pr_number="$(jq -r '.pull_request.number // empty' <<< "$event")"
     expected_sha="$(jq -r '.pull_request.head.sha' <<< "$event")"
     run_id="${GITHUB_RUN_ID:?}"
-    run_attempt="${GITHUB_RUN_ATTEMPT:?}"
     [[ "$pr_number" =~ ^[1-9][0-9]*$ && "$expected_sha" =~ ^[0-9a-f]{40,64}$ &&
-      "$run_id" =~ ^[1-9][0-9]*$ && "$run_attempt" =~ ^[1-9][0-9]*$ ]] || {
+      "$run_id" =~ ^[1-9][0-9]*$ ]] || {
       echo "PR-Workflow-Daten sind unvollständig." >&2
       exit 1
     }
@@ -46,13 +45,13 @@ case "$event_name" in
     run="$(gh api \
       "repos/$repository/actions/workflows/ci.yml/runs?head_sha=$expected_sha&event=pull_request&status=completed&per_page=100" \
       --jq '[.workflow_runs[] | select(.conclusion == "success" and .head_sha == env.EXPECTED_HEAD_SHA)] |
-        sort_by(.run_number, .run_attempt) | last // empty | [.id, .run_attempt] | @tsv')"
+        sort_by(.run_number, .run_attempt) | last // empty | .id')"
     if [[ -z "$run" ]]; then
       echo "Noch kein erfolgreicher CI-Lauf für diesen PR-Head; Preview wird übersprungen."
       exit 0
     fi
-    IFS=$'\t' read -r run_id run_attempt <<< "$run"
-    [[ "$run_id" =~ ^[1-9][0-9]*$ && "$run_attempt" =~ ^[1-9][0-9]*$ ]] || {
+    run_id="$run"
+    [[ "$run_id" =~ ^[1-9][0-9]*$ ]] || {
       echo "CI-Lauf-Daten sind ungültig." >&2
       exit 1
     }
@@ -70,6 +69,5 @@ esac
   echo "head_sha=$expected_sha"
   if [[ "$ready" == "true" ]]; then
     echo "run_id=$run_id"
-    echo "run_attempt=$run_attempt"
   fi
 } >> "${GITHUB_OUTPUT:?}"

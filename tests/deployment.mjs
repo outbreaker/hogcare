@@ -586,7 +586,7 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(previewWorkflow, /GH_TOKEN: \$\{\{ secrets\.GH_TOKEN \}\}/);
   assert.doesNotMatch(previewWorkflow, /secrets\.GITHUB_TOKEN/);
   assert.match(previewWorkflow, /actions\/download-artifact@v4/);
-  assert.match(previewWorkflow, /steps\.preview-inputs\.outputs\.run_attempt/);
+  assert.doesNotMatch(previewWorkflow, /steps\.preview-inputs\.outputs\.run_attempt/);
   assert.match(previewWorkflow, /hogcare-pr-migrations-/);
   assert.match(previewWorkflow, /check-migrations-artifact\.sh/);
   assert.match(previewWorkflow, /HOGCARE_MIGRATIONS_DIR: migration-input/);
@@ -601,6 +601,25 @@ test('main deployment remains available in prod behind its toggle and preserves 
   assert.match(workflow, /php database\/migrate\.php\n\s+php database\/migrate\.php/);
   assert.match(workflow, /hogcare-pr-migrations-/);
   assert.doesNotMatch(workflow, /check-no-schema-changes\.sh|get-last-prod-deploy\.sh/);
+});
+
+test('preview artifact names survive failed-job reruns and uploads allow full reruns', () => {
+  const buildJob = workflow.match(/^  build-pr:\n[\s\S]*?(?=^  \S|$(?![\s\S]))/m)?.[0] ?? '';
+  const uploads = [...buildJob.matchAll(/- uses: actions\/upload-artifact@v4\n([\s\S]*?)(?=^      - |^  \S|$(?![\s\S]))/gm)];
+  const downloads = [...previewWorkflow.matchAll(/- name: Download (?:package|migration SQL) from completed CI run\n([\s\S]*?)(?=^      - |$(?![\s\S]))/gm)];
+  assert.equal(uploads.length, 2);
+  assert.equal(downloads.length, 2);
+
+  for (const [index, prefix] of ['hogcare-pr-', 'hogcare-pr-migrations-'].entries()) {
+    const upload = uploads[index][1];
+    const download = downloads[index][1];
+    const uploadName = upload.match(/^\s+name: (.+)$/m)?.[1];
+    const downloadName = download.match(/^\s+name: (.+)$/m)?.[1];
+    assert.equal(uploadName, `${prefix}\${{ github.event.pull_request.number }}-\${{ github.run_id }}`);
+    assert.equal(downloadName, `${prefix}\${{ steps.preview-inputs.outputs.pr_number }}-\${{ steps.preview-inputs.outputs.run_id }}`);
+    assert.match(upload, /^\s+overwrite: true$/m);
+    assert.match(download, /^\s+run-id: \$\{\{ steps\.preview-inputs\.outputs\.run_id \}\}$/m);
+  }
 });
 
 test('deploy admin bootstrap warns and skips missing secrets without logging values', () => {
@@ -916,7 +935,7 @@ case "$*" in
         printf '%s\\n' "$MOCK_PR_DATA"
     ;;
   *actions/workflows/ci.yml/runs*)
-    printf '%s\\n' "$MOCK_CI_RUN"
+    printf '%s\\n' "$MOCK_CI_RUNS" | jq -r "$4"
     ;;
   *)
     exit 2
@@ -933,7 +952,11 @@ esac
       GITHUB_RUN_ID: '12345',
       GITHUB_RUN_ATTEMPT: '1',
       MOCK_PR_DATA: `open\t${'a'.repeat(40)}\toutbreaker/hogcare`,
-      MOCK_CI_RUN: '98765\t2',
+      MOCK_CI_RUNS: JSON.stringify({ workflow_runs: [
+        { id: 98765, run_number: 1, run_attempt: 2, conclusion: 'success', head_sha: 'a'.repeat(40) },
+        { id: 98766, run_number: 2, run_attempt: 1, conclusion: 'success', head_sha: 'b'.repeat(40) },
+        { id: 98767, run_number: 3, run_attempt: 1, conclusion: 'failure', head_sha: 'a'.repeat(40) },
+      ] }),
     };
     const run = (eventName, event, overrides = {}) => {
       writeFileSync(eventPath, JSON.stringify(event));
@@ -959,7 +982,15 @@ esac
     assert.match(pullRequest.outputs, /pr_number=60/);
     assert.match(pullRequest.outputs, /head_sha=a{40}/);
     assert.match(pullRequest.outputs, /run_id=12345/);
-    assert.match(pullRequest.outputs, /run_attempt=1/);
+    const rerun = run('pull_request', {
+      pull_request: {
+        state: 'open', number: 60,
+        head: { sha: 'a'.repeat(40), repo: { full_name: 'outbreaker/hogcare' } },
+      },
+    }, { GITHUB_RUN_ATTEMPT: '2' });
+    assert.equal(rerun.status, 0, rerun.stderr);
+    assert.equal(rerun.outputs, pullRequest.outputs);
+    assert.doesNotMatch(rerun.outputs, /run_attempt=/);
     for (const invalidPr of [
       { state: 'closed', number: 60, head: { sha: 'a'.repeat(40), repo: { full_name: 'outbreaker/hogcare' } } },
       { state: 'open', number: 60, head: { sha: 'a'.repeat(40), repo: { full_name: 'fork/hogcare' } } },
@@ -973,10 +1004,10 @@ esac
     assert.equal(approvedAfterCi.status, 0, approvedAfterCi.stderr);
     assert.match(approvedAfterCi.outputs, /ready=true/);
     assert.match(approvedAfterCi.outputs, /run_id=98765/);
-    assert.match(approvedAfterCi.outputs, /run_attempt=2/);
+    assert.doesNotMatch(approvedAfterCi.outputs, /run_attempt=/);
 
     const noSuccessfulCi = run('workflow_dispatch', { inputs: { pr_number: '60' } }, {
-      MOCK_CI_RUN: '',
+      MOCK_CI_RUNS: JSON.stringify({ workflow_runs: [] }),
     });
     assert.equal(noSuccessfulCi.status, 0, noSuccessfulCi.stderr);
     assert.equal(noSuccessfulCi.outputs, '');
