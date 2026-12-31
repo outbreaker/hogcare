@@ -417,7 +417,7 @@ function EditForm({ alert, stale, saving, error, onSubmit, onCancel, buttonDispl
     <label className="alerts-decision-request">
       <input type="checkbox"
         checked={decisionNeeded}
-        disabled={saving || category === 'verschlechterung'}
+        disabled={saving || stale || category === 'verschlechterung'}
         onChange={e => setDecisionRequested(e.target.checked)} />
       <span>Entscheidung der Station anfordern
         {category === 'verschlechterung'
