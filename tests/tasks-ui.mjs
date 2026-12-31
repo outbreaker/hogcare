@@ -165,8 +165,16 @@ try {
   assert.match(source, /\{!collapsed && <ul className="tasks-list">/);
   assert.match(source, /group\[0\]\.placeName \? ` · \$\{group\[0\]\.placeName\}` : ''/);
   const app = readFileSync('src/App.tsx', 'utf8');
-  assert.ok(app.indexOf('<AlertsOverview') < app.indexOf('<TaskList'),
-    'Meldungen stehen ueber der Tagesliste');
+  // Meldungen direkt unter der Datumsleiste: App gibt sie als
+  // belowWeek an die Tagesliste, gerendert zwischen Wochenleiste
+  // und Filtern, nicht ueber der Tagesliste.
+  assert.match(app, /belowWeek=\{<AlertsOverview/);
+  assert.ok(source.indexOf('className="tasks-week"')
+    < source.indexOf('className="tasks-below-week"')
+    && source.indexOf('className="tasks-below-week"')
+    < source.indexOf('className="tasks-filters"'),
+    'Meldungen stehen direkt unter der Datumsleiste');
+  assert.match(source, /belowWeek\?: ReactNode/);
   assert.match(app, /onOpenSample=\{sampleId => \{[\s\S]{0,120}setLabFocusSampleId\(sampleId\);[\s\S]{0,60}setView\('labor'\);/);
   // Verlauf links je Akte: Icon im Kreis + Linie, Klick an die
   // passende Aktenstelle bzw. Probe direkt; Saeubern/Termin ohne

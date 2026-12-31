@@ -688,9 +688,9 @@ export function AlertsOverview(props: Props & {
     ['admin', 'stationsleitung', 'stationspersonal'].includes(role));
   if (!staff && !props.roles.some(role =>
     ['innenpaeppler', 'aussenpaeppler'].includes(role))) return null;
-  // Nur bei offenen oder heute neuen Meldungen oben in der
-  // Tagesliste stehen (#163); ohne solche Meldungen kein leerer
-  // Kasten, Ladefehler bleibt sichtbar.
+  // Nur bei offenen oder heute neuen Meldungen direkt unter der
+  // Datumsleiste der Tagesliste stehen (#163); ohne solche
+  // Meldungen kein leerer Kasten, Ladefehler bleibt sichtbar.
   const relevant = alertsOverviewRelevant(state.alerts, berlinTodayInput());
   if (!state.error && relevant.length === 0) return null;
   const heading = staff ? 'Offene Auffälligkeitsmeldungen'

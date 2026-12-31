@@ -113,3 +113,8 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
   .tasks-list li{grid-template-rows:auto auto}
   .tasks-rail{grid-row:1/3}
 }
+
+/* Meldungen direkt unter der Datumsleiste (#163): in der
+   Tageslisten-Karte, ohne eigenen Aussenabstand. */
+.tasks-below-week{min-width:0}
+.tasks-below-week .alerts-view{margin:0 0 12px}

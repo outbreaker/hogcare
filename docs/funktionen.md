@@ -544,7 +544,8 @@ beschrieben, dann umgesetzt.
   (erstellt/angenommen) und offene entscheidungsbedürftige
   Meldungen erscheinen als Probe-Karten ohne Freitext (Warnungen
   stehen in der Tagesliste nur einmal, als entscheidbare
-  Meldungen oben über der Liste – die Meldungsliste erscheint
+  Meldungen direkt unter der Datumsleiste der Tagesliste –
+  die Meldungsliste erscheint
   nur bei offenen oder heute neuen Meldungen und ist
   einklappbar; im Aufgaben-Tab der Akte als
   Hinweise-Panel), heutige Schichten als Termine (eigene

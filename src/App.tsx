@@ -2775,16 +2775,17 @@ export default function App() {
       {(activeView === 'tagesliste'
         || (activeView === 'fallakte' && caseTarget?.returnTo === 'tagesliste'))
         && <div hidden={activeView !== 'tagesliste'}>
-          {/* Offene/neue Meldungen oben, einklappbar (#163). */}
-          <AlertsOverview key={`alerts-${tenant.id}`} tenantId={tenant.id}
-            roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
-            buttonDisplayMode={buttonDisplayMode}
-            returnReloadCounter={taskListReturnReload}
-            onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />
           <TaskList tenantId={tenant.id} roles={tenant.roles} csrfToken={csrfToken}
             onCsrfToken={setCsrfToken}
             returnReloadCounter={taskListReturnReload}
             buttonDisplayMode={buttonDisplayMode}
+            belowWeek={<AlertsOverview key={`alerts-${tenant.id}`}
+              tenantId={tenant.id}
+              roles={tenant.roles} csrfToken={csrfToken}
+              onCsrfToken={setCsrfToken}
+              buttonDisplayMode={buttonDisplayMode}
+              returnReloadCounter={taskListReturnReload}
+              onOpenCase={caseId => openCase(tenant.id, caseId, 'tagesliste')} />}
             onOpenSample={sampleId => {
               setLabFocusSampleId(sampleId);
               setView('labor');

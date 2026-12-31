@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import './tasks.css';
 import IconButton, { ButtonIcon, type ButtonDisplayMode, type IconName } from '../../IconButton';
 import {
@@ -211,7 +211,7 @@ export function reconcileCompletedKeys(
     completedGeneration >= loadGeneration || !loadedKeys.has(key)));
 }
 
-export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnReloadCounter, onOpenCase, onOpenSample, caseId, buttonDisplayMode }: {
+export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnReloadCounter, onOpenCase, onOpenSample, caseId, buttonDisplayMode, belowWeek }: {
   tenantId: number;
   roles?: string[];
   csrfToken?: string;
@@ -228,6 +228,10 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   // Aktions-Buttons; Filter-/Tagesauswahl bleibt Text (Auswahl,
   // keine Aktion), Falltitel bleibt Link-Text.
   buttonDisplayMode?: ButtonDisplayMode;
+  // Offene/neue Auffaelligkeitsmeldungen direkt unter der
+  // Datumsleiste (#163, Christians Wunsch 31.12.2026), nicht
+  // ueber der Tagesliste. Nur Tagesliste, nie Aufgaben-Tab.
+  belowWeek?: ReactNode;
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [date, setDate] = useState('');
@@ -415,7 +419,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   const isTaskCompleted = (task: Task) => Boolean(task.event)
     || completedKeys.has(taskCompletionKey(tenantId, task));
   // Warnungen stehen in der Tagesliste bereits als entscheidbare
-  // Meldungen ueber der Liste (AlertsOverview) und werden dort
+  // Meldungen unter der Datumsleiste (AlertsOverview) und werden dort
   // nicht doppelt als Karte/Zahl gefuehrt; im Aufgaben-Tab der
   // Akte gibt es diese Liste nicht, dort bleibt das Hinweise-Panel.
   const countedTasks = caseId ? tasks : tasks.filter(task => task.type !== 'warning');
@@ -589,6 +593,8 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
         </button>;
       })}
     </div>}
+    {!caseId && belowWeek &&
+      <div className="tasks-below-week">{belowWeek}</div>}
     {!caseId && <div className="tasks-filters" role="group" aria-label="Tagesliste filtern">
       {scopes.map(([value, label]) => <button key={value} type="button"
         className={scope === value ? 'tasks-filter-active' : 'ghost'}
@@ -603,7 +609,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           <div className="tasks-main">
           <p className="tasks-date">{date ? formatGermanWeekdayDate(date) : 'Heute'}
             {' · '}{open} offen{overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
-          {groups.length === 0 ? <p>{tasks.length === 0 ? `Für ${dayLabel} sind keine Aufgaben in dieser Auswahl vorhanden.` : caseId ? 'Keine Fallaufgaben – Hinweise stehen unten.' : 'Keine Fallaufgaben in dieser Auswahl – Termine stehen rechts, Meldungen oben.'}</p>
+          {groups.length === 0 ? <p>{tasks.length === 0 ? `Für ${dayLabel} sind keine Aufgaben in dieser Auswahl vorhanden.` : caseId ? 'Keine Fallaufgaben – Hinweise stehen unten.' : 'Keine Fallaufgaben in dieser Auswahl – Termine stehen rechts, Meldungen unter der Datumsleiste.'}</p>
             : groups.map(group => {
               const collapsed = collapsedCases.has(group[0].caseId);
               return <article key={group[0].caseId} className="tasks-case-card">
