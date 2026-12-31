@@ -71,3 +71,13 @@ assert.match(clinicalUi, /<LinkedAttachments/);
 assert.match(lib, /hogcare_attachment_link_target/);
 assert.match(lib, /hogcare_attachment_is_staff/);
 assert.match(lib, /MAX_PER_LINK/);
+
+// Copilot-Re-Review: Batch statt N+1, Melder-Upload-Ausnahme,
+// Preview-Storage ausserhalb des Document Roots.
+assert.match(ui, /export function loadLinkedAttachments/);
+assert.match(ui, /batch=\$\{batch\}/);
+assert.doesNotMatch(ui, /linkQuery/);
+assert.match(lib, /hogcare_attachments_linked_batch/);
+assert.match(lib, /hogcare_attachment_upload_access/);
+assert.match(lib, /pr-\\d\+/);
+assert.match(endpoint, /batchLinks/);

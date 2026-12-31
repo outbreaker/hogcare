@@ -139,6 +139,61 @@ export async function uploadLinkedImages(options: {
   }
 }
 
+/**
+ * Verknuepfte Bilder aller Zeilen einer Liste in EINEM Request
+ * laden (Batch-Endpunkt), statt je Meldung/Eintrag einen eigenen
+ * (N+1, auch fuer leere/eingeklappte Zeilen). Gleichzeitige
+ * Mounts werden gesammelt und gemeinsam abgeschickt.
+ */
+type LinkedWaiter = {
+  resolve: (attachments: CaseAttachment[]) => void;
+  reject: (error: Error) => void;
+};
+const linkedQueues = new Map<number, Map<string, LinkedWaiter[]>>();
+
+export function loadLinkedAttachments(
+  tenantId: number, link: AttachmentLink,
+): Promise<CaseAttachment[]> {
+  const key = link.alertId ? `alert:${link.alertId}`
+    : `clinical:${link.clinicalEntryId}`;
+  return new Promise((resolve, reject) => {
+    let queue = linkedQueues.get(tenantId);
+    if (!queue) {
+      queue = new Map();
+      linkedQueues.set(tenantId, queue);
+      const scheduled = queue;
+      setTimeout(() => {
+        linkedQueues.delete(tenantId);
+        const entries = [...scheduled.entries()];
+        for (let start = 0; start < entries.length; start += 200) {
+          const chunk = entries.slice(start, start + 200);
+          const batch = chunk.map(([chunkKey]) => chunkKey).join(',');
+          fetch(`api/case-attachments.php?tenantId=${tenantId}&batch=${batch}`)
+            .then(async response => {
+              const body = await response.json().catch(() => ({}));
+              if (!response.ok) {
+                throw new Error(body.error || 'Bilder konnten nicht geladen werden.');
+              }
+              for (const [chunkKey, waiters] of chunk) {
+                const attachments = body.linked?.[chunkKey] ?? [];
+                waiters.forEach(waiter => waiter.resolve(attachments));
+              }
+            })
+            .catch((error: unknown) => {
+              const failure = error instanceof Error
+                ? error : new Error('Bilder konnten nicht geladen werden.');
+              chunk.forEach(([, waiters]) =>
+                waiters.forEach(waiter => waiter.reject(failure)));
+            });
+        }
+      }, 0);
+    }
+    const waiters = queue.get(key) ?? [];
+    waiters.push({ resolve, reject });
+    queue.set(key, waiters);
+  });
+}
+
 /** Miniaturen + optional „Bild hinzufügen“ an Meldung/Eintrag. */
 export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
   csrfToken, onCsrfToken, buttonDisplayMode, reloadCounter = 0 }: {
@@ -155,8 +210,6 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
   const [saving, setSaving] = useState(false);
   const alive = useRef(true);
   const request = useRef(0);
-  const linkQuery = link.alertId ? `&alertId=${link.alertId}`
-    : `&clinicalEntryId=${link.clinicalEntryId}`;
 
   useEffect(() => {
     alive.current = true;
@@ -166,21 +219,16 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
   const load = useCallback(async () => {
     const current = ++request.current;
     try {
-      const response = await fetch(
-        `api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}${linkQuery}`);
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(body.error || 'Bilder konnten nicht geladen werden.');
-      }
+      const loaded = await loadLinkedAttachments(tenantId, link);
       if (!alive.current || current !== request.current) return;
-      setAttachments(body.attachments ?? []);
+      setAttachments(loaded);
       setError('');
     } catch (loadError) {
       if (!alive.current || current !== request.current) return;
       setError(loadError instanceof Error
         ? loadError.message : 'Bilder konnten nicht geladen werden.');
     }
-  }, [tenantId, caseId, linkQuery]);
+  }, [tenantId, link.alertId, link.clinicalEntryId]);
 
   useEffect(() => { void load(); }, [load, reloadCounter]);
 

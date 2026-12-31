@@ -407,8 +407,8 @@ beschrieben, dann umgesetzt.
   Metadaten (EXIF/GPS) gespeichert. Storage wie bei FeWoDashboard:
   Hauptordner im Root des Webspace außerhalb des Webroots
   (`HOGCARE_STORAGE_PATH` per Runtime-Konfiguration, sonst
-  `<Parent des App-Ordners>/hogcare-storage`, Vorschau/Produktion
-  getrennt), darunter `<Stationsname>-<Stations-ID>/<Aktennummer>/
+  `hogcare-storage` neben dem Document Root -- Vorschau nie im
+  gemeinsamen Preview-Document-Root), darunter `<Stationsname>-<Stations-ID>/<Aktennummer>/
   fotos|dokumente/` mit zufälligen Dateinamen und 0600. Auslieferung
   nur über den rechtegeprüften Endpunkt (Fallzugriff wie Akte, Labor
   allein nie, fremd/nicht zugeordnet 404), keine Direktlinks.

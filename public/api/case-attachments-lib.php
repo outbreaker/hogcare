@@ -8,8 +8,11 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * Storage wie bei FeWoDashboard: Hauptordner im Root des Webspace,
  * ausserhalb des oeffentlich ausgelieferten Webroots. Pfad ueber
  * HOGCARE_STORAGE_PATH (Runtime-Konfiguration/Secrets je Umgebung),
- * sonst <Parent des App-Ordners>/hogcare-storage -- Produktion und
- * Vorschau haben verschiedene Parents und bleiben damit getrennt.
+ * sonst hogcare-storage neben dem Document Root: Produktion liegt
+ * im Document Root (Parent = Webspace-Root), Vorschau in
+ * <Document Root>/pr-<nr> (Parent waere der gemeinsame, oeffentlich
+ * ausgelieferte Document Root -- dort darf nichts landen, daher
+ * eine Ebene hoeher neben dem Document Root).
  * Ablage: <Hauptordner>/<Stationsname>-<Stations-ID>/<Aktennummer>/
  * fotos|dokumente/<zufall>.<ext>. Stationsname/Aktennummer kommen
  * aus der DB (nie vom Client) und werden sanitisiert; die Stations-ID
@@ -65,9 +68,13 @@ function hogcare_attachment_segment(string $value, string $fallback): string {
     return mb_substr($value, 0, 80);
 }
 
-function hogcare_attachment_storage_root(): string {
+function hogcare_attachment_storage_root(?string $appRoot = null): string {
     $configured = hogcare_env('HOGCARE_STORAGE_PATH');
-    $appRoot = dirname(__DIR__);
+    $appRoot ??= dirname(__DIR__);
+    // Vorschau-Layout <Document Root>/pr-<nr>: der Document Root
+    // ist der Parent und wird oeffentlich ausgeliefert.
+    $isPreview = (bool)preg_match('/^pr-\d+$/', basename($appRoot));
+    $documentRoot = $isPreview ? dirname($appRoot) : $appRoot;
     if ($configured !== null && trim($configured) !== '') {
         $root = rtrim(trim($configured), "/\\");
         // Auch an der Runtime-Grenze validieren, nicht nur in der
@@ -84,7 +91,9 @@ function hogcare_attachment_storage_root(): string {
                 'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
         }
     } else {
-        $root = dirname($appRoot) . DIRECTORY_SEPARATOR . 'hogcare-storage';
+        // Neben dem Document Root, nie darin: Produktion Parent des
+        // App-Ordners, Vorschau Parent des Document Roots.
+        $root = dirname($documentRoot) . DIRECTORY_SEPARATOR . 'hogcare-storage';
     }
     // Fail-closed: Storage darf nie im App-/Webroot-Ordner liegen,
     // sonst waeren Dateien direkt per URL erreichbar. Existiert der
@@ -104,8 +113,8 @@ function hogcare_attachment_storage_root(): string {
             . implode(DIRECTORY_SEPARATOR, array_reverse($rest)))
         : $root;
     $normalizedRoot = str_replace('\\', '/', $resolvedRoot);
-    $realApp = realpath($appRoot);
-    $normalizedApp = str_replace('\\', '/', $realApp !== false ? $realApp : $appRoot);
+    $realApp = realpath($documentRoot);
+    $normalizedApp = str_replace('\\', '/', $realApp !== false ? $realApp : $documentRoot);
     if ($normalizedRoot === $normalizedApp
         || str_starts_with($normalizedRoot . '/', $normalizedApp . '/')) {
         throw new HogcareAttachmentException(
@@ -265,6 +274,32 @@ function hogcare_attachment_access(PDO $db, int $tenantId, array $membership, in
 }
 
 /**
+ * Zugriff fuer Uploads: normaler Fallzugriff oder -- nur fuer
+ * Bilder an der eigenen Meldung -- die enge Melder-Ausnahme wie
+ * beim Lesen (eigene Meldung bleibt nach Uebergabe sichtbar,
+ * #215). Status/Aktivitaet prueft der Aufrufer bzw.
+ * hogcare_attachment_link_target(forUpload) danach erneut,
+ * damit ein Idempotenz-Replay auch nach Entscheidung geht.
+ */
+function hogcare_attachment_upload_access(
+    PDO $db, int $tenantId, array $membership, int $caseId, ?int $alertId
+): array {
+    try {
+        return hogcare_attachment_access($db, $tenantId, $membership, $caseId);
+    } catch (DomainException $error) {
+        if ($alertId === null) throw $error;
+        $target = hogcare_attachment_link_target(
+            $db, $tenantId, $membership, $caseId, $alertId, null, false);
+        if ((int)$target['reporter_membership_id'] !== (int)$membership['id']) {
+            throw $error;
+        }
+        $case = hogcare_case_find($db, $tenantId, $caseId);
+        if ($case === null) throw $error;
+        return ['case' => $case, 'reporterUpload' => true];
+    }
+}
+
+/**
  * Verknuepfung normalisieren: hoechstens Meldung ODER klinischer
  * Eintrag, positive IDs. Rueckgabe [alertId, clinicalEntryId].
  */
@@ -340,6 +375,99 @@ function hogcare_attachment_link_target(
         return $row;
     }
     return null;
+}
+
+/**
+ * Verknuepfte Bilder vieler Meldungen/Eintraege in EINER Abfrage
+ * (Listenansichten mounten sonst je Zeile einen Request, N+1).
+ * Sichtbarkeit wie bei der Einzel-Liste: Meldungsbilder nur
+ * Station + Melder, Behandlungsbilder nur mit Fallzugriff
+ * (Labor allein nie). Nicht sichtbare/fremde Ziele fehlen in der
+ * Antwort (leere Liste), Existenz wird nicht verraten.
+ * Rueckgabe: ['alert:<id>' => DTO[], 'clinical:<id>' => DTO[]].
+ */
+function hogcare_attachments_linked_batch(
+    PDO $db, int $tenantId, array $membership, array $links
+): array {
+    $alertIds = [];
+    $clinicalIds = [];
+    foreach ($links as $link) {
+        [$alertId, $clinicalEntryId] = hogcare_attachment_link($link);
+        if ($alertId !== null) $alertIds[$alertId] = true;
+        if ($clinicalEntryId !== null) $clinicalIds[$clinicalEntryId] = true;
+    }
+    if (count($alertIds) + count($clinicalIds) > 200) {
+        throw new HogcareAttachmentException('Bitte prüfen Sie die Eingaben.', 400);
+    }
+    $result = [];
+    foreach (array_keys($alertIds) as $id) $result['alert:' . $id] = [];
+    foreach (array_keys($clinicalIds) as $id) $result['clinical:' . $id] = [];
+    $allowedAlerts = [];
+    if ($alertIds !== []) {
+        $ids = array_keys($alertIds);
+        $stmt = $db->prepare(
+            'SELECT id, reporter_membership_id FROM case_alerts
+             WHERE tenant_id = ? AND id IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->execute([$tenantId, ...$ids]);
+        $staff = hogcare_attachment_is_staff($membership['roles']);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if ($staff
+                || (int)$row['reporter_membership_id'] === (int)$membership['id']) {
+                $allowedAlerts[] = (int)$row['id'];
+            }
+        }
+    }
+    $allowedClinical = [];
+    if ($clinicalIds !== []) {
+        $ids = array_keys($clinicalIds);
+        $stmt = $db->prepare(
+            'SELECT id, case_id FROM case_clinical_entries
+             WHERE tenant_id = ? AND id IN ('
+            . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->execute([$tenantId, ...$ids]);
+        $caseAccess = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $caseId = (int)$row['case_id'];
+            if (!array_key_exists($caseId, $caseAccess)) {
+                $caseAccess[$caseId] = hogcare_case_access(
+                    $db, $tenantId, (int)$membership['id'],
+                    $membership['roles'], $caseId) !== null;
+            }
+            if ($caseAccess[$caseId]) $allowedClinical[] = (int)$row['id'];
+        }
+    }
+    if ($allowedAlerts === [] && $allowedClinical === []) {
+        return ['linked' => $result];
+    }
+    $where = [];
+    $params = [$tenantId];
+    if ($allowedAlerts !== []) {
+        $where[] = 'a.alert_id IN ('
+            . implode(',', array_fill(0, count($allowedAlerts), '?')) . ')';
+        $params = [...$params, ...$allowedAlerts];
+    }
+    if ($allowedClinical !== []) {
+        $where[] = 'a.clinical_entry_id IN ('
+            . implode(',', array_fill(0, count($allowedClinical), '?')) . ')';
+        $params = [...$params, ...$allowedClinical];
+    }
+    $stmt = $db->prepare(
+        'SELECT a.*, u.display_name AS uploaded_by_name
+         FROM case_attachments a
+         JOIN tenant_memberships m ON m.tenant_id = a.tenant_id AND m.id = a.uploaded_by_membership_id
+         JOIN users u ON u.id = m.user_id
+         WHERE a.tenant_id = ? AND (' . implode(' OR ', $where) . ')
+         ORDER BY a.created_at DESC, a.id DESC LIMIT 4000'
+    );
+    $stmt->execute($params);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $key = ($row['alert_id'] ?? null) !== null
+            ? 'alert:' . (int)$row['alert_id']
+            : 'clinical:' . (int)$row['clinical_entry_id'];
+        if (isset($result[$key])) $result[$key][] = hogcare_attachment_dto($row);
+    }
+    return ['linked' => $result];
 }
 
 function hogcare_attachments_list(
@@ -460,7 +588,7 @@ function hogcare_attachments_create(
         && ($idempotencyKey === null || $idempotencyKey === '')) {
         throw new HogcareAttachmentException('Ungültige Anfrage.', 400);
     }
-    $access = hogcare_attachment_access($db, $tenantId, $membership, $caseId);
+    $access = hogcare_attachment_upload_access($db, $tenantId, $membership, $caseId, $alertId);
     // Verknuepfte Bilder: Kategorie folgt der Verknuepfung, nie
     // frei waehlbar; umgekehrt brauchen die Kategorien ein Ziel.
     if ($alertId !== null) $category = 'auffaelligkeit';
@@ -570,7 +698,7 @@ function hogcare_attachments_create(
                 $membership = $fresh;
             }
             $lockedCase = hogcare_case_find($db, $tenantId, $caseId, true);
-            $access = hogcare_attachment_access($db, $tenantId, $membership, $caseId);
+            $access = hogcare_attachment_upload_access($db, $tenantId, $membership, $caseId, $alertId);
             if ((($lockedCase['status'] ?? $access['case']['status'] ?? 'aktiv')) !== 'aktiv') {
                 throw new HogcareAttachmentException(
                     'Der Fall ist abgeschlossen. Anhänge sind nur lesbar.', 409);

@@ -79,8 +79,10 @@ if ($mailFrom !== '') {
 
 // Optional: Hauptordner fuer Anhaenge (#29) im Root des Webspace,
 // ausserhalb des Webroots (FeWoDashboard-Muster APP_STORAGE_PATH).
-// Ohne Wert leitet die API <Parent des App-Ordners>/hogcare-storage
-// ab; gesetzt muss es ein absoluter Pfad ohne .. sein, sonst
+// Ohne Wert leitet die API hogcare-storage neben dem Document
+// Root ab (Vorschau pr-<nr>: neben, nie in, dem gemeinsamen
+// Preview-Document-Root); gesetzt muss es ein absoluter Pfad
+// ohne .. sein, sonst
 // fail-closed statt stiller Ablage an unerwarteter Stelle. Der
 // Workflow muss das Secret erst durchreichen (Owner), bis dahin
 // gilt der abgeleitete Default je Umgebung.

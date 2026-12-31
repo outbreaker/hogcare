@@ -70,8 +70,10 @@ Fotos/Dokumente liegen wie bei FeWoDashboard in einem Hauptordner im
 Root des Webspace außerhalb des Webroots, darunter
 `<Stationsname>-<Stations-ID>/<Aktennummer>/fotos|dokumente/` mit
 zufälligen Dateinamen (0600). Ohne Konfiguration leitet die API
-`<Parent des App-Ordners>/hogcare-storage` ab (Produktion und
-Vorschau getrennt); der Ordner wird beim ersten Upload angelegt und
+`hogcare-storage` neben dem Document Root ab (Produktion: Parent
+des App-Ordners; Vorschau `pr-<nr>`: Parent des Document Roots,
+nie im gemeinsamen Preview-Document-Root); der Ordner wird beim
+ersten Upload angelegt und
 muss für PHP schreibbar sein. Optional kann der Owner je Environment
 das Secret `HOGCARE_STORAGE_PATH` (absoluter Pfad ohne `..`) setzen
 und in beiden Workflows im Runtime-Config-Schritt durchreichen

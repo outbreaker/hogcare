@@ -85,6 +85,22 @@ foreach (['../public', 'relativ/storage', '/tmp/../public', "/tmp/sto\x01rage"] 
     } catch (HogcareAttachmentException $e) { assertTrue($e->status === 500, 'storage pfad 500'); }
 }
 putenv('HOGCARE_STORAGE_PATH=' . $storage);
+// Fallback ohne Konfiguration: neben dem Document Root, Vorschau
+// (pr-<nr>) nie im gemeinsamen Preview-Document-Root (Copilot).
+putenv('HOGCARE_STORAGE_PATH=');
+assertTrue(hogcare_attachment_storage_root('/srv/www/hogcare')
+    === '/srv/www/hogcare-storage', 'storage fallback prod');
+assertTrue(hogcare_attachment_storage_root('/srv/www/test/pr-250')
+    === '/srv/www/hogcare-storage', 'storage fallback vorschau ausserhalb docroot');
+// Konfigurierter Pfad im Preview-Document-Root wird abgelehnt.
+putenv('HOGCARE_STORAGE_PATH=/srv/www/test/hogcare-storage');
+try {
+    hogcare_attachment_storage_root('/srv/www/test/pr-250');
+    assertTrue(false, 'storage im preview docroot abgelehnt');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 500, 'storage im preview docroot 500');
+}
+putenv('HOGCARE_STORAGE_PATH=' . $storage);
 
 // Upload Foto durch Station: Ablage Hauptordner/Station-ID/Akte/fotos.
 $created = hogcare_attachments_create($db, 1, $station, 1, 'eingang', 'Demo-Foto',
@@ -302,6 +318,41 @@ try {
 } catch (HogcareAttachmentException $e) {
     assertTrue($e->status === 409, 'idempotenz verknuepfung 409');
 }
+
+// Melder laedt nach Uebergabe (kein Fallzugriff mehr) weiter an
+// die eigene offene Meldung hoch (Copilot); fremde nicht.
+$db->exec('DELETE FROM case_assignments WHERE id = 1');
+$handoverImage = hogcare_attachments_create($db, 1, $assigned, 1,
+    'auffaelligkeit', '', $upload('nach-uebergabe.png', $png),
+    'attachment-key-handover', $mover, ['alertId' => 1]);
+assertTrue($handoverImage['replayed'] === false, 'melder upload nach uebergabe');
+try {
+    hogcare_attachments_create($db, 1, $unassigned, 1,
+        'auffaelligkeit', '', $upload('fremd.png', $png),
+        'attachment-key-foreign-reporter', $mover, ['alertId' => 1]);
+    assertTrue(false, 'fremder melder upload verboten');
+} catch (DomainException $e) { assertTrue(true, 'fremder melder upload 404'); }
+$db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
+
+// Batch verknuepfte Bilder: eine Abfrage, Sichtbarkeit je Ziel.
+$batch = hogcare_attachments_linked_batch($db, 1, $station,
+    [['alertId' => 1], ['clinicalEntryId' => 2], ['alertId' => 999]])['linked'];
+assertTrue(count($batch['alert:1']) >= 2 && count($batch['clinical:2']) === 1
+    && $batch['alert:999'] === [], 'batch station');
+$batchVet = hogcare_attachments_linked_batch($db, 1, $vet,
+    [['alertId' => 1], ['clinicalEntryId' => 2]])['linked'];
+assertTrue($batchVet['alert:1'] === [] && count($batchVet['clinical:2']) === 1,
+    'batch tierarzt ohne meldungsbild');
+$db->exec('DELETE FROM case_assignments WHERE id = 1');
+$batchReporter = hogcare_attachments_linked_batch($db, 1, $assigned,
+    [['alertId' => 1], ['clinicalEntryId' => 2]])['linked'];
+assertTrue(count($batchReporter['alert:1']) >= 2
+    && $batchReporter['clinical:2'] === [], 'batch melder nach uebergabe');
+$batchLab = hogcare_attachments_linked_batch($db, 1, $lab,
+    [['alertId' => 1], ['clinicalEntryId' => 2]])['linked'];
+assertTrue($batchLab['alert:1'] === [] && $batchLab['clinical:2'] === [],
+    'batch labor leer');
+$db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
 
 // Audit ohne Dateiname/Freitext.
 $audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
