@@ -178,7 +178,7 @@ try {
   // sichtbar bleiben, wenn die Meldung aus der Liste verschwindet.
   assert.match(component, /if \(loadedKeyRef\.current !== loadKey\) setLoading\(true\);/);
   assert.match(component, /const \[decidingAlert, setDecidingAlert\] = useState<CaseAlert \| null>\(null\);/);
-  assert.match(component, /alert=\{currentDeciding \?\? decidingAlert\} stale=\{decidingStale\}/);
+  assert.match(component, /alert=\{currentDeciding \?\? decidingAlert\} stale=\{decidingStale\} staleReason=\{decidingStaleReason\}/);
   assert.match(component, /currentDeciding\.status !== 'offen'/);
   assert.match(component, /disabled=\{saving \|\| stale\} label=\"Entscheidung speichern\"/);
   assert.doesNotMatch(component, /if \(alerts\.length === 0\) \{\s*\n\s*return/);
@@ -197,6 +197,17 @@ try {
   assert.match(component, /disabled=\{saving \|\| stale\} label=\"Änderungen speichern\"/);
   // Stale-Entwurf komplett read-only, auch die Entscheidungs-Checkbox.
   assert.match(component, /disabled=\{saving \|\| stale \|\| category === 'verschlechterung'\}/);
+  // Abbrechen bleibt bei stale bedienbar (nur saving sperrt), sonst
+  // waere das gesperrte Formular nicht schliessbar (Copilot #251).
+  assert.doesNotMatch(component, /label="Abbrechen" disabled=\{saving \|\| stale\}/);
+  assert.equal((component.match(/label="Abbrechen" disabled=\{saving\}/g) ?? []).length, 2);
+  // 409-Reload-Fehlschlag sperrt fail-closed statt editierbar zu lassen.
+  assert.match(component, /async function load\(\): Promise<boolean>/);
+  assert.match(component, /if \(!\(await load\(\)\) && alive\.current\) setReloadFailed\(true\);/);
+  assert.match(component, /reloadFailed \? 'reload-failed'/);
+  // Versionskonflikt != nicht mehr offen: differenzierte Meldung.
+  assert.match(component, /currentDeciding\.version !== decidingAlert\.version \? 'changed'/);
+  assert.match(component, /staleReason === 'changed'[\s\S]*?wurde inzwischen geändert/);
   assert.match(alertsCss, /\.alerts-status--edited\{/);
   assert.match(docs, /als „Bearbeitet“ gekennzeichnet/);
   // #163: einklappbar mit Zaehler, relevante Meldungen statt aller.
