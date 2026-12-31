@@ -77,6 +77,21 @@ if ($method !== 'GET' && !$canManageAll && !$canManageOwn) {
 }
 
 try {
+    if ($method === 'GET' && filter_input(INPUT_GET, 'overview', FILTER_VALIDATE_INT) === 1) {
+        // Uebersicht-Aggregate (#243) sind mandantenweite Summen und
+        // brauchen daher places.view_all (Admin/Stationsleitung) wie
+        // die Team-Summen (#166). Stationspersonal/Paeppler mit nur
+        // places.view_own und Labor/Tierarzt erhalten keine Aggregate
+        // (403 ohne Daten), sonst liessen sich fremde Kapazitaeten
+        // erschliessen.
+        if (!$canViewAll) {
+            hogcare_respond([
+                'error' => 'Plätze sind für Ihre Rolle nicht verfügbar.',
+                'code' => 'places_forbidden',
+            ], 403);
+        }
+        hogcare_respond(['overviewSummary' => hogcare_places_overview_summary($db, $tenantId)]);
+    }
     if ($method === 'GET') {
         $stations = $db->prepare(
             'SELECT id, name, code FROM stations WHERE tenant_id = ? AND is_active = 1 ORDER BY name'

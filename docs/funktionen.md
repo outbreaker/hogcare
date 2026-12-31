@@ -740,6 +740,20 @@ beschrieben, dann umgesetzt.
   Frei/Voll belegt/Deaktiviert und Kapazitätsbalken, Filter Ort
   (Innen/Außen), Team und „Nur freie Plätze“; dieselben
   Kapazitätszahlen wie Backend/Zuweisung, keine erfundenen Werte.
+  Auf der Übersicht (#243) stehen nur mit `places.view_all`
+  (Admin/Stationsleitung) drei kompakte Karten Innenpäppler-, Außenpäppler-
+  und Stationsplätze mit frei/belegt, Kapazität und Balken, nur als
+  Aggregate ohne Personen- oder Finder-Daten; deaktivierte Plätze
+  sowie Plätze inaktiver Personen/Stationen zählen nicht.
+  Persönliche Plätze zählen nur mit passender Päppler-Rolle der
+  Person (Innenplatz nur mit Innenpäppler-, Außenplatz nur mit
+  Außenpäppler-Rolle); eigene Plätze von Admin, Stationsleitung
+  oder Stationspersonal ohne diese Rolle sind keine
+  Päppler-Kapazität und zählen in keiner der drei Karten.
+  Stationspersonal/Päppler (nur `places.view_own`) und
+  Labor/Tierarzt erhalten keine Vereins-Summen
+  (serverseitig geprüft, Endpoint-Test
+  `tests/places-overview-endpoint.php`). „Plätze ansehen“ führt zur Plätze-Ansicht.
   In der Zuweisungs-Auswahl stehen Name, Art, Zweck, interne
   Kennung sowie freie Kapazität/Belegung, damit gleiche persönliche
   Namen sicher unterscheidbar bleiben.

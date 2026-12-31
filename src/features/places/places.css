@@ -1,0 +1,13 @@
+/* Uebersicht-Karten Plätze frei/belegt (#243), Klassenpraefix places-. */
+.places-overview{margin-top:20px}
+.places-overview-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.places-overview-head h2{margin:0;overflow-wrap:normal}
+.places-overview-head button,.places-overview-actions button{min-height:48px}
+.places-overview-actions{display:flex;justify-content:flex-end}
+.places-overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px;margin-top:14px}
+.places-overview-card{border:1px solid var(--sage);border-radius:14px;padding:16px;background:var(--cream);display:grid;gap:8px;align-content:start;min-width:0}
+.places-overview-card h3,.places-overview-card p{margin:0;overflow-wrap:normal}
+.places-overview-counts{font-family:Georgia,serif;font-size:1.6rem}
+.places-overview-bar{display:block;height:12px;border:1px solid var(--sage);border-radius:999px;background:#fff;overflow:hidden}
+.places-overview-fill{display:block;height:100%;background:var(--green);border-radius:999px}
+@media(max-width:640px){.places-overview-grid{grid-template-columns:1fr}}

@@ -33,3 +33,25 @@ assert.doesNotMatch(css, /\.purposes label\.check\{[^}]*overflow-wrap:anywhere/)
 assert.match(css, /\.purposes label\.check\{[^}]*hyphens:none/);
 console.log('places ui tests ok');
 assert.match(app, /legacyPurposes = editingId !== null && isCaregiverPlace/);
+
+// #243: Uebersicht-Karten nur Aggregate, Rechte-Gate + Backend-403.
+// Feature-Konvention: Komponente/API-Zugriff/CSS in
+// src/features/places/, App.tsx importiert/bindet nur ein.
+const placesOverview = readFileSync(
+  new URL('../src/features/places/PlacesOverview.tsx', import.meta.url), 'utf8');
+const placesCss = readFileSync(
+  new URL('../src/features/places/places.css', import.meta.url), 'utf8');
+assert.match(placesOverview, /Plätze frei \/ belegt/);
+assert.match(placesOverview, /Innenpäppler-Plätze/);
+assert.match(placesOverview, /Außenpäppler-Plätze/);
+assert.match(placesOverview, /Stationsplätze/);
+assert.match(placesOverview, /api\/places\.php\?tenantId=\$\{tenantId\}&overview=1/);
+assert.match(placesOverview, /import '\.\/places\.css'/);
+assert.match(app, /import PlacesOverview from '\.\/features\/places\/PlacesOverview'/);
+assert.match(app, /<PlacesOverview key=\{`places-overview-\$\{tenant\.id\}`\} tenantId=\{tenant\.id\}/);
+assert.doesNotMatch(app, /function PlacesOverview/);
+assert.match(app, /can\(tenant, 'places\.view_all'\)\s*&& <PlacesOverview/);
+assert.match(placesEndpoint, /overviewSummary/);
+assert.match(placesCss, /\.places-overview-grid\{/);
+assert.match(placesCss, /\.places-overview-card\{/);
+assert.doesNotMatch(css, /\.places-overview/);
