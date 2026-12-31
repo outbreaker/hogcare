@@ -933,13 +933,17 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       }
       setCreatedNumber(data.case?.caseNumber ?? '');
       setCreatedCaseId(caseId);
-      onCreated();
       if (placeToReserve) {
         await reserveSelectedPlace(caseId, placeToReserve, targetStationId, run);
       }
       if (diagnosisId || diagnosisText.trim()) {
         await saveInitialDiagnosis(caseId);
       }
+      // Listen-Reload erst nach Box-Reservierung und Erstdiagnose:
+      // CasesView bleibt hinter der Aufnahme gemountet und wuerde
+      // sonst sofort laden und den neuen Fall ohne Box/Diagnose
+      // zeigen, ohne spaeteren Reload zur Korrektur.
+      onCreated();
     } catch (error) {
       setGeneralError(error instanceof Error ? error.message : 'Aufnahme fehlgeschlagen. Bitte erneut versuchen.');
     } finally {
@@ -1016,8 +1020,10 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
           mode={buttonDisplayMode} disabled={successBusy || createdCaseId === null}
           onClick={() => {
             if (createdCaseId !== null) {
+              // Reload erst nach dem Retry, sonst zeigt die Liste
+              // den Fall weiter ohne die reservierte Box.
               void reserveSelectedPlace(createdCaseId, selectedPlace,
-                stationId, intakeRunRef.current);
+                stationId, intakeRunRef.current).then(() => onCreated());
             }
           }} />}
       </>}
@@ -1026,7 +1032,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         <IconButton icon="retry" mode={buttonDisplayMode}
           label={clinicalSaving ? 'Speichert …' : 'Erstdiagnose erneut speichern'}
           disabled={successBusy || createdCaseId === null}
-          onClick={() => { if (createdCaseId !== null) void saveInitialDiagnosis(createdCaseId); }} />
+          onClick={() => {
+            if (createdCaseId !== null) {
+              void saveInitialDiagnosis(createdCaseId).then(() => onCreated());
+            }
+          }} />
       </>}
       <div className="intake-success-actions">
         <IconButton icon="label" label="Boxenetikett drucken"

@@ -145,4 +145,36 @@ assert.doesNotMatch(intakeBranch, /hogcare_case_assignment_candidates/);
 // Etikett-Intervall stoppt bei Navigation weg von der Akte.
 assert.match(app, /current\.caseId !== caseId\s*\n\s*\|\| current\.tenantId !== targetTenantId/);
 
+// Copilot-Fix: Listen-Reload (onCreated) erst nach Box-Reservierung
+// und Erstdiagnose, sonst laedt die gemountete Fallliste den neuen
+// Fall ohne Box/Diagnose und korrigiert das nie. Auch die Retries
+// auf der Erfolgsseite laden erst nach ihrem Abschluss neu.
+const submitBody = intake.slice(intake.indexOf('async function submit'),
+  intake.indexOf('async function persistContact'));
+assert.ok(submitBody.indexOf('await reserveSelectedPlace')
+  < submitBody.indexOf('await saveInitialDiagnosis'),
+  'Box-Reservierung vor Erstdiagnose');
+assert.ok(submitBody.indexOf('await saveInitialDiagnosis')
+  < submitBody.indexOf('onCreated();'),
+  'onCreated erst nach Reservierung und Erstdiagnose');
+assert.equal((submitBody.match(/onCreated\(\);/g) ?? []).length, 1,
+  'genau ein Reload-Ausloeser im Submit');
+assert.match(success,
+  /reserveSelectedPlace\(createdCaseId, selectedPlace,[\s\S]*?\)\.then\(\(\) => onCreated\(\)\)/);
+assert.match(success,
+  /saveInitialDiagnosis\(createdCaseId\)\.then\(\(\) => onCreated\(\)\)/);
+
+// Copilot-Fix: mobile Aufnahme-Aktionen schneiden die Beschriftung
+// nicht per Ellipsis ab, sondern lassen sie umbrechen.
+const mobileSubmit = css.match(
+  /\.intake-actions button\[type=submit\]:not\(\.icon-button--icon\)\{([^}]*)\}/);
+assert.ok(mobileSubmit, 'mobile Submit-Regel gefunden');
+assert.match(mobileSubmit[1], /white-space:normal/);
+assert.doesNotMatch(mobileSubmit[1], /nowrap|overflow:hidden|text-overflow/);
+const mobileCancel = css.match(
+  /\.intake-actions \.intake-cancel:not\(\.icon-button--icon\)\{([^}]*)\}/);
+assert.ok(mobileCancel, 'mobile Abbrechen-Regel gefunden');
+assert.match(mobileCancel[1], /white-space:normal/);
+assert.doesNotMatch(mobileCancel[1], /nowrap|overflow:hidden|text-overflow/);
+
 console.log('case intake ui tests ok');
