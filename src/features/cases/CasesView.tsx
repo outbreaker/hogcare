@@ -743,7 +743,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   }, [tenant.id, detailCaseId]);
   useEffect(() => {
     if (pendingLabelCaseId === null) return;
-    // Vormerkung verfällt statt später unerwartet aufugehen:
+    // Vormerkung verfällt statt später unerwartet aufzugehen:
     // Ladefehler, Tabwechsel weg von der Übersicht oder ein
     // anderes Ziel löschen sie; ein späterer Reload öffnet dann
     // kein Etikett mehr von selbst.
