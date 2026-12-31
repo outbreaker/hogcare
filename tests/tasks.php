@@ -133,14 +133,24 @@ $db->exec('CREATE TABLE case_samples (id INTEGER, tenant_id INTEGER, case_id INT
 $db->exec("INSERT INTO case_samples VALUES (1, 1, 1, 'kot', 'erstellt', '2026-12-25 08:00:00', 1)");
 $db->exec("INSERT INTO case_samples VALUES (2, 1, 1, 'blut', 'befundet', '2026-12-25 08:00:00', 1)");
 $db->exec("INSERT INTO case_samples VALUES (3, 2, 99, 'kot', 'erstellt', '2026-12-25 08:00:00', 1)");
+// Fall 2 (Person 7 zugewiesen): fremde Probe von Person 1 und eigene
+// Probe von Person 7 - fuer den Rollenwechsel-Test unten.
+$db->exec("INSERT INTO case_samples VALUES (4, 1, 2, 'kot', 'erstellt', '2026-12-25 08:30:00', 1)");
+$db->exec("INSERT INTO case_samples VALUES (5, 1, 2, 'urin', 'erstellt', '2026-12-25 08:45:00', 7)");
 $db->exec('CREATE TABLE case_alerts (id INTEGER, tenant_id INTEGER, case_id INTEGER, category TEXT, status TEXT, decision_requested INTEGER, created_at TEXT, note TEXT, reporter_membership_id INTEGER)');
 $db->exec("INSERT INTO case_alerts VALUES (1, 1, 2, 'verschlechterung', 'offen', 1, '2026-12-25 09:00:00', 'Geheim', 1)");
 $db->exec("INSERT INTO case_alerts VALUES (2, 1, 2, 'sonstige', 'dokumentiert', 0, '2026-12-26 09:00:00', 'Geheim', 1)");
+// Eigene offene Meldung von Person 7 an Fall 2 (Rollenwechsel-Test).
+$db->exec("INSERT INTO case_alerts VALUES (3, 1, 2, 'sonstige', 'offen', 1, '2026-12-25 09:30:00', 'Geheim', 7)");
 $db->exec('CREATE TABLE shift_slots (id INTEGER, tenant_id INTEGER, station_id INTEGER, shift_date TEXT, label TEXT, starts_at TEXT, ends_at TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE shift_participations (id INTEGER, tenant_id INTEGER, slot_id INTEGER, membership_id INTEGER, ended_at TEXT)');
 $db->exec("INSERT INTO shift_slots VALUES (1, 1, 1, '2026-12-26', 'Frühschicht', '06:00:00', '08:00:00', 1)");
 $db->exec("INSERT INTO shift_slots VALUES (2, 1, 1, '2026-12-26', 'Spätschicht', '16:00:00', '18:00:00', 1)");
 $db->exec("INSERT INTO shift_participations VALUES (1, 1, 1, 1, NULL)");
+// Uebernacht-Schicht von gestern, heute 06:00 beendet (ueberfaellig)
+// und Uebernacht-Schicht heute Nacht, endet morgen (nicht ueberfaellig).
+$db->exec("INSERT INTO shift_slots VALUES (3, 1, 1, '2026-12-25', 'Nachtschicht', '22:00:00', '06:00:00', 1)");
+$db->exec("INSERT INTO shift_slots VALUES (4, 1, 1, '2026-12-26', 'Nachtschicht', '22:00:00', '06:00:00', 1)");
 $db->exec("INSERT INTO case_history_entries VALUES (3, 1, 1, 'cleaning', 'normal', NULL, '2026-12-26 07:10:00', NULL)");
 $db->prepares = 0;
 $window = ['date'=>'2026-12-26','from'=>'2026-12-25T23:00:00Z','until'=>'2026-12-26T23:00:00Z'];
@@ -156,12 +166,41 @@ tasksAssert(array_filter($case1, static fn($t) => $t['type'] !== 'medication' &&
     && count(array_filter($case1, static fn($t) => in_array($t['type'], ['feeding','weighing','cleaning'], true) && $t['event'] === null)) === 0,
     'Fütterung und Wiegen heute erledigt über Verlauf');
 tasksAssert(($byType['cleaning'] ?? 0) === 30, 'Säubern je sichtbarem aktivem Fall');
-tasksAssert(($byType['sample'] ?? 0) === 1, 'nur offene eigene Probe, keine befundete/fremde');
-tasksAssert(($byType['warning'] ?? 0) === 1, 'nur offene entscheidungsbedürftige Meldung als Warnung');
-tasksAssert(($byType['appointment'] ?? 0) === 2, 'heutige Termine für Stationsleitung');
+tasksAssert(($byType['sample'] ?? 0) === 3, 'nur offene Proben, keine befundete/fremde');
+tasksAssert(($byType['warning'] ?? 0) === 2, 'nur offene entscheidungsbedürftige Meldungen als Warnung');
+tasksAssert(($byType['appointment'] ?? 0) === 4, 'heutige Termine inkl. Uebernacht für Stationsleitung');
 tasksAssert(!str_contains(json_encode($loaded), 'Geheim'), 'Warnung ohne Freitext/PII');
 $sample = array_values(array_filter($loaded, static fn($t) => $t['type'] === 'sample'))[0];
 tasksAssert($sample['overdue'] === true && $sample['sample']['label'] === 'Kot-Probe', 'Probe seit gestern überfällig, deutsch');
+$appointments = [];
+foreach ($loaded as $t) if ($t['type'] === 'appointment') $appointments[$t['slotId']] = $t;
+tasksAssert(($appointments[3]['overdue'] ?? null) === true,
+    'Uebernacht-Schicht von gestern ist nach Schichtende heute ueberfaellig');
+tasksAssert(($appointments[4]['overdue'] ?? null) === false,
+    'Uebernacht-Schicht heute Nacht ist vor Schichtende nicht ueberfaellig');
+tasksAssert(!str_contains(json_encode($loaded), '_submittedByMembershipId')
+    && !str_contains(json_encode($loaded), '_reporterMembershipId'),
+    'Interne Sichtbarkeits-IDs werden nicht ausgegeben');
+// Rollenwechsel waehrend des Requests: Aufgaben entstehen als
+// Stationsleitung (Person 1), Refresh liefert Innenpaeppler 7.
+// Fremde Probe/Meldung an Fall 2 darf nicht sichtbar bleiben, obwohl
+// Fall 2 fuer Person 7 weiter sichtbar ist; eigene bleiben.
+$demoted = hogcare_tasks_load($db, 1, ['id'=>1,'roles'=>['stationsleitung']], $window,
+    static fn() => ['id'=>7,'roles'=>['innenpaeppler']],
+    'alle', new DateTimeImmutable('2026-12-26T09:00:00Z'));
+$demotedSamples = array_column(array_filter($demoted, static fn($t) => $t['type'] === 'sample'), 'sampleId');
+$demotedWarnings = array_column(array_filter($demoted, static fn($t) => $t['type'] === 'warning'), 'alertId');
+tasksAssert($demotedSamples === [5],
+    'Nach Rollenwechsel nur eigene Probe sichtbar, fremde Probe gefiltert');
+tasksAssert($demotedWarnings === [3],
+    'Nach Rollenwechsel nur eigene Warnung sichtbar, fremde Warnung gefiltert');
+// Umgekehrt bleibt Staff-Sicht nach Refresh auf Stationspersonal.
+$staffRefresh = hogcare_tasks_load($db, 1, ['id'=>7,'roles'=>['innenpaeppler']], $window,
+    static fn() => ['id'=>1,'roles'=>['stationspersonal']],
+    'alle', new DateTimeImmutable('2026-12-26T09:00:00Z'));
+tasksAssert(array_column(array_filter($staffRefresh, static fn($t) => $t['type'] === 'sample'), 'sampleId') === [5]
+    && array_column(array_filter($staffRefresh, static fn($t) => $t['type'] === 'warning'), 'alertId') === [3],
+    'Refresh weitet die erzeugte Sicht nicht aus (fail-closed, kein Leak)');
 $cleaning1 = array_values(array_filter($loaded, static fn($t) => $t['type'] === 'cleaning' && $t['caseId'] === 1))[0];
 tasksAssert($cleaning1['event'] !== null, 'Säubern heute erledigt über Verlauf');
 tasksAssert(($loaded[0]['overdue'] ?? false) === true, 'Überfällige zuerst markiert');

@@ -361,6 +361,9 @@ function hogcare_tasks_extra_tasks(
                 $created = str_replace(' ', 'T', (string)$row['created_at']) . 'Z';
                 $tasks[] = $base($cases[(int)$row['case_id']]) + [
                     'type' => 'sample', 'sampleId' => (int)$row['id'],
+                    // Intern fuer die Revalidierung nach Membership-
+                    // Refresh, wird vor der Ausgabe entfernt.
+                    '_submittedByMembershipId' => (int)$row['submitted_by_membership_id'],
                     'dueAt' => $created,
                     'overdue' => (new DateTimeImmutable((string)$row['created_at'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('Y-m-d') < $window['date'],
                     'sample' => [
@@ -395,6 +398,9 @@ function hogcare_tasks_extra_tasks(
                 if (!$staff && (int)$row['reporter_membership_id'] !== (int)$membership['id']) continue;
                 $tasks[] = $base($cases[(int)$row['case_id']]) + [
                     'type' => 'warning', 'alertId' => (int)$row['id'],
+                    // Intern fuer die Revalidierung nach Membership-
+                    // Refresh, wird vor der Ausgabe entfernt.
+                    '_reporterMembershipId' => (int)$row['reporter_membership_id'],
                     'dueAt' => str_replace(' ', 'T', (string)$row['created_at']) . 'Z',
                     'overdue' => (new DateTimeImmutable((string)$row['created_at'], new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('Europe/Berlin'))->format('Y-m-d') < $window['date'],
                     'warning' => ['label' => $categories[(string)$row['category']] ?? 'Auffälligkeit'],
@@ -431,14 +437,18 @@ function hogcare_tasks_extra_tasks(
                 : (string)$row['shift_date'];
             $end = $endDay . 'T' . substr((string)$row['ends_at'], 0, 5);
             if ((string)$row['shift_date'] !== $window['date'] && $endDay !== $window['date']) continue;
-            // Uebernacht-Schicht endet am Folgetag, nicht ueberfaellig.
-            $overnight = substr((string)$row['ends_at'], 0, 5) <= substr((string)$row['starts_at'], 0, 5);
-            $nowBerlin = (new DateTimeImmutable($nowUtc))->setTimezone(new DateTimeZone('Europe/Berlin'))
-                ->format('Y-m-d\TH:i');
+            // Ueberfaellig, sobald das Schichtende erreicht ist - auch
+            // bei Uebernacht-Schichten am Folgetag. Das Ende ist eine
+            // Berliner Wandzeit (Zeitumstellung nur hier relevant),
+            // verglichen wird der echte Zeitpunkt mit jetzt.
+            $endInstant = new DateTimeImmutable(
+                $endDay . ' ' . substr((string)$row['ends_at'], 0, 5),
+                new DateTimeZone('Europe/Berlin'));
             $tasks[] = [
                 'type' => 'appointment', 'slotId' => (int)$row['id'], 'caseId' => 0, 'caseNumber' => '',
                 'stationName' => (string)$row['station_name'], 'phaseLabel' => 'Station',
-                'dueAt' => $start, 'overdue' => !$overnight && $end <= $nowBerlin,
+                'dueAt' => $start,
+                'overdue' => $endInstant->getTimestamp() <= (new DateTimeImmutable($nowUtc))->getTimestamp(),
                 'event' => null, 'canComplete' => false, 'handoverToStationLead' => false,
                 'appointment' => [
                     'label' => (string)$row['label'], 'endsAt' => $end,
@@ -535,6 +545,24 @@ function hogcare_tasks_load(PDO $db, int $tenantId, array $membership, array $wi
         }
         $case = $current[$task['caseId']] ?? null;
         if ($case === null) continue;
+        // Probe/Warnung: task-spezifisches Sichtbarkeitsprädikat mit
+        // der aufgefrischten Membership erneut anwenden. Die Aufgaben
+        // entstanden mit der Membership vor dem Refresh; ein
+        // Rollenwechsel waehrend des Requests darf keine fremde
+        // Probe/Warnung sichtbar lassen, nur weil der Fall selbst
+        // weiter sichtbar ist.
+        $staffNow = array_intersect($membership['roles'], ['admin','stationsleitung','stationspersonal']) !== [];
+        if ($task['type'] === 'sample') {
+            $ownNow = ($task['_submittedByMembershipId'] ?? null) === (int)$membership['id']
+                && ($case['assigneeId'] ?? null) === (int)$membership['id'];
+            unset($task['_submittedByMembershipId']);
+            if (!$staffNow && !$ownNow) continue;
+        }
+        if ($task['type'] === 'warning') {
+            $ownNow = ($task['_reporterMembershipId'] ?? null) === (int)$membership['id'];
+            unset($task['_reporterMembershipId']);
+            if (!$staffNow && !$ownNow) continue;
+        }
         if (in_array($task['type'], ['feeding', 'weighing', 'cleaning'], true)
             && !hogcare_tasks_can_complete_care($membership['roles'])) continue;
         if ($task['type'] === 'medication') {
