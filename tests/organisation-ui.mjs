@@ -195,7 +195,9 @@ assert.ok(view.includes('event.target === event.currentTarget'),
 assert.ok(!/email|telefon|finder/i.test(view.replace(/Keine Kontakt-\/Finder-PII[^.]*\./, '')),
   'keine Kontakt-/Finder-PII in der Ansicht');
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-assert.ok(app.includes("view: 'organisation', label: 'Organisation'"));
+// #237: ein gemeinsamer Menuepunkt mit Umschalter statt zwei Eintraegen.
+assert.ok(app.includes("view: 'teams-organisation', label: 'Teams & Organisation'"));
+assert.ok(!app.includes("view: 'organisation', label:"));
 assert.ok(app.includes('<OrganisationView'));
 const css = readFileSync(new URL(
   '../src/features/organisation/organisation.css', import.meta.url), 'utf8');

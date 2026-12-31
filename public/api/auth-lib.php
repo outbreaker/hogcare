@@ -106,7 +106,12 @@ function hogcare_button_display_mode(PDO $db, int $userId): string {
         throw $e;
     }
 }
-const HOGCARE_MOBILE_NAV_VIEWS = ['uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams', 'organisation', 'schichten', 'statistik', 'verwaltung'];
+const HOGCARE_MOBILE_NAV_VIEWS = ['uebersicht', 'tagesliste', 'faelle', 'labor', 'plaetze', 'teams-organisation', 'schichten', 'statistik', 'verwaltung'];
+/** Alt-Schluessel der getrennten Menuepunkte (#237) -> gemeinsamer Punkt. */
+function hogcare_mobile_nav_view_normalize(mixed $view): ?string {
+    if ($view === 'teams' || $view === 'organisation') { return 'teams-organisation'; }
+    return is_string($view) && in_array($view, HOGCARE_MOBILE_NAV_VIEWS, true) ? $view : null;
+}
 /** Gespeicherte Reihenfolge sicher lesen: nur bekannte Schluessel, ohne Duplikate; korrupt = Standard (null). */
 function hogcare_mobile_nav_order_decode(?string $raw): ?array {
     if ($raw === null || trim($raw) === '') { return null; }
@@ -114,8 +119,11 @@ function hogcare_mobile_nav_order_decode(?string $raw): ?array {
     if (!is_array($decoded) || !array_is_list($decoded)) { return null; }
     $order = [];
     foreach ($decoded as $view) {
-        if (is_string($view) && in_array($view, HOGCARE_MOBILE_NAV_VIEWS, true) && !in_array($view, $order, true)) {
-            $order[] = $view;
+        // Gespeicherte Alt-Reihenfolgen (#237): 'teams'/'organisation'
+        // auf den gemeinsamen Punkt abbilden und deduplizieren.
+        $normalized = hogcare_mobile_nav_view_normalize($view);
+        if ($normalized !== null && !in_array($normalized, $order, true)) {
+            $order[] = $normalized;
         }
     }
     return $order === [] ? null : $order;
@@ -124,18 +132,33 @@ function hogcare_mobile_nav_order_decode(?string $raw): ?array {
 function hogcare_mobile_nav_order_validate(mixed $value): ?array {
     if ($value === null) { return null; }
     if (!is_array($value) || !array_is_list($value) || $value === []
-        || count($value) > count(HOGCARE_MOBILE_NAV_VIEWS)) {
+        || count($value) > count(HOGCARE_MOBILE_NAV_VIEWS) + 1) {
         throw new InvalidArgumentException('mobile_nav_order');
     }
     foreach ($value as $view) {
-        if (!is_string($view) || !in_array($view, HOGCARE_MOBILE_NAV_VIEWS, true)) {
+        if (!is_string($view)) {
             throw new InvalidArgumentException('mobile_nav_order');
         }
     }
     if (count(array_unique($value)) !== count($value)) {
         throw new InvalidArgumentException('mobile_nav_order');
     }
-    return array_values($value);
+    $order = [];
+    foreach ($value as $view) {
+        $normalized = hogcare_mobile_nav_view_normalize($view);
+        if ($normalized === null) {
+            throw new InvalidArgumentException('mobile_nav_order');
+        }
+        // Alt-Client mit beiden Alt-Schluesseln (#237): deduplizieren
+        // statt ablehnen, echte Duplikate bleiben ungueltig.
+        if (in_array($normalized, $order, true)
+            && !($normalized === 'teams-organisation'
+                && ($view === 'teams' || $view === 'organisation'))) {
+            throw new InvalidArgumentException('mobile_nav_order');
+        }
+        if (!in_array($normalized, $order, true)) { $order[] = $normalized; }
+    }
+    return $order;
 }
 /**
  * Eigene Reihenfolge nur fuer die eigene aktive Mitgliedschaft speichern.

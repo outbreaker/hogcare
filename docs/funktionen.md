@@ -51,7 +51,18 @@ beschrieben, dann umgesetzt.
   die Person im Schicht-Eintrag ändern.
   Beispielverein: Demo e.V.
 
-- Organisations-Baum (#208): eigene Leseansicht „Organisation“ mit
+- Teams und Organisation (#237) teilen sich einen Menüpunkt
+  „Teams & Organisation“ (Desktop, mobil und Reihenfolge-Einstellung);
+  ein Umschalter (Tabs, Tastatur, Button-Darstellung) wechselt ohne
+  Neuladen zwischen Teamkarten und Organisations-Baum, Suche/Filter/
+  Scroll jeder View bleiben erhalten. Deep-Link
+  `#view=teams-organisation&ansicht=teams|organisation`, Alt-Links
+  `#view=teams`/`#view=organisation` führen zur passenden View,
+  gespeicherte Mobil-Reihenfolgen mit den Alt-Schlüsseln werden auf
+  den gemeinsamen Punkt migriert. Wer nur eine der beiden Ansichten
+  sehen darf, sieht nur diese (Umschalter ausgeblendet); Rechte
+  bleiben serverseitig unverändert.
+- Organisations-Baum (#208): Leseansicht „Organisation“ mit
   dem Verein als Wurzel und den parallelen Zweigen Stationen, Teams,
   Rollen und „Nicht zugeordnet“ (Personen ohne Team). Jede Rolle
   lässt sich aufklappen und zeigt ihre Personen (Mehrfachrollen

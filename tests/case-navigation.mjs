@@ -120,7 +120,7 @@ assert.doesNotMatch(app, /activeView === 'faelle' && !labelLinkDenied && \(can\(
 // Scroll-Abbruch bei Nutzer-Scrollen und Leeren bei Nav-Wechsel.
 assert.match(app, /addEventListener\('wheel', onUserScroll/);
 assert.match(app, /addEventListener\('touchmove', onUserScroll/);
-assert.match(app, /leaveCaseViaNavigation\(\);\s*window\.scrollTo\(0, 0\);/);
+assert.match(app, /leaveCaseViaNavigation\(\);\s*navigateToView\(item\.view\);\s*window\.scrollTo\(0, 0\);/);
 // 1: popstate-Open sichert Scrollposition vor dem Öffnen.
 assert.match(app, /scrollToSaveOnPopOpen\(\s*caseTargetRef\.current, result\.target, window\.scrollY\)/);
 assert.match(app, /if \(savedScroll && viewRef\.current !== 'fallaufnahme'\) caseScrollRef\.current = savedScroll;/);

@@ -38,6 +38,11 @@ import { SESSION_EXPIRED_EVENT } from './session.js';
 import { berlinDateTimeInput, formatGermanDate } from './date-time';
 import IconButton, { ButtonIcon, normalizeButtonDisplayMode, type ButtonDisplayMode } from './IconButton';
 import FormSheet from './FormSheet';
+import {
+  allowedTeamsOrganisationViews, normalizeMobileNavOrder,
+  parseTeamsOrganisationHash, parseTeamsOrganisationTenant, teamsOrganisationHash,
+  type TeamsOrganisationSubView,
+} from './teams-organisation-nav.js';
 
 type Health = { status: string; app: string; tenant: string };
 type Station = { id: number; slug: string; name: string; code: string; isActive?: boolean };
@@ -78,15 +83,14 @@ type AuthResponse = { user: User; csrfToken: string };
 // antwortet 401 mit code tenantless_session + E-Mail/CSRF, login.php
 // mit user=null. Die UI muss sie zuordnen bzw. abmelden koennen.
 type TenantlessResponse = { code?: string; email?: string; csrfToken?: string };
-type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'fallaufnahme' | 'labor' | 'plaetze' | 'teams' | 'organisation' | 'schichten' | 'statistik' | 'verwaltung' | 'einstellungen';
+type View = 'uebersicht' | 'tagesliste' | 'faelle' | 'fallakte' | 'fallaufnahme' | 'labor' | 'plaetze' | 'teams-organisation' | 'schichten' | 'statistik' | 'verwaltung' | 'einstellungen';
 const NAV: { view: View; label: string; icon: string; permission?: string }[] = [
   { view: 'uebersicht', label: 'Übersicht', icon: '⌂' },
   { view: 'tagesliste', label: 'Tagesliste', icon: '☑', permission: 'cases.view_assigned' },
   { view: 'faelle', label: 'Fälle', icon: '🦔', permission: 'cases.view_assigned' },
   { view: 'labor', label: 'Labor', icon: '🧪', permission: 'samples.view_pending' },
   { view: 'plaetze', label: 'Plätze', icon: '▦', permission: 'places.view_own' },
-  { view: 'teams', label: 'Teams', icon: '👥', permission: 'teams.view_own' },
-  { view: 'organisation', label: 'Organisation', icon: '🌳', permission: 'teams.view_own' },
+  { view: 'teams-organisation', label: 'Teams & Organisation', icon: '👥', permission: 'teams.view_own' },
   { view: 'schichten', label: 'Schichten', icon: '🗓', permission: 'shifts.view' },
   { view: 'statistik', label: 'Statistik', icon: '📊', permission: 'statistics.view' },
   { view: 'verwaltung', label: 'Verwaltung', icon: '⚙', permission: 'stations.view' },
@@ -1330,6 +1334,29 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [view, setView] = useState<View>('uebersicht');
+  // Gemeinsamer Bereich Teams/Organisation (#237): aktive Unteransicht,
+  // Deep-Link (#view=teams-organisation&ansicht=…) bzw. Alt-Links
+  // (#view=teams / #view=organisation) setzen sie beim Start.
+  const [teamsOrganisationView, setTeamsOrganisationView] =
+    useState<TeamsOrganisationSubView>(
+      () => parseTeamsOrganisationHash(window.location.hash) ?? 'teams');
+  const teamsOrganisationLinkConsumedRef = useRef(false);
+  const teamsOrganisationScrollRef = useRef<Partial<Record<TeamsOrganisationSubView, number>>>({});
+  const [teamsOrganisationReload, setTeamsOrganisationReload] = useState(0);
+  const clearTeamsOrganisationLink = useCallback(() => {
+    if (parseTeamsOrganisationHash(window.location.hash)) {
+      window.history.replaceState(null, '',
+        window.location.pathname + window.location.search);
+    }
+    teamsOrganisationLinkConsumedRef.current = false;
+    teamsOrganisationScrollRef.current = {};
+    setTeamsOrganisationVisited([]);
+  }, []);
+  const [teamsOrganisationVisited, setTeamsOrganisationVisited] =
+    useState<TeamsOrganisationSubView[]>(() => {
+      const initial = parseTeamsOrganisationHash(window.location.hash);
+      return initial ? [initial] : [];
+    });
   const [tenantId, setTenantId] = useState<number | null>(null);
   const [labelTarget, setLabelTarget] = useState(caseLinkFromUrl);
   const [labelLinkDenied, setLabelLinkDenied] = useState(false);
@@ -1680,6 +1707,7 @@ export default function App() {
       if (typeof startedAt === 'number' && startedAt <= sessionEstablishedAtRef.current) return;
       sessionEstablishedAtRef.current = 0;
       leaveCaseViaNavigation();
+      clearTeamsOrganisationLink();
       setUserMenuOpen(false);
       setUser(null);
       setIdentityEmail('');
@@ -1698,7 +1726,7 @@ export default function App() {
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
-  }, [leaveCaseViaNavigation]);
+  }, [leaveCaseViaNavigation, clearTeamsOrganisationLink]);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
       // Formular-Overlay (#176) besitzt seinen History-Eintrag selbst:
@@ -1858,10 +1886,52 @@ export default function App() {
       setLabelTarget(caseLinkFromUrl());
       setSampleLabelLinkDenied(false);
       setSampleLabelTarget(sampleLinkFromUrl());
+      const subView = parseTeamsOrganisationHash(window.location.hash);
+      if (subView && !formSheetOpen()) {
+        setTeamsOrganisationView(subView);
+        setTeamsOrganisationVisited(current =>
+          current.includes(subView) ? current : [...current, subView]);
+        setView('teams-organisation');
+      }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  useEffect(() => {
+    // Deep-/Alt-Link auf Teams/Organisation erst nach der Anmeldung
+    // oeffnen (Rechte des Vereins entscheiden dann ueber die
+    // sichtbare Unteransicht); nur einmal konsumieren, damit ein
+    // spaeteres refreshUser() nicht zurueckspringt.
+    if (!user || teamsOrganisationLinkConsumedRef.current) return;
+    const subView = parseTeamsOrganisationHash(window.location.hash);
+    if (!subView) return;
+    teamsOrganisationLinkConsumedRef.current = true;
+    const linkTenantId = parseTeamsOrganisationTenant(window.location.hash);
+    if (linkTenantId && user.tenants.some(t => t.id === linkTenantId)) {
+      setTenantId(linkTenantId);
+    }
+    setTeamsOrganisationView(subView);
+    setTeamsOrganisationVisited(current =>
+      current.includes(subView) ? current : [...current, subView]);
+    setView('teams-organisation');
+  }, [user]);
+
+  useEffect(() => {
+    // Deep-Link auf eine nicht erlaubte Unteransicht auf die
+    // tatsaechlich gezeigte korrigieren (#237).
+    if (!user || view !== 'teams-organisation') return;
+    const activeTenant = user.tenants.find(t => t.id === tenantId) ?? user.tenants[0];
+    if (!activeTenant) return;
+    const allowed = allowedTeamsOrganisationViews(
+      activeTenant.permissions, activeTenant.teams.length > 0);
+    const hashView = parseTeamsOrganisationHash(window.location.hash);
+    if (allowed.length > 0 && hashView && !allowed.includes(hashView)) {
+      window.history.replaceState(null, '',
+        window.location.pathname + window.location.search
+        + teamsOrganisationHash(allowed[0], activeTenant.id));
+    }
+  }, [user, tenantId, view]);
 
   useEffect(() => { if (inviteToken) storeInvite(inviteToken, inviteNeedsLogin); },
     [inviteToken, inviteNeedsLogin]);
@@ -1999,6 +2069,7 @@ export default function App() {
       // bereinigen, damit Browser-Vorwärts nach erneutem Anmelden
       // (anderer Nutzer/Verein) die alte Akte nicht wieder öffnet.
       leaveCaseViaNavigation();
+      clearTeamsOrganisationLink();
       sessionEstablishedAtRef.current = 0;
       setAuthError('');
       setUser(null);
@@ -2165,10 +2236,16 @@ export default function App() {
   const tenant = user.tenants.find(t => t.id === tenantId) ?? user.tenants[0];
   const currentUserId = user.id;
   // Eigene Teams sehen auch Rollen ohne teams.view_own (z. B. Labor als Teammitglied).
-  const nav = NAV.filter(item => can(tenant, item.permission)
-    || ((item.view === 'teams' || item.view === 'organisation') && tenant.teams.length > 0));
+  const teamsOrganisationViews = allowedTeamsOrganisationViews(
+    tenant.permissions, tenant.teams.length > 0);
+  const nav = NAV.filter(item => item.view === 'teams-organisation'
+    ? teamsOrganisationViews.length > 0
+    : can(tenant, item.permission));
   // Nur mobile Navigation persoenlich sortiert (#121); Sidebar bleibt Standard.
-  const mobileNav = orderMobileNavItems(nav, tenant.mobileNavOrder);
+  // Alt-Reihenfolgen mit 'teams'/'organisation' auf den gemeinsamen
+  // Punkt migrieren (#237), sonst stuende er doppelt bzw. gar nicht da.
+  const mobileNav = orderMobileNavItems(
+    nav, normalizeMobileNavOrder(tenant.mobileNavOrder));
   async function saveMobileNavOrder(nextOrder: string[] | null) {
     if (navOrderSaving) return;
     const targetTenantId = tenant.id;
@@ -2303,6 +2380,41 @@ export default function App() {
       setButtonModeSaving(false);
     }
   }
+  const activeTeamsOrganisationView = teamsOrganisationViews.includes(teamsOrganisationView)
+    ? teamsOrganisationView : teamsOrganisationViews[0];
+  function clearTeamsOrganisationHash() {
+    if (parseTeamsOrganisationHash(window.location.hash)) {
+      window.history.replaceState(null, '',
+        window.location.pathname + window.location.search);
+    }
+  }
+  function navigateToView(nextView: View) {
+    if (nextView === 'teams-organisation') {
+      openTeamsOrganisation(activeTeamsOrganisationView ?? 'teams');
+      return;
+    }
+    if (viewRef.current === 'teams-organisation' && activeTeamsOrganisationView) {
+      teamsOrganisationScrollRef.current[activeTeamsOrganisationView] = window.scrollY;
+    }
+    clearTeamsOrganisationHash();
+    setView(nextView);
+  }
+  function openTeamsOrganisation(subView: TeamsOrganisationSubView) {
+    if (!teamsOrganisationViews.includes(subView) || formSheetOpen()) return;
+    if (viewRef.current === 'teams-organisation' && activeTeamsOrganisationView) {
+      teamsOrganisationScrollRef.current[activeTeamsOrganisationView] = window.scrollY;
+    }
+    setTeamsOrganisationView(subView);
+    setTeamsOrganisationVisited(current =>
+      current.includes(subView) ? current : [...current, subView]);
+    setView('teams-organisation');
+    window.history.replaceState(null, '',
+      window.location.pathname + window.location.search
+      + teamsOrganisationHash(subView, tenant.id));
+    setTeamsOrganisationReload(value => value + 1);
+    const savedScroll = teamsOrganisationScrollRef.current[subView];
+    window.requestAnimationFrame(() => window.scrollTo(0, savedScroll ?? 0));
+  }
   const activeView = view === 'einstellungen' || view === 'statistik' || nav.some(item => item.view === view)
     || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
     || (view === 'fallaufnahme' && intakeTarget !== null && intakeTarget.tenantId === tenant.id && can(tenant, 'cases.create'))
@@ -2329,8 +2441,9 @@ export default function App() {
           aria-current={navView === item.view ? 'page' : undefined}
           onClick={() => {
             if (formSheetOpen()) return;
-            setLabelTarget(null); setLabelLinkDenied(false); setView(item.view);
+            setLabelTarget(null); setLabelLinkDenied(false);
             leaveCaseViaNavigation();
+            navigateToView(item.view);
             window.scrollTo(0, 0);
             setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
           }}>
@@ -2369,6 +2482,7 @@ export default function App() {
               leaveCaseViaNavigation();
               setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
               setNavOrderNotice(''); setNavOrderError('');
+              clearTeamsOrganisationLink();
               setTenantId(Number(e.target.value)); setView('uebersicht');
             }}>
               {user.tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -2391,6 +2505,7 @@ export default function App() {
                 setLabelTarget(null); setLabelLinkDenied(false);
                 leaveCaseViaNavigation();
                 setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+                clearTeamsOrganisationLink();
                 setView('einstellungen');
                 window.scrollTo(0, 0);
               }}>Einstellungen</button>
@@ -2552,9 +2667,64 @@ export default function App() {
           focusSampleId={labFocusSampleId} onFocusOpened={() => setLabFocusSampleId(null)}
           onTargetOpened={clearSampleLabelTarget} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
-      {activeView === 'teams' && <TeamsView tenantId={tenant.id} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
-      {activeView === 'organisation' && <OrganisationView key={tenant.id} tenantId={tenant.id}
-        userId={user.id} buttonDisplayMode={buttonDisplayMode} />}
+      {activeView === 'teams-organisation' && activeTeamsOrganisationView && <>
+        {teamsOrganisationViews.length > 1 && <div className="teams-organisation-switch"
+          role="tablist" aria-label="Teams oder Organisation anzeigen">
+          {teamsOrganisationViews.map(subView => <button key={subView} type="button"
+            role="tab" id={`teams-organisation-tab-${subView}`}
+            aria-selected={activeTeamsOrganisationView === subView}
+            aria-controls={teamsOrganisationVisited.includes(subView)
+              || activeTeamsOrganisationView === subView
+              ? `teams-organisation-panel-${subView}` : undefined}
+            tabIndex={activeTeamsOrganisationView === subView ? 0 : -1}
+            className={activeTeamsOrganisationView === subView ? 'active' : ''}
+            aria-label={subView === 'teams' ? 'Teams anzeigen' : 'Organisation anzeigen'}
+            title={subView === 'teams' ? 'Teams' : 'Organisation'}
+            onKeyDown={event => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const index = teamsOrganisationViews.indexOf(subView);
+              const next = event.key === 'Home' ? teamsOrganisationViews[0]
+                : event.key === 'End' ? teamsOrganisationViews[teamsOrganisationViews.length - 1]
+                : teamsOrganisationViews[(index + (event.key === 'ArrowRight' ? 1 : -1)
+                    + teamsOrganisationViews.length) % teamsOrganisationViews.length];
+              openTeamsOrganisation(next);
+              window.requestAnimationFrame(() =>
+                document.getElementById(`teams-organisation-tab-${next}`)?.focus({ preventScroll: true }));
+            }}
+            onClick={() => openTeamsOrganisation(subView)}>
+            {buttonDisplayMode !== 'text' &&
+              <span aria-hidden="true">{subView === 'teams' ? '👥' : '🌳'}</span>}
+            {buttonDisplayMode !== 'icon' &&
+              <span>{subView === 'teams' ? 'Teams' : 'Organisation'}</span>}
+          </button>)}
+        </div>}
+        {/* Beide Views bleiben nach dem ersten Besuch gemountet
+            (hidden), damit Suche/Filter/Scroll beim Umschalten
+            erhalten bleiben (#237). */}
+        {teamsOrganisationViews.includes('teams')
+          && (teamsOrganisationVisited.includes('teams')
+            || activeTeamsOrganisationView === 'teams') &&
+          <div role={teamsOrganisationViews.length > 1 ? 'tabpanel' : undefined} id="teams-organisation-panel-teams"
+            aria-labelledby={teamsOrganisationViews.length > 1 ? 'teams-organisation-tab-teams' : undefined}
+            hidden={activeTeamsOrganisationView !== 'teams'}>
+            <TeamsView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
+              buttonDisplayMode={buttonDisplayMode}
+              reloadCounter={activeTeamsOrganisationView === 'teams'
+                ? teamsOrganisationReload : 0} />
+          </div>}
+        {teamsOrganisationViews.includes('organisation')
+          && (teamsOrganisationVisited.includes('organisation')
+            || activeTeamsOrganisationView === 'organisation') &&
+          <div role={teamsOrganisationViews.length > 1 ? 'tabpanel' : undefined} id="teams-organisation-panel-organisation"
+            aria-labelledby={teamsOrganisationViews.length > 1 ? 'teams-organisation-tab-organisation' : undefined}
+            hidden={activeTeamsOrganisationView !== 'organisation'}>
+            <OrganisationView key={tenant.id} tenantId={tenant.id}
+              userId={user.id} buttonDisplayMode={buttonDisplayMode}
+              reloadCounter={activeTeamsOrganisationView === 'organisation'
+                ? teamsOrganisationReload : 0} />
+          </div>}
+      </>}
       {activeView === 'schichten' && <ShiftCalendar key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'statistik' && (can(tenant, 'statistics.view')
         ? <StatisticsView key={tenant.id} tenantId={tenant.id} stations={tenant.stations} />
@@ -2632,8 +2802,9 @@ export default function App() {
     </div>
     <MobileNavigation items={mobileNav} activeView={navView} onNavigate={nextView => {
       if (formSheetOpen()) return;
-      setLabelTarget(null); setLabelLinkDenied(false); setView(nextView as View);
+      setLabelTarget(null); setLabelLinkDenied(false);
       leaveCaseViaNavigation();
+      navigateToView(nextView as View);
       window.scrollTo(0, 0);
       setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
     }} />

@@ -43,10 +43,11 @@ function storedExpanded(tenantId: number, userId: number): string[] | null {
   } catch { return null; }
 }
 
-export default function OrganisationView({ tenantId, userId, buttonDisplayMode }: {
+export default function OrganisationView({ tenantId, userId, buttonDisplayMode, reloadCounter = 0 }: {
   tenantId: number;
   userId: number;
   buttonDisplayMode?: ButtonDisplayMode;
+  reloadCounter?: number;
 }) {
   const [data, setData] = useState<OrganisationData | null>(null);
   const [error, setError] = useState('');
@@ -92,6 +93,12 @@ export default function OrganisationView({ tenantId, userId, buttonDisplayMode }
       if (generationRef.current === generation) generationRef.current += 1;
     };
   }, [load]);
+
+  // Umschalten im gemeinsamen Bereich (#237) laedt frisch, ohne
+  // Suche/Aufklappzustand zu verwerfen.
+  useEffect(() => {
+    if (reloadCounter > 0) void load(generationRef.current);
+  }, [reloadCounter, load]);
 
   const root = useMemo(() => (data ? buildOrganisationTree(data) : null), [data]);
   const searching = search.trim() !== '';

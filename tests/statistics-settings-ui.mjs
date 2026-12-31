@@ -40,7 +40,7 @@ try {
   assert.match(app, /Die Statistik ist für Ihre Rolle in diesem Verein nicht/);
   // Gespeicherte mobile Reihenfolge wird aus der berechtigten
   // Navigation abgeleitet, Statistik verschwindet ohne Recht.
-  assert.match(app, /orderMobileNavItems\(nav, tenant\.mobileNavOrder\)/);
+  assert.match(app, /orderMobileNavItems\(\s*nav, normalizeMobileNavOrder\(tenant\.mobileNavOrder\)\)/);
 
   const css = readFileSync(
     new URL('../src/features/admin/admin.css', import.meta.url), 'utf8');
