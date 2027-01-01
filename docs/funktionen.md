@@ -485,7 +485,8 @@ beschrieben, dann umgesetzt.
   Fälle mit Pflichtgrund;
   Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben
   unveränderlich. Versionierung verhindert stilles Überschreiben,
-  Grund/geänderte Felder/Akteur stehen in der Stammdaten-Historie,
+  geänderte Felder/Akteur stehen in der eingeklappten
+  Stammdaten-Historie (ohne Grund-Zeile),
   Audit enthält nur Feld-Codes. Rollback (#20, Migration 032):
   Station/Admin stellen den Stand vor einer Historien-Änderung als
   neue Aktion mit Pflichtgrund wieder her; die Historie bleibt

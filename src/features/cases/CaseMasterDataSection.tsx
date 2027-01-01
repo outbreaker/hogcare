@@ -440,8 +440,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       </div>
     </form></FormSheet>}
 
-    {detail.masterDataChanges && <div>
-      <h4>Stammdaten-Historie</h4>
+    {detail.masterDataChanges && <details className="cases-master-history">
+      <summary>Stammdaten-Historie ({detail.masterDataChanges.length})</summary>
       {detail.masterDataChanges.length === 0
         && <p className="muted">Noch keine Stammdaten-Änderungen.</p>}
       <ul className="cases-assignment-history">
@@ -454,7 +454,6 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
             {change.changedFields.map(field => FIELD_LABELS[field] ?? field).join(', ')}</strong>
           {' · '}{formatDateTime(change.createdAt)}
           {change.actorName ? ` · ${change.actorName}` : ''}
-          <br />Grund: {change.reason}
           {change.previousValues && change.newValues && change.changedFields.map(field =>
             <span key={field}><br />{FIELD_LABELS[field] ?? field}:{' '}
               {formatMasterValue(field,
@@ -524,7 +523,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
         </li>;
         })}
       </ul>
-    </div>}
+    </details>}
 
     {!closed && detail.canClose && <div className="cases-assignment-actions">
       <button type="button" disabled={busy} onClick={() => openSheet('close')}>

@@ -242,7 +242,7 @@ assert.match(casesUi, /<strong>\{item\.caseNumber\}<\/strong>/);
 assert.match(casesUi, /cases-animal-name">\{item\.animalName\}/);
 assert.match(casesUi, /<strong>\{detail\.caseNumber\}<\/strong>/);
 assert.match(casesUi, /cases-animal-name">\{detail\.animalName\}/);
-assert.doesNotMatch(casesUi, /item\.animalName \|\| item\.caseNumber/);
+assert.doesNotMatch(casesUi, /<strong>\{item\.animalName/);
 assert.match(casesCss, /\.cases-list li\{display:grid;grid-template-columns:auto minmax\(0,1fr\)/);
 assert.match(casesCss, /\.cases-list li>\.icon-button\{grid-column:1\/-1;width:100%\}/);
 assert.doesNotMatch(casesCss, /\.cases-list li>button\{width:100%\}/);
