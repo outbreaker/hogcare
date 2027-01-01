@@ -21,22 +21,28 @@ foreach (['stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaepple
     assertTrue(hogcare_role_can($role, 'places.manage_own'), "$role places manage own");
 }
 assertTrue(hogcare_role_can('stationsleitung', 'places.view_all'), 'leitung places view all');
-// #243: Vereins-Aggregate nur mit places.view_all (Admin via *,
-// Leitung); Stationspersonal/Paeppler nur view_own, Labor/Tierarzt
-// keine Platz-Summen.
+// #243/#248: Vereins-Aggregate nur mit places.view_summary
+// (Admin via *, Leitung, Stationspersonal); Paeppler nur view_own,
+// Labor/Tierarzt keine Platz-Summen. places.view_all bleibt
+// Leitung/Admin und wird durch view_summary nicht erweitert.
+foreach (['admin', 'stationsleitung', 'stationspersonal'] as $role) {
+    assertTrue(hogcare_role_can($role, 'places.view_summary'), "$role places view summary");
+}
+foreach (['innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
+    assertTrue(!hogcare_role_can($role, 'places.view_summary'), "$role no places view summary");
+}
 foreach (['admin', 'stationsleitung'] as $role) {
-    assertTrue(hogcare_role_can($role, 'places.view_all'), "$role places view all summary");
+    assertTrue(hogcare_role_can($role, 'places.view_all'), "$role places view all");
 }
-foreach (['stationspersonal', 'innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
-    assertTrue(!hogcare_role_can($role, 'places.view_all'), "$role no places view all summary");
-}
+assertTrue(!hogcare_role_can('stationspersonal', 'places.view_all'),
+    'stationspersonal summary without view all');
 assertTrue(hogcare_role_can('stationsleitung', 'places.manage_all'), 'leitung places manage all');
 foreach (['stationspersonal', 'innenpaeppler', 'aussenpaeppler'] as $role) {
     assertTrue(!hogcare_role_can($role, 'places.view_all'), "$role no places view all");
     assertTrue(!hogcare_role_can($role, 'places.manage_all'), "$role no places manage all");
 }
 foreach (['labor', 'tierarzt'] as $role) {
-    foreach (['places.view_own', 'places.manage_own', 'places.view_all', 'places.manage_all'] as $permission) {
+    foreach (['places.view_own', 'places.manage_own', 'places.view_summary', 'places.view_all', 'places.manage_all'] as $permission) {
         assertTrue(!hogcare_role_can($role, $permission), "$role no $permission");
     }
 }
@@ -44,6 +50,7 @@ foreach (['labor', 'tierarzt'] as $role) {
 $multi = hogcare_permissions_for_roles(['labor', 'innenpaeppler']);
 assertTrue(in_array('places.view_own', $multi, true), 'labor+innen places via Zusatzrolle');
 assertTrue(!in_array('places.view_all', $multi, true), 'labor+innen no places view all');
+assertTrue(!in_array('places.view_summary', $multi, true), 'labor+innen no places view summary');
 assertTrue(hogcare_permissions_for_roles(['labor']) === ['dashboard.view', 'samples.result', 'samples.view_pending', 'shifts.view'],
     'labor alone has no place permissions');
 

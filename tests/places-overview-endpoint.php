@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
-// Endpoint-Level-Test (#243, Copilot-Fund): GET overview=1 liefert
-// mandantenweite Aggregate nur mit places.view_all
-// (Admin/Stationsleitung -> 200 mit overviewSummary).
-// Stationspersonal/Paeppler (nur places.view_own) und Labor/Tierarzt
+// Endpoint-Level-Test (#243/#248): GET overview=1 liefert
+// mandantenweite Aggregate nur mit places.view_summary
+// (Admin/Stationsleitung/Stationspersonal -> 200 mit
+// overviewSummary, alle drei Kategorien Innen/Außen/Station).
+// Paeppler (nur places.view_own) und Labor/Tierarzt
 // -> 403 ohne overviewSummary, fremder Verein -> 404. Echter
 // HTTP-Aufruf gegen den PHP-Built-in-Server mit SQLite, kein
 // Source-Pattern.
@@ -39,10 +40,11 @@ foreach ($roles as $id => $role) {
     $db->exec("INSERT INTO tenant_memberships (id,tenant_id,user_id,role_key,is_active) VALUES ($id,1,$id,'member',1)");
     $db->exec("INSERT INTO membership_roles VALUES ($id,'$role')");
 }
-// Stationsbox (Kapazitaet 4, belegt 2) + Innenplatz des Innenpaepplers.
+// Stationsbox (Kapazitaet 4, belegt 2) + Innenplatz des
+// Innenpaepplers + Aussenplatz des Aussenpaepplers.
 $db->exec("INSERT INTO places VALUES
   (1,1,1,NULL,'Stationsbox','innen',4,2,1),(2,1,1,4,'Innen zuhause','innen',3,1,1),
-  (3,2,2,NULL,'Fremde Box','innen',7,1,1)");
+  (3,2,2,NULL,'Fremde Box','innen',7,1,1),(4,1,1,5,'Aussen zuhause','aussen',5,2,1)");
 $expires = gmdate('Y-m-d H:i:s', time() + 86400);
 $lastSeen = gmdate('Y-m-d H:i:s');
 foreach ($roles as $userId => $role) {
@@ -93,8 +95,9 @@ for ($i = 0; $i < 50 && !$ready; $i++) {
 }
 assertTrue($ready, 'php server reachable');
 
-// places.view_all (Admin/Stationsleitung): 200 nur mit Aggregaten.
-foreach (['admin', 'stationsleitung'] as $role) {
+// places.view_summary (Admin/Stationsleitung/Stationspersonal):
+// 200 nur mit Aggregaten, keine Personen-/Finderdaten.
+foreach (['admin', 'stationsleitung', 'stationspersonal'] as $role) {
     [$status, $payload, $raw] = $request($role, 1);
     assertTrue($status === 200, "$role 200 (got $status: $raw)");
     assertTrue(array_keys($payload ?? []) === ['overviewSummary'], "$role only overviewSummary");
@@ -104,17 +107,20 @@ foreach (['admin', 'stationsleitung'] as $role) {
     assertTrue(($payload['overviewSummary']['innen'] ?? null)
         === ['places' => 1, 'capacity' => 3, 'occupied' => 1, 'free' => 2],
         "$role innen aggregate");
+    assertTrue(($payload['overviewSummary']['aussen'] ?? null)
+        === ['places' => 1, 'capacity' => 5, 'occupied' => 2, 'free' => 3],
+        "$role aussen aggregate");
 }
 
 // Nur places.view_own bzw. keine Platz-Rechte: 403 ohne Aggregate.
-foreach (['stationspersonal', 'innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
+foreach (['innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
     [$status, $payload, $raw] = $request($role, 1);
     assertTrue($status === 403 && ($payload['code'] ?? null) === 'places_forbidden'
         && !isset($payload['overviewSummary']),
         "$role 403 without overviewSummary (got $status: $raw)");
 }
 
-// Fremder Verein: 404, auch fuer places.view_all (keine Existenzinfo).
+// Fremder Verein: 404, auch fuer places.view_summary (keine Existenzinfo).
 [$status, $payload, $raw] = $request('stationsleitung', 2);
 assertTrue($status === 404 && ($payload['code'] ?? null) === 'tenant_not_found'
     && !isset($payload['overviewSummary']),

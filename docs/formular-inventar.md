@@ -44,11 +44,23 @@ in der Liste.
 | Fütterungsplan anlegen/korrigieren/ungültig markieren | FormSheet seit #185, bei 409 wurde das Formular geschlossen und der Entwurf verworfen | FormSheet mit Button-Darstellung, Abbrechen leicht rot, rechtsbündig; bei 409 bleibt das Formular mit Entwurf sichtbar offen, Submit gesperrt, Fehler im Formular, Liste dahinter lädt neu |
 | Auffälligkeit melden/bearbeiten/entscheiden | FormSheet seit #215, Aktionen ohne Button-Darstellung | FormSheet mit Button-Darstellung, Abbrechen leicht rot, rechtsbündig, Fehler im Formular, Dirty-Rückfrage, veraltete Meldung (Status- oder Versionswechsel) sperrt das Formular statt still zu senden |
 
+## Scheibe 4: umgestellt
+
+| Erfassungsstelle | Ist vorher | Soll/Ist jetzt |
+| --- | --- | --- |
+| Boxenetikett (Name, Warnung/Hinweise, Größe, Anzahl, Druckvorschau) | FormSheet seit #185, aber ohne Dirty-Rückfrage und ohne Abbrechen in der Aktionsleiste | Gemeinsames FormSheet, Dirty-Rückfrage gegen den Stand beim Öffnen, Aktionsleiste wie Fallaufnahme (rechtsbündig, Abbrechen leicht rot rechts außen, Button-Darstellung), QR-Fehler im Formular, Rückkehr in dieselbe Akte |
+| Tagesliste: Wiegen (Gewicht in Gramm) | Inline-Eingabefeld in der Aufgabenkarte | Button „Wiegen“ öffnet FormSheet (Overlay/Formularseite), Fehler im Formular, Dirty-Rückfrage, Rückkehr in dieselbe Tagesliste mit Filter/Tag/Scroll; Idempotenz des Abhakens unverändert |
+
+Abhaken ohne Eingabe bleibt Schnellaktion in der Tagesliste
+(Medikation gegeben, Fütterung erledigt, Säubern erledigt) und
+öffnet kein FormSheet. Zuweisung, Stammdaten, Fallabschluss und
+Rollback hatten die Aktionsleiste wie Fallaufnahme bereits seit
+Scheibe 3.
+
 ## Folgescheiben (noch inline, Reihenfolge Vorschlag)
 
 | Scheibe | Stellen | Ist |
 | --- | --- | --- |
-| 4 | Boxenetikett; Tagesliste-Schnellaktionen mit Eingabe | FormSheet vorhanden (Zuweisung, Stammdaten, Fallabschluss, Rollback: Aktionsleiste wie Fallaufnahme seit Scheibe 3) |
 | 5 | Labor Probe anlegen/Annahme/Befund/Storno/Etikett | Inline in Laboransicht |
 | 6 | Einladungen, Mitglieder/Rollen, Stationen, Branding, Diagnosekatalog, Retention, Export-Auswahl, Statistik-Sichtbarkeit | Inline in Verwaltung/Listen |
 

@@ -8,9 +8,10 @@ type PlacesOverviewSummary = { innen: PlaceCounts; aussen: PlaceCounts; station:
 /**
  * Einfache Platz-Info auf der Uebersicht (#243): nur Aggregate je
  * Kategorie, keine Personenliste. Sichtbar nur mit
- * places.view_all (Admin/Stationsleitung, Gate in App.tsx); das
- * Backend prueft erneut und liefert Stationspersonal/Paepplern
- * (nur places.view_own) und Labor/Tierarzt keine Aggregate. Persoenliche Plaetze zaehlen serverseitig nur mit
+ * places.view_summary (Admin/Stationsleitung/Stationspersonal,
+ * Gate in App.tsx); das Backend prueft erneut und liefert
+ * Paepplern (nur places.view_own) und Labor/Tierarzt keine
+ * Aggregate. Persoenliche Plaetze zaehlen serverseitig nur mit
  * passender Paeppler-Rolle der Person.
  */
 export default function PlacesOverview({ tenantId, buttonDisplayMode, onOpenPlaces }: {

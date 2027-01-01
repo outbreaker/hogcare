@@ -230,8 +230,8 @@ function hogcare_places_caregiver_summary(PDO $db, int $tenantId): array {
  * Plaetze sowie Plaetze inaktiver Personen/Stationen zaehlen
  * nicht (auch nicht als belegt); belegt ist die transaktions-
  * sicher aus aktiven Zuweisungen fortgeschriebene occupied_count.
- * Rechte prueft der Endpunkt (nur places.view_all,
- * Admin/Stationsleitung). */
+ * Rechte prueft der Endpunkt (nur places.view_summary,
+ * Admin/Stationsleitung/Stationspersonal). */
 function hogcare_places_overview_summary(PDO $db, int $tenantId): array {
     $empty = ['places' => 0, 'capacity' => 0, 'occupied' => 0, 'free' => 0];
     $summary = ['innen' => $empty, 'aussen' => $empty, 'station' => $empty];

@@ -413,12 +413,14 @@ beschrieben, dann umgesetzt.
   Verlaufseinträgen. Keine
   Änderung an Daten oder Rechten; Labor erhält
   weiter keine Finder-Daten (serverseitiges DTO).
-- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–3):
+- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–4):
   Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot, Korrektur/Storno),
   Klinik („Neuer Eintrag“, Korrektur/Storno), Teams (anlegen,
   umbenennen, Person hinzufügen), Plätze (anlegen, bearbeiten),
-  Medikation (anordnen/ändern/absetzen/Freigabe/Gabe), Fütterungsplan
-  und Auffälligkeit melden/bearbeiten/entscheiden
+  Medikation (anordnen/ändern/absetzen/Freigabe/Gabe), Fütterungsplan,
+  Auffälligkeit melden/bearbeiten/entscheiden, Boxenetikett und
+  Wiegen aus der Tagesliste (Gewicht in Gramm; Abhaken ohne Eingabe
+  bleibt Schnellaktion)
   öffnen auf PC/Tablet als Overlay und auf dem Smartphone als eigene
   Formularseite. Alle Aktionsleisten dieser Popup-Seiten sehen aus
   wie bei „Fall aufnehmen“: Sticky-Leiste mit Rahmen und Schatten,
@@ -427,7 +429,12 @@ beschrieben, dann umgesetzt.
   Button-Darstellung.
   Ausgangskontext, Filter und Scrollposition bleiben erhalten, Fehler
   erscheinen im Formular, ungespeicherte Eingaben werden nur nach
-  Rückfrage verworfen. Inventar aller Erfassungsstellen und
+  Rückfrage verworfen; ein verworfenes Boxenetikett stellt den
+  Ausgangsstand wieder her. Wiegen aus der Tagesliste ist bei
+  fehlgeschlagenem Aktualisieren der Liste gesperrt, und ein
+  fehlgeschlagener Wiege-Versuch bleibt beim Wiederöffnen mit Wert
+  und Fehler gesperrt stehen (nur unverändert wiederholen).
+  Inventar aller Erfassungsstellen und
   Folgescheiben: `docs/formular-inventar.md`.
 - Die geöffnete Fallakte lässt sich über „Fallakte drucken“ im
   Browser-Druckdialog druckoptimiert ausgeben (Kopf mit Fallnummer,
@@ -908,8 +915,8 @@ beschrieben, dann umgesetzt.
   Frei/Voll belegt/Deaktiviert und Kapazitätsbalken, Filter Ort
   (Innen/Außen), Team und „Nur freie Plätze“; dieselben
   Kapazitätszahlen wie Backend/Zuweisung, keine erfundenen Werte.
-  Auf der Übersicht (#243) stehen nur mit `places.view_all`
-  (Admin/Stationsleitung) drei kompakte Karten Innenpäppler-, Außenpäppler-
+  Auf der Übersicht (#243/#248) stehen nur mit `places.view_summary`
+  (Admin/Stationsleitung/Stationspersonal) drei kompakte Karten Innenpäppler-, Außenpäppler-
   und Stationsplätze mit frei/belegt, Kapazität und Balken, nur als
   Aggregate ohne Personen- oder Finder-Daten; deaktivierte Plätze
   sowie Plätze inaktiver Personen/Stationen zählen nicht.
@@ -918,8 +925,10 @@ beschrieben, dann umgesetzt.
   Außenpäppler-Rolle); eigene Plätze von Admin, Stationsleitung
   oder Stationspersonal ohne diese Rolle sind keine
   Päppler-Kapazität und zählen in keiner der drei Karten.
-  Stationspersonal/Päppler (nur `places.view_own`) und
-  Labor/Tierarzt erhalten keine Vereins-Summen
+  Päppler (nur `places.view_own`) und
+  Labor/Tierarzt erhalten keine Vereins-Summen; Stationspersonal
+  sieht nur diese Aggregate, nicht alle einzelnen Plätze
+  (`places.view_all` bleibt Admin/Stationsleitung)
   (serverseitig geprüft, Endpoint-Test
   `tests/places-overview-endpoint.php`). „Plätze ansehen“ führt zur Plätze-Ansicht.
   In der Zuweisungs-Auswahl stehen Name, Art, Zweck, interne
@@ -1453,7 +1462,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `organisation.php` | GET | – | stations.view, teams.manage, teams.view, teams.view_own | eigene Teammitgliedschaft + inaktive Personen nur Admin/Stationsleitung (organisation-lib) | tenant+team | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/organisation.php` |
 | `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/password-reset.php` |
 | `permissions.php` | GET | – | – | – | tenant | 401, 405, 422, 500 | members.invite, stations.view | 400, 401, 403, 404, 405, 500 | `tests/permissions-ui.php` |
-| `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/places.php` |
+| `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own, places.view_summary | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/places.php` |
 | `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
 | `shifts.php` | GET, POST | assign, create, deactivate, demandOverrideReset, demandOverrideSave, demandTemplateDelete, demandTemplateSave, join, leave, reactivate, remove, update | shifts.assign, shifts.demand, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
 | `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |

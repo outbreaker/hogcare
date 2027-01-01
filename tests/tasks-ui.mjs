@@ -38,6 +38,31 @@ try {
   assert.match(source, /Überfällig/);
   assert.match(source, /Fütterung erledigt/);
   assert.match(source, /Medikation gegeben/);
+  // Scheibe 4 (#176): Wiegen mit Eingabe im FormSheet, kein
+  // Inline-Gewichtsfeld in der Liste; Abhaken ohne Eingabe bleibt.
+  assert.match(source, /import FormSheet from '..\/..\/FormSheet'/);
+  assert.match(source, /label="Gewicht erfassen" visibleLabel="Wiegen"/);
+  assert.match(source, /<FormSheet open title="Gewicht erfassen"/);
+  assert.match(source, /dirty=\{weightInput !== '' && !weighLocked\}/);
+  assert.match(source, /className="ghost form-sheet-cancel-action"/);
+  assert.doesNotMatch(source, /weights\[task\.caseId\]/);
+  assert.match(source, /label="Fütterung erledigt"/);
+  assert.match(source, /label="Säubern erledigt"/);
+  assert.match(source, /weighLocked/);
+  assert.match(source, /fieldset disabled=\{saving !== '' \|\| weighLocked \|\| stale\}/);
+  assert.match(source, /Unverändert erneut versuchen/);
+  assert.match(source, /result\.notAttempted/);
+  // Copilot-Review #254: Ladefehler sperrt das Wiegen (alte Liste
+  // unverifiziert), fehlgeschlagener Versuch kommt beim
+  // Wiederoeffnen gesperrt mit Wert + Fehler zurueck, statt einen
+  // korrigierten Wert unter dem alten Idempotenzschluessel zu senden.
+  assert.match(source, /const stale = Boolean\(error\) \|\|/);
+  assert.match(source, /if \(error\) return \{ ok: false, notAttempted: true/);
+  assert.match(source, /failedWeighDrafts\.current\.get\(taskCompletionKey\(tenantId, task\)\)/);
+  assert.match(source, /setWeightInput\(draft\?\.input \?\? ''\)/);
+  assert.match(source, /setWeighLocked\(Boolean\(draft\)\)/);
+  assert.match(source, /failedWeighDrafts\.current\.set\(draftKey, \{ input: weightInput, error: message \}\)/);
+  assert.match(source, /failedWeighDrafts\.current\.delete\(draftKey\)/);
   assert.match(source, /api\/medication\.php/);
   assert.match(source, /csrf_invalid/);
   assert.match(source, /api\/me\.php/);
@@ -75,12 +100,11 @@ try {
     progressTask('feeding', undefined, true),
   ], ['innenpaeppler'], isDone), { done: 2, total: 3, percent: 67 },
   'Mit Freigabe zählt Medikation; ohne canComplete-Angabe nur Pflege');
-  assert.match(source, /Wiegen erledigt/);
+  assert.match(source, /Gewicht erfassen/);
   assert.match(source, /Säubern erledigt/);
   // Erledigt-Buttons zeigen sichtbar nur „Erledigt“ (aria-Label bleibt
   // ausführlich), damit die Karten schmal bleiben.
-  for (const label of ['Wiegen erledigt', 'Fütterung erledigt',
-    'Säubern erledigt']) {
+  for (const label of ['Fütterung erledigt', 'Säubern erledigt']) {
     assert.match(source,
       new RegExp(`label="${label}" visibleLabel="Erledigt"`), label);
   }
@@ -142,7 +166,7 @@ try {
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
     /const requestKey = `\$\{tenantId\}:\$\{scope\}:\$\{selectedDate\}:\$\{caseId \?\? ''\}`;[\s\S]*?if \(loadedRequestRef\.current !== requestKey\) setLoading\(true\);/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
-    /if \(loading\) return;/);
+    /if \(loading\) return \{ ok: false, notAttempted: true/);
   // Wochenleiste: Tage sind Buttons, gewaehlter Tag laedt per date=,
   // heute bleibt markiert; Fallkarten-Titel + Oeffnen-Icon klickbar.
   assert.match(source, /className=\{'tasks-day'/);
@@ -154,7 +178,7 @@ try {
   assert.match(source, /icon="open" className="ghost tasks-case-open"/);
   // Button-Modi (#180/#193): alle Aktions-Buttons als IconButton
   // mit persoenlichem Modus, kein festes Text-/Icon-Button mehr.
-  for (const label of ['Medikation gegeben', 'Wiegen erledigt',
+  for (const label of ['Medikation gegeben', 'Gewicht erfassen',
     'Fütterung erledigt', 'Säubern erledigt', 'Erneut laden']) {
     assert.match(source, new RegExp(`label="${label}"[\\s\\S]{0,120}mode=\\{buttonDisplayMode\\}`), label);
   }

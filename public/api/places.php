@@ -61,9 +61,13 @@ $has = static fn(string $permission): bool =>
 $canViewAll = $has('places.view_all');
 $canManageAll = $has('places.manage_all');
 $canViewOwn = $has('places.view_own');
+$canViewSummary = $has('places.view_summary');
 $canManageOwn = $has('places.manage_own');
 
-if ($method === 'GET' && !$canViewAll && !$canViewOwn) {
+$isOverview = $method === 'GET'
+    && filter_input(INPUT_GET, 'overview', FILTER_VALIDATE_INT) === 1;
+if ($method === 'GET' && !$canViewAll && !$canViewOwn
+    && !($isOverview && $canViewSummary)) {
     hogcare_respond([
         'error' => 'Plätze sind für Ihre Rolle nicht verfügbar.',
         'code' => 'places_forbidden',
@@ -77,14 +81,14 @@ if ($method !== 'GET' && !$canManageAll && !$canManageOwn) {
 }
 
 try {
-    if ($method === 'GET' && filter_input(INPUT_GET, 'overview', FILTER_VALIDATE_INT) === 1) {
-        // Uebersicht-Aggregate (#243) sind mandantenweite Summen und
-        // brauchen daher places.view_all (Admin/Stationsleitung) wie
-        // die Team-Summen (#166). Stationspersonal/Paeppler mit nur
+    if ($isOverview) {
+        // Uebersicht-Aggregate (#243/#248) sind mandantenweite Summen
+        // ohne Personen-/Finderdaten und brauchen places.view_summary
+        // (Admin/Stationsleitung/Stationspersonal). Paeppler mit nur
         // places.view_own und Labor/Tierarzt erhalten keine Aggregate
-        // (403 ohne Daten), sonst liessen sich fremde Kapazitaeten
-        // erschliessen.
-        if (!$canViewAll) {
+        // (403 ohne Daten). places.view_all allein genuegt nicht als
+        // Ersatz, damit die Matrix die einzige Quelle bleibt.
+        if (!$canViewSummary) {
             hogcare_respond([
                 'error' => 'Plätze sind für Ihre Rolle nicht verfügbar.',
                 'code' => 'places_forbidden',
