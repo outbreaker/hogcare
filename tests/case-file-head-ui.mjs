@@ -157,10 +157,10 @@ assert.match(view, /label="Neuer Eintrag"/);
 assert.match(view, /aria-haspopup="menu" aria-expanded=\{entryMenuOpen\}/);
 assert.match(view, /role="menuitem"/);
 assert.match(view, /careEntryActions\(roles, detail\.status\)\.map\(type =>/);
-assert.match(view, /label=\{`Zeitraumfilter im Verlauf, aktiv:/);
-assert.match(view, /HISTORY_PERIOD_EVENT/);
+assert.doesNotMatch(view, /Zeitraumfilter im Verlauf/);
+assert.doesNotMatch(view, /HISTORY_PERIOD_EVENT/);
 assert.match(historyView, /HISTORY_PERIOD_EVENT/);
-assert.match(view, /document\.getElementById\(\s*'history-period-filter'\)/);
+assert.doesNotMatch(view, /history-period-filter/);
 assert.match(historyView, /id="history-period-filter"/);
 assert.match(view, /detail\.status === 'aktiv' && detail\.canClose/);
 assert.match(view, /icon="check" label="Fall abschließen"\s*\n\s*mode=\{buttonDisplayMode\} className="cases-close-action"/);
@@ -173,7 +173,10 @@ assert.match(master, /form-sheet-cancel-action/);
 assert.match(master, /CASE_CLOSE_OPEN_EVENT/);
 assert.match(master, /detailEvent\?\.tenantId !== tenantId \|\| detailEvent\?\.caseId !== caseId/);
 assert.match(master, /detail\.status === 'abgeschlossen' \|\| !detail\.canClose \|\| sheet \|\| busy\s*\|\| contactEditorOpen/);
-assert.match(css, /\.cases-close-action\{margin-left:auto;min-height:44px/);
+assert.match(view, /detail\.status === 'abgeschlossen' && detail\.canReopen/);
+assert.match(view, /CASE_REOPEN_OPEN_EVENT/);
+assert.match(css, /\.cases-close-action,\.cases-close-submit,\.cases-reopen-action,\.cases-reopen-submit\{margin-left:auto;min-height:44px;border:1px solid var\(--green\);[^}]*background:var\(--green\);color:#fff/);
+assert.doesNotMatch(css, /cases-close-action\{[^}]*#b3261e/);
 assert.match(css, /\.cases-entry-menu-items button\{min-height:44px/);
 // Keine ovale Pille/Chips im Kartenkopf: aktuelle Phase nur
 // fett/unterstrichen, Meta als Liste.
@@ -214,7 +217,7 @@ assert.match(view, /cases-contact-overlay/);
 assert.match(view, /aria-controls="cases-entry-menu-items"/);
 assert.match(view, /entryMenuButtonRef\.current\?\.focus\(\)/);
 assert.match(view, /document\.addEventListener\('pointerdown', onPointerDown\)/);
-assert.match(view, /if \(select && !select\.disabled\)/);
+assert.doesNotMatch(view, /history-period-filter/);
 assert.doesNotMatch(view, /actions\.push\('gewicht'/);
 console.log('case file head ui tests ok');
 

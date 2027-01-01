@@ -237,29 +237,26 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .intake-success-details div{border:1px solid var(--sage);border-radius:12px;padding:12px;background:var(--cream);min-width:0}
 .intake-success-details dt{font-size:.85rem;color:#5a6b5a}
 .intake-success-details dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
-.intake-success-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
-.intake-retry-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:10px}
-.intake-success-actions .icon-button{min-height:48px}
+.intake-diagnoses,.intake-treatment{display:grid;gap:10px}
+.intake-clinical-row{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.intake-clinical-row .icon-button{justify-self:end}
+.intake-diagnosis-row{grid-template-columns:36px minmax(0,1fr);align-items:start;border:1px solid var(--sage);border-radius:12px;padding:12px;background:#fbfcf8}
+.intake-diagnosis-number{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--dark);color:#fff;font-weight:700;line-height:1}
+.intake-diagnosis-fields{display:grid;gap:10px;min-width:0}
+.intake-diagnosis-remove-confirm{background:#8f1d1d;color:#fff;border-color:#8f1d1d}
+.intake-diagnosis-remove-confirm:hover:not(:disabled){background:#731616}
+.intake-diagnosis-remove-cancel{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0}
+.intake-diagnosis-remove-cancel:hover:not(:disabled){background:#fbdcdc}
+.intake-diagnoses>.icon-button{justify-self:end}
+.intake-success-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:18px}
+.intake-retry-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:10px}
+.intake-success-actions .icon-button{min-height:48px;flex:1 1 0;min-width:0}
+.intake-success-actions .icon-button--icon{flex:none;width:48px}
+.intake-retry-actions .icon-button{min-width:0}
 .intake-success>.icon-button{min-height:48px;margin:8px 8px 0 0}
-/* Designreferenz #169: nummerierte Karten, auf breiten Bildschirmen
-   Box als rechte Spalte neben Igel/Fund/Kontakt; DOM- und
-   Mobilreihenfolge bleiben 1 bis 5. Foto bleibt #29 und wird hier
-   nicht als Attrappe angedeutet. */
-@media(min-width:1361px){
-  .intake-form{grid-template-columns:minmax(0,1fr) 340px;align-items:start}
-  .intake-section-igel{grid-column:1/-1}
-  /* Zustand wie in der Referenz in der rechten Spalte des
-     Igel-Abschnitts; übrige Igel-Felder links in zwei Spalten. */
-  .intake-section-igel{grid-template-columns:repeat(2,minmax(0,1fr)) 340px}
-  .intake-section-igel .wide{grid-column:1/span 2}
-  .intake-section-igel .intake-condition{grid-column:3;grid-row:2/span 4;align-self:start;align-content:start}
-  .intake-section-igel .intake-condition textarea{min-height:180px}
-  .intake-section-fund,.intake-section-kontakt{grid-column:1}
-  .intake-section-box{grid-column:2;grid-row:2/span 2;position:sticky;top:16px}
-  .intake-section-abschluss,.intake-form>.error{grid-column:1/-1}
-  .intake-section-box .wide{grid-column:1/-1}
-  .intake-section-box{grid-template-columns:1fr}
-}
+/* Nummerierte Karten immer untereinander in Reihenfolge 1 bis 5:
+   Schritt 4 Platz/Box steht direkt nach Schritt 3 Kontakt und
+   Ueberbringer, auch auf breiten Bildschirmen keine rechte Spalte. */
 @media(max-width:640px){
   .intake-place-status{align-items:stretch;flex-direction:column}
   .intake-place-status .icon-button{align-self:flex-end}

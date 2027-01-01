@@ -38,3 +38,17 @@
 .alerts-list li.alerts-item--zurueckgezogen strong{text-decoration:line-through}
 .alerts-status--edited{background:#f3e8f7;border-color:#a07bb5;color:#5b2a72}
 .alerts-edited-note{color:#5b2a72;font-size:.9em}
+
+/* Desktop: alle Karten-Buttons inkl. Bild hinzufuegen in einer
+   Zeile rechtsbuendig, einheitlich im Button-Modus (Nutzerfund
+   01.01.2027); Miniaturen bleiben eigene Zeile darueber, mobil
+   unveraendert gestapelt/volle Zeile. */
+@media(min-width:641px){
+  .alerts-card-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin:12px 0}
+  .alerts-card-actions .alerts-actions{flex-wrap:nowrap;margin:0;min-width:0}
+  .alerts-card-actions .icon-button{min-width:0;white-space:nowrap}
+  .alerts-card-actions .attachments-linked,
+  .alerts-card-actions .attachments-linked-actions{display:contents}
+  .alerts-card-actions .attachments-thumbs{order:-1;flex:1 1 100%}
+  .alerts-card-actions .attachments-linked>.error{order:-2;flex:1 1 100%}
+}

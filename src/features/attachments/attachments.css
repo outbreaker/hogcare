@@ -83,14 +83,24 @@
   flex: 1 1 0; width: auto; min-width: 0; min-height: 44px;
   white-space: nowrap;
 }
-/* Klinische Zeile ist Flex (.rows li): Bilder-Block eigene
-   Zeile unter Korrigieren/Stornieren statt daneben. */
+/* Klinische Zeile ist Flex (.rows li): mobil Bilder-Block
+   eigene Zeile unter Korrigieren/Stornieren. Desktop stehen
+   Korrigieren/Stornieren/Bild hinzufuegen in einer Zeile
+   rechtsbuendig und einheitlich im Button-Modus, Miniaturen
+   als eigene Zeile darunter (Nutzerfund 01.01.2027). */
 .clinical-entry .attachments-linked { flex: 1 1 100%; }
+.clinical-entry-actions { display: flex; flex-wrap: nowrap; gap: 8px; }
 @media (min-width: 641px) {
   .alerts-item .attachments-linked-actions button,
   .clinical-entry .attachments-linked-actions button {
     flex: none; width: auto;
   }
+  .clinical-entry { flex-wrap: wrap; align-items: flex-start; }
+  .clinical-entry .attachments-linked,
+  .clinical-entry .attachments-linked-actions { display: contents; }
+  .clinical-entry .attachments-thumbs { order: 3; flex: 1 1 100%; }
+  .clinical-entry .attachments-linked > .error { order: 4; flex: 1 1 100%; }
+  .clinical-entry .icon-button { min-width: 0; white-space: nowrap; }
 }
 .attachments-picker { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
 .attachments-picker-label { font-weight: 600; }

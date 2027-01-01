@@ -3,7 +3,7 @@ import { formatGermanDateTimeMedium } from '../../date-time';
 import { ContactEditor, emptyContactPerson, type ContactPerson } from './ContactEditor';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import FormSheet from '../../FormSheet';
-import { CASE_CLOSE_OPEN_EVENT } from './case-navigation.js';
+import { CASE_CLOSE_OPEN_EVENT, CASE_REOPEN_OPEN_EVENT } from './case-navigation.js';
 
 export type CasePersonDetails = {
   name: string | null; street: string | null; postalCode: string | null;
@@ -56,7 +56,7 @@ export type CaseMasterData = {
   intakeReason: string | null; weightGrams: number | null;
   sex: string | null; ageClass: string | null;
   condition: string | null; notes: string | null;
-  canClose: boolean; canEditMasterData: boolean; canMarkRelease: boolean;
+  canClose: boolean; canReopen: boolean; canEditMasterData: boolean; canMarkRelease: boolean;
   masterDataVersion: number;
   finder?: CaseFinder;
   contactPerson?: (CasePersonDetails & { knownContactId?: number | null }) | null;
@@ -106,6 +106,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   const [closureType, setClosureType] = useState('');
   const [closureNote, setClosureNote] = useState('');
   const [closureConfirmed, setClosureConfirmed] = useState(false);
+  const [reopenConfirmed, setReopenConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -148,7 +149,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
   // Bearbeiten/Erfassen im FormSheet-Overlay (#185, Muster #176)
   // statt dauerhafter Inline-Formulare. Der Kontaktperson-Editor
   // bleibt unveraendert.
-  const [sheet, setSheet] = useState<'edit' | 'rollback' | 'close' | 'release' | null>(null);
+  const [sheet, setSheet] = useState<'edit' | 'rollback' | 'close' | 'reopen' | 'release' | null>(null);
   const [initialEdit, setInitialEdit] = useState('');
   const pendingRollbackFocus = useRef<number | null>(null);
 
@@ -228,7 +229,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       // Formular, damit nicht gegen die neue Version weitergesendet
       // wird. Danach frischen Stand laden.
       if (status === 409) onConflict?.();
-      if (code === 'master_data_changed' || code === 'case_closed') onChanged();
+      if (code === 'master_data_changed' || code === 'case_closed' || code === 'case_active') onChanged();
       return false;
     } finally { setBusy(false); }
   }
@@ -257,17 +258,29 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
         || contactEditorOpen) return;
       openSheet('close');
     };
+    const onReopen = (event: Event) => {
+      const detailEvent = (event as CustomEvent<{ tenantId?: unknown; caseId?: unknown }>).detail;
+      if (detailEvent?.tenantId !== tenantId || detailEvent?.caseId !== caseId) return;
+      if (detail.status !== 'abgeschlossen' || !detail.canReopen || sheet || busy
+        || contactEditorOpen) return;
+      openSheet('reopen');
+    };
     window.addEventListener(CASE_CLOSE_OPEN_EVENT, onOpen);
-    return () => window.removeEventListener(CASE_CLOSE_OPEN_EVENT, onOpen);
+    window.addEventListener(CASE_REOPEN_OPEN_EVENT, onReopen);
+    return () => {
+      window.removeEventListener(CASE_CLOSE_OPEN_EVENT, onOpen);
+      window.removeEventListener(CASE_REOPEN_OPEN_EVENT, onReopen);
+    };
     // openSheet liest nur Setter, kein eigener Trigger nötig.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, caseId, detail.status, detail.canClose, sheet, busy,
+  }, [tenantId, caseId, detail.status, detail.canClose, detail.canReopen, sheet, busy,
     contactEditorOpen]);
 
-  function openSheet(next: 'close' | 'release') {
+  function openSheet(next: 'close' | 'reopen' | 'release') {
     if (next === 'close') {
       setClosureType(''); setClosureNote(''); setClosureConfirmed(false);
     }
+    if (next === 'reopen') setReopenConfirmed(false);
     setError(''); setNotice(''); setSheet(next);
   }
   const cancelButton = <IconButton icon="close" label="Abbrechen"
@@ -529,8 +542,9 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     </details>}
 
     {!closed && detail.canClose && <div className="cases-assignment-actions">
-      <button type="button" disabled={busy} onClick={() => openSheet('close')}>
-        Fall abschließen</button>
+      <IconButton icon="check" label="Fall abschließen"
+        mode={buttonDisplayMode} className="cases-close-action"
+        disabled={busy} onClick={() => openSheet('close')} />
     </div>}
     {!closed && detail.canClose && sheet === 'close' &&
     <FormSheet open title="Fall abschließen"
@@ -565,14 +579,53 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       <label className="cases-close-confirm">
         <input type="checkbox" checked={closureConfirmed} disabled={busy}
           onChange={event => setClosureConfirmed(event.target.checked)} />
-        Ich verstehe, dass Zuweisung und Platzbelegung enden und der Fall danach
-        nicht mehr bearbeitet werden kann.
+        <span>Ich verstehe, dass Zuweisung und Platzbelegung enden und der Fall danach
+        nicht mehr bearbeitet werden kann.</span>
       </label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-sheet-actions">
         <IconButton icon="check" type="submit" mode={buttonDisplayMode}
+          className="cases-close-submit"
           disabled={busy || !closureType || !closureConfirmed}
           label="Fall endgültig abschließen" />
+        {cancelButton}
+      </div>
+    </form></FormSheet>}
+    {closed && detail.canReopen && <div className="cases-assignment-actions">
+      <IconButton icon="reset" label="Fall wieder öffnen"
+        mode={buttonDisplayMode} className="cases-reopen-action"
+        disabled={busy} onClick={() => openSheet('reopen')} />
+    </div>}
+    {closed && detail.canReopen && sheet === 'reopen' &&
+    <FormSheet open title="Fall wieder öffnen"
+      dirty={reopenConfirmed} busy={busy}
+      buttonDisplayMode={buttonDisplayMode}
+      onClose={() => { setSheet(null); setError(''); }}>
+    <form className="cases-master-form cases-reopen-form"
+      onSubmit={event => {
+        event.preventDefault();
+        if (!reopenConfirmed) {
+          setError('Bitte bestätigen Sie das Wiederöffnen des Falls.'); return;
+        }
+        void post({ action: 'reopen' }, 'Fall wieder geöffnet.',
+          () => setSheet(null))
+          .then(saved => { if (saved) setSheet(null); });
+      }}>
+      <p>Der Fall wird wieder aktiv und kann erneut bearbeitet und zugewiesen werden.
+        Die frühere Zuweisung, Platzbelegung und zurückgezogene Meldungen werden
+        nicht wiederhergestellt.</p>
+      <label className="cases-close-confirm">
+        <input type="checkbox" checked={reopenConfirmed} disabled={busy}
+          onChange={event => setReopenConfirmed(event.target.checked)} />
+        <span>Ich verstehe, dass Zuweisung, Platzbelegung und zurückgezogene
+        Meldungen nicht wiederhergestellt werden.</span>
+      </label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="form-sheet-actions">
+        <IconButton icon="reset" type="submit" mode={buttonDisplayMode}
+          className="cases-reopen-submit"
+          disabled={busy || !reopenConfirmed}
+          label="Fall wieder öffnen" />
         {cancelButton}
       </div>
     </form></FormSheet>}

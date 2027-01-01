@@ -24,6 +24,7 @@ export const ASSIGNMENT_DECLINE_OPEN_EVENT = 'hogcare:case-assignment-decline-op
 // Menüband „Fall abschließen“ (CasesView) öffnet das Abschluss-
 // Formular (CaseMasterDataSection, Stammdaten-Tab) per Event (#162).
 export const CASE_CLOSE_OPEN_EVENT = 'hogcare:case-close-open';
+export const CASE_REOPEN_OPEN_EVENT = 'hogcare:case-reopen-open';
 // Verlauf (HistoryView) meldet den aktiven Zeitraum, damit das
 // Menüband im Kartenkopf ihn schon vor dem Pflege-Tab zeigt (#162).
 export const HISTORY_PERIOD_EVENT = 'hogcare:case-history-period';

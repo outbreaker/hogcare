@@ -101,7 +101,7 @@ assert.match(app,/loadClinicalLists/);
 const casesView=readFileSync('src/features/cases/CasesView.tsx','utf8');
 assert.match(casesView,/ClinicalSection/);
 assert.match(casesView,/Boxenetikett/);
-assert.match(app,/Erstdiagnose \(optional\)/);
+assert.match(app,/Diagnose hinzufügen/); // #252 statt Erstdiagnose (optional)
 assert.match(app,/api\/case-clinical\.php/);
 assert.match(clinicalCases,/Diagnose und Behandlung/);
 assert.match(clinicalCases,/api\/case-clinical\.php/);
