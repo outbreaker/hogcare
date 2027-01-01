@@ -80,6 +80,19 @@ und in beiden Workflows im Runtime-Config-Schritt durchreichen
 (`HOGCARE_STORAGE_PATH: ${{ secrets.HOGCARE_STORAGE_PATH }}`);
 `scripts/create-runtime-config.php` validiert und übernimmt es
 fail-closed. Workflow-Dateien kann `robodev2026` nicht schreiben.
+Der Wert muss der absolute Server-Pfad sein (Format z. B.
+`/home/<konto>/hogcare-storage`), kein FTP-relativer Pfad:
+`hogcare.test/hogcare-storage` ist falsch (relativ und innerhalb
+des Document Roots, also öffentlich erreichbar) und wird
+abgelehnt. Ohne Secret gilt der abgeleitete Default neben dem
+Document Root; das ist der empfohlene Zustand, solange der
+absolute Server-Pfad nicht bekannt ist.
+Vorschau-Uploads vor dem Storage-Fix `a357df6` liegen noch im
+Alt-Ordner `<Document Root>/hogcare-storage` (z. B.
+`hogcare.test/hogcare-storage`); die Auslieferung liest dort nur
+als Fallback, neue Uploads gehen in den neuen Hauptordner. Der
+Owner sollte den Inhalt des Alt-Ordners in den Hauptordner neben
+dem Document Root verschieben und den Alt-Ordner danach löschen.
 Backup/Restore muss den Hauptordner zusammen mit der DB sichern;
 Preview-Dateien sind Testdaten und werden beim PR-Cleanup nicht
 automatisch gelöscht.

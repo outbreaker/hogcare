@@ -140,7 +140,7 @@ function hogcare_attachment_storage_key(array $station, array $case, string $mim
         . bin2hex(random_bytes(24)) . '.' . $extension;
 }
 
-function hogcare_attachment_file_path(string $storageKey): string {
+function hogcare_attachment_validate_key(string $storageKey): void {
     // Key kommt aus der DB, wird aber trotzdem gegen Traversal
     // geprueft, bevor er einen Pfad bildet.
     // Punktsegmente ausdruecklich ablehnen: die Regex allein liesse
@@ -153,8 +153,35 @@ function hogcare_attachment_file_path(string $storageKey): string {
     if (!preg_match('#^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/(fotos|dokumente)/[a-f0-9]{48}\.(jpg|jpeg|png|webp|pdf)$#', $storageKey)) {
         throw new HogcareAttachmentException('Anhang nicht gefunden.', 404);
     }
+}
+
+function hogcare_attachment_file_path(string $storageKey): string {
+    hogcare_attachment_validate_key($storageKey);
     return hogcare_attachment_storage_root() . DIRECTORY_SEPARATOR
         . str_replace('/', DIRECTORY_SEPARATOR, $storageKey);
+}
+
+/**
+ * Lese-Fallback fuer Vorschau-Uploads vor a357df6: Der Default lag
+ * damals in <Document Root>/hogcare-storage (z. B.
+ * hogcare.test/hogcare-storage), seitdem neben dem Document Root.
+ * Ohne Fallback waeren bereits hochgeladene Fotos in der Vorschau
+ * defekt (404), obwohl DB-Zeile und Datei existieren. Nur Lesen,
+ * nur Vorschau-Layout pr-<nr>, gleicher validierter Key; neue
+ * Uploads gehen immer in den aktuellen Storage-Root. Der Owner
+ * sollte den Alt-Ordner in den neuen Hauptordner verschieben und
+ * danach loeschen (docs/setup-und-deploy.md).
+ */
+function hogcare_attachment_legacy_preview_path(
+    string $storageKey, ?string $appRoot = null
+): ?string {
+    hogcare_attachment_validate_key($storageKey);
+    $appRoot ??= dirname(__DIR__);
+    if (!preg_match('/^pr-\d+$/', basename($appRoot))) return null;
+    $path = dirname($appRoot) . DIRECTORY_SEPARATOR . 'hogcare-storage'
+        . DIRECTORY_SEPARATOR
+        . str_replace('/', DIRECTORY_SEPARATOR, $storageKey);
+    return is_file($path) ? $path : null;
 }
 
 /**
@@ -1009,7 +1036,7 @@ function hogcare_attachments_create(
  * Ausnahme: Bilder der eigenen Auffaelligkeitsmeldung bleiben fuer
  * den Melder lesbar, auch nach Uebergabe des Falls (#215).
  */
-function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int $caseId, int $attachmentId): array {
+function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int $caseId, int $attachmentId, ?string $appRoot = null): array {
     $stmt = $db->prepare(
         'SELECT * FROM case_attachments WHERE tenant_id = ? AND case_id = ? AND id = ? LIMIT 1');
     $stmt->execute([$tenantId, $caseId, $attachmentId]);
@@ -1037,7 +1064,15 @@ function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int
     }
     $path = hogcare_attachment_file_path((string)$row['storage_key']);
     if (!is_file($path)) {
-        throw new HogcareAttachmentException('Anhangdatei wurde nicht gefunden.', 404);
+        // Alt-Vorschau-Storage (vor a357df6) nur lesend als
+        // Fallback, damit bestehende Foto-Vorschauen wieder
+        // ausgeliefert werden statt 404.
+        $legacy = hogcare_attachment_legacy_preview_path(
+            (string)$row['storage_key'], $appRoot);
+        if ($legacy === null) {
+            throw new HogcareAttachmentException('Anhangdatei wurde nicht gefunden.', 404);
+        }
+        $path = $legacy;
     }
     return ['row' => $row, 'path' => $path];
 }
