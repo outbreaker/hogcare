@@ -65,20 +65,60 @@ export function linkedImagesError(images: PendingImage[]): string {
   return '';
 }
 
-export function ImagePicker({ images, disabled, onChange, label }: {
+export function ImagePicker({ images, disabled, onChange, label,
+  buttonDisplayMode }: {
   images: PendingImage[]; disabled?: boolean;
   onChange: (images: PendingImage[]) => void; label?: string;
+  buttonDisplayMode?: ButtonDisplayMode;
 }) {
-  return <div className="attachments-picker">
-    <label>{label ?? 'Bilder (optional)'}
-      <input type="file" multiple disabled={disabled}
-        accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-        onChange={event => {
-          onChange([...images, ...pendingImages(event.target.files ?? [])]);
-          event.target.value = '';
-        }} /></label>
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const pickerLabel = label ?? 'Bilder (optional)';
+  const addImages = (files: FileList | null) => {
+    if (files && files.length > 0) {
+      onChange([...images, ...pendingImages(files)]);
+    }
+  };
+  // Zwei ausdrueckliche Wege statt eines reinen Bild-Inputs: Ein
+  // solches oeffnet auf Android direkt die Fotoauswahl, die Kamera
+  // ist dann nicht erreichbar (Nutzerfund 01.01.2027). Kamera nimmt
+  // je ein Foto auf (capture), Dateien duerfen mehrere sein; beide
+  // haengen an die bisherige Auswahl an, statt sie zu ersetzen.
+  return <div className="attachments-picker" role="group"
+    aria-label={pickerLabel}>
+    <span className="attachments-picker-label">{pickerLabel}</span>
+    <div className="attachments-picker-actions">
+      <IconButton icon="camera" label="Foto mit Kamera aufnehmen"
+        visibleLabel="Foto aufnehmen" mode={buttonDisplayMode}
+        className="ghost"
+        disabled={disabled || images.length >= MAX_LINKED_IMAGES}
+        onClick={() => cameraInput.current?.click()} />
+      <IconButton icon="upload" label="Vorhandene Bilder als Dateien auswählen"
+        visibleLabel="Dateien auswählen" mode={buttonDisplayMode}
+        className="ghost"
+        disabled={disabled || images.length >= MAX_LINKED_IMAGES}
+        onClick={() => fileInput.current?.click()} />
+    </div>
+    <input ref={cameraInput} className="attachments-file-input"
+      type="file" disabled={disabled} tabIndex={-1} aria-hidden="true"
+      accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+      capture="environment"
+      onChange={event => {
+        addImages(event.target.files);
+        event.target.value = '';
+      }} />
+    <input ref={fileInput} className="attachments-file-input"
+      type="file" multiple disabled={disabled} tabIndex={-1}
+      aria-hidden="true"
+      accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+      onChange={event => {
+        addImages(event.target.files);
+        event.target.value = '';
+      }} />
     <p className="muted">JPG, PNG oder WebP, max. {MAX_LINKED_IMAGES} Bilder
       à 10 MB; Bild-Metadaten (z. B. GPS) werden entfernt.</p>
+    {images.length > 0 && <p role="status">
+      {images.length} von {MAX_LINKED_IMAGES} Bildern ausgewählt.</p>}
     {images.length > 0 && <ul className="attachments-picker-list">
       {images.map(image => <li key={image.key}>
         <span>{image.file.name} · {formatSize(image.file.size)}</span>
@@ -299,7 +339,8 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
       onClose={() => { setFormOpen(false); setImages([]); setFormError(''); }}>
       <form className="attachments-form" onSubmit={submit}>
         <fieldset disabled={saving} className="attachments-fields">
-          <ImagePicker images={images} disabled={saving} onChange={setImages} />
+          <ImagePicker images={images} disabled={saving} onChange={setImages}
+            buttonDisplayMode={buttonDisplayMode} />
         </fieldset>
         {formError && <p className="error" role="alert">{formError}</p>}
         <div className="attachments-form-actions form-sheet-actions">
@@ -341,6 +382,8 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
   // Idempotenz: gleicher Entwurf behaelt seinen Schluessel, damit ein
   // Retry nach Netzabbruch kein Duplikat anlegt.
   const pendingKey = useRef<string | null>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     alive.current = true;
@@ -515,13 +558,39 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
           <label>Beschreibung (optional)
             <textarea maxLength={500} rows={2} value={description}
               onChange={event => { setDescription(event.target.value); pendingKey.current = null; }} /></label>
-          <label>Datei (Foto oder PDF, max. 10 MB)
-            <input type="file" required
+          <div className="attachments-picker" role="group"
+            aria-label="Datei (Foto oder PDF, max. 10 MB)">
+            <span className="attachments-picker-label">
+              Datei (Foto oder PDF, max. 10 MB)</span>
+            <div className="attachments-picker-actions">
+              <IconButton icon="camera" label="Foto mit Kamera aufnehmen"
+                visibleLabel="Foto aufnehmen" mode={buttonDisplayMode}
+                className="ghost" disabled={saving}
+                onClick={() => cameraInput.current?.click()} />
+              <IconButton icon="upload"
+                label="Vorhandene Datei auswählen (Foto oder PDF)"
+                visibleLabel="Datei auswählen" mode={buttonDisplayMode}
+                className="ghost" disabled={saving}
+                onClick={() => fileInput.current?.click()} />
+            </div>
+            <input ref={cameraInput} className="attachments-file-input"
+              type="file" disabled={saving} tabIndex={-1} aria-hidden="true"
+              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+              capture="environment"
+              onChange={event => {
+                setFile(event.target.files?.[0] ?? null);
+                pendingKey.current = null;
+                event.target.value = '';
+              }} />
+            <input ref={fileInput} className="attachments-file-input"
+              type="file" disabled={saving} tabIndex={-1} aria-hidden="true"
               accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
               onChange={event => {
                 setFile(event.target.files?.[0] ?? null);
                 pendingKey.current = null;
-              }} /></label>
+                event.target.value = '';
+              }} />
+          </div>
           {file && <p role="status">{file.name} · {formatSize(file.size)}</p>}
         </fieldset>
         {formError && <p className="error" role="alert">{formError}</p>}

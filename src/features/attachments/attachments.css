@@ -58,8 +58,15 @@
 .attachments-linked-actions {
   display: flex; justify-content: flex-end; margin-top: 0.5rem;
 }
-.attachments-picker label { display: flex; flex-direction: column; gap: 0.3rem; }
-.attachments-picker input[type="file"] { min-height: 44px; max-width: 100%; }
+.attachments-picker { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.attachments-picker-label { font-weight: 600; }
+/* Kamera oder Datei als zwei gleichwertige, grosse Touch-Ziele;
+   die nativen Inputs dahinter sind nur der Systemdialog. */
+.attachments-picker-actions {
+  display: flex; flex-wrap: wrap; gap: 0.5rem;
+}
+.attachments-picker-actions button { min-height: 44px; }
+.attachments-file-input { display: none; }
 .attachments-picker-list { list-style: none; margin: 0.5rem 0; padding: 0; }
 .attachments-picker-list li {
   display: flex; align-items: center; justify-content: space-between;

@@ -693,7 +693,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
         <textarea required maxLength={500} value={draft.correctionReason} onChange={e => change('correctionReason', e.target.value)} /></label>}
       {form.kind !== 'void' && form.type === 'observation' &&
         <ImagePicker images={images} disabled={saving || uncertain}
-          onChange={setImages} />}
+          onChange={setImages} buttonDisplayMode={buttonDisplayMode} />}
       </fieldset>
       {formError && <p className="error" role="alert">{formError}</p>}
       {Object.values(fields).filter(Boolean).map((message, index) => <p className="error" role="alert" key={index}>{message}</p>)}

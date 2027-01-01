@@ -432,6 +432,13 @@ beschrieben, dann umgesetzt.
   Scheitert ein Bild-Upload nach dem Speichern von Fall/Meldung/
   Eintrag/Beobachtung, bleibt der Vorgang gespeichert und nur die
   restlichen Bilder werden erneut hochgeladen (kein Duplikat).
+  An allen Bildstellen (Anhänge-Tab, Meldung, klinischer Eintrag,
+  Beobachtung, Fallaufnahme, nachträglich hinzufügen) stehen mobil
+  zwei gleichwertige Wege bereit: „Foto aufnehmen“ öffnet die Kamera
+  (je ein Foto, wiederholbar) und „Dateien auswählen“ vorhandene
+  Bilder (mehrere auf einmal); beide hängen an die bisherige Auswahl
+  an, statt sie zu ersetzen. Im Anhänge-Tab darf die Dateiauswahl
+  zusätzlich ein PDF sein.
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
   Abschluss Pflicht. Abschlussarten: Auswilderung, Euthanasie, zurück
   an Finder, Tod, Verlegung. Tierarzt ist keine Abschlussart, sondern

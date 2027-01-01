@@ -103,3 +103,30 @@ assert.match(appUi, /Fotos erneut hochladen/);
 assert.match(endpoint, /historyEntryId/);
 assert.match(lib, /case_history_entries/);
 assert.doesNotMatch(lib, /entry_type.*!== 'treatment'/);
+
+// Kamera oder Datei an ALLEN Bildstellen (Nutzerfund 01.01.2027):
+// Ein reines Bild-Input oeffnet auf Android direkt die Fotos, die
+// Kamera ist unerreichbar. Gemeinsamer Picker (Meldung, klinische
+// Eintraege, Beobachtung, Aufnahme, nachtraeglich) und Anhaenge-Tab
+// bieten deshalb zwei Wege: Foto aufnehmen (capture, je ein Foto)
+// und Dateien auswaehlen (multiple, haengt an statt zu ersetzen).
+assert.equal((ui.match(/capture="environment"/g) ?? []).length, 2,
+  'Kamera-Input im Picker und im Anhaenge-Tab');
+assert.equal((ui.match(/visibleLabel="Foto aufnehmen"/g) ?? []).length, 2);
+assert.match(ui, /visibleLabel="Dateien auswählen"/);
+assert.match(ui, /visibleLabel="Datei auswählen"/);
+assert.match(ui, /icon="camera"/);
+assert.match(ui, /onChange\(\[\.\.\.images, \.\.\.pendingImages\(files\)\]\)/,
+  'Kamera- und Dateiauswahl haengen an die Auswahl an');
+assert.match(ui, /images\.length >= MAX_LINKED_IMAGES/);
+assert.match(css, /\.attachments-picker-actions/);
+assert.match(css, /\.attachments-file-input \{ display: none; \}/);
+// Button-Darstellungsmodus erreicht jeden Picker.
+for (const [name, source] of [['alerts', alertsUi], ['clinical', clinicalUi],
+  ['history', historyUi], ['intake', appUi]]) {
+  assert.match(source, /<ImagePicker[\s\S]{0,220}?buttonDisplayMode=/,
+    `Button-Modus am Picker: ${name}`);
+}
+assert.match(ui, /<ImagePicker[\s\S]{0,220}?buttonDisplayMode=\{buttonDisplayMode\}/,
+  'Button-Modus am Picker: nachtraeglich hinzufuegen');
+assert.match(ui, /von \{MAX_LINKED_IMAGES\} Bildern ausgewählt/);

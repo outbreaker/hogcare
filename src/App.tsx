@@ -1164,7 +1164,8 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
       <div className="wide intake-photos">
         <ImagePicker images={intakeImages} disabled={submitting}
-          label="Fotos (optional)" onChange={setIntakeImages} />
+          label="Fotos (optional)" onChange={setIntakeImages}
+          buttonDisplayMode={buttonDisplayMode} />
       </div>
       </fieldset>
       <fieldset className="intake-group intake-section-fund"><legend><span className="intake-step-badge" aria-hidden="true">2</span><span className="sr-only">Schritt 2: </span>Fundort und Finder</legend>

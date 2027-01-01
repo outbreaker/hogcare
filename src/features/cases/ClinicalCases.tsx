@@ -320,7 +320,8 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
               : 'Optional ergänzen oder ohne Listenauswahl eintragen'} />
         </label>}
         {entryKind !== 'void' && <div className="wide">
-          <ImagePicker images={images} disabled={saving} onChange={setImages} />
+          <ImagePicker images={images} disabled={saving} onChange={setImages}
+            buttonDisplayMode={buttonDisplayMode} />
         </div>}
         {entryKind !== 'normal' && <label className="wide">Grund *
           <input required maxLength={500} value={reason} disabled={createdEntryId !== null}

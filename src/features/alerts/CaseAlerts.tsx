@@ -714,7 +714,7 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
         <textarea value={note} disabled={state.saving || createdAlertId !== null} onChange={e => setNote(e.target.value)} rows={4} maxLength={2000} />
       </label>
       <ImagePicker images={images} disabled={state.saving || uploadingImages}
-        onChange={setImages} />
+        onChange={setImages} buttonDisplayMode={props.buttonDisplayMode} />
       <label className="alerts-decision-request">
         <input type="checkbox"
           checked={decisionNeeded}
