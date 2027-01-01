@@ -236,7 +236,13 @@ assert.match(casesUi, /onClick=\{\(\) => \{ setError\(''\); onOpenCase\(item\.id
 assert.match(tasksUi, /onOpenCase\(group\[0\]\.caseId\)/);
 assert.match(css, /\.case-photo-button/);
 
-assert.match(casesUi, /<strong>\{item\.animalName \|\| item\.caseNumber\}<\/strong>/);
+// Aktennummer ist der Titel, Igelname steht darunter
+// (Nutzerfund 01.01.2027), in Fallliste und Fallakte-Kopf.
+assert.match(casesUi, /<strong>\{item\.caseNumber\}<\/strong>/);
+assert.match(casesUi, /cases-animal-name">\{item\.animalName\}/);
+assert.match(casesUi, /<strong>\{detail\.caseNumber\}<\/strong>/);
+assert.match(casesUi, /cases-animal-name">\{detail\.animalName\}/);
+assert.doesNotMatch(casesUi, /item\.animalName \|\| item\.caseNumber/);
 assert.match(casesCss, /\.cases-list li\{display:grid;grid-template-columns:auto minmax\(0,1fr\)/);
 assert.match(casesCss, /\.cases-list li>\.icon-button\{grid-column:1\/-1;width:100%\}/);
 assert.doesNotMatch(casesCss, /\.cases-list li>button\{width:100%\}/);

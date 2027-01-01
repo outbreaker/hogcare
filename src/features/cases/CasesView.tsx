@@ -899,8 +899,10 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
               <CasePhoto tenantId={tenant.id} caseId={item.id}
                 label={item.animalName || item.caseNumber}
                 onClick={() => { setError(''); onOpenCase(item.id); }} />
-              <div><strong>{item.animalName || item.caseNumber}</strong>
-                <span>{item.animalName ? `${item.caseNumber} · ` : ''}{item.stationName} · {formatDate(item.intakeAt)}
+              <div><strong>{item.caseNumber}</strong>
+                {item.animalName?.trim()
+                  && <span className="cases-animal-name">{item.animalName}</span>}
+                <span>{item.stationName} · {formatDate(item.intakeAt)}
                   {item.placeName ? ` · ${item.placeName}` : ''}
                   {item.placeName && item.placeCapacity !== null
                     ? ` (${item.placeOccupied ?? 0}/${item.placeCapacity} belegt)` : ''}</span>
@@ -985,7 +987,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             <CasePhoto tenantId={tenant.id} caseId={detail.id}
               className="cases-file-avatar"
               label={detail.animalName?.trim() || 'Igel'} />
-            <strong>{detail.caseNumber}{detail.animalName ? ` · ${detail.animalName}` : ''}</strong>
+            <strong>{detail.caseNumber}</strong>
+            {detail.animalName?.trim()
+              && <span className="cases-animal-name">{detail.animalName}</span>}
             <span>{detail.stationName ?? 'Station unbekannt'} · Aufnahme {formatDate(detail.intakeAt)}</span>
           </div>
           {/* Status/Phase/Verantwortlich/Platz/Gewicht direkt im

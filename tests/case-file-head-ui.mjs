@@ -187,7 +187,7 @@ assert.match(view, /cases-file-avatar/);
 // Avatar bleibt links (Spalte 1, beide Zeilen); die Titel-Span-
 // Regeln dürfen ihn nicht in die Textspalte ziehen (Copilot #236).
 assert.match(css, /\.cases-file-title span:not\(\.cases-file-avatar\)\{grid-column:2\}/);
-assert.match(css, /\.cases-file-avatar\{grid-column:1;grid-row:1\/span 2;/);
+assert.match(css, /\.cases-file-avatar\{grid-column:1;grid-row:1\/span 3;/);
 assert.doesNotMatch(css, /\.cases-file-title span\{/);
 assert.match(view, /cases-overview-layout/);
 assert.match(view, /'Gewicht, Medikation und nächste Schritte'/);
