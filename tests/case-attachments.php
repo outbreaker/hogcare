@@ -190,6 +190,20 @@ assertTrue((int)$db->query('SELECT COUNT(*) FROM case_attachments')->fetchColumn
 rmdir($storage . '/index.html');
 hogcare_attachment_ensure_storage_guard($storage);
 assertTrue(is_file($storage . '/index.html'), 'guard wiederhergestellt');
+// Zu offene Rechte vorhandener Ordner werden vor dem Upload auf
+// 0700 korrigiert (Hauptordner und Station/Akte/fotos), statt
+// ungeschuetzt weiterzuschreiben.
+chmod($storage, 0755);
+$caseDir = dirname($path);
+chmod($caseDir, 0777);
+chmod(dirname($caseDir), 0777);
+chmod(dirname(dirname($caseDir)), 0777);
+hogcare_attachments_create($db, 1, $station, 1, 'verlauf', '',
+    $upload('rechte.png', $png), null, $mover);
+foreach ([$storage, dirname(dirname($caseDir)), dirname($caseDir), $caseDir] as $dir) {
+    clearstatcache(true, $dir);
+    assertTrue((fileperms($dir) & 0777) === 0700, 'ordner 0700: ' . $dir);
+}
 // DTO ohne Storage-Key/Pfad.
 assertTrue(!isset($created['attachment']['storageKey']), 'dto ohne storage key');
 

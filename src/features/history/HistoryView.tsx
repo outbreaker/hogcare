@@ -664,33 +664,36 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       }}>
     <form className="history-form" onSubmit={submit}
       data-history-entry-type={form.type} data-history-entry-kind={form.kind}>
+      {/* Nach Teilfehler ist der Eintrag schon angelegt: Felder
+          sperren, sonst wuerden Aenderungen beim Bilder-Retry
+          still verworfen. Bild-Picker bleibt bedienbar. */}
       <fieldset disabled={saving || uncertain} className="history-fields">
       {form.kind !== 'void' && <label>Datum und Uhrzeit (Berlin)
-        <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={draft.occurredAt} onChange={e => change('occurredAt', e.target.value)} />
+        <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required disabled={createdEntryId !== null} value={draft.occurredAt} onChange={e => change('occurredAt', e.target.value)} />
       </label>}
       {form.kind !== 'void' && form.type === 'weight' && <label>Gewicht in Gramm
-        <input inputMode="numeric" required value={draft.weightGrams} onChange={e => change('weightGrams', e.target.value)} /></label>}
+        <input inputMode="numeric" required disabled={createdEntryId !== null} value={draft.weightGrams} onChange={e => change('weightGrams', e.target.value)} /></label>}
       {form.kind !== 'void' && form.type === 'feeding' && <>
         <label>Was wurde gefüttert?
-          <input required maxLength={255} value={draft.foodText} onChange={e => change('foodText', e.target.value)} /></label>
+          <input required maxLength={255} disabled={createdEntryId !== null} value={draft.foodText} onChange={e => change('foodText', e.target.value)} /></label>
         <label>Menge (optional)
-          <input inputMode="decimal" value={draft.amountValue} onChange={e => change('amountValue', e.target.value)} /></label>
+          <input inputMode="decimal" disabled={createdEntryId !== null} value={draft.amountValue} onChange={e => change('amountValue', e.target.value)} /></label>
         <label>Einheit
-          <select value={draft.amountUnit} onChange={e => change('amountUnit', e.target.value)}>
+          <select disabled={createdEntryId !== null} value={draft.amountUnit} onChange={e => change('amountUnit', e.target.value)}>
             <option value="">Bitte wählen</option><option value="g">g</option>
             <option value="ml">ml</option><option value="stueck">Stück</option>
           </select></label>
       </>}
       {form.kind !== 'void' && (form.type === 'urine' || form.type === 'feces') && <label>Angabe
-        <select required value={draft.excretionStatus} onChange={e => change('excretionStatus', e.target.value)}>
+        <select required disabled={createdEntryId !== null} value={draft.excretionStatus} onChange={e => change('excretionStatus', e.target.value)}>
           <option value="">Bitte wählen</option><option value="normal">Normal</option>
           <option value="auffaellig">Auffällig</option><option value="keine">Keine</option>
         </select></label>}
       {form.kind !== 'void' && <label>{form.type === 'observation' ? 'Beobachtung' : 'Notiz (optional)'}
-        <textarea required={form.type === 'observation'} maxLength={2000}
+        <textarea required={form.type === 'observation'} maxLength={2000} disabled={createdEntryId !== null}
           value={draft.note} onChange={e => change('note', e.target.value)} /></label>}
       {form.kind !== 'normal' && <label>Grund
-        <textarea required maxLength={500} value={draft.correctionReason} onChange={e => change('correctionReason', e.target.value)} /></label>}
+        <textarea required maxLength={500} disabled={createdEntryId !== null} value={draft.correctionReason} onChange={e => change('correctionReason', e.target.value)} /></label>}
       {form.kind !== 'void' && form.type === 'observation' &&
         <ImagePicker images={images} disabled={saving || uncertain}
           onChange={setImages} buttonDisplayMode={buttonDisplayMode} />}

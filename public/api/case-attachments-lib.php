@@ -159,6 +159,12 @@ function hogcare_attachment_ensure_storage_guard(string $root): void {
         throw $fail();
     }
     if (is_link($root) || !is_dir($root)) throw $fail();
+    // Bestehender Hauptordner kann zu offene Rechte haben (z. B.
+    // per FTP angelegt): auf 0700 korrigieren oder fail-closed.
+    clearstatcache(true, $root);
+    if (!@chmod($root, 0700)) throw $fail();
+    clearstatcache(true, $root);
+    if ((@fileperms($root) & 0777) !== 0700) throw $fail();
     foreach (['.htaccess' => "Require all denied\n", 'index.html' => ''] as $guard => $content) {
         $guardFile = $root . DIRECTORY_SEPARATOR . $guard;
         if (is_link($guardFile)) throw $fail();
@@ -173,6 +179,36 @@ function hogcare_attachment_ensure_storage_guard(string $root): void {
         if (is_link($guardFile) || !is_file($guardFile)) throw $fail();
         $actual = @file_get_contents($guardFile);
         if ($actual !== $content) throw $fail();
+    }
+}
+
+/**
+ * Zielordner unter dem Storage-Hauptordner anlegen und jede
+ * Komponente (Station/Akte/fotos|dokumente) auf 0700 bringen.
+ * mkdir(..., true) allein reicht nicht: vorhandene Ordner behalten
+ * ihre Rechte und neue Elternordner folgen der umask. Symlinks
+ * oder nicht korrigierbare Rechte brechen fail-closed ab.
+ */
+function hogcare_attachment_ensure_private_directory(
+    string $root, string $directory
+): void {
+    $fail = static fn(): HogcareAttachmentException => new HogcareAttachmentException(
+        'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
+    $prefix = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+    if (!str_starts_with($directory, $prefix)) throw $fail();
+    $current = rtrim($root, DIRECTORY_SEPARATOR);
+    foreach (explode(DIRECTORY_SEPARATOR, substr($directory, strlen($prefix))) as $segment) {
+        if ($segment === '' || $segment === '.' || $segment === '..') throw $fail();
+        $current .= DIRECTORY_SEPARATOR . $segment;
+        if (is_link($current)) throw $fail();
+        if (!is_dir($current) && !@mkdir($current, 0700) && !is_dir($current)) {
+            throw $fail();
+        }
+        if (is_link($current) || !is_dir($current)) throw $fail();
+        clearstatcache(true, $current);
+        if (!@chmod($current, 0700)) throw $fail();
+        clearstatcache(true, $current);
+        if ((@fileperms($current) & 0777) !== 0700) throw $fail();
     }
 }
 
@@ -964,12 +1000,10 @@ function hogcare_attachments_create(
         // Guard zuerst und fail-closed: der Hauptordner liegt im
         // Document Root, ohne wirksamen .htaccess-Guard darf keine
         // Datei (und kein Zielordner) angelegt werden.
-        hogcare_attachment_ensure_storage_guard(hogcare_attachment_storage_root());
-        $directory = dirname($target);
-        if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
-            throw new HogcareAttachmentException(
-                'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
-        }
+        $storageRoot = hogcare_attachment_storage_root();
+        hogcare_attachment_ensure_storage_guard($storageRoot);
+        hogcare_attachment_ensure_private_directory(
+            $storageRoot, dirname($target));
 
         $db->beginTransaction();
         $committed = false;

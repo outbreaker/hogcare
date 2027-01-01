@@ -23,6 +23,16 @@ while IFS= read -r entry || [[ -n "$entry" ]]; do
         exit 1
       }
       ;;
+    hogcare-storage/.htaccess|hogcare-storage/index.html) ;;
+    hogcare-storage/*)
+      # Laufzeit-Anhaenge im Document Root (FeWo-Muster): nur
+      # die exakte Ablagestruktur Hauptordner/Station/Akte/
+      # fotos|dokumente/<48 Hex>.<Bild|PDF>, nichts anderes.
+      [[ "$relative" =~ ^hogcare-storage/[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*/(fotos|dokumente)/[a-f0-9]{48}\.(jpg|jpeg|png|webp|pdf)$ ]] || {
+        echo "Prod-Document-Root enthält nicht freigegebene Dateien; Deploy abgebrochen." >&2
+        exit 1
+      }
+      ;;
     branding/branding.json|branding/*.svg|branding/*.png|branding/*.jpg|branding/*.jpeg|branding/*.webp)
       [[ "$relative" != branding/*/* ]] || {
         echo "Prod-Document-Root enthält nicht freigegebene Dateien; Deploy abgebrochen." >&2

@@ -1002,6 +1002,13 @@ test('production remote-file check rejects legacy public files and permits only 
     ['storage/private.db\n', 1],
     ['assets/sub/extra.js\n', 1],
     ['branding/branding.json\nbranding/logo.svg\nbranding/logo.png\n', 0],
+    ['hogcare-storage/.htaccess\nhogcare-storage/index.html\n', 0],
+    ['hogcare-storage/Demo-Station-1/2026-DEMO-0001/fotos/' + 'a'.repeat(48) + '.jpg\n', 0],
+    ['hogcare-storage/Demo-Station-1/2026-DEMO-0001/dokumente/' + 'b'.repeat(48) + '.pdf\n', 0],
+    ['hogcare-storage/evil.php\n', 1],
+    ['hogcare-storage/Demo-Station-1/2026-DEMO-0001/fotos/evil.php\n', 1],
+    ['hogcare-storage/Demo-Station-1/fotos/' + 'a'.repeat(48) + '.jpg\n', 1],
+    ['hogcare-storage/../api/evil.php\n', 1],
     ['branding/evil.php\n', 1],
     ['branding/sub/logo.svg\n', 1],
   ]) {

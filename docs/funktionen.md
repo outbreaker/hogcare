@@ -416,7 +416,11 @@ beschrieben, dann umgesetzt.
   erwartetem Inhalt vorhanden sind, sonst fail-closed 500;
   `HOGCARE_STORAGE_PATH` per Runtime-Konfiguration relativ zum
   Webspace-Root oder absolut, sonst dieser Default), darunter `<Stationsname>-<Stations-ID>/<Aktennummer>/
-  fotos|dokumente/` mit zufälligen Dateinamen und 0600. Auslieferung
+  fotos|dokumente/` mit zufälligen Dateinamen und 0600; alle
+  Storage-Ordner werden vor jedem Upload auf 0700 gebracht
+  (vorhandene zu offene Rechte korrigiert, sonst fail-closed).
+  Der Prod-Deploy erlaubt im Document Root exakt diese
+  Storage-Struktur und bricht bei anderen Dateien weiter ab. Auslieferung
   nur über den rechtegeprüften Endpunkt (Fallzugriff wie Akte, Labor
   allein nie, fremd/nicht zugeordnet 404), keine Direktlinks.
   Abgeschlossene Fälle sind nur lesbar. Probenbezogene Labor-Anhänge
@@ -438,7 +442,9 @@ beschrieben, dann umgesetzt.
   der Fall wird zuerst angelegt, die Fotos danach hochgeladen.
   Scheitert ein Bild-Upload nach dem Speichern von Fall/Meldung/
   Eintrag/Beobachtung, bleibt der Vorgang gespeichert und nur die
-  restlichen Bilder werden erneut hochgeladen (kein Duplikat).
+  restlichen Bilder werden erneut hochgeladen (kein Duplikat);
+  die bereits gespeicherten Eintragsfelder sind dabei gesperrt,
+  damit Änderungen nicht still verworfen werden.
   An allen Bildstellen (Anhänge-Tab, Meldung, klinischer Eintrag,
   Beobachtung, Fallaufnahme, nachträglich hinzufügen) stehen mobil
   zwei gleichwertige Wege bereit: „Foto“ öffnet die Kamera
