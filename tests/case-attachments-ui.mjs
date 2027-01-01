@@ -9,6 +9,7 @@ const css = readFileSync('src/features/attachments/attachments.css', 'utf8');
 const app = readFileSync('src/App.tsx', 'utf8');
 const endpoint = readFileSync('public/api/case-attachments.php', 'utf8');
 const lib = readFileSync('public/api/case-attachments-lib.php', 'utf8');
+const casesCss = readFileSync('src/features/cases/cases.css', 'utf8');
 
 assert.match(ui, /label="Foto oder Dokument hochladen" visibleLabel="Hochladen"/);
 assert.match(ui, /<FormSheet open/);
@@ -224,3 +225,8 @@ assert.match(ui, /Fallakte \$\{label\} öffnen/);
 assert.match(casesUi, /onClick=\{\(\) => \{ setError\(''\); onOpenCase\(item\.id\); \}\}/);
 assert.match(tasksUi, /onOpenCase\(group\[0\]\.caseId\)/);
 assert.match(css, /\.case-photo-button/);
+
+assert.match(casesUi, /<strong>\{item\.animalName \|\| item\.caseNumber\}<\/strong>/);
+assert.match(casesCss, /\.cases-list li\{display:grid;grid-template-columns:auto minmax\(0,1fr\)/);
+assert.match(casesCss, /\.cases-list li>\.icon-button\{grid-column:1\/-1;width:100%\}/);
+assert.doesNotMatch(casesCss, /\.cases-list li>button\{width:100%\}/);
