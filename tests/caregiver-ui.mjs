@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   caregiverSections, collectCaregiverCases, nextTaskByCase, taskLabel,
-  CAREGIVER_QUICK_ACTIONS,
+  CAREGIVER_QUICK_ACTIONS, caregiverQuickActions,
 } from '../src/features/caregiver/caregiver.js';
 
 // Rollen-Startansichten (#168): nur Päppler-Rollen, Mehrfachrolle
@@ -46,6 +46,15 @@ assert.deepEqual(CAREGIVER_QUICK_ACTIONS.map(a => a.label),
     'Station kontaktieren']);
 assert.equal(CAREGIVER_QUICK_ACTIONS.find(a => a.key === 'medication').tab,
   'medikation');
+// Gabe nur bei aktiver Anordnung aus Backend-Daten (#262).
+assert.deepEqual(caregiverQuickActions({}).map(a => a.key),
+  ['weight', 'feeding', 'observation', 'contact']);
+assert.deepEqual(
+  caregiverQuickActions({ hasActiveMedicationOrder: false }).map(a => a.key),
+  ['weight', 'feeding', 'observation', 'contact']);
+assert.deepEqual(
+  caregiverQuickActions({ hasActiveMedicationOrder: true }).map(a => a.key),
+  ['weight', 'feeding', 'observation', 'medication', 'contact']);
 
 // Alle eigenen Fälle laden (Copilot #231): Seiten über den
 // Keyset-Cursor nachladen, auch über die 200er-Grenze hinaus,
@@ -82,10 +91,14 @@ assert.match(view, /collectCaregiverCases/);
 assert.match(view, /cursorIntakeAt=/);
 assert.match(view, /cursorCaseId=/);
 assert.match(view, /api\/tasks\.php\?tenantId=\$\{tenantId\}&scope=eigene/);
-// Übergabe sichtbar bestätigt, Ablehnung und Vorgeschichte erreichbar.
+// Übergabe sichtbar bestätigt, Ablehnung erreichbar; Vorgeschichte
+// nur noch über Fallakte öffnen (#262), Button-Modi aktiv.
 assert.match(view, /Übergabe bestätigt · Ihnen zugewiesen/);
 assert.match(view, /Ablehnung melden/);
-assert.match(view, /Vorgeschichte lesen/);
+assert.doesNotMatch(view, /Vorgeschichte lesen/);
+assert.match(view, /caregiverQuickActions\(item\)/);
+assert.match(view, /IconButton/);
+assert.match(view, /mode=\{buttonDisplayMode\}/);
 assert.match(view, /Fotos und Dokumente im Anhänge-Tab der Fallakte hochladen/);
 // Keine Roh-Codes/Finder-PII in der Kartenansicht.
 assert.doesNotMatch(view, /finder|adult|closureType/);

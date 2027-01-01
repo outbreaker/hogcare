@@ -794,6 +794,111 @@ function hogcare_case_open_alert_counts(PDO $db, int $tenantId, array $caseIds,
 }
 
 /**
+ * Aktive Medikations-Anordnungen je Fall (#262) fuer die
+ * Paeppler-Karten: nur ein Kennzeichen, keine Anordnungsinhalte.
+ * Aktiv = aktuell wirksame Version (gestartet, effektives Ende
+ * noch nicht erreicht, nicht abgesetzt) wie in der Fallakte. Die Fallliste ist
+ * bereits serverseitig gescopt (Paeppler nur eigene Faelle,
+ * Labor bekommt sie gar nicht); zusaetzlich nur Rollen, die
+ * Medikation ueberhaupt sehen duerfen. Fehlt die Tabelle
+ * (alte Preview), ist das Kennzeichen false statt eines Fehlers.
+ */
+function hogcare_case_active_medication_orders(PDO $db, int $tenantId,
+    array $caseIds, array $roles = []): array {
+    if ($caseIds === []) return [];
+    if (array_intersect($roles, ['admin','stationsleitung',
+        'stationspersonal','tierarzt','innenpaeppler',
+        'aussenpaeppler']) === []) return [];
+    try {
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $exists = $db->query(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'case_medication_records'"
+            )->fetchColumn();
+        } else {
+            $stmt = $db->prepare(
+                'SELECT COUNT(*) FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_NAME = \'case_medication_records\''
+            );
+            $stmt->execute();
+            $exists = $stmt->fetchColumn();
+        }
+        if ((int)$exists === 0) return [];
+        $marks = implode(',', array_fill(0, count($caseIds), '?'));
+        $stmt = $db->prepare(
+            "SELECT case_id, id, action, order_id, payload, recorded_at
+             FROM case_medication_records
+             WHERE tenant_id = ? AND case_id IN ($marks)
+               AND action IN ('order','revise','stop')
+             ORDER BY id"
+        );
+        $stmt->execute([$tenantId, ...$caseIds]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable) { return []; }
+    // Versionsfenster wie currentVersion() in der Fallakte: aktiv
+    // ist nur die zuletzt gestartete Version, solange ihr
+    // effektives Ende (min aus endsAt, naechstem Revise-Start und
+    // Stop-Zeitpunkt) noch in der Zukunft liegt. Zukuenftige
+    // Anordnungen und Luecken zwischen Versionen sind nicht aktiv,
+    // kaputte Payloads fail-closed.
+    $orders = [];
+    foreach ($rows as $row) {
+        $caseId = (int)$row['case_id'];
+        if ($row['action'] === 'order') {
+            $orders[$caseId . ':' . (int)$row['id']] =
+                ['caseId' => $caseId, 'history' => [$row]];
+        } elseif ($row['order_id'] !== null) {
+            $key = $caseId . ':' . (int)$row['order_id'];
+            if (isset($orders[$key])) $orders[$key]['history'][] = $row;
+        }
+    }
+    $now = time();
+    $active = [];
+    foreach ($orders as $order) {
+        $history = $order['history'];
+        $latest = null;
+        $latestIndex = -1;
+        foreach ($history as $i => $row) {
+            if ($row['action'] === 'stop') {
+                $stoppedAt = strtotime((string)$row['recorded_at']);
+                if ($stoppedAt !== false && $stoppedAt <= $now) {
+                    $latest = null;
+                    $latestIndex = -2;
+                    break;
+                }
+                continue;
+            }
+            $data = json_decode((string)$row['payload'], true);
+            $startsAt = is_array($data) && isset($data['startsAt'])
+                ? strtotime((string)$data['startsAt']) : false;
+            if ($startsAt !== false && $startsAt <= $now) {
+                $latest = $row;
+                $latestIndex = $i;
+            }
+        }
+        if ($latest === null) continue;
+        $data = json_decode((string)$latest['payload'], true);
+        $effectiveEndsAt = is_array($data) && isset($data['endsAt'])
+            ? strtotime((string)$data['endsAt']) : false;
+        if ($effectiveEndsAt === false) continue;
+        foreach (array_slice($history, $latestIndex + 1) as $row) {
+            if ($row['action'] === 'stop') {
+                $boundary = strtotime((string)$row['recorded_at']);
+            } else {
+                $next = json_decode((string)$row['payload'], true);
+                $boundary = is_array($next) && isset($next['startsAt'])
+                    ? strtotime((string)$next['startsAt']) : false;
+            }
+            if ($boundary !== false) {
+                $effectiveEndsAt = min($effectiveEndsAt, $boundary);
+            }
+        }
+        if ($effectiveEndsAt > $now) $active[$order['caseId']] = true;
+    }
+    return $active;
+}
+
+/**
  * Gefilterte Fallliste (#23-Grundlage). Kein Finder-Join, keine
  * Finder-Felder. Paeppler sehen nur eigene aktive Zuweisungen,
  * Labor/Tierarzt ohne view_all bzw. Zuweisung bekommen 403 ohne Daten
@@ -963,9 +1068,12 @@ function hogcare_case_list(
     $stmt->execute($params);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $hasNextPage = count($rows) > $limit;
+    $pageCaseIds = array_map(static fn(array $row): int => (int)$row['id'],
+        array_slice($rows, 0, $limit));
     $openAlertCounts = hogcare_case_open_alert_counts($db, $tenantId,
-        array_map(static fn(array $row): int => (int)$row['id'],
-            array_slice($rows, 0, $limit)), $membershipId, $roles);
+        $pageCaseIds, $membershipId, $roles);
+    $activeMedicationOrders = hogcare_case_active_medication_orders(
+        $db, $tenantId, $pageCaseIds, $roles);
     $cases = [];
     foreach (array_slice($rows, 0, $limit) as $row) {
         // Phase aus dem Zieltyp (#204), station* bleibt Fallstation.
@@ -1006,6 +1114,10 @@ function hogcare_case_list(
             // Hervorhebung in der Fallliste (#215): nur offene
             // entscheidungsbeduerftige Meldungen, keine Inhalte.
             'openAlertCount' => $openAlertCounts[(int)$row['id']] ?? 0,
+            // Gabe-Button nur bei aktiver Anordnung (#262): nur
+            // Kennzeichen, keine Medikationsinhalte in der Liste.
+            'hasActiveMedicationOrder' =>
+                $activeMedicationOrders[(int)$row['id']] ?? false,
             // Ablehnungs-Rueckmeldung nur fuer die Station
             // (cases.assign) und nur solange unzugeordnet.
             'lastDecline' => $row['assignment_id'] === null

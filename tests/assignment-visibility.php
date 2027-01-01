@@ -172,6 +172,53 @@ assertVis(count(hogcare_history_list($db, 1, $member(2), 1)) === 1, 'assigned ca
 assertVis(hogcare_case_list($db, 1, 2, $roles(2))['summary'] === null, 'carer gets no tenant summary');
 $noFinderLeak(hogcare_case_list($db, 1, 2, $roles(2)), 'carer list');
 
+// --- Aktive Anordnung als Listen-Kennzeichen (#262): nur Boolean,
+// keine Inhalte; abgesetzt/beendet zaehlt nicht, Labor nie.
+$db->exec("CREATE TABLE case_medication_records (
+  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, case_id INTEGER NOT NULL,
+  author_membership_id INTEGER NOT NULL, action TEXT NOT NULL,
+  order_id INTEGER, target_id INTEGER, payload TEXT NOT NULL,
+  warnings TEXT, idempotency_key TEXT NOT NULL, recorded_at TEXT NOT NULL)");
+$medPayload = static fn(string $endsAt, ?string $startsAt = null): string =>
+    (string)json_encode(['name' => 'Demo-Mittel',
+        'startsAt' => $startsAt
+            ?? gmdate('Y-m-d\TH:i:s\Z', time() - 3600),
+        'endsAt' => $endsAt]);
+$future = gmdate('Y-m-d\TH:i:s\Z', time() + 86400);
+$past = gmdate('Y-m-d\TH:i:s\Z', time() - 86400);
+$med = $db->prepare('INSERT INTO case_medication_records
+  (id,tenant_id,case_id,author_membership_id,action,order_id,payload,idempotency_key,recorded_at)
+  VALUES (?,?,?,?,?,?,?,?,?)');
+$med->execute([1,1,1,1,'order',null,$medPayload($future),'vis-med-1','2026-12-24 12:00:00']);
+$med->execute([2,1,2,1,'order',null,$medPayload($future),'vis-med-2','2026-12-24 12:00:00']);
+$med->execute([3,1,2,1,'stop',2,'{}','vis-med-3','2026-12-24 13:00:00']);
+$med->execute([4,1,2,1,'order',null,$medPayload($past),'vis-med-4','2026-12-24 12:00:00']);
+$carerCases = hogcare_case_list($db, 1, 2, $roles(2))['cases'];
+assertVis(count($carerCases) === 1
+    && $carerCases[0]['hasActiveMedicationOrder'] === true,
+    'assigned carer sees active medication flag');
+assertVis(!str_contains((string)json_encode($carerCases), 'Demo-Mittel'),
+    'medication flag leaks no order content');
+$staffFlags = array_column(
+    hogcare_case_list($db, 1, 1, $roles(1))['cases'],
+    'hasActiveMedicationOrder', 'id');
+assertVis(($staffFlags[1] ?? null) === true
+    && ($staffFlags[2] ?? null) === false,
+    'stopped/ended orders are not active');
+assertVis(hogcare_case_active_medication_orders($db, 1, [1, 2], $roles(4)) === [],
+    'labor gets no medication flag');
+assertVis(hogcare_case_active_medication_orders($db, 2, [1], $roles(9)) === [],
+    'cross-tenant medication flag empty');
+// Zukuenftiger Start und Versionsluecke sind nicht aktiv (#262).
+$med->execute([5,1,2,1,'order',null,$medPayload(
+    gmdate('Y-m-d\TH:i:s\Z', time() + 2 * 86400),
+    gmdate('Y-m-d\TH:i:s\Z', time() + 86400)),'vis-med-5','2026-12-24 12:00:00']);
+$staffFlags = array_column(
+    hogcare_case_list($db, 1, 1, $roles(1))['cases'],
+    'hasActiveMedicationOrder', 'id');
+assertVis(($staffFlags[2] ?? null) === false,
+    'future order is not active yet');
+
 $assertAccess(3, false, 'unassigned carer B');
 assertVis($listIds(1, 3) === [], 'unassigned carer list empty');
 $assertAccess(5, false, 'labor+carer unassigned');

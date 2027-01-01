@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import './caregiver.css';
 import { formatGermanTime } from '../../date-time';
+import IconButton, { type ButtonDisplayMode, type IconName } from '../../IconButton';
 import {
   caregiverSections, collectCaregiverCases, nextTaskByCase, taskLabel,
-  CAREGIVER_QUICK_ACTIONS,
+  caregiverQuickActions,
 } from './caregiver.js';
 
 type OwnCase = {
@@ -11,13 +12,18 @@ type OwnCase = {
   stationName: string; phaseLabel: string | null;
   placeName: string | null; placeCapacity: number | null;
   placeOccupied: number | null; openAlertCount?: number;
+  hasActiveMedicationOrder?: boolean;
 };
 type OwnTask = {
   type: string; caseId: number; dueAt: string; overdue?: boolean;
   medication?: { name: string }; event: unknown;
 };
 export type CaregiverAction = 'weight' | 'feeding' | 'observation'
-  | 'medication' | 'contact' | 'history' | 'decline' | 'open';
+  | 'medication' | 'contact' | 'decline' | 'open';
+const ACTION_ICONS: Record<string, IconName> = {
+  weight: 'weight', feeding: 'feeding', observation: 'observation',
+  medication: 'medication', contact: 'warning',
+};
 
 /**
  * Rollen-Startansichten (#168): Stationsrunde (Innen) und Meine
@@ -28,9 +34,11 @@ export type CaregiverAction = 'weight' | 'feeding' | 'observation'
  * Formulare in der Fallakte, nichts wird hier direkt gespeichert.
  * Foto fehlt bewusst, solange #29 (Storage) nicht geklärt ist.
  */
-export default function CaregiverHome({ tenantId, roles, onOpenCase }: {
+export default function CaregiverHome({ tenantId, roles, onOpenCase,
+  buttonDisplayMode }: {
   tenantId: number;
   roles: string[];
+  buttonDisplayMode?: ButtonDisplayMode;
   onOpenCase: (caseId: number, tab: string, action: CaregiverAction) => void;
 }) {
   const sections = caregiverSections(roles);
@@ -122,23 +130,21 @@ export default function CaregiverHome({ tenantId, roles, onOpenCase }: {
                   {next?.overdue ? ' · überfällig' : ''}
                 </p>
                 <div className="caregiver-actions">
-                  {CAREGIVER_QUICK_ACTIONS.map(action =>
-                    <button key={action.key} type="button"
-                      aria-label={`${action.label} für ${item.caseNumber}`}
+                  {caregiverQuickActions(item).map(action =>
+                    <IconButton key={action.key}
+                      icon={ACTION_ICONS[action.key] ?? 'open'}
+                      label={`${action.label} für ${item.caseNumber}`}
+                      visibleLabel={action.label} mode={buttonDisplayMode}
                       onClick={() => onOpenCase(item.id, action.tab,
-                        action.key as CaregiverAction)}>{action.label}</button>)}
-                  <button type="button" className="ghost"
-                    aria-label={`Vorgeschichte von ${item.caseNumber} lesen`}
-                    onClick={() => onOpenCase(item.id, 'pflege', 'history')}>
-                    Vorgeschichte lesen</button>
-                  <button type="button" className="ghost"
-                    aria-label={`Fallakte ${item.caseNumber} öffnen`}
-                    onClick={() => onOpenCase(item.id, 'uebersicht', 'open')}>
-                    Fallakte öffnen</button>
-                  <button type="button" className="ghost caregiver-decline"
-                    aria-label={`Zuweisung von ${item.caseNumber} ablehnen`}
-                    onClick={() => onOpenCase(item.id, 'stammdaten', 'decline')}>
-                    Ablehnung melden</button>
+                        action.key as CaregiverAction)} />)}
+                  <IconButton icon="open" className="ghost"
+                    label={`Fallakte ${item.caseNumber} öffnen`}
+                    visibleLabel="Fallakte öffnen" mode={buttonDisplayMode}
+                    onClick={() => onOpenCase(item.id, 'uebersicht', 'open')} />
+                  <IconButton icon="void" className="ghost caregiver-decline"
+                    label={`Zuweisung von ${item.caseNumber} ablehnen`}
+                    visibleLabel="Ablehnung melden" mode={buttonDisplayMode}
+                    onClick={() => onOpenCase(item.id, 'stammdaten', 'decline')} />
                 </div>
               </li>;
             })}</ul>}

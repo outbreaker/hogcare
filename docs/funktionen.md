@@ -799,15 +799,17 @@ beschrieben, dann umgesetzt.
   sichtbarem „Übergabe bestätigt · Ihnen zugewiesen“. Große
   Schnellaktionen (mind. 48 px) öffnen die bestehenden Formulare
   in der Fallakte: Gewicht, Fütterung, Beobachtung (Pflege-Tab),
-  Gabe dokumentieren (öffnet im Medikation-Tab direkt das
-  Gabe-Formular für die früheste offene Fälligkeit, nur nach
-  Anordnung und Freigabe, keine Anordnung/Korrektur durch
-  Päppler; ohne offene Gabe oder Freigabe erscheint ein
-  Hinweis), Station
+  Gabe dokumentieren (nur sichtbar, wenn das Backend für den
+  Fall eine aktive, nicht beendete/abgesetzte Anordnung meldet,
+  `hasActiveMedicationOrder`; öffnet im Medikation-Tab direkt
+  das Gabe-Formular für die früheste offene Fälligkeit, nur nach
+  Freigabe, keine Anordnung/Korrektur durch Päppler; ohne offene
+  Gabe oder Freigabe erscheint ein Hinweis), Station
   kontaktieren (Meldungsformular, Entscheidung anfordern möglich),
-  Vorgeschichte lesen (Verlauf, append-only, alte Einträge nicht
-  änderbar) und Ablehnung melden (mit Grund, geht an die Station
-  zurück). Keine stationsweiten Aggregate in diesen Karten, keine
+  Fallakte öffnen (dort ist auch die Vorgeschichte lesbar) und
+  Ablehnung melden (mit Grund, geht an die Station zurück).
+  Die Karten-Buttons folgen der persönlichen Button-Darstellung
+  (Symbol / Symbol+Text / Text). Keine stationsweiten Aggregate in diesen Karten, keine
   fremden Fälle, Labor sieht diese Ansicht nicht und erhält keine
   Finder-PII. Fotos werden über den Anhänge-Tab der Fallakte
   hochgeladen (#29); diese Ansicht bleibt ohne Upload.
