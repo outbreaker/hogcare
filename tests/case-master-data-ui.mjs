@@ -52,7 +52,7 @@ try {
   assert.match(station, /aria-haspopup="dialog"/);
   assert.doesNotMatch(station, /cases-rollback-form-7/);
   assert.match(station, /aria-label="Stand vor Änderung vom [^"]*\(Notizen, Gewicht\) wiederherstellen"/);
-  assert.match(station, /aria-label="Fall abschließen"[^>]*class="[^"]*cases-close-action/);
+  assert.match(station, /class="[^"]*cases-close-action[^"]*"[^>]*aria-label="Fall abschließen"/);
   assert.doesNotMatch(station, /Abschlussart/);
   assert.doesNotMatch(station, /Fall endgültig abschließen/);
   assert.doesNotMatch(station, /Tierarzt/);
