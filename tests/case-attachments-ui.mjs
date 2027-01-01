@@ -38,7 +38,10 @@ assert.match(lib, /hogcare_case_access/);
 assert.match(ui, /function resetDraft\(\)/);
 assert.match(ui, /onClose=\{\(\) => \{ setFormOpen\(false\); resetDraft\(\); \}\}/);
 assert.match(ui, /pendingKey\.current = null;/);
-assert.match(lib, /in_array\('\.\.', explode\('\/', \$normalized\), true\)/);
+assert.match(lib, /\$segment === '\.\.'/);
+assert.match(lib, /hogcare\.test\/hogcare-storage/);
+assert.match(lib, /hogcare\/hogcare-storage/);
+assert.match(lib, /hogcare_attachment_fallback_path/);
 assert.match(lib, /\$segment === '\.' \|\| \$segment === '\.\.'/);
 assert.match(lib, /preg_match\('\/\^%PDF-/);
 assert.match(lib, /hogcare_attachment_move_cleaned/);
@@ -74,7 +77,7 @@ assert.match(lib, /hogcare_attachment_is_staff/);
 assert.match(lib, /MAX_PER_LINK/);
 
 // Copilot-Re-Review: Batch statt N+1, Melder-Upload-Ausnahme,
-// Preview-Storage ausserhalb des Document Roots.
+// Storage wie FeWo im Document Root, relativ erlaubt.
 assert.match(ui, /export function loadLinkedAttachments/);
 assert.match(ui, /batch=\$\{batch\}/);
 assert.doesNotMatch(ui, /linkQuery/);
