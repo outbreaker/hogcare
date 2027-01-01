@@ -28,9 +28,19 @@
   display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap;
   margin-top: auto;
 }
-.attachments-download {
-  display: inline-flex; align-items: center; min-height: 44px;
-  padding: 0.35rem 0.8rem; border-radius: 999px; text-decoration: none;
+/* Ansehen/Herunterladen als Button-Links wie button.ghost
+   (Nutzerfund 01.01.2027), Touch-Ziel mindestens 44px. */
+.attachments-action-link {
+  min-height: 44px; padding: 0.35rem 0.8rem; border-radius: 999px;
+  background: transparent; color: var(--green, #364a36);
+  border: 1px solid var(--sage, #ced6ce); font-weight: 700;
+  text-decoration: none; white-space: nowrap;
+}
+.attachments-action-link.icon-button--icon {
+  width: 48px; padding: 0;
+}
+.attachments-action-link:focus-visible {
+  outline: 3px solid var(--lime, #98d01a); outline-offset: 2px;
 }
 .attachments-fields { display: flex; flex-direction: column; gap: 0.75rem; border: 0; padding: 0; margin: 0; }
 .attachments-fields label { display: flex; flex-direction: column; gap: 0.3rem; }
@@ -135,9 +145,8 @@
 }
 .attachments-filters select { min-height: 44px; width: 100%; }
 .attachments-filters button { min-height: 44px; }
-.attachments-cover-badge {
-  color: #eab308; font-size: 1.25rem; line-height: 1;
-}
+/* Kein Stern-Badge in den Metadaten: Der gelbe Stern auf dem
+   Button reicht (Nutzerfund 01.01.2027). */
 .attachments-star { min-height: 44px; min-width: 44px; }
 .attachments-star--active {
   background: #fef9c3; color: #a16207; border-color: #eab308;

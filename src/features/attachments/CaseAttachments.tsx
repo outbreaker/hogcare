@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import './attachments.css';
 import { formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
-import IconButton, { type ButtonDisplayMode } from '../../IconButton';
+import IconButton, {
+  ButtonIcon, normalizeButtonDisplayMode,
+  type ButtonDisplayMode, type IconName,
+} from '../../IconButton';
 
 // Anhaenge der Fallakte (Issue #29): Fotos (Eingang/Verletzung/
 // Verlauf/Auswilderung) und Dokumente (Labor/Roentgen/Tierarzt/
@@ -472,6 +475,27 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
   </div>;
 }
 
+// Ansehen/Herunterladen sind echte Links (neuer Tab bzw.
+// Download), sehen aber aus wie die uebrigen Buttons und folgen
+// der persoenlichen Button-Darstellung (Nutzerfund 01.01.2027:
+// vorher nur blaue Textlinks, weil button.ghost keine <a> trifft).
+function AttachmentActionLink({ icon, label, visibleLabel, mode, href,
+  download }: {
+  icon: IconName; label: string; visibleLabel: string;
+  mode?: ButtonDisplayMode; href: string; download?: string;
+}) {
+  const effective = normalizeButtonDisplayMode(mode);
+  return <a className={`icon-button icon-button--${effective} ghost attachments-action-link`}
+    href={href} {...(download
+      ? { download }
+      : { target: '_blank', rel: 'noreferrer' })}
+    aria-label={label} title={label}>
+    {effective !== 'text' && <ButtonIcon name={icon} />}
+    {effective !== 'icon'
+      && <span className="icon-button-label">{visibleLabel}</span>}
+  </a>;
+}
+
 export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, onCsrfToken, buttonDisplayMode }: {
   tenantId: number; caseId: number; closed: boolean;
   csrfToken: string; onCsrfToken: (token: string) => void;
@@ -734,9 +758,6 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
             <div className="attachments-meta">
               <strong>{attachment.categoryLabel}</strong>
               <span>{attachment.originLabel}</span>
-              {attachment.isCasePhoto
-                && <span className="attachments-cover-badge" role="img"
-                  aria-label="Aktenfoto" title="Aktenfoto">★</span>}
               {attachment.description && <span>{attachment.description}</span>}
               <span>{attachment.originalName} · {formatSize(attachment.sizeBytes)}</span>
               <span>{formatGermanDateTime(attachment.createdAt, { fallback: attachment.createdAt })}
@@ -754,11 +775,16 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
                     attachment.isCasePhoto ? ' attachments-star--active' : ''}`}
                   disabled={starringId !== null}
                   onClick={() => void toggleCover(attachment)} />}
-              <a className="ghost attachments-download" href={fileUrl(attachment, true)}
-                target="_blank" rel="noreferrer">
-                {attachment.isImage ? 'Ansehen' : 'Öffnen'}</a>
-              <a className="ghost attachments-download" href={fileUrl(attachment, false)}
-                download={attachment.originalName}>Herunterladen</a>
+              <AttachmentActionLink
+                icon={attachment.isImage ? 'observation' : 'open'}
+                label={`${attachment.isImage ? 'Ansehen' : 'Öffnen'}: ${attachment.originalName}`}
+                visibleLabel={attachment.isImage ? 'Ansehen' : 'Öffnen'}
+                mode={buttonDisplayMode} href={fileUrl(attachment, true)} />
+              <AttachmentActionLink icon="download"
+                label={`Herunterladen: ${attachment.originalName}`}
+                visibleLabel="Herunterladen" mode={buttonDisplayMode}
+                href={fileUrl(attachment, false)}
+                download={attachment.originalName} />
             </div>
           </li>)}
         </ul>}

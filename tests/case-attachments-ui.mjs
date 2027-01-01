@@ -220,6 +220,26 @@ assert.doesNotMatch(ui, /★ Aktenfoto/,
   'kein Aktenfoto-Text-Badge');
 assert.match(css, /\.attachments-star--active \.icon-button-icon \{[^}]*fill: #facc15/,
   'aktiver Stern gelb gefuellt');
+// Kein Stern-Badge in den Metadaten, der Stern auf dem Button
+// reicht; Ansehen/Herunterladen als Buttons statt Textlinks
+// (Nutzerfund 01.01.2027).
+assert.doesNotMatch(ui, /attachments-cover-badge/,
+  'kein Stern-Badge in den Metadaten');
+assert.doesNotMatch(css, /\.attachments-cover-badge/,
+  'kein Badge-CSS mehr');
+assert.match(ui, /function AttachmentActionLink/);
+assert.match(ui, /icon=\{attachment\.isImage \? 'observation' : 'open'\}/,
+  'Ansehen/Oeffnen mit Icon als Button');
+assert.match(ui, /<AttachmentActionLink icon="download"/,
+  'Herunterladen mit Icon als Button');
+assert.match(ui, /visibleLabel="Herunterladen" mode=\{buttonDisplayMode\}/,
+  'Herunterladen folgt der Button-Darstellung');
+assert.doesNotMatch(ui, /className="ghost attachments-download"/,
+  'keine blossen Textlinks mehr');
+assert.match(css, /\.attachments-action-link \{[^}]*border: 1px solid/,
+  'Button-Link mit Rahmen wie button.ghost');
+assert.match(css, /\.attachments-action-link:focus-visible/,
+  'sichtbarer Fokus am Button-Link');
 assert.match(lib, /hogcare_attachments_set_cover/);
 assert.match(lib, /is_case_photo = 1/);
 assert.match(endpoint, /setCover/);

@@ -460,8 +460,11 @@ beschrieben, dann umgesetzt.
   (Foto/Dokument), Herkunft (allgemeiner Anhang, Meldung,
   Behandlung, Beobachtung) und Kategorie. Ein Bild lässt sich
   dort mit einem Stern als Aktenfoto markieren (immer nur Symbol,
-  als Aktenfoto gelb gefüllt, kein sichtbarer Text; Migration 050,
+  als Aktenfoto gelb gefüllt, kein sichtbarer Text und kein
+  zusätzliches Stern-Badge in den Metadaten; Migration 050,
   genau ein Stern je Akte, erneutes Antippen entfernt ihn);
+  „Ansehen“/„Öffnen“ und „Herunterladen“ sind Buttons (Links in
+  Button-Darstellung, persönliche Button-Darstellung wie überall);
   ohne Stern gilt das älteste Eingangsbild, sonst das älteste
   unverknüpfte Bild. Ein Stern an einem Meldungsbild ändert
   dessen Sichtbarkeit nicht: Nur Station und Melder sehen es als
