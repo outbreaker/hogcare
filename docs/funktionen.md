@@ -441,7 +441,12 @@ beschrieben, dann umgesetzt.
   (je ein Foto, wiederholbar) und „Datei“ vorhandene
   Bilder (mehrere auf einmal); beide hängen an die bisherige Auswahl
   an, statt sie zu ersetzen. Im Anhänge-Tab darf die Dateiauswahl
-  zusätzlich ein PDF sein.
+  zusätzlich ein PDF sein. „Bild hinzufügen“ an Meldung/Eintrag/
+  Beobachtung ist in jedem Button-Modus (auch nur Symbol) so breit
+  wie die übrigen Aktionen der Karte (volle Zeile, Tagesliste
+  mobil); „Hochladen“ und „Abbrechen“ in den Anhänge-Formularen
+  folgen beide derselben persönlichen Button-Darstellung,
+  Abbrechen leicht rot.
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
   Abschluss Pflicht. Abschlussarten: Auswilderung, Euthanasie, zurück
   an Finder, Tod, Verlegung. Tierarzt ist keine Abschlussart, sondern

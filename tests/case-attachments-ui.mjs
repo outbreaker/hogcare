@@ -139,3 +139,18 @@ for (const [name, source] of [['alerts', alertsUi], ['clinical', clinicalUi],
 assert.match(ui, /<ImagePicker[\s\S]{0,220}?buttonDisplayMode=\{buttonDisplayMode\}/,
   'Button-Modus am Picker: nachtraeglich hinzufuegen');
 assert.match(ui, /von \{MAX_LINKED_IMAGES\} Bildern ausgewählt/);
+
+// Tagesliste Nur-Symbole (Nutzerfund 01.01.2027): „Bild
+// hinzufügen“ ist auch im Nur-Symbol-Modus volle Zeile wie die
+// Nachbar-Aktionen der Meldungskarte, nicht kompakt 48px.
+assert.doesNotMatch(css,
+  /\.attachments-linked-actions \.icon-button--icon/,
+  'Bild hinzufuegen auch nur Symbol volle Breite');
+// Hochladen und Abbrechen folgen beide demselben Button-Modus
+// (Nutzerfund 01.01.2027), in beiden Anhaenge-Formularen
+// (nachtraeglich hinzufuegen und Anhaenge-Tab).
+assert.equal((ui.match(
+  /<IconButton icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}/g)
+  ?? []).length, 2, 'Abbrechen folgt Button-Modus wie Hochladen');
+assert.doesNotMatch(ui, />Abbrechen<\/button>/,
+  'kein Abbrechen-Button ohne Button-Modus');

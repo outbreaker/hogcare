@@ -347,12 +347,12 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
           <IconButton icon="upload" label="Bilder hochladen"
             visibleLabel="Hochladen" mode={buttonDisplayMode}
             type="submit" disabled={saving || images.length === 0} />
-          <button disabled={saving} type="button"
-            className="ghost attachments-cancel"
+          <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+            disabled={saving} className="ghost attachments-cancel"
             onClick={event => {
               event.currentTarget.closest('.form-sheet')
                 ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-            }}>Abbrechen</button>
+            }} />
         </div>
       </form>
     </FormSheet>}
@@ -597,11 +597,12 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
         <div className="attachments-form-actions form-sheet-actions">
           <IconButton icon="upload" label="Anhang hochladen" visibleLabel="Hochladen"
             mode={buttonDisplayMode} type="submit" disabled={saving || !file} />
-          <button disabled={saving} type="button" className="ghost attachments-cancel"
+          <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+            disabled={saving} className="ghost attachments-cancel"
             onClick={event => {
               event.currentTarget.closest('.form-sheet')
                 ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-            }}>Abbrechen</button>
+            }} />
         </div>
       </form>
     </FormSheet>}
