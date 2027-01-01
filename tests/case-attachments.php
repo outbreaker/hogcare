@@ -4,8 +4,8 @@ declare(strict_types=1);
 // Rechte ueber hogcare_case_access, Typ/Groesse, EXIF-Strip,
 // Idempotenz, Traversal-Schutz. Bewusst keine Finder-Tabelle.
 // Storage strikt im Website-Root: Test nutzt hogcare-storage
-// im Repo-Root (Document Root des Test-Layouts), Cleanup unten.
-$storage = dirname(__DIR__) . '/hogcare-storage';
+// in public/ (Document Root des Repo-Layouts), Cleanup unten.
+$storage = dirname(__DIR__) . '/public/hogcare-storage';
 putenv('HOGCARE_STORAGE_PATH=' . $storage);
 require_once __DIR__ . '/../public/api/case-attachments-lib.php';
 set_exception_handler(static function (Throwable $e): void {
@@ -490,7 +490,7 @@ assertTrue($coversVet[1]['id'] === $created['attachment']['id'],
 $audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
 assertTrue(!str_contains($audit, 'eingang.png') && !str_contains($audit, 'Demo-Foto'), 'audit ohne pii');
 
-// Test-Storage im Repo-Root wieder entfernen.
+// Test-Storage in public/ wieder entfernen.
 $cleanup = new RecursiveIteratorIterator(
     new RecursiveDirectoryIterator($storage, FilesystemIterator::SKIP_DOTS),
     RecursiveIteratorIterator::CHILD_FIRST);
