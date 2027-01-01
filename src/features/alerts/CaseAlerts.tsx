@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import './alerts.css';
 import { berlinDateInput, berlinTodayInput, formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
@@ -347,7 +347,7 @@ function DecisionForm({ alert, stale, staleReason, tenantId, saving, error, onSu
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (stale) return;
+    if (stale || imagesBusy) return;
     const payload: Record<string, unknown> = {
       action: 'decide', alertId: alert.id, decision,
       expectedVersion: alert.version,
@@ -437,6 +437,13 @@ function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel
   const [category, setCategory] = useState(alert.category);
   const [note, setNote] = useState(alert.note ?? '');
   const [decisionRequested, setDecisionRequested] = useState(alert.decisionRequested);
+  const [imagesBusy, setImagesBusy] = useState(false);
+  const [imagesDirty, setImagesDirty] = useState(false);
+  const onImagesStateChange = useCallback(
+    (state: { busy: boolean; dirty: boolean }) => {
+      setImagesBusy(state.busy);
+      setImagesDirty(state.dirty);
+    }, []);
   const decisionNeeded = category === 'verschlechterung' || decisionRequested;
 
   async function submit(event: FormEvent) {
@@ -452,8 +459,9 @@ function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel
   return <FormSheet open title={`Meldung zu ${alert.caseNumber} bearbeiten`}
     subtitle="Die Meldung wird danach als „Bearbeitet“ gekennzeichnet."
     dirty={category !== alert.category || note !== (alert.note ?? '')
-      || decisionRequested !== alert.decisionRequested}
-    busy={saving} buttonDisplayMode={buttonDisplayMode} onClose={onCancel}>
+      || decisionRequested !== alert.decisionRequested || imagesDirty}
+    busy={saving || imagesBusy} buttonDisplayMode={buttonDisplayMode}
+    onClose={onCancel}>
   <form className="alerts-form" onSubmit={submit}>
     {error && <p className="error" role="alert">{error}</p>}
     {stale && <p className="error" role="alert">
@@ -494,11 +502,12 @@ function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel
       label={`Auffälligkeit ${alert.categoryLabel} zu ${alert.caseNumber}`}
       csrfToken={csrfToken} onCsrfToken={onCsrfToken}
       buttonDisplayMode={buttonDisplayMode}
-      disabled={saving || stale} />
+      disabled={saving || stale}
+      onStateChange={onImagesStateChange} />
     <div className="alerts-actions form-sheet-actions">
-      <IconButton type="submit" icon="save" mode={buttonDisplayMode} disabled={saving || stale} label="Änderungen speichern" />
+      <IconButton type="submit" icon="save" mode={buttonDisplayMode} disabled={saving || stale || imagesBusy} label="Änderungen speichern" />
       <IconButton icon="close" className="ghost form-sheet-cancel-action"
-        mode={buttonDisplayMode} label="Abbrechen" disabled={saving} onClick={event => {
+        mode={buttonDisplayMode} label="Abbrechen" disabled={saving || imagesBusy} onClick={event => {
         event.currentTarget.closest('.form-sheet')
           ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
       }} />

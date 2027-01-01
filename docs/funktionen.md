@@ -488,7 +488,12 @@ beschrieben, dann umgesetzt.
   Auffälligkeit, dort auch entfernen; auf der Meldungskarte
   stehen nur die Miniaturen, kein „Bild hinzufügen“;
   Meldung offen/dokumentiert, Eintrag/
-  Beobachtung aktuell und nicht storniert) und sind nur Bilder
+  Beobachtung aktuell und nicht storniert; ausgewählte, noch
+  nicht hochgeladene Bilder zählen als Entwurf des
+  Bearbeiten-Formulars (Abbrechen-Rückfrage), laufende
+  Bildoperationen sperren Speichern/Schließen, und Karte wie
+  Editor zeigen Hinzufügen/Entfernen ohne Seiten-Reload) und
+  sind nur Bilder
   (JPG/PNG/WebP, max. 10 je Auswahl à 10 MB, max. 20 je Meldung/
   Eintrag/Beobachtung). Meldungsbilder sehen nur Station und Melder
   (auch nach Übergabe), klinische und Beobachtungsbilder alle mit

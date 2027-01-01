@@ -248,11 +248,11 @@ function linkedKey(link: AttachmentLink): string {
  * hogcare-cover-changed beim Aktenfoto.
  */
 function notifyLinkedAttachmentsChanged(
-  tenantId: number, link: AttachmentLink,
+  tenantId: number, link: AttachmentLink, origin?: string,
 ) {
   window.dispatchEvent(new CustomEvent(
     'hogcare-linked-attachments-changed',
-    { detail: { tenantId, key: linkedKey(link) } }));
+    { detail: { tenantId, key: linkedKey(link), origin } }));
 }
 
 export function loadLinkedAttachments(
@@ -454,11 +454,15 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
     if (invalid) { setFormError(invalid); return; }
     setSaving(true);
     setFormError('');
+    let uploadedCount = 0;
     try {
       await uploadLinkedImages({
         tenantId, caseId, link, images, csrfToken, onCsrfToken,
-        onUploaded: uploaded => setImages(previous =>
-          previous.filter(item => item.key !== uploaded.key)),
+        onUploaded: uploaded => {
+          uploadedCount += 1;
+          setImages(previous =>
+            previous.filter(item => item.key !== uploaded.key));
+        },
       });
       if (!alive.current) return;
       setImages([]);
@@ -467,6 +471,11 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
       // Anzeigen derselben Verknuepfung gleich mit.
       notifyLinkedAttachmentsChanged(tenantId, link);
     } catch (saveError) {
+      // Teilfehler: Bereits hochgeladene Bilder sofort anzeigen,
+      // nur der Rest bleibt fuer den Retry ausgewaehlt.
+      if (uploadedCount > 0) {
+        notifyLinkedAttachmentsChanged(tenantId, link);
+      }
       if (alive.current) {
         setFormError(saveError instanceof Error
           ? saveError.message : 'Bilder konnten nicht hochgeladen werden.');
@@ -535,11 +544,16 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
  * Stationsleitung, canDelete je Bild aus der Liste).
  */
 export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
-  csrfToken, onCsrfToken, buttonDisplayMode, disabled = false }: {
+  csrfToken, onCsrfToken, buttonDisplayMode, disabled = false,
+  onStateChange }: {
   tenantId: number; caseId: number; link: AttachmentLink;
   canAdd: boolean; label: string; csrfToken: string;
   onCsrfToken: (token: string) => void;
   buttonDisplayMode?: ButtonDisplayMode; disabled?: boolean;
+  // Ausgewaehlte, noch nicht hochgeladene Bilder sind ein Entwurf
+  // des Bearbeiten-Formulars (Dirty-Rueckfrage), laufende
+  // Bildoperationen sperren Speichern/Schliessen des Formulars.
+  onStateChange?: (state: { busy: boolean; dirty: boolean }) => void;
 }) {
   const [attachments, setAttachments] = useState<CaseAttachment[]>([]);
   const [images, setImages] = useState<PendingImage[]>([]);
@@ -547,11 +561,23 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
   const [busy, setBusy] = useState(false);
   const [confirmId, setConfirmId] = useState<number | null>(null);
   const alive = useRef(true);
+  const request = useRef(0);
+  // Eigene Aenderungen nicht doppelt laden: Der Editor laedt nach
+  // Upload/Entfernen selbst, andere Anzeigen ueber das Event.
+  const origin = useRef(
+    `editor-${Math.random().toString(36).slice(2)}`).current;
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
+  useEffect(() => {
+    onStateChange?.({ busy, dirty: images.length > 0 });
+  }, [busy, images.length, onStateChange]);
+  useEffect(() => () => {
+    onStateChange?.({ busy: false, dirty: false });
+  }, [onStateChange]);
   const load = useCallback(async () => {
+    const current = ++request.current;
     const query = new URLSearchParams({
       tenantId: String(tenantId), caseId: String(caseId),
     });
@@ -567,7 +593,10 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
     if (!response.ok) {
       throw new Error(body.error || 'Bilder konnten nicht geladen werden.');
     }
-    if (alive.current) setAttachments(body.attachments ?? []);
+    if (alive.current && current === request.current) {
+      setAttachments(body.attachments ?? []);
+      setError('');
+    }
   }, [tenantId, caseId, link.alertId, link.clinicalEntryId,
     link.historyEntryId]);
   useEffect(() => {
@@ -578,23 +607,69 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
       }
     });
   }, [load]);
+  // Aenderungen aus anderen Anzeigen (Anhaenge-Tab, Karte)
+  // uebernehmen; eigene Events ignorieren (siehe origin).
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.tenantId !== tenantId
+        || detail?.key !== linkedKey(link)
+        || detail?.origin === origin) return;
+      load().catch(loadError => {
+        if (alive.current) {
+          setError(loadError instanceof Error
+            ? loadError.message : 'Bilder konnten nicht geladen werden.');
+        }
+      });
+    };
+    window.addEventListener('hogcare-linked-attachments-changed',
+      onChanged);
+    return () => window.removeEventListener(
+      'hogcare-linked-attachments-changed', onChanged);
+  }, [tenantId, link.alertId, link.clinicalEntryId,
+    link.historyEntryId, load, origin]);
+  // Nach erfolgreicher Serveraenderung darf ein fehlgeschlagener
+  // Reload den Erfolg nicht als Upload-/Loeschfehler ausgeben.
+  async function refreshAfterChange(success: string) {
+    try {
+      await load();
+    } catch {
+      if (alive.current) {
+        setError(`${success} Die Bilderliste konnte nicht `
+          + 'aktualisiert werden; bitte erneut öffnen.');
+      }
+    }
+  }
 
   async function upload() {
     if (busy || images.length === 0) return;
     const invalid = linkedImagesError(images);
     if (invalid) { setError(invalid); return; }
     setBusy(true); setError('');
+    let uploadedCount = 0;
     try {
       await uploadLinkedImages({
         tenantId, caseId, link, images, csrfToken, onCsrfToken,
-        onUploaded: uploaded => setImages(previous =>
-          previous.filter(item => item.key !== uploaded.key)),
+        onUploaded: uploaded => {
+          uploadedCount += 1;
+          setImages(previous =>
+            previous.filter(item => item.key !== uploaded.key));
+        },
       });
+      // Auch nach Unmount melden, sonst bleibt die Karte stale.
+      notifyLinkedAttachmentsChanged(tenantId, link, origin);
       if (!alive.current) return;
       setImages([]);
-      notifyLinkedAttachmentsChanged(tenantId, link);
-      await load();
+      await refreshAfterChange('Bilder wurden hochgeladen.');
     } catch (uploadError) {
+      // Teilfehler: Hochgeladene Bilder sofort auf Karte und im
+      // Editor zeigen, nur der Rest bleibt fuer den Retry.
+      if (uploadedCount > 0) {
+        notifyLinkedAttachmentsChanged(tenantId, link, origin);
+        if (alive.current) {
+          await load().catch(() => undefined);
+        }
+      }
       if (alive.current) {
         setError(uploadError instanceof Error
           ? uploadError.message : 'Bilder konnten nicht hochgeladen werden.');
@@ -634,12 +709,16 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
       if (!response.ok) {
         throw new Error(body.error || 'Bild konnte nicht entfernt werden.');
       }
-      if (!alive.current) return;
-      setConfirmId(null);
       window.dispatchEvent(new CustomEvent('hogcare-cover-changed',
         { detail: { tenantId, caseId } }));
-      notifyLinkedAttachmentsChanged(tenantId, link);
-      await load();
+      notifyLinkedAttachmentsChanged(tenantId, link, origin);
+      if (!alive.current) return;
+      setConfirmId(null);
+      // Geloeschtes Bild sofort aus dem Editor nehmen, auch wenn
+      // der anschliessende Reload scheitert.
+      setAttachments(previous =>
+        previous.filter(item => item.id !== attachment.id));
+      await refreshAfterChange('Bild wurde entfernt.');
     } catch (removeError) {
       if (alive.current) {
         setError(removeError instanceof Error
