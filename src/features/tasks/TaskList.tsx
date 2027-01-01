@@ -582,9 +582,34 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                 </div>
               </li>;
               };
+  // Fortschritt oben rechts neben dem Titel (Tablet/Desktop,
+  // Christians Vorgabe); mobil bleibt er wie bisher unter der
+  // Liste (CSS-Ordnung in tasks.css). Erst nach dem Laden, damit
+  // keine falschen Zahlen aufblitzen.
+  const progressPanel = !loading && !error && currentTenant
+    ? <section className="tasks-panel tasks-progress-panel"
+        aria-label={isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}>
+        <h3>{isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}</h3>
+        <p className="tasks-percent">{percent} %</p>
+        <div className="tasks-progress" role="progressbar" aria-valuenow={percent}
+          aria-valuemin={0} aria-valuemax={100} aria-label="Erledigte Aufgaben">
+          <span style={{ width: `${percent}%` }} />
+        </div>
+        {/* Nenner erklaeren: Fortschritt zaehlt nur selbst
+            abhakbare Aufgaben, die Gesamtzahl daneben alle
+            gezaehlten (inkl. Probe/Termin) - sonst wirken
+            z. B. 0/16 und 19 Aufgaben widerspruechlich. */}
+        <p>{done} / {completableTotal} abhakbare Aufgaben erledigt
+          {' · '}{open} von {countedTasks.length} Aufgaben offen
+          {overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
+      </section>
+    : null;
   return <section className={caseId ? 'tasks-view tasks-view--case' : 'card tasks-view'}>
-    <h2>{caseId ? 'Aufgaben dieser Akte'
-      : isTodaySelected ? 'Heute – Tagesliste und Aufgaben' : 'Tagesliste und Aufgaben'}</h2>
+    <div className="tasks-head">
+      <h2 className="tasks-title">{caseId ? 'Aufgaben dieser Akte'
+        : isTodaySelected ? 'Heute – Tagesliste und Aufgaben' : 'Tagesliste und Aufgaben'}</h2>
+      {progressPanel}
+    </div>
     {!caseId && <div className="tasks-week" aria-label="Woche – Tag wählen">
       {week.map(day => {
         const dayKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
@@ -612,9 +637,9 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
         className={scope === value ? 'tasks-filter-active' : 'ghost'}
         aria-pressed={scope === value} onClick={() => setScope(value)}>{label}</button>)}
     </div>}
-    {notice && <p role="status">{notice}</p>}
-    {loading || !currentTenant ? <p role="status">Tagesliste wird geladen …</p>
-      : error ? <div role="alert"><p className="error">{error}</p>
+    {notice && <p className="tasks-notice" role="status">{notice}</p>}
+    {loading || !currentTenant ? <p className="tasks-state" role="status">Tagesliste wird geladen …</p>
+      : error ? <div className="tasks-state" role="alert"><p className="error">{error}</p>
         <IconButton icon="retry" label="Erneut laden" mode={buttonDisplayMode}
           onClick={() => setAttempt(value => value + 1)} /></div>
         : <div className="tasks-layout">
@@ -670,21 +695,6 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
             </article>; })}
           </div>
           <aside className="tasks-aside">
-            <section className="tasks-panel" aria-label={isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}>
-              <h3>{isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}</h3>
-              <p className="tasks-percent">{percent} %</p>
-              <div className="tasks-progress" role="progressbar" aria-valuenow={percent}
-                aria-valuemin={0} aria-valuemax={100} aria-label="Erledigte Aufgaben">
-                <span style={{ width: `${percent}%` }} />
-              </div>
-              {/* Nenner erklaeren: Fortschritt zaehlt nur selbst
-                  abhakbare Aufgaben, die Gesamtzahl daneben alle
-                  gezaehlten (inkl. Probe/Termin) - sonst wirken
-                  z. B. 0/16 und 19 Aufgaben widerspruechlich. */}
-              <p>{done} / {completableTotal} abhakbare Aufgaben erledigt
-                {' · '}{open} von {countedTasks.length} Aufgaben offen
-                {overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
-            </section>
             {!caseId && <section className="tasks-panel" aria-label="Nächste Termine">
               <h3>Nächste Termine</h3>
               {appointments.length === 0 ? <p>{isTodaySelected ? 'Heute keine Termine.' : 'An diesem Tag keine Termine.'}</p>

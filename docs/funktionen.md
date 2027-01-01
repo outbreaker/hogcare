@@ -667,6 +667,8 @@ beschrieben, dann umgesetzt.
   Wochenleiste öffnet jeden Tag der aktuellen Woche (heute
   eingefärbt, gewählter Tag markiert; Aufgaben/Fortschritt/
   Termine gelten für den gewählten Tag, Abhaken nur heute).
+  Der Aufgaben-Fortschritt steht auf Tablet und Desktop oben
+  rechts neben dem Titel, mobil unter der Liste.
   Fallkarten öffnen die Akte über Titel oder „Fallakte“-Button und
   sind je Fall einklappbar; Einklappen steht immer als Symbol
   rechts in der Titelzeile, links daneben der Fallakte-Button mit

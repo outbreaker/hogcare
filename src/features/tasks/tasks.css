@@ -175,3 +175,26 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
    stapelte das Grid das Icon ueber den Text. */
 .tasks-case-actions .icon-button.tasks-case-open{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
 .tasks-case-actions .tasks-case-open .icon-button-label{white-space:nowrap}
+
+/* Fortschritt oben rechts (Tablet/Desktop): Kopfzeile mit Titel
+   links und Fortschritts-Panel rechts, Wochenleiste/Liste darunter
+   ueber die volle Breite. Mobil (<=600px) bleibt die bisherige
+   Reihenfolge: Titel, Woche, Meldungen, Filter, Liste, Fortschritt
+   darunter - dafuer wird die Kopfzeile per display:contents
+   aufgeloest und die Reihenfolge per order gesetzt. */
+.tasks-view{display:flex;flex-direction:column}
+.tasks-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.tasks-head .tasks-title{margin-top:0;min-width:0}
+.tasks-progress-panel{flex:0 1 340px;min-width:260px;margin-left:auto}
+.tasks-progress-panel .tasks-percent{font-size:1.6em;margin:4px 0}
+.tasks-progress-panel p{margin:6px 0 0}
+@media(max-width:600px){
+  .tasks-head{display:contents}
+  .tasks-title{order:0}
+  .tasks-week{order:1}
+  .tasks-below-week{order:2}
+  .tasks-filters{order:3}
+  .tasks-notice{order:4}
+  .tasks-state,.tasks-layout{order:5}
+  .tasks-progress-panel{order:6;flex:none;min-width:0;width:auto;margin:12px 0 0}
+}

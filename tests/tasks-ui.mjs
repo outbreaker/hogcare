@@ -18,6 +18,15 @@ try {
   assert.match(markup, /Heute – Tagesliste und Aufgaben/);
   assert.match(markup, /Woche – Tag wählen/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Fortschritt heute/);
+  // Fortschritt oben rechts neben dem Titel (Tablet/Desktop),
+  // mobil unter der Liste: Panel steht in der Kopfzeile, nicht
+  // mehr in der Seitenspalte; CSS ordnet es mobil ans Ende.
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /<div className="tasks-head">[\s\S]*?\{progressPanel\}/);
+  assert.doesNotMatch(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /<aside className="tasks-aside">\s*<section className="tasks-panel" aria-label=\{isTodaySelected \? 'Fortschritt/);
+  const progressCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
+  assert.match(progressCss, /\.tasks-head\{display:flex;justify-content:space-between/);
+  assert.match(progressCss, /\.tasks-progress-panel\{flex:0 1 340px;[^}]*margin-left:auto\}/);
+  assert.match(progressCss, /@media\(max-width:600px\)\{[\s\S]*?\.tasks-head\{display:contents\}[\s\S]*?\.tasks-progress-panel\{order:6/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Nächste Termine/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Hinweise für heute/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /tasks-case-card/);
