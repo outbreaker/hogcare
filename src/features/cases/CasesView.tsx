@@ -4,7 +4,7 @@ import { buildCaseQrUrl } from './label-url.js';
 import {
   caseHash, caseListNeighbors, caseReturnLabel, parseCaseTab, nextCaseTabKey,
   CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
-  CASE_CLOSE_OPEN_EVENT, HISTORY_PERIOD_EVENT,
+  CASE_CLOSE_OPEN_EVENT,
   CASE_LABEL_OPEN_EVENT,
   type CaseReturnView, type CaseTabKey,
 } from './case-navigation.js';
@@ -405,19 +405,6 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       JSON.stringify(previous) === JSON.stringify(next) ? previous : next), []);
   // Menüband „Neuer Eintrag“ (#162): Auswahl der Erfassungsart.
   const [entryMenuOpen, setEntryMenuOpen] = useState(false);
-  // Aktiver Verlauf-Zeitraum fürs Menüband (#162); Default wie
-  // HistoryView, danach per Event synchron gehalten.
-  const [historyPeriodDays, setHistoryPeriodDays] = useState('5');
-  useEffect(() => {
-    const onPeriod = (event: Event) => {
-      const d = (event as CustomEvent<{ tenantId?: unknown; caseId?: unknown; periodDays?: unknown }>).detail;
-      if (d?.tenantId !== tenant.id || d?.caseId !== detailCaseId) return;
-      if (typeof d.periodDays === 'string') setHistoryPeriodDays(d.periodDays);
-    };
-    window.addEventListener(HISTORY_PERIOD_EVENT, onPeriod);
-    return () => window.removeEventListener(HISTORY_PERIOD_EVENT, onPeriod);
-  }, [tenant.id, detailCaseId]);
-  useEffect(() => { setHistoryPeriodDays('5'); }, [tenant.id, detailCaseId]);
   const entryMenuRef = useRef<HTMLSpanElement>(null);
   const entryMenuButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {

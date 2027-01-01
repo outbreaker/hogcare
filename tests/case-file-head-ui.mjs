@@ -158,7 +158,7 @@ assert.match(view, /aria-haspopup="menu" aria-expanded=\{entryMenuOpen\}/);
 assert.match(view, /role="menuitem"/);
 assert.match(view, /careEntryActions\(roles, detail\.status\)\.map\(type =>/);
 assert.doesNotMatch(view, /Zeitraumfilter im Verlauf/);
-assert.match(view, /HISTORY_PERIOD_EVENT/);
+assert.doesNotMatch(view, /HISTORY_PERIOD_EVENT/);
 assert.match(historyView, /HISTORY_PERIOD_EVENT/);
 assert.match(view, /document\.getElementById\(\s*'history-period-filter'\)/);
 assert.match(historyView, /id="history-period-filter"/);
