@@ -219,3 +219,8 @@ assert.match(migration050, /chk_attachment_case_photo/);
 
 assert.match(ui, /case-photo-hedgehog">🦔/);
 assert.doesNotMatch(ui, /case-photo-initial/);
+
+assert.match(ui, /Fallakte \$\{label\} öffnen/);
+assert.match(casesUi, /onClick=\{\(\) => \{ setError\(''\); onOpenCase\(item\.id\); \}\}/);
+assert.match(tasksUi, /onOpenCase\(group\[0\]\.caseId\)/);
+assert.match(css, /\.case-photo-button/);

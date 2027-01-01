@@ -628,7 +628,9 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
               <header>
                 <CasePhoto tenantId={tenantId} caseId={group[0].caseId}
                   className="tasks-case-photo"
-                  label={group[0].animalName || group[0].caseNumber} />
+                  label={group[0].animalName || group[0].caseNumber}
+                  onClick={onOpenCase && !caseId
+                    ? () => onOpenCase(group[0].caseId) : undefined} />
                 <h3>{onOpenCase && !caseId
                   ? <button type="button" className="tasks-case-title"
                       aria-label={`Fallakte ${group[0].animalName || group[0].caseNumber} öffnen`}

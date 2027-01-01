@@ -897,7 +897,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           <ul className="rows cases-list">
             {cases.map(item => <li key={item.id}>
               <CasePhoto tenantId={tenant.id} caseId={item.id}
-                label={item.animalName || item.caseNumber} />
+                label={item.animalName || item.caseNumber}
+                onClick={() => { setError(''); onOpenCase(item.id); }} />
               <div><strong>{item.caseNumber}{item.animalName ? ` · ${item.animalName}` : ''}</strong>
                 <span>{item.stationName} · {formatDate(item.intakeAt)}
                   {item.placeName ? ` · ${item.placeName}` : ''}

@@ -139,3 +139,10 @@
 .attachments-star--active {
   background: #f7e8a0; color: #5c4a00; border-color: #c9a227;
 }
+
+.case-photo-button {
+  border: 0; padding: 0; cursor: pointer; font: inherit;
+}
+.case-photo-button:focus-visible {
+  outline: 3px solid var(--focus, #7aa33a); outline-offset: 2px;
+}

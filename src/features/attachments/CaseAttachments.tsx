@@ -316,8 +316,9 @@ export function loadCaseCover(
   });
 }
 
-export function CasePhoto({ tenantId, caseId, className }: {
+export function CasePhoto({ tenantId, caseId, label, className, onClick }: {
   tenantId: number; caseId: number; label: string; className?: string;
+  onClick?: () => void;
 }) {
   const [cover, setCover] = useState<CaseAttachment | null>(null);
   const [failed, setFailed] = useState(false);
@@ -340,14 +341,21 @@ export function CasePhoto({ tenantId, caseId, className }: {
       window.removeEventListener('hogcare-cover-changed', onCoverChanged);
     };
   }, [tenantId, caseId]);
+  const content = cover && !failed
+    ? <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+          + `&attachmentId=${cover.id}&inline=1`}
+        alt="" loading="lazy" onError={() => setFailed(true)} />
+    : <span className="case-photo-hedgehog">🦔</span>;
+  // Klick aufs Akten-Icon oeffnet die Akte (Fall-/Tagesliste);
+  // im Fallakte-Kopf bleibt es reine Anzeige.
+  if (onClick) {
+    return <button type="button"
+      className={`case-photo case-photo-button${className ? ` ${className}` : ''}`}
+      aria-label={`Fallakte ${label} öffnen`} title={`Fallakte ${label} öffnen`}
+      onClick={onClick}>{content}</button>;
+  }
   return <span className={`case-photo${className ? ` ${className}` : ''}`}
-    aria-hidden="true">
-    {cover && !failed
-      ? <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
-            + `&attachmentId=${cover.id}&inline=1`}
-          alt="" loading="lazy" onError={() => setFailed(true)} />
-      : <span className="case-photo-hedgehog">🦔</span>}
-  </span>;
+    aria-hidden="true">{content}</span>;
 }
 
 /** Miniaturen + optional „Bild hinzufügen“ an Meldung/Eintrag. */
