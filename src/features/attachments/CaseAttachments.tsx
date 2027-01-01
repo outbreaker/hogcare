@@ -735,8 +735,8 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
               <strong>{attachment.categoryLabel}</strong>
               <span>{attachment.originLabel}</span>
               {attachment.isCasePhoto
-                && <span className="attachments-cover-badge">
-                  ★ Aktenfoto</span>}
+                && <span className="attachments-cover-badge" role="img"
+                  aria-label="Aktenfoto" title="Aktenfoto">★</span>}
               {attachment.description && <span>{attachment.description}</span>}
               <span>{attachment.originalName} · {formatSize(attachment.sizeBytes)}</span>
               <span>{formatGermanDateTime(attachment.createdAt, { fallback: attachment.createdAt })}
@@ -748,9 +748,7 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
                   label={attachment.isCasePhoto
                     ? `Stern entfernen, nicht mehr Aktenfoto: ${attachment.originalName}`
                     : `Als Aktenfoto markieren: ${attachment.originalName}`}
-                  visibleLabel={attachment.isCasePhoto
-                    ? 'Aktenfoto' : 'Aktenfoto'}
-                  mode={buttonDisplayMode}
+                  mode="icon"
                   aria-pressed={attachment.isCasePhoto}
                   className={`ghost attachments-star${
                     attachment.isCasePhoto ? ' attachments-star--active' : ''}`}

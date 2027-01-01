@@ -459,7 +459,8 @@ beschrieben, dann umgesetzt.
   Beobachtung, jeweils mit Herkunft), filterbar nach Typ
   (Foto/Dokument), Herkunft (allgemeiner Anhang, Meldung,
   Behandlung, Beobachtung) und Kategorie. Ein Bild lässt sich
-  dort mit einem Stern als Aktenfoto markieren (Migration 050,
+  dort mit einem Stern als Aktenfoto markieren (immer nur Symbol,
+  als Aktenfoto gelb gefüllt, kein sichtbarer Text; Migration 050,
   genau ein Stern je Akte, erneutes Antippen entfernt ihn);
   ohne Stern gilt das älteste Eingangsbild, sonst das älteste
   unverknüpfte Bild. Ein Stern an einem Meldungsbild ändert

@@ -210,6 +210,16 @@ assert.match(ui, /action', 'setCover'/);
 assert.match(ui, /hogcare-cover-changed/);
 assert.match(css, /\.attachments-filters/);
 assert.match(css, /\.attachments-star--active/);
+// Stern immer nur Symbol, aktiv gelb gefuellt, kein sichtbarer
+// "Aktenfoto"-Text (Nutzerfund 01.01.2027); aria-label bleibt.
+assert.match(ui, /icon="star"[\s\S]*?mode="icon"/,
+  'Stern-Button immer Nur-Symbol');
+assert.doesNotMatch(ui, /visibleLabel=\{attachment\.isCasePhoto/,
+  'kein sichtbarer Aktenfoto-Text am Stern');
+assert.doesNotMatch(ui, /★ Aktenfoto/,
+  'kein Aktenfoto-Text-Badge');
+assert.match(css, /\.attachments-star--active \.icon-button-icon \{[^}]*fill: #facc15/,
+  'aktiver Stern gelb gefuellt');
 assert.match(lib, /hogcare_attachments_set_cover/);
 assert.match(lib, /is_case_photo = 1/);
 assert.match(endpoint, /setCover/);

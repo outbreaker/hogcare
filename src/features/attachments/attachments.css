@@ -122,8 +122,9 @@
 }
 .case-photo-hedgehog { font-size: 1.7rem; line-height: 1; }
 /* Filter + Stern/Aktenfoto im Anhaenge-Tab (#29): Typ, Herkunft
-   und Kategorie nebeneinander, mobil umbrechend; Stern-Button
-   folgt dem Button-Modus, aktiv deutlich markiert. */
+   und Kategorie nebeneinander, mobil umbrechend; der Stern ist
+   immer nur Symbol (kein sichtbarer Text), als Aktenfoto gelb
+   gefuellt, sonst neutrale Kontur. */
 .attachments-filters {
   display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end;
   margin: 0.75rem 0;
@@ -134,10 +135,15 @@
 }
 .attachments-filters select { min-height: 44px; width: 100%; }
 .attachments-filters button { min-height: 44px; }
-.attachments-cover-badge { font-weight: 700; }
-.attachments-star { min-height: 44px; }
+.attachments-cover-badge {
+  color: #eab308; font-size: 1.25rem; line-height: 1;
+}
+.attachments-star { min-height: 44px; min-width: 44px; }
 .attachments-star--active {
-  background: #f7e8a0; color: #5c4a00; border-color: #c9a227;
+  background: #fef9c3; color: #a16207; border-color: #eab308;
+}
+.attachments-star--active .icon-button-icon {
+  fill: #facc15; stroke: #a16207;
 }
 
 .case-photo-button {
