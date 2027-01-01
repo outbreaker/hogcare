@@ -1323,7 +1323,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       <fieldset className="intake-group intake-section-kontakt"><legend><span className="intake-step-badge" aria-hidden="true">3</span><span className="sr-only">Schritt 3: </span>Kontakt und Überbringer</legend>
       <p className="wide intake-group-hint">Alle Angaben in diesem Schritt sind freiwillig.</p>
       <section className="cases-contact-summary" aria-label="Kontakt (soweit bekannt)">
-        <div><strong>Kontakt (soweit bekannt, optional)</strong>
+        <div><strong>Kontakt (soweit bekannt)</strong>
           {finderContact ? <ContactDetails contact={finderContact} />
             : <p>Keine Kontaktangaben angegeben.</p>}
           {fieldError('finderContact')}{personFieldErrors('finderContactDetails.')}</div>
@@ -1340,7 +1340,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         </div>
       </section>
       <section className="cases-contact-summary" aria-label="Überbringer (falls abweichend)">
-        <div><strong>Überbringer (falls abweichend, optional)</strong>
+        <div><strong>Überbringer (falls abweichend)</strong>
           {deliveredBy ? <ContactDetails contact={deliveredBy} />
             : <p>Kein Überbringer angegeben.</p>}
           {fieldError('deliveredBy')}{personFieldErrors('deliveredByDetails.')}</div>

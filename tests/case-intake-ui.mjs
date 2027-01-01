@@ -55,7 +55,7 @@ for (const label of ['Tiername', 'Aufnahmegrund', 'Diagnosen',
   'Alle Angaben in diesem Schritt sind freiwillig.']) {
   assert.ok(intake.includes(label), `Feld ohne (optional): ${label}`);
 }
-assert.doesNotMatch(intake, /\(optional\)/,
+assert.doesNotMatch(intake, /optional/i,
   'kein (optional) in der Fallaufnahme');
 assert.doesNotMatch(intake, /Zustand|fields\.condition/,
   'Zustand nicht mehr in der Fallaufnahme (#252)');
