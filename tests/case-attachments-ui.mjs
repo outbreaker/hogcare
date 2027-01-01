@@ -41,7 +41,7 @@ assert.match(ui, /pendingKey\.current = null;/);
 assert.match(lib, /\$segment === '\.\.'/);
 assert.match(lib, /hogcare\.test\/hogcare-storage/);
 assert.match(lib, /hogcare\/hogcare-storage/);
-assert.match(lib, /hogcare_attachment_fallback_path/);
+assert.doesNotMatch(lib, /hogcare_attachment_fallback_path/);
 assert.match(lib, /\$segment === '\.' \|\| \$segment === '\.\.'/);
 assert.match(lib, /preg_match\('\/\^%PDF-/);
 assert.match(lib, /hogcare_attachment_move_cleaned/);

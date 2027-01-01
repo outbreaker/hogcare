@@ -89,12 +89,12 @@ Relativ ist erlaubt und wird gegen den Webspace-Root (Parent des
 Document Roots) aufgelöst: `hogcare.test/hogcare-storage` (dev)
 bzw. `hogcare/hogcare-storage` (prod) sind die korrekten Werte
 und entsprechen dem Default; ein absoluter Server-Pfad geht
-ebenfalls. Punktsegmente sind verboten, und im Document Root ist
-nur exakt `hogcare-storage` erlaubt. Uploads aus der kurzen
-Phase mit Default neben dem Document Root (zwischen `a357df6`
-und der FeWo-Umstellung) liefert die API per Lese-Fallback aus
-dem Geschwisterordner aus; neue Uploads gehen in den
-Document-Root-Hauptordner.
+ebenfalls. Punktsegmente sind verboten. Der Storage liegt strikt
+innerhalb des eigenen Website-Roots und nur exakt in
+`hogcare-storage`: kein `../` in andere Pages (z. B.
+`hogcare/...` aus der Vorschau oder `hogcare.test/...` aus der
+Produktion) und kein Geschwisterordner außerhalb; die Runtime
+lehnt alles andere fail-closed ab.
 Backup/Restore muss den Hauptordner zusammen mit der DB sichern;
 Preview-Dateien sind Testdaten und werden beim PR-Cleanup nicht
 automatisch gelöscht.

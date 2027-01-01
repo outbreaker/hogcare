@@ -125,22 +125,23 @@ assertTrue(hogcare_attachment_storage_root('/srv/www/hogcare')
 assertTrue(hogcare_attachment_storage_root('/srv/www/hogcare.test/pr-250')
     === '/srv/www/hogcare.test/hogcare-storage', 'storage fallback vorschau');
 putenv('HOGCARE_STORAGE_PATH=' . $storage);
-// Lese-Fallback anderer Default (zwischen a357df6 und FeWo-
-// Umstellung lag er neben dem Document Root): bestehende Datei
-// wird gefunden, fehlende nicht.
-$legacyBase = sys_get_temp_dir() . '/hogcare-legacy-' . bin2hex(random_bytes(4));
-$legacyKey = 'Demo-Station-1/2026-DEMO-0001/fotos/' . str_repeat('a', 48) . '.jpg';
-$legacyFile = $legacyBase . '/hogcare-storage/' . $legacyKey;
-mkdir(dirname($legacyFile), 0700, true);
-file_put_contents($legacyFile, 'legacy-foto');
-assertTrue(hogcare_attachment_fallback_path(
-    $legacyKey, $legacyBase . '/hogcare.test/pr-250') === $legacyFile,
-    'fallback geschwisterordner datei gefunden');
-assertTrue(hogcare_attachment_fallback_path(
-    'Demo-Station-1/2026-DEMO-0001/fotos/' . str_repeat('b', 48) . '.jpg',
-    $legacyBase . '/hogcare.test/pr-250') === null,
-    'fallback fehlende datei null');
-
+// Strikt innerhalb des eigenen Website-Roots: kein ../ in andere
+// Pages und kein Geschwisterordner ausserhalb.
+foreach ([
+    ['hogcare/hogcare-storage', '/srv/www/hogcare.test/pr-250'],
+    ['hogcare.test/hogcare-storage', '/srv/www/hogcare'],
+    ['hogcare-storage', '/srv/www/hogcare.test/pr-250'],
+    ['/srv/www/hogcare-storage', '/srv/www/hogcare.test/pr-250'],
+    ['/srv/www/hogcare/hogcare-storage', '/srv/www/hogcare.test/pr-250'],
+] as [$badPath, $badAppRoot]) {
+    putenv('HOGCARE_STORAGE_PATH=' . $badPath);
+    try {
+        hogcare_attachment_storage_root($badAppRoot);
+        assertTrue(false, 'storage ausserhalb website-root abgelehnt: ' . $badPath);
+    } catch (HogcareAttachmentException $e) {
+        assertTrue($e->status === 500, 'storage ausserhalb website-root 500');
+    }
+}
 // Upload Foto durch Station: Ablage Hauptordner/Station-ID/Akte/fotos.
 $created = hogcare_attachments_create($db, 1, $station, 1, 'eingang', 'Demo-Foto',
     $upload('eingang.png', $png), 'attachment-key-0001', $mover);
@@ -176,19 +177,6 @@ assertTrue(str_contains($pdfKey, '/dokumente/'), 'pdf in dokumente');
 assertTrue(count(hogcare_attachments_list($db, 1, $vet, 1)['attachments']) === 2, 'tierarzt liest liste');
 $found = hogcare_attachments_find($db, 1, $assigned, 1, (int)$pdf['attachment']['id']);
 assertTrue(is_file($found['path']), 'download pfad nach rechtepruefung');
-// Auslieferung faellt auf den anderen Default-Storage zurueck,
-// wenn die Datei nur dort liegt (Upload zwischen a357df6 und
-// FeWo-Umstellung), statt 404.
-$legacyPhotoKey = (string)$db->query('SELECT storage_key FROM case_attachments WHERE id = ' . (int)$created['attachment']['id'])->fetchColumn();
-$legacyPhotoFile = $legacyBase . '/hogcare-storage/' . $legacyPhotoKey;
-mkdir(dirname($legacyPhotoFile), 0700, true);
-copy(hogcare_attachment_file_path($legacyPhotoKey), $legacyPhotoFile);
-unlink(hogcare_attachment_file_path($legacyPhotoKey));
-$legacyFound = hogcare_attachments_find($db, 1, $station, 1,
-    (int)$created['attachment']['id'], $legacyBase . '/hogcare.test/pr-250');
-assertTrue($legacyFound['path'] === $legacyPhotoFile, 'download legacy fallback');
-copy($legacyPhotoFile, hogcare_attachment_file_path($legacyPhotoKey));
-
 // Nicht zugeordnet + Labor + cross-tenant: 404, Existenz verborgen.
 foreach ([$unassigned, $lab] as $member) {
     try {

@@ -110,8 +110,11 @@ function hogcare_attachment_storage_root(?string $appRoot = null): string {
         // per .htaccess-Guard vor Direktzugriff geschuetzt.
         $root = $documentRoot . DIRECTORY_SEPARATOR . 'hogcare-storage';
     }
-    // Fail-closed: Im Document Root ist nur exakt der geschuetzte
-    // Hauptordner hogcare-storage erlaubt, kein anderer Ordner
+    // Fail-closed: Storage strikt innerhalb des eigenen Website-
+    // Roots und nur exakt der geschuetzte Hauptordner
+    // hogcare-storage -- kein ../ in andere Pages (z. B.
+    // hogcare/... aus der Vorschau oder hogcare.test/... aus der
+    // Produktion) und kein anderer Ordner im Document Root
     // (sonst waeren Dateien direkt per URL erreichbar). Existiert
     // der Ordner schon, zaehlt der aufgeloeste Pfad (Symlinks);
     // existierende Vorfahren aufloesen, damit auch ein Symlink im
@@ -130,10 +133,7 @@ function hogcare_attachment_storage_root(?string $appRoot = null): string {
     $normalizedRoot = str_replace('\\', '/', $resolvedRoot);
     $realApp = realpath($documentRoot);
     $normalizedApp = str_replace('\\', '/', $realApp !== false ? $realApp : $documentRoot);
-    $insideDocumentRoot = $normalizedRoot === $normalizedApp
-        || str_starts_with($normalizedRoot . '/', $normalizedApp . '/');
-    if ($insideDocumentRoot
-        && $normalizedRoot !== $normalizedApp . '/hogcare-storage') {
+    if ($normalizedRoot !== $normalizedApp . '/hogcare-storage') {
         throw new HogcareAttachmentException(
             'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
     }
@@ -169,33 +169,6 @@ function hogcare_attachment_file_path(string $storageKey): string {
     hogcare_attachment_validate_key($storageKey);
     return hogcare_attachment_storage_root() . DIRECTORY_SEPARATOR
         . str_replace('/', DIRECTORY_SEPARATOR, $storageKey);
-}
-
-/**
- * Lese-Fallback fuer Dateien aus dem jeweils anderen Default:
- * Vorschau-Uploads vor a357df6 liegen in
- * <Document Root>/hogcare-storage (hogcare.test/hogcare-storage,
- * jetzt wieder Default), Uploads zwischen a357df6 und der
- * FeWo-Umstellung daneben (<Webspace-Root>/hogcare-storage).
- * Ohne Fallback waeren bereits hochgeladene Fotos defekt (404),
- * obwohl DB-Zeile und Datei existieren. Nur Lesen, gleicher
- * validierter Key; neue Uploads gehen immer in den aktuellen
- * Storage-Root.
- */
-function hogcare_attachment_fallback_path(
-    string $storageKey, ?string $appRoot = null
-): ?string {
-    hogcare_attachment_validate_key($storageKey);
-    $appRoot ??= dirname(__DIR__);
-    $isPreview = (bool)preg_match('/^pr-\d+$/', basename($appRoot));
-    $documentRoot = $isPreview ? dirname($appRoot) : $appRoot;
-    $suffix = DIRECTORY_SEPARATOR
-        . str_replace('/', DIRECTORY_SEPARATOR, $storageKey);
-    foreach ([$documentRoot, dirname($documentRoot)] as $base) {
-        $path = $base . DIRECTORY_SEPARATOR . 'hogcare-storage' . $suffix;
-        if (is_file($path)) return $path;
-    }
-    return null;
 }
 
 /**
@@ -1050,7 +1023,7 @@ function hogcare_attachments_create(
  * Ausnahme: Bilder der eigenen Auffaelligkeitsmeldung bleiben fuer
  * den Melder lesbar, auch nach Uebergabe des Falls (#215).
  */
-function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int $caseId, int $attachmentId, ?string $appRoot = null): array {
+function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int $caseId, int $attachmentId): array {
     $stmt = $db->prepare(
         'SELECT * FROM case_attachments WHERE tenant_id = ? AND case_id = ? AND id = ? LIMIT 1');
     $stmt->execute([$tenantId, $caseId, $attachmentId]);
@@ -1078,15 +1051,7 @@ function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int
     }
     $path = hogcare_attachment_file_path((string)$row['storage_key']);
     if (!is_file($path)) {
-        // Anderer Default-Storage (vor/nach a357df6) nur lesend
-        // als Fallback, damit bestehende Foto-Vorschauen wieder
-        // ausgeliefert werden statt 404.
-        $legacy = hogcare_attachment_fallback_path(
-            (string)$row['storage_key'], $appRoot);
-        if ($legacy === null) {
-            throw new HogcareAttachmentException('Anhangdatei wurde nicht gefunden.', 404);
-        }
-        $path = $legacy;
+        throw new HogcareAttachmentException('Anhangdatei wurde nicht gefunden.', 404);
     }
     return ['row' => $row, 'path' => $path];
 }
