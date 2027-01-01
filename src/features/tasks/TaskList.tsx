@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import './tasks.css';
 import IconButton, { ButtonIcon, type ButtonDisplayMode, type IconName } from '../../IconButton';
 import { CasePhoto } from '../attachments/CaseAttachments';
+import { CaseAlertHints } from '../alerts/CaseAlerts';
 import {
   berlinDateTimeInput, formatGermanDateTime, formatGermanNumber,
   formatGermanNumberString, formatGermanTime, formatGermanWeekdayDate,
@@ -612,8 +613,14 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
     ? <section className="tasks-panel tasks-hints-panel"
         aria-label={isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}>
         <h3>{isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}</h3>
-        {warnings.length === 0 ? <p>Keine offenen Warnungen.</p>
-          : <ul className="tasks-list">{warnings.map(renderTask)}</ul>}
+        {/* Echte Meldungsliste mit Bearbeiten/Entscheiden/
+            Zurückziehen (Admin auch fremde) statt reiner
+            Aufgaben-Zeilen ohne Buttons. */}
+        <CaseAlertHints tenantId={tenantId} caseId={caseId}
+          roles={roles} csrfToken={csrfToken ?? ''}
+          onCsrfToken={token => onCsrfToken?.(token)}
+          buttonDisplayMode={buttonDisplayMode}
+          onChanged={() => setAttempt(value => value + 1)} />
       </section>
     : null;
   return <section className={caseId ? 'tasks-view tasks-view--case' : 'card tasks-view'}>

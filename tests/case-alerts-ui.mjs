@@ -50,6 +50,8 @@ try {
   assert.equal(canEditAlert(ownAlert, 3), true);
   assert.equal(canEditAlert({ ...ownAlert, status: 'offen' }, 3), true);
   assert.equal(canEditAlert(ownAlert, 2), false, 'fremde Meldung');
+  assert.equal(canEditAlert(ownAlert, 2, true), true, 'Admin fremde Meldung');
+  assert.equal(canEditAlert({ ...ownAlert, status: 'entschieden' }, 2, true), false);
   assert.equal(canEditAlert(ownAlert, null), false);
   assert.equal(canEditAlert({ ...ownAlert, status: 'entschieden' }, 3), false);
   assert.equal(canEditAlert({ ...ownAlert, status: 'zurueckgezogen' }, 3), false);
@@ -187,7 +189,9 @@ try {
   assert.match(component, /alerts-status--edited/);
   assert.match(component, />Bearbeitet<\/span>/);
   assert.match(component, /Bearbeitet\{alert\.editedByName/);
-  assert.match(component, /canEdit && canEditAlert\(alert, viewerMembershipId\)/);
+  assert.match(component, /canEdit && canEditAlert\(alert, viewerMembershipId, viewerIsAdmin\)/);
+  assert.match(component, /viewerIsAdmin=\{props\.roles\.includes\('admin'\)\}/);
+  assert.match(component, /export function CaseAlertHints/);
   assert.match(component, /icon="edit" label=\{`Meldung zu \$\{alert\.caseNumber\} bearbeiten`\}/);
   assert.match(component, /disabled=\{saving \|\| stale\}>Änderungen speichern/);
   assert.match(alertsCss, /\.alerts-status--edited\{/);

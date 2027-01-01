@@ -106,15 +106,16 @@ export function alertsOverviewRelevant<T extends Pick<CaseAlert,
     || berlinDateInput(alert.createdAt) === today);
 }
 
-// Bearbeiten darf nur der Melder die eigene offene/dokumentierte
-// Meldung bei aktivem Fall (#215); der Server prüft erneut,
-// fremde Meldungen beantwortet er mit 404.
+// Bearbeiten darf der Melder die eigene offene/dokumentierte
+// Meldung bei aktivem Fall (#215), ein Admin auch fremde
+// (Christians Vorgabe 01.01.2027); der Server prüft erneut.
 export function canEditAlert(
   alert: Pick<CaseAlert, 'status' | 'caseStatus' | 'reporterMembershipId'>,
   viewerMembershipId: number | null,
+  viewerIsAdmin = false,
 ): boolean {
   return viewerMembershipId !== null
-    && alert.reporterMembershipId === viewerMembershipId
+    && (alert.reporterMembershipId === viewerMembershipId || viewerIsAdmin)
     && alert.caseStatus === 'aktiv'
     && (alert.status === 'offen' || alert.status === 'dokumentiert');
 }
@@ -437,9 +438,10 @@ function EditForm({ alert, stale, saving, error, onSubmit, onCancel }: {
   </form></FormSheet>;
 }
 
-function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, tenantId, csrfToken, onCsrfToken, saving, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
+function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, viewerIsAdmin = false, hideFilters = false, tenantId, csrfToken, onCsrfToken, saving, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
   alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean; canEdit: boolean;
-  viewerMembershipId: number | null; tenantId: number;
+  viewerMembershipId: number | null; viewerIsAdmin?: boolean;
+  hideFilters?: boolean; tenantId: number;
   csrfToken: string; onCsrfToken: (token: string) => void; saving: boolean;
   formError: string; setFormError: (message: string) => void;
   post: (payload: Record<string, unknown>, inForm?: boolean) => Promise<unknown>;
@@ -468,7 +470,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
     ? alerts.find(alert => alert.id === editingAlert.id) ?? null : null;
   const editingStale = editingAlert !== null
     && (currentEditing === null
-      || !canEditAlert(currentEditing, viewerMembershipId));
+      || !canEditAlert(currentEditing, viewerMembershipId, viewerIsAdmin));
   const [showWithdrawn, setShowWithdrawn] = useState(false);
   const [onlyOpenDecisions, setOnlyOpenDecisions] = useState(false);
   const withdrawnCount = alerts.filter(
@@ -477,7 +479,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
     alert => alert.status === 'offen' && alert.decisionNeeded).length;
   const visible = filterCaseAlerts(alerts, { showWithdrawn, onlyOpenDecisions });
   return <>
-  {alerts.length > 0 && <div className="alerts-filters">
+  {!hideFilters && alerts.length > 0 && <div className="alerts-filters">
     <label className="alerts-filter">
       <input type="checkbox" checked={onlyOpenDecisions}
         onChange={e => setOnlyOpenDecisions(e.target.checked)} />
@@ -520,7 +522,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
           label={`Fallakte ${alert.caseNumber} öffnen`}
           visibleLabel="Fallakte öffnen" mode={buttonDisplayMode}
           className="ghost" onClick={() => onOpenCase(alert.caseId)} />}
-        {canEdit && canEditAlert(alert, viewerMembershipId)
+        {canEdit && canEditAlert(alert, viewerMembershipId, viewerIsAdmin)
           && editingAlert?.id !== alert.id &&
           <IconButton icon="edit" label={`Meldung zu ${alert.caseNumber} bearbeiten`}
             visibleLabel="Bearbeiten" alwaysText
@@ -534,7 +536,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
             && (alert.status === 'offen' || alert.status === 'dokumentiert'))
           // Offene Altmeldung an abgeschlossenem Fall: bereinigbar.
           || (alert.caseStatus !== 'aktiv' && alert.status === 'offen'))
-          && alert.reporterMembershipId === viewerMembershipId &&
+          && (alert.reporterMembershipId === viewerMembershipId || viewerIsAdmin) &&
           <IconButton icon="reset" label={`Meldung zu ${alert.caseNumber} zurückziehen`} visibleLabel="Meldung zurückziehen" alwaysText
             mode={buttonDisplayMode} className="ghost" disabled={saving}
             onClick={() => void post({
@@ -685,6 +687,7 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
       canDecide={state.canDecide}
       canWithdraw={state.canWithdraw} canEdit={state.canEdit}
       viewerMembershipId={state.viewerMembershipId}
+      viewerIsAdmin={props.roles.includes('admin')}
       tenantId={props.tenantId} csrfToken={props.csrfToken}
       onCsrfToken={props.onCsrfToken} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
@@ -783,10 +786,41 @@ export function AlertsOverview(props: Props & {
     {!state.loading && <div hidden={collapsed}><AlertList alerts={relevant} canDecide={state.canDecide}
       canWithdraw={state.canWithdraw} canEdit={state.canEdit}
       viewerMembershipId={state.viewerMembershipId}
+      viewerIsAdmin={props.roles.includes('admin')}
       tenantId={props.tenantId} csrfToken={props.csrfToken}
       onCsrfToken={props.onCsrfToken} saving={state.saving} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
       onOpenCase={props.onOpenCase} ownOnly={!staff} /></div>}
   </section>;
+}
+
+/** Hinweise-Panel im Aufgaben-Tab der Akte: offene Meldungen
+ * mit denselben Aktionen wie in der Übersicht (Bearbeiten/
+ * Entscheiden/Zurückziehen, Admin auch fremde), statt einer
+ * reinen Aufgaben-Zeile ohne Buttons. */
+export function CaseAlertHints(props: Props & {
+  caseId: number; onChanged?: () => void;
+}) {
+  const state = useAlerts(props, props.caseId);
+  const open = sortCaseAlerts(state.alerts)
+    .filter(alert => alert.status === 'offen');
+  if (state.loading) return <p>Meldungen werden geladen …</p>;
+  return <>
+    {state.error && <p role="alert">{state.error}</p>}
+    <AlertList alerts={open} canDecide={state.canDecide}
+      canWithdraw={state.canWithdraw} canEdit={state.canEdit}
+      viewerMembershipId={state.viewerMembershipId}
+      viewerIsAdmin={props.roles.includes('admin')} hideFilters
+      tenantId={props.tenantId} csrfToken={props.csrfToken}
+      onCsrfToken={props.onCsrfToken} saving={state.saving}
+      formError={state.formError} setFormError={state.setFormError}
+      post={async (payload, inForm) => {
+        const result = await state.post(payload, inForm);
+        if (result) props.onChanged?.();
+        return result;
+      }}
+      buttonDisplayMode={props.buttonDisplayMode}
+      emptyText="Keine offenen Warnungen." />
+  </>;
 }

@@ -22,8 +22,9 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * Genau eine verantwortliche Person + optional ein Platz, keine
  * Ueberbuchung auch nicht im Notfall (Platz-Primitive wie Bestand).
  *
- * Bearbeiten darf nur der Melder die eigene offene/dokumentierte
- * Meldung bei aktivem Fall (Kategorie/Notiz/Entscheidungsanfrage);
+ * Bearbeiten darf der Melder die eigene offene/dokumentierte
+ * Meldung bei aktivem Fall, ein Admin auch fremde
+ * (Kategorie/Notiz/Entscheidungsanfrage);
  * sie wird als „Bearbeitet“ gekennzeichnet (edited_by/edited_at,
  * Migration 045), Audit traegt alte/neue Codes, nie Freitext.
  * Entschiedene/zurueckgezogene Meldungen sind nicht aenderbar.
@@ -64,6 +65,14 @@ final class HogcareCaseAlertException extends RuntimeException {
 
 function hogcare_case_alert_is_staff(array $roles): bool {
     return array_intersect($roles, HOGCARE_CASE_ALERT_STAFF_ROLES) !== [];
+}
+
+/** Bearbeiten/Zurueckziehen: Melder oder Admin (Christians
+ * Vorgabe 01.01.2027, Buttons fehlten dem Admin bei fremden
+ * Meldungen). Andere Station-Rollen entscheiden nur. */
+function hogcare_case_alert_can_manage(array $membership, array $alert): bool {
+    return (int)$alert['reporter_membership_id'] === (int)$membership['id']
+        || in_array('admin', $membership['roles'] ?? [], true);
 }
 
 function hogcare_case_alert_audit(
@@ -536,7 +545,7 @@ function hogcare_case_alert_withdraw(
         $stmt->execute([$tenantId, $alertId]);
         $alert = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$alert || $case === null
-            || (int)$alert['reporter_membership_id'] !== (int)$membership['id']) {
+            || !hogcare_case_alert_can_manage($membership, $alert)) {
             throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
         }
         if (($case['status'] ?? 'aktiv') !== 'aktiv'
@@ -635,7 +644,7 @@ function hogcare_case_alert_edit(
         $stmt->execute([$tenantId, $alertId]);
         $alert = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$alert || $case === null
-            || (int)$alert['reporter_membership_id'] !== (int)$membership['id']) {
+            || !hogcare_case_alert_can_manage($membership, $alert)) {
             throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
         }
         if (($case['status'] ?? 'aktiv') !== 'aktiv') {

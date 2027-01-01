@@ -589,7 +589,8 @@ beschrieben, dann umgesetzt.
   (Badge plus wer/wann, Migration 045), entschiedene oder
   zurückgezogene Meldungen sind nicht mehr änderbar. Eigene
   offene/dokumentierte Meldungen sind bei aktivem Fall
-  zurückziehbar; nach Fallabschluss nur noch offene
+  bearbeit- und zurückziehbar, für Admins auch fremde (Buttons
+  in der Meldungsliste und im Hinweise-Panel des Aufgaben-Tabs); nach Fallabschluss nur noch offene
   Altmeldungen, dokumentierte nicht mehr. Offene
   entscheidungsbedürftige Meldungen sieht die Station in der
   Tagesliste (älteste zuerst, Arbeitsliste) und entscheidet;
