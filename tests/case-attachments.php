@@ -35,8 +35,11 @@ $db->exec('CREATE TABLE case_alerts (id INTEGER PRIMARY KEY, tenant_id INTEGER, 
   reporter_membership_id INTEGER, status TEXT)');
 $db->exec('CREATE TABLE case_clinical_entries (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER,
   entry_type TEXT, entry_kind TEXT, author_membership_id INTEGER, corrects_entry_id INTEGER)');
+$db->exec('CREATE TABLE case_history_entries (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER,
+  entry_type TEXT, entry_kind TEXT, author_membership_id INTEGER, corrects_entry_id INTEGER)');
 $db->exec('CREATE TABLE case_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
   case_id INTEGER NOT NULL, alert_id INTEGER, clinical_entry_id INTEGER,
+  history_entry_id INTEGER,
   category TEXT NOT NULL, description TEXT, original_name TEXT NOT NULL,
   mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_key TEXT NOT NULL,
   uploaded_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
@@ -56,7 +59,13 @@ $db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
 $db->exec("INSERT INTO case_alerts VALUES (1,1,1,2,'offen'),(2,1,1,2,'entschieden'),(3,1,2,2,'offen')");
 $db->exec("INSERT INTO case_clinical_entries VALUES (1,1,1,'treatment','normal',2,NULL),
   (2,1,1,'treatment','normal',1,NULL),(3,1,1,'treatment','correction',2,1),
-  (4,1,1,'treatment','void',2,NULL),(5,1,1,'diagnosis','normal',1,NULL)");
+  (4,1,1,'treatment','void',2,NULL),(5,1,1,'diagnosis','normal',1,NULL),
+  (6,1,1,'finding','normal',1,NULL),(7,1,1,'woundcare','normal',1,NULL),
+  (8,1,1,'control','normal',1,NULL)");
+$db->exec("INSERT INTO case_history_entries VALUES
+  (1,1,1,'observation','normal',2,NULL),(2,1,1,'weight','normal',2,NULL),
+  (3,1,1,'observation','correction',2,1),(4,1,1,'observation','void',2,NULL),
+  (5,1,1,'observation','normal',1,NULL),(6,1,2,'observation','normal',2,NULL)");
 
 $station = ['id' => 1, 'userId' => 1, 'roles' => ['stationspersonal']];
 $assigned = ['id' => 2, 'userId' => 2, 'roles' => ['innenpaeppler']];
@@ -235,6 +244,33 @@ $clinicalImage = hogcare_attachments_create($db, 1, $station, 1, 'verlauf', '',
     ['clinicalEntryId' => 2]);
 assertTrue($clinicalImage['attachment']['category'] === 'behandlung'
     && $clinicalImage['attachment']['clinicalEntryId'] === 2, 'bild an behandlung');
+// Alle klinischen Arten (Diagnose/Befund/Wundversorgung/Kontrolle)
+// nehmen Bilder, nicht nur Behandlung.
+foreach ([5 => 'diagnose', 6 => 'befund', 7 => 'wundversorgung',
+          8 => 'kontrolle'] as $entryId => $label) {
+    $img = hogcare_attachments_create($db, 1, $station, 1, 'verlauf', '',
+        $upload($label . '.png', $png), 'attachment-key-clinical-' . $entryId,
+        $mover, ['clinicalEntryId' => $entryId]);
+    assertTrue($img['attachment']['category'] === 'behandlung'
+        && $img['attachment']['clinicalEntryId'] === $entryId,
+        'bild an ' . $label);
+}
+// Beobachtung (Verlaufseintrag): Autor haengt an, Kategorie
+// Beobachtung, DTO traegt die Verknuepfung. Eintrag 1 ist durch
+// Korrektur 3 ersetzt, daher an der Korrektur (aktueller Kopf).
+$observationImage = hogcare_attachments_create($db, 1, $assigned, 1,
+    'verlauf', '', $upload('beobachtung.png', $png),
+    'attachment-key-observation', $mover, ['historyEntryId' => 3]);
+assertTrue($observationImage['attachment']['category'] === 'beobachtung'
+    && $observationImage['attachment']['historyEntryId'] === 3
+    && $observationImage['attachment']['alertId'] === null
+    && $observationImage['attachment']['clinicalEntryId'] === null,
+    'bild an beobachtung');
+assertTrue(count(hogcare_attachments_list($db, 1, $station, 1,
+    ['historyEntryId' => 3])['attachments']) === 1, 'liste beobachtungsbilder');
+assertTrue(is_file(hogcare_attachments_find($db, 1, $vet, 1,
+    (int)$observationImage['attachment']['id'])['path']),
+    'tierarzt liest beobachtungsbild');
 // Gefilterte Listen + Gesamtliste enthaelt verknuepfte Bilder.
 assertTrue(count(hogcare_attachments_list($db, 1, $station, 1,
     ['alertId' => 1])['attachments']) === 1, 'liste meldungsbilder');
@@ -280,7 +316,13 @@ $linkRejects = [
     [$assigned, 'behandlung', 'x.png', $png, ['clinicalEntryId' => 1], 409],
     [$assigned, 'behandlung', 'x.png', $png, ['clinicalEntryId' => 4], 409],
     [$station, 'auffaelligkeit', 'x.png', $png, [], 422],
-    [$station, 'behandlung', 'x.png', $png, ['clinicalEntryId' => 5], 409],
+    [$station, 'beobachtung', 'x.png', $png, [], 422],
+    [$assigned, 'beobachtung', 'bericht.pdf', "%PDF-1.4\nDemo\n", ['historyEntryId' => 3], 422],
+    [$assigned, 'beobachtung', 'x.png', $png, ['historyEntryId' => 6], 404],
+    [$assigned, 'beobachtung', 'x.png', $png, ['historyEntryId' => 1], 409],
+    [$assigned, 'beobachtung', 'x.png', $png, ['historyEntryId' => 2], 409],
+    [$assigned, 'beobachtung', 'x.png', $png, ['historyEntryId' => 4], 409],
+    [$station, 'beobachtung', 'x.png', $png, ['historyEntryId' => 3], 409],
 ];
 foreach ($linkRejects as $rejectIndex => [$member, $cat, $name, $content, $link, $status]) {
     try {
@@ -351,8 +393,10 @@ $db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
 
 // Batch verknuepfte Bilder: eine Abfrage, Sichtbarkeit je Ziel.
 $batch = hogcare_attachments_linked_batch($db, 1, $station,
-    [['alertId' => 1], ['clinicalEntryId' => 2], ['alertId' => 999]])['linked'];
+    [['alertId' => 1], ['clinicalEntryId' => 2], ['alertId' => 999],
+     ['historyEntryId' => 3]])['linked'];
 assertTrue(count($batch['alert:1']) >= 2 && count($batch['clinical:2']) === 1
+    && count($batch['history:3']) === 1
     && $batch['alert:999'] === [], 'batch station');
 $batchVet = hogcare_attachments_linked_batch($db, 1, $vet,
     [['alertId' => 1], ['clinicalEntryId' => 2]])['linked'];
@@ -364,9 +408,13 @@ $batchReporter = hogcare_attachments_linked_batch($db, 1, $assigned,
 assertTrue(count($batchReporter['alert:1']) >= 2
     && $batchReporter['clinical:2'] === [], 'batch melder nach uebergabe');
 $batchLab = hogcare_attachments_linked_batch($db, 1, $lab,
-    [['alertId' => 1], ['clinicalEntryId' => 2]])['linked'];
-assertTrue($batchLab['alert:1'] === [] && $batchLab['clinical:2'] === [],
-    'batch labor leer');
+    [['alertId' => 1], ['clinicalEntryId' => 2],
+     ['historyEntryId' => 3]])['linked'];
+assertTrue($batchLab['alert:1'] === [] && $batchLab['clinical:2'] === []
+    && $batchLab['history:3'] === [], 'batch labor leer');
+$batchVet = hogcare_attachments_linked_batch($db, 1, $vet,
+    [['historyEntryId' => 3]])['linked'];
+assertTrue(count($batchVet['history:3']) === 1, 'batch tierarzt beobachtung');
 $db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
 
 // Audit ohne Dateiname/Freitext.

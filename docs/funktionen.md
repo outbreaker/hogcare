@@ -415,18 +415,23 @@ beschrieben, dann umgesetzt.
   Abgeschlossene Fälle sind nur lesbar. Probenbezogene Labor-Anhänge
   und Lösch-/Retention-Regeln bleiben Folgeschritte (#29/#38).
   Bilder lassen sich zusätzlich direkt an eine Auffälligkeitsmeldung
-  („Auffälligkeit melden“, mehrere Bilder) und an einen
-  Behandlungseintrag (Art „Behandlung“, auch Korrektur) anhängen
-  (Migration 048); sie erscheinen als Miniaturen an Meldung/Eintrag
-  und im Anhänge-Tab, lassen sich dort vom Melder bzw. Autor auch
-  nachträglich ergänzen (Meldung offen/dokumentiert, Eintrag aktuell
-  und nicht storniert) und sind nur Bilder (JPG/PNG/WebP, max. 10
-  je Auswahl à 10 MB, max. 20 je Meldung/Eintrag). Meldungsbilder
-  sehen nur Station und Melder (auch nach Übergabe), Behandlungs-
-  bilder alle mit Fallzugriff außer reinem Labor. Scheitert ein
-  Bild-Upload nach dem Speichern von Meldung/Eintrag, bleibt der
-  Vorgang gespeichert und nur die restlichen Bilder werden erneut
-  hochgeladen (kein Duplikat).
+  („Auffälligkeit melden“, mehrere Bilder), an jeden klinischen
+  Eintrag (Diagnose, Befund, Behandlung, Wundversorgung, Kontrolle,
+  auch Korrektur) und an eine Beobachtung (Verlaufseintrag im
+  Pflege-Tab, auch Korrektur) anhängen (Migration 048/049); sie
+  erscheinen als Miniaturen an Meldung/Eintrag/Beobachtung und im
+  Anhänge-Tab, lassen sich dort vom Melder bzw. Autor auch
+  nachträglich ergänzen (Meldung offen/dokumentiert, Eintrag/
+  Beobachtung aktuell und nicht storniert) und sind nur Bilder
+  (JPG/PNG/WebP, max. 10 je Auswahl à 10 MB, max. 20 je Meldung/
+  Eintrag/Beobachtung). Meldungsbilder sehen nur Station und Melder
+  (auch nach Übergabe), klinische und Beobachtungsbilder alle mit
+  Fallzugriff außer reinem Labor. Fotos lassen sich außerdem direkt
+  bei der Fallaufnahme (Schritt 1, Kategorie Eingang) auswählen;
+  der Fall wird zuerst angelegt, die Fotos danach hochgeladen.
+  Scheitert ein Bild-Upload nach dem Speichern von Fall/Meldung/
+  Eintrag/Beobachtung, bleibt der Vorgang gespeichert und nur die
+  restlichen Bilder werden erneut hochgeladen (kein Duplikat).
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
   Abschluss Pflicht. Abschlussarten: Auswilderung, Euthanasie, zurück
   an Finder, Tod, Verlegung. Tierarzt ist keine Abschlussart, sondern

@@ -21,7 +21,10 @@ import {
 import HistoryView, { WeightCurveOverview } from './features/history/HistoryView';
 import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
-import CaseAttachments from './features/attachments/CaseAttachments';
+import CaseAttachments, {
+  ImagePicker, linkedImagesError, uploadLinkedImages,
+  type PendingImage,
+} from './features/attachments/CaseAttachments';
 import CaseAlerts, { AlertsOverview } from './features/alerts/CaseAlerts';
 import PlacesOverview from './features/places/PlacesOverview';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, normalizeBranding, type Branding } from './branding';
@@ -702,6 +705,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     setClinicalError(''); setClinicalKey(newClinicalKey());
     setSelectedPlaceId(''); setReservedPlaceName('');
     setAssignmentError(''); setAssignmentSaving(false);
+    setIntakeImages([]); setPhotoError(''); setPhotoSaving(false);
     // Belegung kann sich durch die Aufnahme geändert haben: freie
     // Plätze beim nächsten Öffnen frisch laden statt alte Auswahl
     // oder alte Freizahlen zu zeigen.
@@ -716,7 +720,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   }, [visible, createdNumber, resetForm]);
   // Unberührtes Formular bekommt beim Öffnen eine frische Aufnahmezeit.
   useEffect(() => {
-    if (!visible || createdNumber || finderContact || deliveredBy || diagnosisId || diagnosisText || selectedPlaceId) return;
+    if (!visible || createdNumber || finderContact || deliveredBy || diagnosisId || diagnosisText || selectedPlaceId || intakeImages.length > 0) return;
     setFields(current => Object.entries(current).every(([key, value]) =>
       key === 'intakeAt' || value === '')
       ? { ...current, intakeAt: nowLocal() } : current);
@@ -732,6 +736,12 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   const [clinicalError, setClinicalError] = useState('');
   const [clinicalSaving, setClinicalSaving] = useState(false);
   const [clinicalKey, setClinicalKey] = useState(newClinicalKey);
+  // Fotos direkt bei der Aufnahme (Kategorie Eingang): Fall wird
+  // zuerst angelegt, Bilder danach hochgeladen; Teilfehler steht
+  // auf der Erfolgsseite mit Retry nur fuer den Rest.
+  const [intakeImages, setIntakeImages] = useState<PendingImage[]>([]);
+  const [photoError, setPhotoError] = useState('');
+  const [photoSaving, setPhotoSaving] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   useEffect(() => {
     let cancelled = false;
@@ -889,9 +899,29 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     }
   }
 
+  async function uploadIntakePhotos(caseId: number) {
+    if (intakeImages.length === 0) return;
+    setPhotoSaving(true); setPhotoError('');
+    try {
+      await uploadLinkedImages({
+        tenantId: tenant.id, caseId, link: {}, images: intakeImages,
+        csrfToken, onCsrfToken,
+        onUploaded: uploaded => setIntakeImages(previous =>
+          previous.filter(item => item.key !== uploaded.key)),
+      });
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message
+        : 'Die Fotos konnten nicht hochgeladen werden.');
+    } finally {
+      setPhotoSaving(false);
+    }
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (submitting || stationId === null) return;
+    const invalidImages = linkedImagesError(intakeImages);
+    if (invalidImages) { setGeneralError(invalidImages); return; }
     setSubmitting(true); setErrors({}); setGeneralError('');
     setAssignmentError(''); setReservedPlaceName('');
     const run = intakeRunRef.current;
@@ -944,6 +974,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       }
       setCreatedNumber(data.case?.caseNumber ?? '');
       setCreatedCaseId(caseId);
+      await uploadIntakePhotos(caseId);
       if (placeToReserve) {
         await reserveSelectedPlace(caseId, placeToReserve, targetStationId, run);
       }
@@ -997,7 +1028,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       <p>Für diesen Verein ist keine aktive Station verfügbar.</p></section>;
   }
   if (createdNumber) {
-    const successBusy = submitting || assignmentSaving || clinicalSaving;
+    const successBusy = submitting || assignmentSaving || clinicalSaving || photoSaving;
     const createdStation = activeStations.find(station => station.id === stationId);
     return <section className="card intake-success" aria-live="polite">
       <p className="eyebrow">Aufnahme abgeschlossen</p>
@@ -1037,6 +1068,17 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
                 stationId, intakeRunRef.current).then(() => onCreated());
             }
           }} /></div>}
+      </>}
+      {photoError && intakeImages.length > 0 && <>
+        <p className="error" role="alert">Der Fall ist aufgenommen, aber nicht alle Fotos konnten hochgeladen werden: {photoError}</p>
+        <div className="intake-retry-actions"><IconButton icon="retry" mode={buttonDisplayMode}
+          label={photoSaving ? 'Fotos werden hochgeladen …' : 'Fotos erneut hochladen'}
+          disabled={successBusy || createdCaseId === null}
+          onClick={() => {
+            if (createdCaseId !== null) {
+              void uploadIntakePhotos(createdCaseId).then(() => onCreated());
+            }
+          }} /></div>
       </>}
       {clinicalError && <>
         <p className="error" role="alert">Der Fall ist aufgenommen, aber die Erstdiagnose fehlt noch: {clinicalError}</p>
@@ -1120,6 +1162,10 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         <textarea rows={3} value={fields.condition} onChange={set('condition')} />{fieldError('condition')}</label>
       <label className="wide intake-notes">Freitext (optional)
         <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
+      <div className="wide intake-photos">
+        <ImagePicker images={intakeImages} disabled={submitting}
+          label="Fotos (optional)" onChange={setIntakeImages} />
+      </div>
       </fieldset>
       <fieldset className="intake-group intake-section-fund"><legend><span className="intake-step-badge" aria-hidden="true">2</span><span className="sr-only">Schritt 2: </span>Fundort und Finder</legend>
       <label>Station *

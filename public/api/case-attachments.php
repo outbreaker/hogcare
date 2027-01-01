@@ -5,7 +5,7 @@ require_once __DIR__ . '/case-attachments-lib.php';
 
 /**
  * Anhaenge der Fallakte (Issue #29): GET Liste, Batch verknuepfter
- * Bilder (batch=alert:<id>,clinical:<id>, eine Abfrage je Liste
+ * Bilder (batch=alert:<id>,clinical:<id>,history:<id>, eine Abfrage je Liste
  * statt N+1) oder Datei (attachmentId, inline=1 nur Vorschau),
  * POST Multipart-Upload.
  * Fallzugriff nur ueber hogcare_case_access; Labor allein nie,
@@ -29,7 +29,7 @@ if ($method === 'GET') {
     $attachmentId = $attachmentRaw === false || $attachmentRaw === null ? null : $attachmentRaw;
     // Optionale Verknuepfung: Bilder einer Meldung/eines Eintrags.
     $link = [];
-    foreach (['alertId', 'clinicalEntryId'] as $field) {
+    foreach (['alertId', 'clinicalEntryId', 'historyEntryId'] as $field) {
         if (!isset($_GET[$field])) continue;
         $value = filter_input(INPUT_GET, $field, FILTER_VALIDATE_INT);
         if (!is_int($value) || $value < 1) {
@@ -43,11 +43,14 @@ if ($method === 'GET') {
     if (isset($_GET['batch'])) {
         $batchLinks = [];
         foreach (explode(',', (string)$_GET['batch']) as $part) {
-            if (!preg_match('/^(alert|clinical):([1-9][0-9]*)$/', trim($part), $m)) {
+            if (!preg_match('/^(alert|clinical|history):([1-9][0-9]*)$/', trim($part), $m)) {
                 hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
             }
             $batchLinks[] = $m[1] === 'alert'
-                ? ['alertId' => (int)$m[2]] : ['clinicalEntryId' => (int)$m[2]];
+                ? ['alertId' => (int)$m[2]]
+                : ($m[1] === 'clinical'
+                    ? ['clinicalEntryId' => (int)$m[2]]
+                    : ['historyEntryId' => (int)$m[2]]);
         }
         if ($batchLinks === [] || count($batchLinks) > 200) {
             hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
@@ -71,7 +74,7 @@ if ($method === 'GET') {
     $tenantId = filter_var($_POST['tenantId'] ?? null, FILTER_VALIDATE_INT);
     $caseId = filter_var($_POST['caseId'] ?? null, FILTER_VALIDATE_INT);
     $link = [];
-    foreach (['alertId', 'clinicalEntryId'] as $field) {
+    foreach (['alertId', 'clinicalEntryId', 'historyEntryId'] as $field) {
         if (!isset($_POST[$field]) || $_POST[$field] === '') continue;
         $value = filter_var($_POST[$field], FILTER_VALIDATE_INT);
         if (!is_int($value) || $value < 1) {

@@ -33,10 +33,12 @@ const HOGCARE_ATTACHMENT_CATEGORIES = [
     'tierarzt' => 'Tierarzt',
     'behoerde' => 'Behörde',
     'sonstiges' => 'Sonstiges',
-    // Nur mit Verknuepfung (Migration 048): Bilder an einer
-    // Auffaelligkeitsmeldung bzw. einem Behandlungseintrag.
+    // Nur mit Verknuepfung (Migration 048/049): Bilder an einer
+    // Auffaelligkeitsmeldung, einem klinischen Eintrag (alle Arten)
+    // bzw. einer Beobachtung (Verlaufseintrag).
     'auffaelligkeit' => 'Auffälligkeit',
     'behandlung' => 'Behandlung',
+    'beobachtung' => 'Beobachtung',
 ];
 const HOGCARE_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const HOGCARE_ATTACHMENT_MAX_PER_CASE = 200;
@@ -257,6 +259,8 @@ function hogcare_attachment_dto(array $row): array {
         'alertId' => ($row['alert_id'] ?? null) === null ? null : (int)$row['alert_id'],
         'clinicalEntryId' => ($row['clinical_entry_id'] ?? null) === null
             ? null : (int)$row['clinical_entry_id'],
+        'historyEntryId' => ($row['history_entry_id'] ?? null) === null
+            ? null : (int)$row['history_entry_id'],
         'category' => (string)$row['category'],
         'categoryLabel' => HOGCARE_ATTACHMENT_CATEGORIES[$row['category']] ?? (string)$row['category'],
         'description' => $row['description'] === null ? null : (string)$row['description'],
@@ -294,7 +298,7 @@ function hogcare_attachment_upload_access(
     } catch (DomainException $error) {
         if ($alertId === null) throw $error;
         $target = hogcare_attachment_link_target(
-            $db, $tenantId, $membership, $caseId, $alertId, null, false);
+            $db, $tenantId, $membership, $caseId, $alertId, null, null, false);
         if ((int)$target['reporter_membership_id'] !== (int)$membership['id']) {
             throw $error;
         }
@@ -306,29 +310,34 @@ function hogcare_attachment_upload_access(
 
 /**
  * Verknuepfung normalisieren: hoechstens Meldung ODER klinischer
- * Eintrag, positive IDs. Rueckgabe [alertId, clinicalEntryId].
+ * Eintrag ODER Beobachtung (Verlaufseintrag), positive IDs.
+ * Rueckgabe [alertId, clinicalEntryId, historyEntryId].
  */
 function hogcare_attachment_link(array $link): array {
     $alertId = $link['alertId'] ?? null;
     $clinicalEntryId = $link['clinicalEntryId'] ?? null;
-    foreach ([$alertId, $clinicalEntryId] as $value) {
+    $historyEntryId = $link['historyEntryId'] ?? null;
+    $set = 0;
+    foreach ([$alertId, $clinicalEntryId, $historyEntryId] as $value) {
         if ($value !== null && (!is_int($value) || $value < 1)) {
             throw new HogcareAttachmentException('Bitte prüfen Sie die Eingaben.', 400);
         }
+        if ($value !== null) $set++;
     }
-    if ($alertId !== null && $clinicalEntryId !== null) {
+    if ($set > 1) {
         throw new HogcareAttachmentException('Bitte prüfen Sie die Eingaben.', 400);
     }
-    return [$alertId, $clinicalEntryId];
+    return [$alertId, $clinicalEntryId, $historyEntryId];
 }
 
 /**
  * Ziel der Verknuepfung laden und gegen Verein + Fall pruefen.
  * Fremdes Ziel = 404 (Existenz nicht verraten). $forUpload
  * verlangt zusaetzlich: Meldung eigene + offen/dokumentiert,
- * Behandlungseintrag eigener + kein Storno + noch nicht
- * korrigiert/storniert (append-only: Bilder an den aktuellen
- * Eintrag, nicht rueckwirkend an ersetzte Staende).
+ * klinischer Eintrag (alle Arten: Diagnose/Befund/Behandlung/
+ * Wundversorgung/Kontrolle) bzw. Beobachtung eigener + kein
+ * Storno + noch nicht korrigiert/storniert (append-only: Bilder
+ * an den aktuellen Eintrag, nicht an ersetzte Staende).
  */
 function hogcare_attachment_is_staff(array $roles): bool {
     return array_intersect($roles,
@@ -337,7 +346,7 @@ function hogcare_attachment_is_staff(array $roles): bool {
 
 function hogcare_attachment_link_target(
     PDO $db, int $tenantId, array $membership, int $caseId,
-    ?int $alertId, ?int $clinicalEntryId, bool $forUpload
+    ?int $alertId, ?int $clinicalEntryId, ?int $historyEntryId, bool $forUpload
 ): ?array {
     if ($alertId !== null) {
         $stmt = $db->prepare(
@@ -370,11 +379,34 @@ function hogcare_attachment_link_target(
                  WHERE tenant_id = ? AND corrects_entry_id = ? LIMIT 1');
             $head->execute([$tenantId, $clinicalEntryId]);
             if ((int)$row['author_membership_id'] !== (int)$membership['id']
-                || (string)($row['entry_type'] ?? '') !== 'treatment'
                 || (string)$row['entry_kind'] === 'void'
                 || $head->fetchColumn() !== false) {
                 throw new HogcareAttachmentException(
                     'An diesen Eintrag können keine Bilder mehr angehängt werden.', 409);
+            }
+        }
+        return $row;
+    }
+    if ($historyEntryId !== null) {
+        $stmt = $db->prepare(
+            'SELECT id, case_id, entry_type, entry_kind, author_membership_id
+             FROM case_history_entries WHERE tenant_id = ? AND id = ? LIMIT 1');
+        $stmt->execute([$tenantId, $historyEntryId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row || (int)$row['case_id'] !== $caseId) {
+            throw new DomainException('case_not_found');
+        }
+        if ($forUpload) {
+            $head = $db->prepare(
+                'SELECT id FROM case_history_entries
+                 WHERE tenant_id = ? AND corrects_entry_id = ? LIMIT 1');
+            $head->execute([$tenantId, $historyEntryId]);
+            if ((int)$row['author_membership_id'] !== (int)$membership['id']
+                || (string)($row['entry_type'] ?? '') !== 'observation'
+                || (string)$row['entry_kind'] === 'void'
+                || $head->fetchColumn() !== false) {
+                throw new HogcareAttachmentException(
+                    'An diese Beobachtung können keine Bilder mehr angehängt werden.', 409);
             }
         }
         return $row;
@@ -386,27 +418,32 @@ function hogcare_attachment_link_target(
  * Verknuepfte Bilder vieler Meldungen/Eintraege in EINER Abfrage
  * (Listenansichten mounten sonst je Zeile einen Request, N+1).
  * Sichtbarkeit wie bei der Einzel-Liste: Meldungsbilder nur
- * Station + Melder, Behandlungsbilder nur mit Fallzugriff
- * (Labor allein nie). Nicht sichtbare/fremde Ziele fehlen in der
- * Antwort (leere Liste), Existenz wird nicht verraten.
- * Rueckgabe: ['alert:<id>' => DTO[], 'clinical:<id>' => DTO[]].
+ * Station + Melder, klinische/Beobachtungsbilder nur mit
+ * Fallzugriff (Labor allein nie). Nicht sichtbare/fremde Ziele
+ * fehlen in der Antwort (leere Liste), Existenz wird nicht
+ * verraten. Rueckgabe: ['alert:<id>'|'clinical:<id>'|
+ * 'history:<id>' => DTO[]].
  */
 function hogcare_attachments_linked_batch(
     PDO $db, int $tenantId, array $membership, array $links
 ): array {
     $alertIds = [];
     $clinicalIds = [];
+    $historyIds = [];
     foreach ($links as $link) {
-        [$alertId, $clinicalEntryId] = hogcare_attachment_link($link);
+        [$alertId, $clinicalEntryId, $historyEntryId] =
+            hogcare_attachment_link($link);
         if ($alertId !== null) $alertIds[$alertId] = true;
         if ($clinicalEntryId !== null) $clinicalIds[$clinicalEntryId] = true;
+        if ($historyEntryId !== null) $historyIds[$historyEntryId] = true;
     }
-    if (count($alertIds) + count($clinicalIds) > 200) {
+    if (count($alertIds) + count($clinicalIds) + count($historyIds) > 200) {
         throw new HogcareAttachmentException('Bitte prüfen Sie die Eingaben.', 400);
     }
     $result = [];
     foreach (array_keys($alertIds) as $id) $result['alert:' . $id] = [];
     foreach (array_keys($clinicalIds) as $id) $result['clinical:' . $id] = [];
+    foreach (array_keys($historyIds) as $id) $result['history:' . $id] = [];
     $allowedAlerts = [];
     if ($alertIds !== []) {
         $ids = array_keys($alertIds);
@@ -423,15 +460,21 @@ function hogcare_attachments_linked_batch(
             }
         }
     }
+    // Klinische und Beobachtungsbilder: Fallzugriff entscheidet
+    // (Labor allein hat keinen, Tierarzt sieht Beobachtungen).
     $allowedClinical = [];
-    if ($clinicalIds !== []) {
-        $ids = array_keys($clinicalIds);
+    $allowedHistory = [];
+    $caseAccess = [];
+    foreach ([['case_clinical_entries', $clinicalIds, &$allowedClinical],
+              ['case_history_entries', $historyIds, &$allowedHistory]]
+             as [$table, $idSet, &$allowed]) {
+        if ($idSet === []) continue;
+        $ids = array_keys($idSet);
         $stmt = $db->prepare(
-            'SELECT id, case_id FROM case_clinical_entries
+            'SELECT id, case_id FROM ' . $table . '
              WHERE tenant_id = ? AND id IN ('
             . implode(',', array_fill(0, count($ids), '?')) . ')');
         $stmt->execute([$tenantId, ...$ids]);
-        $caseAccess = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $caseId = (int)$row['case_id'];
             if (!array_key_exists($caseId, $caseAccess)) {
@@ -439,10 +482,12 @@ function hogcare_attachments_linked_batch(
                     $db, $tenantId, (int)$membership['id'],
                     $membership['roles'], $caseId) !== null;
             }
-            if ($caseAccess[$caseId]) $allowedClinical[] = (int)$row['id'];
+            if ($caseAccess[$caseId]) $allowed[] = (int)$row['id'];
         }
     }
-    if ($allowedAlerts === [] && $allowedClinical === []) {
+    unset($allowed);
+    if ($allowedAlerts === [] && $allowedClinical === []
+        && $allowedHistory === []) {
         return ['linked' => $result];
     }
     $where = [];
@@ -457,6 +502,11 @@ function hogcare_attachments_linked_batch(
             . implode(',', array_fill(0, count($allowedClinical), '?')) . ')';
         $params = [...$params, ...$allowedClinical];
     }
+    if ($allowedHistory !== []) {
+        $where[] = 'a.history_entry_id IN ('
+            . implode(',', array_fill(0, count($allowedHistory), '?')) . ')';
+        $params = [...$params, ...$allowedHistory];
+    }
     $stmt = $db->prepare(
         'SELECT a.*, u.display_name AS uploaded_by_name
          FROM case_attachments a
@@ -469,7 +519,9 @@ function hogcare_attachments_linked_batch(
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $key = ($row['alert_id'] ?? null) !== null
             ? 'alert:' . (int)$row['alert_id']
-            : 'clinical:' . (int)$row['clinical_entry_id'];
+            : (($row['clinical_entry_id'] ?? null) !== null
+                ? 'clinical:' . (int)$row['clinical_entry_id']
+                : 'history:' . (int)$row['history_entry_id']);
         if (isset($result[$key])) $result[$key][] = hogcare_attachment_dto($row);
     }
     return ['linked' => $result];
@@ -478,7 +530,8 @@ function hogcare_attachments_linked_batch(
 function hogcare_attachments_list(
     PDO $db, int $tenantId, array $membership, int $caseId, array $link = []
 ): array {
-    [$alertId, $clinicalEntryId] = hogcare_attachment_link($link);
+    [$alertId, $clinicalEntryId, $historyEntryId] =
+        hogcare_attachment_link($link);
     // Eigene Meldung bleibt auch nach Uebergabe sichtbar (#215);
     // ihre Bilder dann ebenfalls fuer den Melder, sonst Fallzugriff.
     $reporterRead = false;
@@ -487,16 +540,18 @@ function hogcare_attachments_list(
     } catch (DomainException $error) {
         if ($alertId === null) throw $error;
         $target = hogcare_attachment_link_target(
-            $db, $tenantId, $membership, $caseId, $alertId, null, false);
+            $db, $tenantId, $membership, $caseId, $alertId, null, null, false);
         if ((int)$target['reporter_membership_id'] !== (int)$membership['id']) {
             throw $error;
         }
         $access = ['case' => ['status' => 'abgeschlossen']];
         $reporterRead = true;
     }
-    if ($alertId !== null || $clinicalEntryId !== null) {
+    if ($alertId !== null || $clinicalEntryId !== null
+        || $historyEntryId !== null) {
         $target = hogcare_attachment_link_target(
-            $db, $tenantId, $membership, $caseId, $alertId, $clinicalEntryId, false);
+            $db, $tenantId, $membership, $caseId, $alertId,
+            $clinicalEntryId, $historyEntryId, false);
         // Meldungsbilder erben die Meldungs-Sichtbarkeit (Station
         // + Melder), nicht den allgemeinen Fallzugriff: Tierarzt
         // und neuer Paeppler sehen fremde Meldungen nicht.
@@ -522,6 +577,9 @@ function hogcare_attachments_list(
     }
     if ($clinicalEntryId !== null) {
         $where .= ' AND a.clinical_entry_id = ?'; $params[] = $clinicalEntryId;
+    }
+    if ($historyEntryId !== null) {
+        $where .= ' AND a.history_entry_id = ?'; $params[] = $historyEntryId;
     }
     $stmt = $db->prepare(
         'SELECT a.*, u.display_name AS uploaded_by_name
@@ -560,6 +618,7 @@ function hogcare_attachment_move_cleaned(string $from, string $to): bool {
 function hogcare_attachment_idempotent_existing(
     PDO $db, int $tenantId, string $idempotencyKey, int $caseId, string $hash,
     ?int $alertId = null, ?int $clinicalEntryId = null,
+    ?int $historyEntryId = null,
     ?array $match = null
 ): ?array {
     $stmt = $db->prepare(
@@ -574,6 +633,8 @@ function hogcare_attachment_idempotent_existing(
         || (($existing['alert_id'] ?? null) === null ? null : (int)$existing['alert_id']) !== $alertId
         || (($existing['clinical_entry_id'] ?? null) === null
             ? null : (int)$existing['clinical_entry_id']) !== $clinicalEntryId
+        || (($existing['history_entry_id'] ?? null) === null
+            ? null : (int)$existing['history_entry_id']) !== $historyEntryId
         || ($match !== null && (
             (int)$existing['uploaded_by_membership_id'] !== (int)$match['membershipId']
             || (string)$existing['category'] !== (string)$match['category']
@@ -595,8 +656,11 @@ function hogcare_attachments_create(
     string $category, string $description, array $file,
     ?string $idempotencyKey = null, ?callable $mover = null, array $link = []
 ): array {
-    [$alertId, $clinicalEntryId] = hogcare_attachment_link($link);
-    if (($alertId !== null || $clinicalEntryId !== null)
+    [$alertId, $clinicalEntryId, $historyEntryId] =
+        hogcare_attachment_link($link);
+    $linked = $alertId !== null || $clinicalEntryId !== null
+        || $historyEntryId !== null;
+    if ($linked
         && ($idempotencyKey === null || $idempotencyKey === '')) {
         throw new HogcareAttachmentException('Ungültige Anfrage.', 400);
     }
@@ -605,13 +669,15 @@ function hogcare_attachments_create(
     // frei waehlbar; umgekehrt brauchen die Kategorien ein Ziel.
     if ($alertId !== null) $category = 'auffaelligkeit';
     if ($clinicalEntryId !== null) $category = 'behandlung';
+    if ($historyEntryId !== null) $category = 'beobachtung';
     if (!isset(HOGCARE_ATTACHMENT_CATEGORIES[$category])
         || ($alertId === null && $category === 'auffaelligkeit')
-        || ($clinicalEntryId === null && $category === 'behandlung')) {
+        || ($clinicalEntryId === null && $category === 'behandlung')
+        || ($historyEntryId === null && $category === 'beobachtung')) {
         throw new HogcareAttachmentException('Bitte eine Kategorie wählen.', 422);
     }
     // Beschreibung steht an Meldung/Eintrag, nicht doppelt am Bild.
-    if ($alertId !== null || $clinicalEntryId !== null) $description = '';
+    if ($linked) $description = '';
     $description = trim($description);
     if (mb_strlen($description) > 500) {
         throw new HogcareAttachmentException('Die Beschreibung ist zu lang (max. 500 Zeichen).', 422);
@@ -630,10 +696,9 @@ function hogcare_attachments_create(
     if ($mime === null) {
         throw new HogcareAttachmentException('Erlaubt sind JPG, PNG, WebP und PDF.', 422);
     }
-    if (($alertId !== null || $clinicalEntryId !== null)
-        && !str_starts_with($mime, 'image/')) {
+    if ($linked && !str_starts_with($mime, 'image/')) {
         throw new HogcareAttachmentException(
-            'An Meldungen und Behandlungseinträge können nur Bilder angehängt werden (JPG, PNG, WebP).', 422);
+            'An Meldungen, Einträge und Beobachtungen können nur Bilder angehängt werden (JPG, PNG, WebP).', 422);
     }
     if ($extension === 'jpeg') $extension = 'jpg';
 
@@ -659,7 +724,7 @@ function hogcare_attachments_create(
         if ($idempotencyKey !== null && $idempotencyKey !== '') {
             $existing = hogcare_attachment_idempotent_existing(
                 $db, $tenantId, $idempotencyKey, $caseId, $hash,
-                    $alertId, $clinicalEntryId,
+                    $alertId, $clinicalEntryId, $historyEntryId,
                     ['membershipId' => (int)$membership['id'],
                      'category' => $category, 'description' => $description]);
             if ($existing !== null) {
@@ -675,7 +740,8 @@ function hogcare_attachments_create(
                 'Der Fall ist abgeschlossen. Anhänge sind nur lesbar.', 409);
         }
         hogcare_attachment_link_target(
-            $db, $tenantId, $membership, $caseId, $alertId, $clinicalEntryId, true);
+            $db, $tenantId, $membership, $caseId, $alertId,
+            $clinicalEntryId, $historyEntryId, true);
         $stationStmt = $db->prepare('SELECT id, name FROM stations WHERE tenant_id = ? AND id = ? LIMIT 1');
         $stationStmt->execute([$tenantId, (int)$access['case']['station_id']]);
         $station = $stationStmt->fetch(PDO::FETCH_ASSOC);
@@ -718,14 +784,15 @@ function hogcare_attachments_create(
             // Verknuepfung unter der Sperre erneut pruefen: Meldung
             // kann inzwischen entschieden, Eintrag korrigiert sein.
             hogcare_attachment_link_target(
-                $db, $tenantId, $membership, $caseId, $alertId, $clinicalEntryId, true);
+                $db, $tenantId, $membership, $caseId, $alertId,
+                $clinicalEntryId, $historyEntryId, true);
             // Idempotenz unter der Sperre erneut pruefen: ein
             // paralleler gleicher Upload kann inzwischen committet
             // haben; das ist ein Replay, kein Unique-Fehler (500).
             if ($idempotencyKey !== null && $idempotencyKey !== '') {
                 $existing = hogcare_attachment_idempotent_existing(
                     $db, $tenantId, $idempotencyKey, $caseId, $hash,
-                    $alertId, $clinicalEntryId,
+                    $alertId, $clinicalEntryId, $historyEntryId,
                     ['membershipId' => (int)$membership['id'],
                      'category' => $category, 'description' => $description]);
                 if ($existing !== null) {
@@ -743,11 +810,14 @@ function hogcare_attachments_create(
                 throw new HogcareAttachmentException(
                     'Für diese Akte sind keine weiteren Anhänge möglich (Limit erreicht).', 409);
             }
-            if ($alertId !== null || $clinicalEntryId !== null) {
+            if ($linked) {
                 $linkQuota = $db->prepare(
                     'SELECT COUNT(*) FROM case_attachments WHERE tenant_id = ? AND '
-                    . ($alertId !== null ? 'alert_id = ?' : 'clinical_entry_id = ?'));
-                $linkQuota->execute([$tenantId, $alertId ?? $clinicalEntryId]);
+                    . ($alertId !== null ? 'alert_id = ?'
+                        : ($clinicalEntryId !== null
+                            ? 'clinical_entry_id = ?' : 'history_entry_id = ?')));
+                $linkQuota->execute([$tenantId,
+                    $alertId ?? $clinicalEntryId ?? $historyEntryId]);
                 if ((int)$linkQuota->fetchColumn() >= HOGCARE_ATTACHMENT_MAX_PER_LINK) {
                     throw new HogcareAttachmentException(
                         'Für diese Meldung bzw. diesen Eintrag sind keine weiteren Bilder möglich (Limit erreicht).', 409);
@@ -766,12 +836,14 @@ function hogcare_attachments_create(
             try {
                 $db->prepare(
                     'INSERT INTO case_attachments
-                       (tenant_id, case_id, alert_id, clinical_entry_id, category, description,
+                       (tenant_id, case_id, alert_id, clinical_entry_id,
+                        history_entry_id, category, description,
                         original_name, mime_type, size_bytes, sha256, storage_key,
                         uploaded_by_membership_id, idempotency_key)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 )->execute([
                     $tenantId, $caseId, $alertId, $clinicalEntryId,
+                    $historyEntryId,
                     $category, $description === '' ? null : $description,
                     $originalName, $mime, $size, $hash, $storageKey,
                     (int)$membership['id'],
@@ -792,7 +864,9 @@ function hogcare_attachments_create(
             hogcare_case_assignment_audit($db, $tenantId, (int)$membership['userId'],
                 'case.attachment_created', $caseId,
                 ['attachment_id' => $attachmentId, 'kind' => $category,
-                 'alert_id' => $alertId, 'clinical_entry_id' => $clinicalEntryId],
+                 'alert_id' => $alertId,
+                 'clinical_entry_id' => $clinicalEntryId,
+                 'history_entry_id' => $historyEntryId],
                 'case_attachment');
             $db->commit();
             $committed = true;
@@ -834,7 +908,7 @@ function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int
         if ($alertId !== null
             && !hogcare_attachment_is_staff($membership['roles'])) {
             $target = hogcare_attachment_link_target(
-                $db, $tenantId, $membership, $caseId, $alertId, null, false);
+                $db, $tenantId, $membership, $caseId, $alertId, null, null, false);
             if ((int)$target['reporter_membership_id'] !== (int)$membership['id']) {
                 throw new HogcareAttachmentException('Anhang nicht gefunden.', 404);
             }
@@ -843,7 +917,7 @@ function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int
         $alertId = ($row['alert_id'] ?? null) === null ? null : (int)$row['alert_id'];
         if ($alertId === null) throw $error;
         $target = hogcare_attachment_link_target(
-            $db, $tenantId, $membership, $caseId, $alertId, null, false);
+            $db, $tenantId, $membership, $caseId, $alertId, null, null, false);
         if ((int)$target['reporter_membership_id'] !== (int)$membership['id']) {
             throw $error;
         }

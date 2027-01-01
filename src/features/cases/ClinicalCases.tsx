@@ -189,7 +189,7 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
   async function saveEntry(event: React.FormEvent) {
     event.preventDefault();
     if (saving) return;
-    const invalid = entryKind === 'void' || entryType !== 'treatment' ? '' : linkedImagesError(images);
+    const invalid = entryKind === 'void' ? '' : linkedImagesError(images);
     if (invalid) { setFormError(invalid); return; }
     setSaving(true); setFormError(''); setNotice('');
     try {
@@ -213,7 +213,7 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
         entryId = created.id;
         setCreatedEntryId(entryId);
       }
-      if (entryKind !== 'void' && entryType === 'treatment' && images.length > 0) {
+      if (entryKind !== 'void' && images.length > 0) {
         try {
           await uploadLinkedImages({
             tenantId, caseId, link: { clinicalEntryId: entryId }, images,
@@ -293,7 +293,6 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
           <select value={entryType} disabled={entryKind !== 'normal' || createdEntryId !== null}
             onChange={e => {
               setEntryType(e.target.value); setListItemId('');
-              if (e.target.value !== 'treatment') setImages([]);
               edited();
             }}>
             {Object.entries(CLINICAL_TYPE_LABELS).map(([key, label]) =>
@@ -320,7 +319,7 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
               ? 'Behandlung, Wundversorgung oder Kontrolle beschreiben'
               : 'Optional ergänzen oder ohne Listenauswahl eintragen'} />
         </label>}
-        {entryKind !== 'void' && entryType === 'treatment' && <div className="wide">
+        {entryKind !== 'void' && <div className="wide">
           <ImagePicker images={images} disabled={saving} onChange={setImages} />
         </div>}
         {entryKind !== 'normal' && <label className="wide">Grund *

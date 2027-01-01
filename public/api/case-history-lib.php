@@ -322,6 +322,9 @@ function hogcare_history_dto(array $row): array {
         'supersededByReason' => $row['superseded_by_reason'] ?? null,
         'isHead' => $supersededBy === null,
         'isEffective' => $supersededBy === null && (string)$row['entry_kind'] !== 'void',
+        // Liste setzt das je Betrachter (Autor + Schreibrecht);
+        // Einzel-DTO ohne Betrachter bleibt fail-closed.
+        'canAttachImages' => false,
     ];
 }
 
@@ -579,5 +582,17 @@ function hogcare_history_list(
          ORDER BY e.occurred_at $sort, e.id $sort LIMIT $limit"
     );
     $stmt->execute($params);
-    return array_map('hogcare_history_dto', $stmt->fetchAll());
+    // Bilder nur an eigene, aktuelle Beobachtungen (Migration
+    // 049); Server prueft beim Upload erneut (Autor/Art/Kopf).
+    return array_map(
+        static function (array $row) use ($context, $membership): array {
+            $dto = hogcare_history_dto($row);
+            $dto['canAttachImages'] = !empty($context['canWrite'])
+                && (string)$row['entry_type'] === 'observation'
+                && (string)$row['entry_kind'] !== 'void'
+                && $dto['isHead']
+                && (int)$row['author_membership_id'] === (int)$membership['id'];
+            return $dto;
+        },
+        $stmt->fetchAll());
 }

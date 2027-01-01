@@ -13,6 +13,7 @@ import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 export type CaseAttachment = {
   id: number; caseId: number;
   alertId: number | null; clinicalEntryId: number | null;
+  historyEntryId: number | null;
   category: string; categoryLabel: string;
   description: string | null; originalName: string; mimeType: string;
   isImage: boolean; sizeBytes: number; uploadedByName: string | null;
@@ -30,12 +31,15 @@ function newKey() {
   return `attachment-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-// Bilder an Auffaelligkeitsmeldung / Behandlungseintrag
-// (Migration 048): Auswahl im Melde-/Eintragsformular, Anzeige
+// Bilder an Auffaelligkeitsmeldung, klinischem Eintrag (alle
+// Arten), Beobachtung und direkt bei der Fallaufnahme
+// (Migration 048/049): Auswahl im jeweiligen Formular, Anzeige
 // als Miniaturen am Eintrag, nachtraeglich hinzufuegbar. Upload
 // laeuft ueber denselben rechtegeprueften Endpunkt; Kategorie
 // bestimmt der Server aus der Verknuepfung, nur Bilder.
-export type AttachmentLink = { alertId?: number; clinicalEntryId?: number };
+export type AttachmentLink = {
+  alertId?: number; clinicalEntryId?: number; historyEntryId?: number;
+};
 export type PendingImage = { file: File; key: string };
 export const MAX_LINKED_IMAGES = 10;
 
@@ -109,7 +113,13 @@ export async function uploadLinkedImages(options: {
       if (options.link.clinicalEntryId) {
         data.set('clinicalEntryId', String(options.link.clinicalEntryId));
       }
-      data.set('category', options.link.alertId ? 'auffaelligkeit' : 'behandlung');
+      if (options.link.historyEntryId) {
+        data.set('historyEntryId', String(options.link.historyEntryId));
+      }
+      // Ohne Verknuepfung: Aufnahmefoto (Kategorie Eingang).
+      data.set('category', options.link.alertId ? 'auffaelligkeit'
+        : options.link.clinicalEntryId ? 'behandlung'
+        : options.link.historyEntryId ? 'beobachtung' : 'eingang');
       data.set('file', image.file);
       return fetch('api/case-attachments.php', {
         method: 'POST',
@@ -155,7 +165,8 @@ export function loadLinkedAttachments(
   tenantId: number, link: AttachmentLink,
 ): Promise<CaseAttachment[]> {
   const key = link.alertId ? `alert:${link.alertId}`
-    : `clinical:${link.clinicalEntryId}`;
+    : link.clinicalEntryId ? `clinical:${link.clinicalEntryId}`
+    : `history:${link.historyEntryId}`;
   return new Promise((resolve, reject) => {
     let queue = linkedQueues.get(tenantId);
     if (!queue) {
@@ -228,7 +239,7 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
       setError(loadError instanceof Error
         ? loadError.message : 'Bilder konnten nicht geladen werden.');
     }
-  }, [tenantId, link.alertId, link.clinicalEntryId]);
+  }, [tenantId, link.alertId, link.clinicalEntryId, link.historyEntryId]);
 
   useEffect(() => { void load(); }, [load, reloadCounter]);
 
@@ -348,7 +359,8 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
       setAttachments(body.attachments ?? []);
       // Verknuepfte Kategorien nur ueber Meldung/Eintrag, nicht frei.
       setCategories((body.categories ?? []).filter((item: Category) =>
-        item.key !== 'auffaelligkeit' && item.key !== 'behandlung'));
+        item.key !== 'auffaelligkeit' && item.key !== 'behandlung'
+        && item.key !== 'beobachtung'));
       setCanUpload(body.canUpload === true);
       setError('');
     } catch (loadError) {
@@ -468,7 +480,9 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
               {attachment.alertId !== null
                 && <span>An Auffälligkeitsmeldung angehängt</span>}
               {attachment.clinicalEntryId !== null
-                && <span>An Behandlungseintrag angehängt</span>}
+                && <span>An klinischen Eintrag angehängt</span>}
+              {attachment.historyEntryId !== null
+                && <span>An Beobachtung angehängt</span>}
               {attachment.description && <span>{attachment.description}</span>}
               <span>{attachment.originalName} · {formatSize(attachment.sizeBytes)}</span>
               <span>{formatGermanDateTime(attachment.createdAt, { fallback: attachment.createdAt })}

@@ -66,7 +66,8 @@ assert.match(alertsUi, /<LinkedAttachments/);
 assert.match(clinicalUi, /<ImagePicker images=\{images\}/);
 assert.match(clinicalUi, /link: \{ clinicalEntryId: entryId \}/);
 assert.match(clinicalUi, /Der Eintrag ist gespeichert, aber nicht alle/);
-assert.match(clinicalUi, /entryType === 'treatment'/);
+assert.doesNotMatch(clinicalUi, /entryType === 'treatment' && <div/);
+assert.doesNotMatch(clinicalUi, /entryType !== 'treatment'/);
 assert.match(clinicalUi, /<LinkedAttachments/);
 assert.match(lib, /hogcare_attachment_link_target/);
 assert.match(lib, /hogcare_attachment_is_staff/);
@@ -81,3 +82,24 @@ assert.match(lib, /hogcare_attachments_linked_batch/);
 assert.match(lib, /hogcare_attachment_upload_access/);
 assert.match(lib, /pr-\\d\+/);
 assert.match(endpoint, /batchLinks/);
+
+// Beobachtung + alle klinischen Arten + Aufnahmefotos
+// (Migration 049): Picker in Verlauf/Aufnahme, Miniaturen an der
+// Beobachtung, Teilfehler ohne Duplikat, Kategorie Eingang.
+const historyUi = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
+const appUi = readFileSync('src/App.tsx', 'utf8');
+assert.match(ui, /historyEntryId/);
+assert.match(ui, /'beobachtung'/);
+assert.match(ui, /An Beobachtung angehängt/);
+assert.match(historyUi, /<ImagePicker images=\{images\}/);
+assert.match(historyUi, /link: \{ historyEntryId: entryId \}/);
+assert.match(historyUi, /link=\{\{ historyEntryId: entry\.id \}\}/);
+assert.match(historyUi, /Die Beobachtung ist gespeichert, aber nicht alle/);
+assert.match(historyUi, /Bilder erneut hochladen/);
+assert.match(appUi, /label="Fotos \(optional\)"/);
+assert.match(appUi, /uploadIntakePhotos/);
+assert.match(appUi, /link: \{\}/);
+assert.match(appUi, /Fotos erneut hochladen/);
+assert.match(endpoint, /historyEntryId/);
+assert.match(lib, /case_history_entries/);
+assert.doesNotMatch(lib, /entry_type.*!== 'treatment'/);

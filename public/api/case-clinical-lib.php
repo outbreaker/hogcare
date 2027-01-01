@@ -347,10 +347,10 @@ function hogcare_clinical_list_entries(PDO $db, int $tenantId, array $membership
             'canCorrect' => $predicate['canCorrectAny']
                 || ($predicate['canCorrectOwn']
                     && (int)$row['author_membership_id'] === (int)$membership['id']),
-            // Bilder nur durch den Autor an den aktuellen,
-            // nicht stornierten Eintrag (Migration 048).
+            // Bilder an alle Arten (Diagnose/Befund/Behandlung/
+            // Wundversorgung/Kontrolle), nur durch den Autor an
+            // den aktuellen, nicht stornierten Eintrag.
             'canAttachImages' => $predicate['canWrite']
-                && (string)$row['entry_type'] === 'treatment'
                 && (string)$row['entry_kind'] !== 'void'
                 && !isset($correctedIds[(int)$row['id']])
                 && (int)$row['author_membership_id'] === (int)$membership['id'],
