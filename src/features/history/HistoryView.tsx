@@ -746,7 +746,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       ? 'Noch keine Verlaufseinträge vorhanden.'
       : 'Keine Einträge im gewählten Zeitraum. Zeitraum erweitern.'}</p>}
     {invalidCount > 0 && <p role="status">Ungültige Einträge im gewählten Zeitraum: {invalidCount}
-      {' '}(per „Details anzeigen“ aufklappbar).</p>}
+      {' '}(oben rechts per Symbol aufklappbar).</p>}
     <ol className="history-list">
       {visibleEntries.map(entry => {
         const invalid = isInvalidHistoryEntry(entry);
@@ -775,7 +775,26 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
           <strong>{labels[entry.entryType]} · {formatTime(entry.occurredAt)}</strong>
           {invalid && <span className="history-badge">{badge}</span>}
           {entry.isEffective && <span className="history-badge history-badge--current">Aktuell</span>}
+          {/* Einklappen oben rechts in der Kopfzeile, immer Symbol;
+              ungültige Einträge sind standardmäßig eingeklappt und
+              zeigen dann nur Kopfzeile und Badge. */}
+          {invalid && <IconButton icon={expanded ? 'collapse' : 'more'}
+            label={expanded
+              ? `Details zu Eintrag #${entry.id} ausblenden`
+              : `Details zu Eintrag #${entry.id} anzeigen`}
+            visibleLabel={expanded ? 'Details ausblenden' : 'Details anzeigen'}
+            mode="icon" className="ghost history-entry-toggle"
+            aria-expanded={expanded} aria-controls={detailsId}
+            onClick={() => setExpandedInvalid(previous => expanded
+              ? previous.filter(id => id !== entry.id)
+              : [...previous, entry.id])} />}
         </div>
+        {/* Details-Container wird immer gerendert, damit
+            aria-controls auch eingeklappt auf ein vorhandenes
+            Element zeigt; eingeklappt ist er per hidden
+            versteckt (nicht fokussierbar, nicht vorgelesen). */}
+        <div id={invalid ? detailsId : undefined}
+          hidden={invalid && !expanded}>
         <p className={invalid ? 'history-entry-value--invalid' : undefined}>
           {invalid && entry.entryKind !== 'void'
             ? <s>{valueText(entry)}</s> : valueText(entry)}</p>
@@ -786,24 +805,6 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
             label={`Beobachtung vom ${formatTime(entry.occurredAt)}`}
             csrfToken={csrfToken} onCsrfToken={onCsrfToken}
             buttonDisplayMode={buttonDisplayMode} />}
-        {invalid && <div className="history-actions">
-          <IconButton icon={expanded ? 'collapse' : 'more'}
-            label={expanded
-              ? `Details zu Eintrag #${entry.id} ausblenden`
-              : `Details zu Eintrag #${entry.id} anzeigen`}
-            visibleLabel={expanded ? 'Details ausblenden' : 'Details anzeigen'}
-            mode={buttonDisplayMode} className="ghost"
-            aria-expanded={expanded} aria-controls={detailsId}
-            onClick={() => setExpandedInvalid(previous => expanded
-              ? previous.filter(id => id !== entry.id)
-              : [...previous, entry.id])} />
-        </div>}
-        {/* Details-Container wird immer gerendert, damit
-            aria-controls auch eingeklappt auf ein vorhandenes
-            Element zeigt; eingeklappt ist er per hidden
-            versteckt (nicht fokussierbar, nicht vorgelesen). */}
-        <div id={invalid ? detailsId : undefined}
-          hidden={invalid && !expanded}>
         <p>Von {entry.authorDisplayName || 'Unbekannt'} · erfasst {formatTime(entry.recordedAt)}
           {entry.phase ? ` · Phase: ${phases[entry.phase] ?? entry.phase}` : ''}</p>
         <p>{entry.entryKind === 'correction' && entry.correctsEntryId

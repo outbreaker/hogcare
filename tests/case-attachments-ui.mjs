@@ -104,7 +104,7 @@ assert.match(historyUi, /link: \{ historyEntryId: entryId \}/);
 assert.match(historyUi, /link=\{\{ historyEntryId: entry\.id \}\}/);
 assert.match(historyUi, /Die Beobachtung ist gespeichert, aber nicht alle/);
 assert.match(historyUi, /Bilder erneut hochladen/);
-assert.match(appUi, /label="Fotos \(optional\)"/);
+assert.match(appUi, /label="Fotos"/);
 assert.match(appUi, /uploadIntakePhotos/);
 assert.match(appUi, /link: \{\}/);
 assert.match(appUi, /Fotos erneut hochladen/);
@@ -163,23 +163,39 @@ assert.equal((ui.match(
   ?? []).length, 3, 'Abbrechen folgt Button-Modus wie Hochladen');
 assert.doesNotMatch(ui, />Abbrechen<\/button>/,
   'kein Abbrechen-Button ohne Button-Modus');
-// Desktop Meldungskarte (Nutzerfund 01.01.2027): „Bild
-// hinzufügen“ steht unter den Aktionen (Bearbeiten/…) und ist
-// dort normal breit statt eigene volle Zeile; mobil bleibt die
-// volle Zeile wie bei den Nachbar-Aktionen.
+// Desktop Meldungskarte (Nutzerfund 01.01.2027): alle Buttons
+// inkl. „Bild hinzufügen“ in einer Zeile, einheitlich im
+// Button-Modus (kein alwaysText); mobil bleibt die volle Zeile
+// wie bei den Nachbar-Aktionen.
+const alertsCss = readFileSync('src/features/alerts/alerts.css', 'utf8');
 assert.ok(
-  alertsUi.indexOf('<div className="alerts-actions">')
+  alertsUi.indexOf('<div className="alerts-card-actions">')
     < alertsUi.indexOf('<LinkedAttachments'),
-  'Bilder-Block unter den Meldungs-Aktionen');
+  'Aktionen und Bilder in gemeinsamer Karten-Aktionszeile');
+for (const label of ['Bearbeiten', 'Entscheiden', 'Meldung zurückziehen']) {
+  assert.doesNotMatch(alertsUi,
+    new RegExp(`visibleLabel="${label}" alwaysText`),
+    `${label} folgt Button-Modus`);
+}
+assert.match(alertsCss,
+  /\.alerts-card-actions\{display:flex;flex-wrap:wrap;[^}]*justify-content:flex-end/);
+assert.match(alertsCss,
+  /\.alerts-card-actions \.alerts-actions\{flex-wrap:nowrap/);
+assert.match(alertsCss,
+  /\.alerts-card-actions \.attachments-linked,\s*\.alerts-card-actions \.attachments-linked-actions\{display:contents\}/);
 assert.match(css,
   /@media \(min-width: 641px\) \{\s*\.alerts-item \.attachments-linked-actions button,\s*\.clinical-entry \.attachments-linked-actions button \{[^}]*flex: none/,
   'Desktop: Bild hinzufuegen normal breit');
-// Behandlung Desktop (Nutzerfund 01.01.2027): Bilder-Block unter
-// Korrigieren/Stornieren, Bildauswahl beim Anlegen im Formular.
-assert.ok(
-  clinicalUi.indexOf('>Korrigieren</button>')
-    < clinicalUi.indexOf('<LinkedAttachments'),
-  'Bilder-Block unter Korrigieren/Stornieren');
+// Behandlung Desktop (Nutzerfund 01.01.2027):
+// Korrigieren/Stornieren/Bild hinzufuegen in einer Zeile,
+// einheitlich im Button-Modus; Bildauswahl beim Anlegen im
+// Formular.
+assert.match(clinicalUi,
+  /<IconButton icon="edit" label="Korrigieren" mode=\{buttonDisplayMode\}/);
+assert.match(clinicalUi,
+  /<IconButton icon="void" label="Stornieren" mode=\{buttonDisplayMode\}/);
+assert.match(css,
+  /\.clinical-entry \.attachments-linked,\s*\.clinical-entry \.attachments-linked-actions \{ display: contents; \}/);
 assert.match(clinicalUi, /<ImagePicker images=\{images\}/,
   'Bildauswahl beim Anlegen im Eintragsformular');
 // Aktenfoto im Kreis (Nutzerfund 01.01.2027): Fallliste-Karten

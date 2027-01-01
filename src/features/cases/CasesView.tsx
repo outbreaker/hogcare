@@ -4,7 +4,8 @@ import { buildCaseQrUrl } from './label-url.js';
 import {
   caseHash, caseListNeighbors, caseReturnLabel, parseCaseTab, nextCaseTabKey,
   CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
-  CASE_CLOSE_OPEN_EVENT, HISTORY_PERIOD_EVENT,
+  CASE_CLOSE_OPEN_EVENT,
+  CASE_REOPEN_OPEN_EVENT,
   CASE_LABEL_OPEN_EVENT,
   type CaseReturnView, type CaseTabKey,
 } from './case-navigation.js';
@@ -415,19 +416,6 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       JSON.stringify(previous) === JSON.stringify(next) ? previous : next), []);
   // Menüband „Neuer Eintrag“ (#162): Auswahl der Erfassungsart.
   const [entryMenuOpen, setEntryMenuOpen] = useState(false);
-  // Aktiver Verlauf-Zeitraum fürs Menüband (#162); Default wie
-  // HistoryView, danach per Event synchron gehalten.
-  const [historyPeriodDays, setHistoryPeriodDays] = useState('5');
-  useEffect(() => {
-    const onPeriod = (event: Event) => {
-      const d = (event as CustomEvent<{ tenantId?: unknown; caseId?: unknown; periodDays?: unknown }>).detail;
-      if (d?.tenantId !== tenant.id || d?.caseId !== detailCaseId) return;
-      if (typeof d.periodDays === 'string') setHistoryPeriodDays(d.periodDays);
-    };
-    window.addEventListener(HISTORY_PERIOD_EVENT, onPeriod);
-    return () => window.removeEventListener(HISTORY_PERIOD_EVENT, onPeriod);
-  }, [tenant.id, detailCaseId]);
-  useEffect(() => { setHistoryPeriodDays('5'); }, [tenant.id, detailCaseId]);
   const entryMenuRef = useRef<HTMLSpanElement>(null);
   const entryMenuButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -1042,9 +1030,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             })}
           </ol>
           <nav className="cases-quick-actions" aria-label="Menüband der Fallakte">
-            {/* Menüband (#162): Neuer Eintrag mit Art-Auswahl,
-                Zeitraumfilter und klar abgesetztes Fall
-                abschließen neben den Schnellaktionen. */}
+            {/* Menüband (#162): Neuer Eintrag mit Art-Auswahl und
+                grünes Fall abschließen neben den Schnellaktionen.
+                Kein Zeitraum-Button; der Filter steht im Verlauf. */}
             {careEntryActions(roles, detail.status).length > 0
               && <span className="cases-entry-menu" ref={entryMenuRef}>
                 <IconButton ref={entryMenuButtonRef} icon="plus" label="Neuer Eintrag"
@@ -1138,25 +1126,20 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                 label={item.label} mode={buttonDisplayMode} className="ghost"
                 onClick={item.run} />;
             })}
-            <IconButton icon="week"
-              label={`Zeitraumfilter im Verlauf, aktiv: ${historyPeriodDays ? `letzte ${historyPeriodDays} Tage` : 'alle Einträge'}`}
-              visibleLabel={`Zeitraum: ${historyPeriodDays ? `${historyPeriodDays} Tage` : 'alle'}`}
-              mode={buttonDisplayMode}
-              className="ghost"
-              onClick={() => goToTabSection('pflege', () => {
-                const select = document.getElementById(
-                  'history-period-filter') as HTMLSelectElement | null;
-                select?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                if (select && !select.disabled) {
-                  select.focus({ preventScroll: true });
-                }
-              })} />
             {detail.status === 'aktiv' && detail.canClose
               && <IconButton icon="check" label="Fall abschließen"
                 mode={buttonDisplayMode} className="cases-close-action"
                 onClick={() => goToTabSection('stammdaten', () => {
                   scrollToCaseSection('fall-stammdaten');
                   window.dispatchEvent(new CustomEvent(CASE_CLOSE_OPEN_EVENT,
+                    { detail: { tenantId: tenant.id, caseId: detail.id } }));
+                })} />}
+            {detail.status === 'abgeschlossen' && detail.canReopen
+              && <IconButton icon="reset" label="Fall wieder öffnen"
+                mode={buttonDisplayMode} className="cases-reopen-action"
+                onClick={() => goToTabSection('stammdaten', () => {
+                  scrollToCaseSection('fall-stammdaten');
+                  window.dispatchEvent(new CustomEvent(CASE_REOPEN_OPEN_EVENT,
                     { detail: { tenantId: tenant.id, caseId: detail.id } }));
                 })} />}
           </nav>
@@ -1244,7 +1227,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             <section className="cases-side-card" aria-label="Nächste Schritte">
               <h3>Nächste Schritte</h3>
               {detail.status === 'abgeschlossen'
-                ? <p>Fall abgeschlossen{detail.closureLabel ? ` · ${detail.closureLabel}` : ''}. Keine weiteren Schritte.</p>
+                ? <p>Fall abgeschlossen{detail.closureLabel ? ` · ${detail.closureLabel}` : ''}.{detail.canReopen ? ' Er kann in den Stammdaten wieder geöffnet werden.' : ' Keine weiteren Schritte.'}</p>
                 : !detail.assignment
                   ? <p>Fall ist nicht zugewiesen. Zuweisung in den Stammdaten festlegen.</p>
                   : detail.releaseRequestedAt

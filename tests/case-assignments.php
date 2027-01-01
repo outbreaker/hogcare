@@ -743,6 +743,7 @@ assertTrue(!$detail['canEditMasterData'] && count($detail['masterDataChanges']) 
     'closed case master history stays readable for station/admin');
 assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),2)['masterDataChanges']),
     'closed case master history hidden from vet');
+assertTrue($detail['canReopen'] && !$detail['canClose'], 'closed detail can reopen');
 assertTrue($detail['status'] === 'abgeschlossen' && $detail['closureType'] === 'verlegung'
     && $detail['assignment'] === null && $detail['history'][0]['endReason'] === 'abschluss', 'close ends assignment');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=1')->fetchColumn() === 0, 'close releases place');
@@ -804,6 +805,35 @@ foreach (['case.assigned','case.assignment_declined','case.closed','case.release
     assertTrue(in_array($action, $actions, true), "audit $action");
 }
 assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text');
+
+// Wieder oeffnen: nur cases.reopen (Admin/Stationsleitung), nicht
+// cases.close des Stationspersonals. Zuweisung/Platz bleiben beendet,
+// Abschlussdaten werden geleert, Audit nennt nur fruehere Art/Zeit.
+$db->exec("INSERT INTO users VALUES (11,'personal2@example.invalid','Demo personal2',1)");
+$db->exec("INSERT INTO tenant_memberships (id,tenant_id,user_id,role_key,is_active) VALUES (11,1,11,'member',1)");
+$db->exec("INSERT INTO membership_roles VALUES (11,'stationspersonal')");
+assertTrue(hogcare_cases_roles_can($roles(11), 'cases.close')
+    && !hogcare_case_detail($db,1,11,$roles(11),2)['canReopen'],
+    'stationspersonal detail cannot reopen despite cases.close');
+expectError(fn() => hogcare_case_reopen($db,1,11,$roles(11),11,['caseId'=>2]),
+    403,'reopen_forbidden','stationspersonal cannot reopen');
+assertTrue(hogcare_case_detail($db,1,1,$roles(1),2)['status'] === 'abgeschlossen',
+    'stationspersonal reopen attempt leaves case closed');
+assertTrue(hogcare_case_detail($db,1,8,$roles(8),2)['canReopen'],
+    'admin detail can reopen');
+expectError(fn() => hogcare_case_reopen($db,1,7,$roles(7),7,['caseId'=>2]),
+    403,'reopen_forbidden','vet cannot reopen');
+hogcare_case_reopen($db,1,1,$roles(1),1,['caseId'=>2]);
+$detail = hogcare_case_detail($db,1,1,$roles(1),2);
+assertTrue($detail['status'] === 'aktiv' && $detail['canClose'] && !$detail['canReopen']
+    && $detail['closureType'] === null && $detail['closedAt'] === null
+    && $detail['assignment'] === null, 'reopen activates without restoring assignment');
+expectError(fn() => hogcare_case_reopen($db,1,1,$roles(1),1,['caseId'=>2]),
+    409,'case_active','double reopen');
+$reopenAudit = $db->query("SELECT metadata FROM audit_events WHERE action='case.reopened'")->fetchColumn();
+assertTrue(str_contains((string)$reopenAudit, 'verlegung')
+    && !str_contains((string)$reopenAudit, 'Demo Abschluss'), 'reopen audit without closure note');
+hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>2,'closureType'=>'verlegung','note'=>'Demo Abschluss']);
 
 // Zieltyp zuerst (#204): Station ohne Person, Tierarzt-Verzeichnis,
 // Innen/Aussen nur mit passendem freien eigenen Platz; Winterschlaf

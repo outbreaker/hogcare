@@ -195,17 +195,17 @@ beschrieben, dann umgesetzt.
 - Umgesetzt (#169): Die Fallaufnahme ist nummeriert geführt
   (1. Igel, 2. Fundort und Finder, 3. Kontakt und Überbringer,
   4. Platz/Box, 5. Abschluss) als helle Karten mit nummeriertem
-  Badge und kompakter Schrift, Erstdiagnose und Freitext nutzen
-  die ganze Zeile; Pflichtfelder sind mit * markiert und
-  optionale Felder als optional bzw. freiwillig gekennzeichnet;
+  Badge und kompakter Schrift, Diagnose, Behandlung und Freitext
+  nutzen die ganze Zeile; Pflichtfelder sind mit * markiert, ein
+  „(optional)“ steht nirgends in der Aufnahme (#252);
   Geschlecht und
   Alter sind deutsche Auswahlen statt Freitext mit Roh-Codes.
   Speichern/Abbrechen kleben als Sticky-Aktion unten (mobil über
   der Bottom-Navigation, rechtsbündig, Abbrechen leicht rot und
-  verwirft den Entwurf; Zurück erhält ihn). Auf breiten
-  Bildschirmen stehen Zustand und Box in der rechten Spalte wie
-  in der Designreferenz im Ticket, mobil bleibt die Reihenfolge
-  1 bis 5. In Schritt 4 kann optional eine freie Box der
+  verwirft den Entwurf; Zurück erhält ihn). Die Schritte stehen
+  immer untereinander in der Reihenfolge 1 bis 5, Schritt 4
+  Platz/Box direkt nach Schritt 3, auch auf breiten Bildschirmen
+  keine rechte Spalte. In Schritt 4 kann eine freie Box der
   gewählten Station ausgewählt werden; geladen werden nur freie
   Stationsplätze aus den bestehenden Zuweisungs-Kandidaten
   (`case-assignments.php?candidates=1`, ohne `cases.assign` 403
@@ -218,13 +218,38 @@ beschrieben, dann umgesetzt.
   Fallnummer, Tiername, Station und Box-Status ohne Finder-/
   Kontakt-/Überbringer-Daten und bietet Boxenetikett drucken
   (bestehende Druckvorschau der Fallakte), Fall öffnen, weiteren
-  Fall aufnehmen und Zurück. Fotos können optional direkt in
+  Fall aufnehmen und Zurück. Fotos können direkt in
   Schritt 1 der Aufnahme ausgewählt bzw. aufgenommen werden; sie
   werden nach der Fallanlage als Eingangsbilder hochgeladen, bei
   Teilfehlern ohne doppelten Fall erneut versuchbar (#29).
-- Aufnahmegründe/Diagnosen/Befunde als erweiterbare Auswahllisten mit
-  Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
-- Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
+- Aufnahmegründe/Diagnosen/Befunde/Behandlungen als erweiterbare
+  Auswahllisten mit Default-Liste (Migrationen 051/052 für die
+  Behandlungsliste mit Defaults Erstversorgung, Folgebehandlung
+  und Sonstige); bei der Aufnahme sind mehrere Diagnosen je
+  Diagnose einzeln (Liste und/oder Freitext, Bilder je Diagnose
+  am jeweiligen Eintrag) und eine Behandlung wie klinischer
+  Eintrag inkl. Behandlungsliste, Freitext und Bildern
+  erfassbar, jede als eigener Eintrag in der Fallakte;
+  Teilfehler sind ohne doppelten Fall und ohne Duplikate erneut
+  speicherbar. Die Überschrift heißt „Diagnose“ (Singular), das
+  Dropdown darunter hat keine eigene Überschrift, „Freitext“
+  steht in einer eigenen Zeile darunter; gleiches Layout bei
+  der Behandlung. Jede Diagnose steht in einem eigenen Rahmen
+  mit Nummerierung links, damit mehrere Einträge
+  auseinanderzuhalten sind. Eine Diagnose wird nur nach
+  Bestätigung in einem Popup entfernt (Abbrechen lässt Auswahl,
+  Freitext und Diagnosebilder stehen), nie direkt per
+  Mülleimer.
+  Alle Buttons der Aufnahme stehen in einer Zeile und nutzen
+  einheitlich die persönliche Button-Darstellung.
+  Auf dem Desktop stehen auch die Karten-Buttons an Meldungen
+  (Bearbeiten/Entscheiden/Zurückziehen/Bild hinzufügen) und
+  klinischen Einträgen (Korrigieren/Stornieren/Bild hinzufügen)
+  in einer Zeile und einheitlich in der persönlichen
+  Button-Darstellung. Das frühere Feld „Zustand“ ist nur aus der
+  Fallaufnahme entfernt, Bestand und Stammdaten bleiben (#252).
+- Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen,
+  Befunde und Behandlungen
   mandantenbezogen. Deaktivierte Einträge bleiben historisch erhalten.
 - Die Fallaufnahme ist eine eigene Formularseite (#144): Erst „Neuen
   Fall aufnehmen“ in Fallliste oder Übersicht öffnet sie; unter der
@@ -321,12 +346,20 @@ beschrieben, dann umgesetzt.
   Das Menüband im Kartenkopf enthält zusätzlich „Neuer Eintrag“
   mit Auswahl der Erfassungsart (rechteabhängig wie die
   Pflege-Aktionsleiste, öffnet das jeweilige Formular im
-  Pflege-Tab), „Zeitraumfilter“ (wechselt in den Pflege-Tab und
-  fokussiert den Zeitraumfilter des Verlaufs; der aktive
-  Zeitraum steht schon im Menüband, Default letzte 5 Tage)
-  und – nur bei aktivem Fall mit serverseitigem
-  Abschlussrecht – klar abgesetzt rechts „Fall abschließen“,
-  das dasselbe Abschluss-Formular wie in den Stammdaten öffnet.
+  Pflege-Tab) und – nur bei aktivem Fall mit serverseitigem
+  Abschlussrecht – rechts das grüne „Fall abschließen“, das
+  dasselbe Abschluss-Formular wie in den Stammdaten als
+  Bestätigungs-Popup öffnet (Abschlussart, Folgen-Checkbox in
+  einer Zeile mit ihrem Text, grüner Endgültig-Button). Bei
+  abgeschlossenem Fall mit Wiederöffnungsrecht (`cases.reopen`,
+  nur Admin/Stationsleitung; Stationspersonal mit `cases.close`
+  nicht) steht dort stattdessen
+  das grüne „Fall wieder öffnen“ mit Bestätigungs-Popup und
+  Checkbox-Zeile; Zuweisung, Platzbelegung und zurückgezogene
+  Meldungen werden nicht wiederhergestellt. Kein Zeitraum-Button im Menüband;
+  der Zeitraumfilter steht im Verlauf (Default letzte 5 Tage).
+  Ungültige Verlaufseinträge sind eingeklappt und oben rechts
+  per Symbol aufklappbar.
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
   Schnellaktion „Probe“ und keinen Labor-Schritt in der
   Phasenleiste, weil Labor eine eigene Ansicht mit eigenen
@@ -406,8 +439,10 @@ beschrieben, dann umgesetzt.
   ein eigener Druckmodus.
 - Diagnose, Befund, Behandlung, Wundversorgung und Kontrolle erscheinen als
   append-only Verlaufseinträge in der Fallakte (Fallliste → Fallakte öffnen).
-  Korrekturen und Storno sind neue Einträge mit Grund; bei der Aufnahme kann
-  direkt eine Erstdiagnose aus der Liste und/oder als Freitext erfasst werden.
+  Korrekturen und Storno sind neue Einträge mit Grund; bei der Aufnahme
+  können direkt mehrere Diagnosen (mit Bildern je Diagnose) und
+  eine Behandlung aus Liste und/oder als Freitext erfasst
+  werden (#252).
 - Fotos jederzeit mit Beschreibung und Zeitstempel; Dokumente wie
   Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
   Umgesetzt (#29, Migration 047): eigener Anhänge-Tab in der Fallakte,
@@ -536,7 +571,11 @@ beschrieben, dann umgesetzt.
   durchgeführte Auswilderung, der Fall bleibt aktiv; die Station
   schließt ihn mit Abschlussart und optionaler Notiz ab, wodurch
   Zuweisung/Platzbelegung enden und offene Meldungen zurückgezogen
-  werden. Abgeschlossene Fälle sind nicht mehr bearbeitbar.
+  werden. Abgeschlossene Fälle sind nicht mehr bearbeitbar, können
+  aber von Admin/Stationsleitung mit Bestätigungs-Checkbox wieder
+  geöffnet werden (Audit `case.reopened` nur mit früherer
+  Abschlussart/-zeit; Zuweisung, Platz und Meldungen bleiben
+  beendet bzw. zurückgezogen).
 - Boxen aktuell mit Namen beschriftet; Boxen-/Raum-/Gehegenummern und
   Kapazitäten können kommen und werden vorbereitet.
 
@@ -1375,25 +1414,25 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 |---|---|---|---|---|---|---|---|---|---|
 | `audit.php` | GET | – | audit.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/audit-read.php` |
 | `branding.php` | GET, POST | – | branding.manage | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/branding-admin.php` |
-| `case-alerts.php` | GET, POST | create, decide, edit, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
-| `case-assignments.php` | GET, POST | assign, close, createVeterinarian, decline, markRelease, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
-| `case-attachments.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 413, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-attachments.php` |
-| `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
-| `case-contacts.php` | DELETE, PUT | – | finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |
-| `case-history.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/history-access.php` |
+| `case-alerts.php` | GET, POST | create, decide, edit, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
+| `case-assignments.php` | GET, POST | assign, close, createVeterinarian, decline, markRelease, reopen, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
+| `case-attachments.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 413, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-attachments.php` |
+| `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
+| `case-contacts.php` | DELETE, PUT | – | finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |
+| `case-history.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/history-access.php` |
 | `cases.php` | POST | – | cases.create, finder.view | – | tenant+station | 400, 401, 403, 404, 405, 409, 422, 500 | finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/cases.php` |
 | `clinical-lists.php` | GET, POST | – | – | hogcare_clinical_can_manage (Rollen: admin/stationsleitung) | tenant | 400, 401, 403, 404, 405, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/clinical.php` |
 | `export.php` | GET | – | export.run, finder.view | – | tenant | 401, 403, 404, 405, 422, 500 | finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/export.php` |
-| `feeding-plan.php` | GET, POST | – | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/feeding-plan.php` |
+| `feeding-plan.php` | GET, POST | – | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/feeding-plan.php` |
 | `health.php` | – | – | – | – | public | – | – | – | `tests/health.php` |
 | `invitation-accept.php` | POST | (default), preview | – | Token + Rate-Limit (keine Permission) | token | 400, 404, 405, 409, 429, 500 | members.invite | 400, 401, 403, 404, 405, 409, 429, 500 | `tests/invitations.php` |
 | `invitations.php` | GET, POST | create, revoke | members.invite | – | tenant | 400, 401, 403, 404, 405, 409, 429, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/invitations.php` |
-| `known-contacts.php` | GET, POST | – | finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/known-contacts.php` |
-| `lab.php` | GET, POST | cancel, create, finding, receive, reject | samples.manage, samples.result, samples.submit, samples.view_pending | – | tenant+sample | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/lab.php` |
+| `known-contacts.php` | GET, POST | – | finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/known-contacts.php` |
+| `lab.php` | GET, POST | cancel, create, finding, receive, reject | samples.manage, samples.result, samples.submit, samples.view_pending | – | tenant+sample | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/lab.php` |
 | `login.php` | POST | – | – | Credentials + Rate-Limit (keine Permission) | public-credentials | 400, 401, 405, 429, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |
 | `logout.php` | POST | – | – | eigene Session (keine Permission) | own-session | 400, 401, 403, 405, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |
 | `me.php` | GET, POST | – | – | hogcare_current_session (aktive Mitgliedschaft) → dashboard.view | own-session+tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |
-| `medication.php` | GET, POST | correct, event, grant, order, revise, revoke, stop | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; Rollen-Check medication-lib (Station/Tierarzt anordnen, Paeppler nur geben) → medication.order | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/medication.php` |
+| `medication.php` | GET, POST | correct, event, grant, order, revise, revoke, stop | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; Rollen-Check medication-lib (Station/Tierarzt anordnen, Paeppler nur geben) → medication.order | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/medication.php` |
 | `members.php` | GET, POST | deactivate, offboard, password_reset_link, reactivate | – | hogcare_members_actor (Rollen: admin/stationsleitung) → members.manage, roles.assign | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/members.php` |
 | `organisation.php` | GET | – | stations.view, teams.manage, teams.view, teams.view_own | eigene Teammitgliedschaft + inaktive Personen nur Admin/Stationsleitung (organisation-lib) | tenant+team | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/organisation.php` |
 | `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/password-reset.php` |
@@ -1404,6 +1443,6 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |
 | `statistics-settings.php` | GET, POST | – | statistics.configure | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics-settings.php` |
 | `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
-| `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
+| `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
 | `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, places.view_all, places.view_own, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
 

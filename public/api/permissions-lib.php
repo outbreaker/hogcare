@@ -40,9 +40,12 @@ const HOGCARE_PERMISSIONS = [
     // Labor/Tierarzt bewusst keine Platz-Rechte (nur Zusatzrolle).
     // Vereinsweite Platz-Aggregate (#243) nur mit places.view_all
     // (Admin/Stationsleitung) wie die Team-Summen (#166).
+    // cases.reopen bewusst nur Stationsleitung (+ Admin via *):
+    // Stationspersonal darf mit cases.close abschliessen, aber einen
+    // abgeschlossenen Fall nicht wieder oeffnen.
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
-        'cases.assign', 'cases.close', 'cases.create', 'finder.view',
+        'cases.assign', 'cases.close', 'cases.reopen', 'cases.create', 'finder.view',
         'teams.view', 'teams.manage',
         'members.invite', 'members.manage', 'roles.assign', 'export.run', 'audit.view', 'samples.manage', 'privacy.retention',
         'medication.order',
@@ -291,6 +294,7 @@ const HOGCARE_PERMISSION_CATALOG = [
     'cases.create' => ['Fälle', 'Fälle aufnehmen', 'Neue Fälle mit Aufnahme- und Funddaten anlegen.'],
     'cases.assign' => ['Fälle', 'Fälle zuweisen', 'Fälle an Station, Päppler oder Tierarzt übergeben.'],
     'cases.close' => ['Fälle', 'Fälle abschließen', 'Fälle mit Abschlussart beenden.'],
+    'cases.reopen' => ['Fälle', 'Fälle wieder öffnen', 'Abgeschlossene Fälle wieder öffnen. Nur Admin und Stationsleitung.'],
     'finder.view' => ['Fälle', 'Finder- und Kontaktdaten sehen', 'Personenbezogene Finder-, Kontakt- und Überbringerdaten sehen. Labor erhält diese Daten nie.'],
     'care.document' => ['Pflege und Behandlung', 'Pflege dokumentieren', 'Gewicht, Fütterung und Beobachtungen an zugeordneten Fällen eintragen.'],
     'vet.document' => ['Pflege und Behandlung', 'Tierärztlich dokumentieren', 'Diagnosen, Behandlung und Kontrollen eintragen.'],
