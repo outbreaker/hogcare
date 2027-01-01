@@ -47,6 +47,7 @@ export const CASE_TAB_KEYS: CaseTabKey[];
 export const DEFAULT_CASE_TAB: CaseTabKey;
 export function parseCaseTab(hash: string | null | undefined): CaseTabKey;
 export function caseTabHash(hash: string | null | undefined, tab: string): string;
+export function caseHash(tenantId: number, caseId: number, tab: string): string;
 export function caseTabHashSuffix(hash: string | null | undefined): string;
 export function deepLinkCaseTabHashSuffix(
   hash: string | null | undefined, tenantId: number, caseId: number): string;

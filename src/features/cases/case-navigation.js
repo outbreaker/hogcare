@@ -164,8 +164,10 @@ export function resolveIntakePopState(state, currentTarget, currentTenantId) {
 
 /**
  * Tabs der Fallakte (Issue #185, Pflege-Tab #207). Reine Logik ohne DOM:
- * aktiver Tab steht als #tab=<key> im URL-Hash, andere
- * Hash-Parameter bleiben erhalten. Ungültig oder fehlend gilt als
+ * Verein, Akte und aktiver Tab stehen dauerhaft als
+ * #tenant=<id>&case=<id>&tab=<key> im URL-Hash, damit ein Reload
+ * dieselbe Akte im selben Tab wieder öffnet statt auf die
+ * Haupt-Übersicht zu fallen. Ungültiger/fehlender Tab gilt als
  * Übersicht. Keine Chips/Badges an den Tabs.
  */
 export const CASE_TABS = [
@@ -197,9 +199,24 @@ export function caseTabHash(hash, tab) {
 }
 
 /**
+ * Kanonischer Fallakten-Hash mit Verein, Akte und Tab. Genau
+ * diese Form schreibt die App beim Öffnen, Tabwechsel und
+ * Nachbarwechsel; der Fall-Link-Loader liest sie beim Reload.
+ */
+export function caseHash(tenantId, caseId, tab) {
+  const params = new URLSearchParams({
+    tenant: String(tenantId),
+    case: String(caseId),
+    tab: CASE_TAB_KEYS.includes(tab) ? tab : DEFAULT_CASE_TAB,
+  });
+  return `#${params.toString()}`;
+}
+
+/**
  * Nur der Tab-Parameter als Hash-Suffix ('' ohne gültigen Tab).
- * Beim Öffnen der Akte werden andere Parameter (tenant/case,
- * invite/reset) bewusst konsumiert/entfernt, der Tab bleibt.
+ * Übergabeform für den Etikett-/Deep-Link-Flow: Er konsumiert den
+ * eingehenden Hash-Eintrag und übergibt den Tab explizit an
+ * openCase, das daraus den kanonischen caseHash schreibt.
  */
 export function caseTabHashSuffix(hash) {
   const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
@@ -212,7 +229,7 @@ export function caseTabHashSuffix(hash) {
  * (#tenant=…&case=…&tab=…). Ein veralteter #tab=…-Hash aus der
  * Liste (nach Rückkehr aus einer Akte) wird beim Öffnen der
  * nächsten Akte nicht geerbt; Nachbar-Akten behalten den Tab
- * dagegen über caseTabHashSuffix.
+ * dagegen aus dem kanonischen Hash der offenen Akte.
  */
 export function deepLinkCaseTabHashSuffix(hash, tenantId, caseId) {
   const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));

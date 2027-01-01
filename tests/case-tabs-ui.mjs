@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   CASE_TABS, CASE_TAB_KEYS, DEFAULT_CASE_TAB,
-  caseTabHash, caseTabHashSuffix, deepLinkCaseTabHashSuffix,
+  caseHash, caseTabHash, caseTabHashSuffix, deepLinkCaseTabHashSuffix,
   nextCaseTabKey, parseCaseTab,
 } from '../src/features/cases/case-navigation.js';
 
@@ -34,7 +34,14 @@ assert.equal(caseTabHash('#tenant=1&case=2', 'stammdaten'),
 assert.equal(caseTabHash('#tab=medikation&x=1', 'behandlung'),
   '#tab=behandlung&x=1');
 assert.equal(caseTabHash('', 'unbekannt'), '#tab=uebersicht');
-// Beim Öffnen/Nachbarn bleibt nur der gültige Tab, Rest wird konsumiert.
+// Kanonischer Fallakten-Hash: Verein, Akte und Tab stehen immer
+// in der URL, damit ein Reload dieselbe Akte im selben Tab
+// öffnet (Anhänge eingeschlossen); ungültiger Tab -> Übersicht.
+assert.equal(caseHash(1, 2, 'anhaenge'), '#tenant=1&case=2&tab=anhaenge');
+assert.equal(caseHash(1, 2, 'uebersicht'), '#tenant=1&case=2&tab=uebersicht');
+assert.equal(caseHash(3, 4, 'unbekannt'), '#tenant=3&case=4&tab=uebersicht');
+assert.equal(caseHash(3, 4, ''), '#tenant=3&case=4&tab=uebersicht');
+// Tab-Übergabeform des Deep-Link-Flows: nur der gültige Tab.
 assert.equal(caseTabHashSuffix('#tenant=1&case=2&tab=medikation'), '#tab=medikation');
 assert.equal(caseTabHashSuffix('#tenant=1&case=2'), '');
 assert.equal(caseTabHashSuffix('#tab=unbekannt'), '');
@@ -206,7 +213,11 @@ assert.doesNotMatch(view, /history\.pushState/, 'Tabwechsel stapelt keine Histor
 assert.match(view, /addEventListener\('hashchange', onHashChange\)/);
 // Hash-Tabwechsel bei offenem FormSheet ignorieren und Hash auf
 // den aktiven Tab zurücksetzen (kein unsichtbares Overlay).
-assert.match(view, /if \(formSheetOpen\(\)\) \{[\s\S]*?caseTabHash\(window\.location\.hash, activeTabRef\.current\)[\s\S]*?return;/);
+assert.match(view, /if \(formSheetOpen\(\)\) \{[\s\S]*?caseHash\(tenant\.id, detailCaseId, activeTabRef\.current\)[\s\S]*?return;/);
+// Tabwechsel/Normalisierung schreiben den kanonischen Hash mit
+// Verein und Akte, nie nur #tab=… (Reload bliebe sonst ohne Akte).
+assert.equal((view.match(/caseHash\(tenant\.id, detailCaseId,/g) ?? []).length, 3);
+assert.doesNotMatch(view, /caseTabHash\(/);
 // Auch Klick/Tastatur/Schnellaktion dürfen bei offenem FormSheet
 // nicht wechseln: activateTab bricht vor jeder Änderung ab und
 // meldet den Block, Schnellaktion und Fokuswechsel unterbleiben.
@@ -243,11 +254,17 @@ assert.doesNotMatch(view, /cases-label-section" aria-live/);
 assert.doesNotMatch(view, /role="tabpanel"[^>]*tabIndex/);
 assert.match(view, /<p role="status">Fallakte wird geprüft …<\/p>/);
 // Öffnen erbt keinen veralteten Tab; Etikett-Deep-Link übergibt
-// ihn explizit, Nachbar-Akte behält ihn.
+// ihn explizit, Nachbar-Akte behält ihn. Geschrieben wird immer
+// der kanonische Hash mit tenant/case/tab (Reload-fest).
 assert.match(app, /deepLinkTabHash\s*\n\s*\?\? deepLinkCaseTabHashSuffix\(window\.location\.hash, caseTenantId, caseId\)/);
+assert.match(app, /const hash = caseHash\(caseTenantId, caseId, parseCaseTab\(tabSuffix\)\);/);
 assert.match(app, /const tabHash = caseTabHashSuffix\(window\.location\.hash\);[\s\S]*?openCase\(labelTarget\.tenantId, labelTarget\.caseId, 'faelle', tabHash\)/);
-assert.match(app, /window\.location\.pathname \+ window\.location\.search \+ tabHash/);
-assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{[\s\S]*?caseTabHashSuffix\(window\.location\.hash\)/);
+assert.match(app, /const navigateCase = useCallback\(\(caseId: number\) => \{[\s\S]*?caseHash\(current\.tenantId, caseId,\s*\n\s*parseCaseTab\(window\.location\.hash\)\)/);
+// Reload des eigenen Eintrags stellt die Akte ohne Extra-Push
+// wieder her; Vorwärts in die offene Akte löst den Deep-Link-
+// Flow nicht erneut aus (kein doppelter History-Eintrag).
+assert.match(app, /const ownEntry = parseCaseHistoryState\(window\.history\.state\);[\s\S]*?setCaseTarget\(ownEntry\);[\s\S]*?casePushedRef\.current = true;/);
+assert.match(app, /const isOpenCaseLink = link !== null[\s\S]*?setLabelTarget\(isOpenCaseLink \? null : link\);/);
 
 // Menüband-Aktionen wechseln in den Ziel-Tab, Druck bleibt.
 // Gewicht/Fütterung nur über „Neuer Eintrag“ (kein Duplikat).

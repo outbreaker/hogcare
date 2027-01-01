@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
 import {
-  caseListNeighbors, caseReturnLabel, caseTabHash, parseCaseTab, nextCaseTabKey,
+  caseHash, caseListNeighbors, caseReturnLabel, parseCaseTab, nextCaseTabKey,
   CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
   CASE_CLOSE_OPEN_EVENT, HISTORY_PERIOD_EVENT,
   CASE_LABEL_OPEN_EVENT,
@@ -458,11 +458,13 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   const [pendingHistorySwitch, setPendingHistorySwitch] =
     useState<PendingHistorySwitch | null>(null);
   const historySwitchKeepRef = useRef<HTMLButtonElement>(null);
-  // Aktiver Fallakten-Tab (#185): Deep-Link #tab=<key>, ungültig
-  // gilt als Übersicht. Beim Öffnen/Reload und bei Nachbar-Akten
-  // aus dem Hash gelesen; Tabwechsel ersetzt nur den Hash im
-  // bestehenden History-Eintrag (State der Akte bleibt erhalten,
-  // Browser-Zurück führt weiter zur Ausgangsansicht).
+  // Aktiver Fallakten-Tab (#185): kanonischer Hash
+  // #tenant=<id>&case=<id>&tab=<key>, ungültiger Tab gilt als
+  // Übersicht. Beim Öffnen/Reload und bei Nachbar-Akten aus dem
+  // Hash gelesen; Tabwechsel ersetzt nur den Hash im bestehenden
+  // History-Eintrag (State der Akte bleibt erhalten, Browser-
+  // Zurück führt weiter zur Ausgangsansicht, Reload öffnet
+  // dieselbe Akte im selben Tab).
   // Aufgaben-Tab nur mit Aufgaben-Rolle: reines Labor sieht ihn
   // nicht (API wuerde 403 liefern, nie Finder-PII); Labor mit
   // Zusatzrolle Pflege/Station sieht ihn ueber diese Rolle.
@@ -502,14 +504,16 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     // liegt im aktiven Panel, ein Wechsel würde es per hidden
     // unsichtbar machen, während Fokusfalle/Scrollsperre weiter
     // aktiv blieben. Gilt für Klick, Tastatur und Schnellaktionen
-    // (Hashwechsel ist unten ebenso blockiert).
+    // (Hashwechsel ist unten ebenso blockiert). Ohne offene Akte
+    // gibt es keinen Tab (und keinen kanonischen Hash) zu setzen.
+    if (detailCaseId === null) return false;
     if (formSheetOpen()) return false;
     setEntryMenuOpen(false);
     pendingTabScrollRef.current = scrollTab;
     setActiveTab(tab);
     window.history.replaceState(window.history.state, '',
       window.location.pathname + window.location.search
-      + caseTabHash(window.location.hash, tab));
+      + caseHash(tenant.id, detailCaseId, tab));
     if (scrollTab && scrollActiveTabIntoView(tab)) {
       pendingTabScrollRef.current = false;
     }
@@ -532,11 +536,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     if (openedFromList) {
       pendingTabScrollRef.current = tab !== DEFAULT_CASE_TAB;
     }
-    // Hash normalisieren (fehlend/ungültig -> Übersicht), andere
-    // Parameter und der History-State bleiben unangetastet.
+    // Hash kanonisch normalisieren (Verein/Akte immer dabei,
+    // fehlender/ungültiger Tab -> Übersicht); der History-State
+    // bleibt unangetastet.
     window.history.replaceState(window.history.state, '',
       window.location.pathname + window.location.search
-      + caseTabHash(window.location.hash, tab));
+      + caseHash(tenant.id, detailCaseId, tab));
   }, [detailCaseId]);
   useEffect(() => {
     if (!pendingTabScrollRef.current) return;
@@ -555,7 +560,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       if (formSheetOpen()) {
         window.history.replaceState(window.history.state, '',
           window.location.pathname + window.location.search
-          + caseTabHash(window.location.hash, activeTabRef.current));
+          + caseHash(tenant.id, detailCaseId, activeTabRef.current));
         return;
       }
       const parsedTab = parseCaseTab(window.location.hash);

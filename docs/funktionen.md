@@ -364,11 +364,12 @@ beschrieben, dann umgesetzt.
   ohne Chips/Badges. Alle Panels bleiben gemountet, sodass
   Entwürfe und Kontext beim Tabwechsel erhalten bleiben; der
   Druck zeigt alle Panels ohne Tab-Leiste, Boxenetiketten bleiben
-  ein eigener Druckmodus. Der aktive Tab steht als `#tab=<key>` im
-  URL-Hash (ungültig = Übersicht, andere Hash-Parameter bleiben
-  erhalten, Tabwechsel ohne neuen History-Eintrag); Öffnen,
-  Reload über den Fall-Link und Vorherige/Nächste Akte behalten
-  den Tab. Menüband-Aktionen wechseln in den Ziel-Tab („Neuer Eintrag“
+  ein eigener Druckmodus. Verein, Akte und aktiver Tab stehen
+  dauerhaft als `#tenant=<id>&case=<id>&tab=<key>` im URL-Hash
+  (ungültiger Tab = Übersicht, Tabwechsel ohne neuen
+  History-Eintrag); Öffnen, Reload und Vorherige/Nächste Akte
+  behalten den Tab, ein Reload öffnet dieselbe Akte im selben
+  Tab statt auf die Haupt-Übersicht zu fallen. Menüband-Aktionen wechseln in den Ziel-Tab („Neuer Eintrag“
   öffnet das bestehende Verlaufsformular im Pflege-Tab,
   Medikation springt zum Abschnitt, Boxenetikett öffnet die
   Druckvorschau als Overlay, Druck wie bisher, Zuweisung
@@ -681,8 +682,10 @@ beschrieben, dann umgesetzt.
   ersten Öffnen. Die aktive Hauptansicht steht als `#view=<key>`
   im URL-Hash (Tagesliste: `#view=tagesliste`), sodass ein Reload
   in der Tagesliste bleibt statt auf die Übersicht zurückzufallen;
-  Fallakte (`#tab=<key>`) und Fallaufnahme behalten ihre eigenen
-  History-Einträge, Token-/Etikett-Deep-Links haben Vorrang.
+  Fallakte (`#tenant=<id>&case=<id>&tab=<key>`, Reload öffnet
+  dieselbe Akte im selben Tab) und Fallaufnahme behalten ihre
+  eigenen History-Einträge, Token-/Etikett-Deep-Links haben
+  Vorrang.
   Beispielverein: Demo e.V.
 
 - Päppler-Startansichten (#168) auf der Übersicht: Innenpäppler

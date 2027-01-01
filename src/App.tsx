@@ -34,7 +34,8 @@ import {
   caseHistoryState, intakeHistoryState, intakeReturnLabel, resolveCasePopState,
   isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
   parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
-  caseTabHashSuffix, deepLinkCaseTabHashSuffix, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
+  caseHash, caseTabHashSuffix, deepLinkCaseTabHashSuffix, parseCaseTab,
+  HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
   MEDICATION_EVENT_OPEN_EVENT, ASSIGNMENT_DECLINE_OPEN_EVENT, CASE_LABEL_OPEN_EVENT,
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
@@ -1885,17 +1886,21 @@ export default function App() {
     setView('fallakte');
     // Tab nur bei Deep-Link mit case-Param auf diese Akte behalten
     // (#185); ein veralteter #tab=… aus Liste/Tagesliste wird nicht
-    // in die nächste Akte geerbt. Der Etikett-Flow konsumiert
-    // tenant/case vorher und übergibt den Tab explizit. Andere
-    // Hash-Parameter (tenant/case/invite/reset) werden konsumiert.
-    const tabHash = deepLinkTabHash
+    // in die nächste Akte geerbt. Der Etikett-Flow konsumiert den
+    // eingehenden Hash-Eintrag vorher und übergibt den Tab
+    // explizit. Geschrieben wird immer der kanonische Hash mit
+    // Verein, Akte und Tab, damit ein Reload dieselbe Akte im
+    // selben Tab wieder öffnet; andere Hash-Parameter
+    // (invite/reset/view) bleiben nicht stehen.
+    const tabSuffix = deepLinkTabHash
       ?? deepLinkCaseTabHashSuffix(window.location.hash, caseTenantId, caseId);
+    const hash = caseHash(caseTenantId, caseId, parseCaseTab(tabSuffix));
     if (intakeEntryUnderneath) {
       window.history.replaceState(caseHistoryState(caseTenantId, caseId, returnTo), '',
-        window.location.pathname + window.location.search + tabHash);
+        window.location.pathname + window.location.search + hash);
     } else {
       window.history.pushState(caseHistoryState(caseTenantId, caseId, returnTo), '',
-        window.location.pathname + window.location.search + tabHash);
+        window.location.pathname + window.location.search + hash);
     }
     casePushedRef.current = true;
     window.scrollTo(0, 0);
@@ -1973,11 +1978,14 @@ export default function App() {
     const current = caseTargetRef.current;
     if (!current || current.caseId === caseId) return;
     setCaseTarget({ ...current, caseId });
-    // Nachbar-Akte behält den aktiven Tab (#185).
+    // Nachbar-Akte behält den aktiven Tab (#185); die case-ID im
+    // kanonischen Hash wird mit aktualisiert, damit ein Reload
+    // die Nachbar-Akte und nicht die vorige öffnet.
     window.history.replaceState(
       caseHistoryState(current.tenantId, caseId, current.returnTo), '',
       window.location.pathname + window.location.search
-      + caseTabHashSuffix(window.location.hash));
+      + caseHash(current.tenantId, caseId,
+        parseCaseTab(window.location.hash)));
     window.scrollTo(0, 0);
   }, []);
   const closeCaseTo = useCallback((returnTo: CaseReturnView) => {
@@ -2200,15 +2208,31 @@ export default function App() {
     setLabelLinkDenied(!targetTenant || !can(targetTenant, 'cases.view_assigned'));
     if (targetTenant) setTenantId(targetTenant.id);
     if (targetTenant && can(targetTenant, 'cases.view_assigned')) {
-      // Hash-Eintrag (#tenant=…&case=…) zuerst per replaceState
-      // konsumieren, sonst stellt Browser-Zurück das Fragment wieder
-      // her und hashchange öffnet den Fall erneut. openCase pusht
-      // danach den Fallakten-State nur mit dem Tab-Fragment; den
-      // Tab des Deep-Links übergibt dieser Flow explizit, weil der
+      // Reload des eigenen Fallakten-Eintrags: History-State und
+      // kanonischer Hash (#tenant=…&case=…&tab=…) zeigen schon auf
+      // genau diese Akte. Nur den State wiederherstellen, keinen
+      // weiteren Eintrag pushen; Browser-Zurück führt weiter zur
+      // Ausgangsansicht, der Tab kommt aus dem Hash.
+      const ownEntry = parseCaseHistoryState(window.history.state);
+      if (ownEntry && ownEntry.tenantId === labelTarget.tenantId
+        && ownEntry.caseId === labelTarget.caseId) {
+        setCaseTarget(ownEntry);
+        setView('fallakte');
+        casePushedRef.current = true;
+        setLabelTarget(null);
+        return;
+      }
+      // Frischer Deep-Link: den eingehenden Hash-Eintrag zuerst per
+      // replaceState in den Falllisten-Eintrag verwandeln, sonst
+      // stellt Browser-Zurück das Fragment wieder her und
+      // hashchange öffnet den Fall erneut. openCase pusht danach
+      // den Fallakten-Eintrag mit kanonischem Hash; den Tab des
+      // Deep-Links übergibt dieser Flow explizit, weil der
       // case-Param dann schon konsumiert ist.
       const tabHash = caseTabHashSuffix(window.location.hash);
       window.history.replaceState(null, '',
-        window.location.pathname + window.location.search + tabHash);
+        window.location.pathname + window.location.search
+        + mainViewHash('', 'faelle'));
       openCase(labelTarget.tenantId, labelTarget.caseId, 'faelle', tabHash);
       setLabelTarget(null);
     } else {
@@ -2233,7 +2257,21 @@ export default function App() {
   useEffect(() => {
     const onHashChange = () => {
       setLabelLinkDenied(false);
-      setLabelTarget(caseLinkFromUrl());
+      // Der kanonische Fallakten-Hash enthält tenant/case: Beim
+      // Browser-Vorwärts in die Akte (popstate hat sie geöffnet)
+      // oder bei manueller Tab-Änderung an der offenen Akte darf
+      // er den Deep-Link-Flow nicht erneut auslösen, sonst würde
+      // dieselbe Akte ein zweites Mal gepusht. Nur ein Link auf
+      // eine andere Akte ist ein neuer Deep-Link.
+      const link = caseLinkFromUrl();
+      const ownEntry = parseCaseHistoryState(window.history.state);
+      const openTarget = caseTargetRef.current;
+      const isOpenCaseLink = link !== null && (
+        (ownEntry !== null && ownEntry.tenantId === link.tenantId
+          && ownEntry.caseId === link.caseId)
+        || (openTarget !== null && openTarget.tenantId === link.tenantId
+          && openTarget.caseId === link.caseId));
+      setLabelTarget(isOpenCaseLink ? null : link);
       setSampleLabelLinkDenied(false);
       setSampleLabelTarget(sampleLinkFromUrl());
       // Teams/Organisation besitzt den Hash mit Unteransicht und
@@ -2269,8 +2307,8 @@ export default function App() {
       }
       // Manuell geänderter/eingefügter #view=…-Hash wechselt die
       // Hauptansicht. Bei offener Akte/Aufnahme besitzt deren
-      // History-Eintrag den Hash (#tab=…), dann nichts tun;
-      // Browser-Zurück aus der Akte regelt popstate.
+      // History-Eintrag den Hash (#tenant=…&case=…&tab=…), dann
+      // nichts tun; Browser-Zurück aus der Akte regelt popstate.
       const mainView = parseMainView(window.location.hash);
       if (mainView && !formSheetOpen()
         && !caseTargetRef.current && !intakeTargetRef.current) {
