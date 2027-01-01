@@ -195,7 +195,7 @@ beschrieben, dann umgesetzt.
 - Umgesetzt (#169): Die Fallaufnahme ist nummeriert geführt
   (1. Igel, 2. Fundort und Finder, 3. Kontakt und Überbringer,
   4. Platz/Box, 5. Abschluss) als helle Karten mit nummeriertem
-  Badge und kompakter Schrift, Diagnosen, Behandlung und Freitext
+  Badge und kompakter Schrift, Diagnose, Behandlung und Freitext
   nutzen die ganze Zeile; Pflichtfelder sind mit * markiert, ein
   „(optional)“ steht nirgends in der Aufnahme (#252);
   Geschlecht und
@@ -228,7 +228,8 @@ beschrieben, dann umgesetzt.
   wie klinischer Eintrag inkl. Behandlungsliste, Freitext und
   Bildern erfassbar, jede als eigener Eintrag in der Fallakte;
   Teilfehler sind ohne doppelten Fall und ohne Duplikate erneut
-  speicherbar. Das frühere Feld „Zustand“ ist nur aus der
+  speicherbar. Die Überschrift heißt „Diagnose“ (Singular), die
+  Felder darunter nur „Auswahl“ und „Freitext“ ohne Nummerierung. Das frühere Feld „Zustand“ ist nur aus der
   Fallaufnahme entfernt, Bestand und Stammdaten bleiben (#252).
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen,
   Befunde und Behandlungen

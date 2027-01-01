@@ -1217,10 +1217,10 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
           : <input autoComplete="off" value={fields.intakeReason} onChange={set('intakeReason')} />}
         {fieldError('intakeReason')}</label>
       <div className="wide intake-diagnoses">
-        <strong>Diagnosen</strong>
+        <strong>Diagnose</strong>
         {diagnoses.map((row, index) => <div key={row.id}
           className="intake-clinical-row">
-          <label>Diagnose {index + 1}
+          <label>Auswahl
             <select value={row.listId} disabled={submitting || row.saved}
               onChange={e => setDiagnoses(current => current.map(item =>
                 item.id === row.id
@@ -1230,7 +1230,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
               {clinicalLists.filter(i => i.key === 'diagnosis')
                 .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
             </select></label>
-          <label>Diagnose {index + 1} Freitext
+          <label>Freitext
             <textarea rows={2} maxLength={4000} value={row.text}
               disabled={submitting || row.saved}
               onChange={e => setDiagnoses(current => current.map(item =>

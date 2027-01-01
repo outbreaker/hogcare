@@ -46,7 +46,7 @@ for (const label of ['Station *', 'Datum/Uhrzeit der Aufnahme *',
   'Finder *', 'Fundort *']) {
   assert.ok(intake.includes(label), `Pflichtfeld ${label}`);
 }
-for (const label of ['Tiername', 'Aufnahmegrund', 'Diagnosen',
+for (const label of ['Tiername', 'Aufnahmegrund', 'Diagnose',
   'Diagnose hinzufügen', 'Behandlung', 'Behandlungsbilder',
   'Gewicht in Gramm', 'Geschlecht', 'Alter', 'Freitext',
   'Kontakt (soweit bekannt)', 'Überbringer (falls abweichend)',
@@ -62,6 +62,12 @@ assert.doesNotMatch(intake, /Zustand|fields\.condition/,
 // Diagnosen einzeln hinzufuegen/entfernen, Behandlung inkl.
 // Liste und Bildern, Teilfehler-Retry ohne Duplikat (#252).
 assert.match(intake, /label="Diagnose hinzufügen"/);
+// Ueberschrift "Diagnose" (Singular), Felder Auswahl/Freitext
+// ohne Nummerierung wie "Diagnose 1".
+assert.match(intake, /<strong>Diagnose<\/strong>/);
+assert.doesNotMatch(intake,
+  /<strong>Diagnosen<\/strong>|<label>Diagnose \{index \+ 1\}/);
+assert.match(intake, /<label>Auswahl/);
 assert.match(intake, /Diagnose \$\{index \+ 1\} entfernen/);
 assert.match(intake, /i\.key === 'treatment'/);
 assert.match(intake, /entryType: 'treatment'/);
