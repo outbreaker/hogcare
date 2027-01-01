@@ -376,6 +376,9 @@ function hogcare_attachment_dto(array $row): array {
                 : (($row['history_entry_id'] ?? null) !== null
                     ? 'Beobachtung' : 'Allgemeiner Anhang')),
         'isCasePhoto' => (int)($row['is_case_photo'] ?? 0) === 1,
+        // Nur die Anhaenge-Liste setzt canDelete je Betrachter;
+        // Batch-/Cover-DTOs bieten kein Loeschen an.
+        'canDelete' => (bool)($row['can_delete'] ?? false),
         'category' => (string)$row['category'],
         'categoryLabel' => HOGCARE_ATTACHMENT_CATEGORIES[$row['category']] ?? (string)$row['category'],
         'description' => $row['description'] === null ? null : (string)$row['description'],
@@ -774,8 +777,22 @@ function hogcare_attachments_list(
          ORDER BY a.created_at DESC, a.id DESC LIMIT 200'
     );
     $stmt->execute($params);
+    // Loeschen darf, wer hochgeladen hat, plus Admin/
+    // Stationsleitung (fremde Uploads aufraeumen); nur aktive
+    // Akte, Melder-Leseausnahme ohne Fallzugriff nie.
+    $canDeleteAny = array_intersect($membership['roles'],
+        ['admin', 'stationsleitung']) !== [];
     $attachments = array_map(
-        'hogcare_attachment_dto', $stmt->fetchAll(PDO::FETCH_ASSOC));
+        static function (array $row) use (
+            $membership, $reporterRead, $access, $canDeleteAny
+        ): array {
+            $row['can_delete'] = !$reporterRead
+                && ($access['case']['status'] ?? 'aktiv') === 'aktiv'
+                && ($canDeleteAny
+                    || (int)$row['uploaded_by_membership_id']
+                        === (int)$membership['id']);
+            return hogcare_attachment_dto($row);
+        }, $stmt->fetchAll(PDO::FETCH_ASSOC));
     $coverAttachmentId = null;
     foreach ($attachments as $attachment) {
         if ($attachment['isCasePhoto']) {
@@ -1170,6 +1187,104 @@ function hogcare_attachments_set_cover(
         'attachment' => hogcare_attachment_dto($stmt->fetch(PDO::FETCH_ASSOC)),
         'coverAttachmentId' => $isCasePhoto ? $attachmentId : null,
     ];
+}
+
+/**
+ * Anhang loeschen (roter Muelleimer im Anhaenge-Tab, nur nach
+ * Bestaetigung in der UI): nur aktive Akte und nur mit
+ * Fallzugriff; loeschen darf, wer hochgeladen hat, plus Admin/
+ * Stationsleitung. Meldungsbilder bleiben fuer andere als
+ * Station/Melder unsichtbar (404 statt Existenzverrat), sichtbare
+ * fremde Uploads ohne Loeschrecht bekommen 403. DB-Zeile und
+ * Audit laufen in einer Transaktion unter der Fall-Sperre; die
+ * Datei wird erst nach dem Commit entfernt, damit keine Zeile
+ * ins Leere zeigt. Fehlt die Datei schon (Altbestand), wird die
+ * Zeile trotzdem entfernt; schlaegt das Entfernen fehl, bleibt
+ * eine unerreichbare Waise im geschuetzten Storage (Log), der
+ * Anhang ist weg. War das Bild Aktenfoto, gilt danach wieder
+ * der Fallback (aeltestes Eingangs-/unverknuepftes Bild).
+ */
+function hogcare_attachments_delete(
+    PDO $db, int $tenantId, array $membership, int $caseId,
+    int $attachmentId
+): array {
+    if ($attachmentId < 1) {
+        throw new HogcareAttachmentException('Bitte prüfen Sie die Eingaben.', 400);
+    }
+    $storageKey = null;
+    $db->beginTransaction();
+    try {
+        if (function_exists('hogcare_write_actor')) {
+            $fresh = hogcare_write_actor(
+                $db, $tenantId, (int)$membership['id'],
+                isset($membership['userId']) ? (int)$membership['userId'] : null);
+            if ($fresh === null) throw new DomainException('case_not_found');
+            $membership = $fresh;
+        }
+        $lockedCase = hogcare_case_find($db, $tenantId, $caseId, true);
+        if ($lockedCase === null) throw new DomainException('case_not_found');
+        hogcare_attachment_access($db, $tenantId, $membership, $caseId);
+        if ((string)($lockedCase['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareAttachmentException(
+                'Der Fall ist abgeschlossen. Anhänge sind nur lesbar.', 409);
+        }
+        $stmt = $db->prepare(
+            'SELECT * FROM case_attachments
+             WHERE tenant_id = ? AND case_id = ? AND id = ? LIMIT 1');
+        $stmt->execute([$tenantId, $caseId, $attachmentId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            throw new HogcareAttachmentException('Anhang nicht gefunden.', 404);
+        }
+        $alertId = ($row['alert_id'] ?? null) === null
+            ? null : (int)$row['alert_id'];
+        if ($alertId !== null
+            && !hogcare_attachment_is_staff($membership['roles'])) {
+            $target = hogcare_attachment_link_target(
+                $db, $tenantId, $membership, $caseId, $alertId, null, null, false);
+            if ((int)$target['reporter_membership_id'] !== (int)$membership['id']) {
+                throw new HogcareAttachmentException('Anhang nicht gefunden.', 404);
+            }
+        }
+        if ((int)$row['uploaded_by_membership_id'] !== (int)$membership['id']
+            && array_intersect($membership['roles'],
+                ['admin', 'stationsleitung']) === []) {
+            throw new HogcareAttachmentException(
+                'Diesen Anhang darf nur löschen, wer ihn hochgeladen hat, '
+                . 'oder Admin/Stationsleitung.', 403);
+        }
+        $storageKey = (string)$row['storage_key'];
+        $db->prepare(
+            'DELETE FROM case_attachments
+             WHERE tenant_id = ? AND case_id = ? AND id = ?'
+        )->execute([$tenantId, $caseId, $attachmentId]);
+        hogcare_case_assignment_audit($db, $tenantId, (int)$membership['userId'],
+            'case.attachment_deleted', $caseId,
+            ['attachment_id' => $attachmentId,
+             'kind' => (string)$row['category'],
+             'alert_id' => $alertId,
+             'clinical_entry_id' => ($row['clinical_entry_id'] ?? null) === null
+                 ? null : (int)$row['clinical_entry_id'],
+             'history_entry_id' => ($row['history_entry_id'] ?? null) === null
+                 ? null : (int)$row['history_entry_id']],
+            'case_attachment');
+        $db->commit();
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+    // Erst nach dem Commit die Datei entfernen (s. o.). Key aus
+    // der DB trotzdem gegen Traversal pruefen; ungueltiger Key
+    // loescht nichts ausserhalb des Storage.
+    try {
+        $path = hogcare_attachment_file_path((string)$storageKey);
+        if (is_file($path) && !@unlink($path)) {
+            error_log('hogcare attachment file delete failed: ' . $attachmentId);
+        }
+    } catch (HogcareAttachmentException) {
+        error_log('hogcare attachment delete invalid key: ' . $attachmentId);
+    }
+    return ['deleted' => true, 'attachmentId' => $attachmentId];
 }
 
 /**

@@ -244,6 +244,22 @@ assert.match(css, /\.attachments-action-link \{[^}]*border: 1px solid/,
   'Button-Link mit Rahmen wie button.ghost');
 assert.match(css, /\.attachments-action-link:focus-visible/,
   'sichtbarer Fokus am Button-Link');
+// Loeschen (Nutzerfund 01.01.2027): roter Muelleimer neben
+// Herunterladen, immer nur Symbol, nur mit canDelete, erst nach
+// Bestaetigung im Dialog (endgueltig, Abbrechen leicht rot).
+assert.match(ui, /icon="trash"[\s\S]*?mode="icon"[\s\S]*?attachments-delete/,
+  'roter Muelleimer immer Nur-Symbol');
+assert.match(ui, /attachment\.canDelete/);
+assert.match(ui, /Anhang löschen\?/);
+assert.match(ui, /endgültig gelöscht/);
+assert.match(ui, /action', 'delete'/);
+assert.match(ui, /Anhang endgültig löschen/);
+assert.match(css, /\.attachments-delete \{[^}]*color: #8f1d1d/,
+  'Muelleimer rot');
+assert.match(css, /\.attachments-delete-confirm \{[^}]*background: #8f1d1d/,
+  'Loeschen-Bestaetigung rot gefuellt');
+assert.match(lib, /hogcare_attachments_delete/);
+assert.match(endpoint, /'delete'/);
 assert.match(lib, /hogcare_attachments_set_cover/);
 assert.match(lib, /is_case_photo = 1/);
 assert.match(endpoint, /setCover/);

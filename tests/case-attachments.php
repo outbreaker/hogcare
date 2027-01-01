@@ -582,6 +582,79 @@ hogcare_attachments_set_cover($db, 1, $station, 1,
 assertTrue(hogcare_attachments_cover_batch($db, 1, $station, [1])['covers'][1]['id']
     === (int)$created['attachment']['id'], 'stern entfernt fallback eingang');
 
+// Loeschen (roter Muelleimer + Bestaetigung in der UI): nur
+// Uploader oder Admin/Stationsleitung, nur aktive Akte,
+// Meldungsbild fuer Tierarzt unsichtbar (404), Labor/fremd 404,
+// Datei und Zeile weg, Stern-Bild loeschen -> Fallback.
+$listStation = hogcare_attachments_list($db, 1, $station, 1)['attachments'];
+$canDeleteById = array_column($listStation, 'canDelete', 'id');
+assertTrue(($canDeleteById[(int)$created['attachment']['id']] ?? null) === true,
+    'liste canDelete eigener upload');
+assertTrue(($canDeleteById[(int)$pdf['attachment']['id']] ?? null) === false,
+    'liste canDelete fremder upload stationspersonal nein');
+try {
+    hogcare_attachments_delete($db, 1, $station, 1,
+        (int)$pdf['attachment']['id']);
+    assertTrue(false, 'stationspersonal fremden anhang loeschen verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 403, 'fremder upload loeschen 403');
+}
+try {
+    hogcare_attachments_delete($db, 1, $vet, 1,
+        (int)$alertImage['attachment']['id']);
+    assertTrue(false, 'tierarzt meldungsbild loeschen verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 404, 'tierarzt meldungsbild loeschen 404');
+}
+foreach ([$unassigned, $lab] as $member) {
+    try {
+        hogcare_attachments_delete($db, 1, $member, 1,
+            (int)$created['attachment']['id']);
+        assertTrue(false, 'fremd/labor loeschen verboten');
+    } catch (DomainException $e) { assertTrue(true, 'fremd/labor loeschen 404'); }
+}
+try {
+    hogcare_attachments_delete($db, 1, $station, 2,
+        (int)$created['attachment']['id']);
+    assertTrue(false, 'loeschen abgeschlossene akte verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 409, 'loeschen abgeschlossen 409');
+}
+// Stern-Bild loeschen: Zeile + Datei weg, Cover faellt zurueck.
+hogcare_attachments_set_cover($db, 1, $station, 1,
+    (int)$clinicalImage['attachment']['id'], true);
+$clinicalKey = (string)$db->query(
+    'SELECT storage_key FROM case_attachments WHERE id = '
+    . (int)$clinicalImage['attachment']['id'])->fetchColumn();
+$clinicalPath = hogcare_attachment_file_path($clinicalKey);
+assertTrue(is_file($clinicalPath), 'datei vor loeschen da');
+$deleted = hogcare_attachments_delete($db, 1, $station, 1,
+    (int)$clinicalImage['attachment']['id']);
+assertTrue($deleted['deleted'] === true
+    && !is_file($clinicalPath)
+    && (int)$db->query('SELECT COUNT(*) FROM case_attachments WHERE id = '
+        . (int)$clinicalImage['attachment']['id'])->fetchColumn() === 0,
+    'anhang zeile und datei geloescht');
+assertTrue(hogcare_attachments_cover_batch($db, 1, $station, [1])['covers'][1]['id']
+    === (int)$created['attachment']['id'], 'cover fallback nach stern-loeschen');
+try {
+    hogcare_attachments_delete($db, 1, $station, 1,
+        (int)$clinicalImage['attachment']['id']);
+    assertTrue(false, 'erneut loeschen verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 404, 'erneut loeschen 404');
+}
+// Admin darf fremde Uploads loeschen (Aufraeumen).
+$admin = ['id' => 1, 'userId' => 1, 'roles' => ['admin']];
+hogcare_attachments_delete($db, 1, $admin, 1,
+    (int)$pdf['attachment']['id']);
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_attachments WHERE id = '
+    . (int)$pdf['attachment']['id'])->fetchColumn() === 0,
+    'admin loescht fremden anhang');
+assertTrue((int)$db->query("SELECT COUNT(*) FROM audit_events "
+    . "WHERE action = 'case.attachment_deleted'")->fetchColumn() === 2,
+    'audit loeschen nur ids');
+
 // Audit ohne Dateiname/Freitext.
 $audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
 assertTrue(!str_contains($audit, 'eingang.png') && !str_contains($audit, 'Demo-Foto'), 'audit ohne pii');

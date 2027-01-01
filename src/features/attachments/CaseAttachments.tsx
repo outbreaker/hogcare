@@ -18,7 +18,7 @@ export type CaseAttachment = {
   alertId: number | null; clinicalEntryId: number | null;
   historyEntryId: number | null;
   origin: 'allgemein' | 'auffaelligkeit' | 'behandlung' | 'beobachtung';
-  originLabel: string; isCasePhoto: boolean;
+  originLabel: string; isCasePhoto: boolean; canDelete: boolean;
   category: string; categoryLabel: string;
   description: string | null; originalName: string; mimeType: string;
   isImage: boolean; sizeBytes: number; uploadedByName: string | null;
@@ -521,6 +521,10 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
     useState<AttachmentOriginFilter>('alle');
   const [categoryFilter, setCategoryFilter] = useState('alle');
   const [starringId, setStarringId] = useState<number | null>(null);
+  const [deleteCandidate, setDeleteCandidate] =
+    useState<CaseAttachment | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -682,6 +686,55 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
     }
   }
 
+  // Loeschen nur nach Bestaetigung im Dialog (roter Muelleimer
+  // neben Herunterladen); der Server prueft Rechte erneut
+  // (Uploader oder Admin/Stationsleitung, aktive Akte).
+  async function deleteAttachment() {
+    if (!deleteCandidate || deleting || closed) return;
+    setDeleting(true);
+    setDeleteError('');
+    const send = (token: string) => {
+      const data = new FormData();
+      data.set('tenantId', String(tenantId));
+      data.set('caseId', String(caseId));
+      data.set('action', 'delete');
+      data.set('attachmentId', String(deleteCandidate.id));
+      return fetch('api/case-attachments.php', {
+        method: 'POST',
+        headers: { 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+        body: data,
+      });
+    };
+    try {
+      let response = await send(csrfToken);
+      let body = await response.json().catch(() => ({}));
+      if (response.status === 403 && body.code === 'csrf_invalid') {
+        const fresh = await fetch('api/me.php').then(r => r.json()).catch(() => null);
+        if (fresh?.csrfToken && alive.current) {
+          onCsrfToken(fresh.csrfToken);
+          response = await send(fresh.csrfToken);
+          body = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) {
+        throw new Error(body.error || 'Anhang konnte nicht gelöscht werden.');
+      }
+      if (!alive.current) return;
+      setDeleteCandidate(null);
+      setNotice('Anhang gelöscht.');
+      window.dispatchEvent(new CustomEvent('hogcare-cover-changed',
+        { detail: { tenantId, caseId } }));
+      await load();
+    } catch (deleteFailure) {
+      if (alive.current) {
+        setDeleteError(deleteFailure instanceof Error
+          ? deleteFailure.message : 'Anhang konnte nicht gelöscht werden.');
+      }
+    } finally {
+      if (alive.current) setDeleting(false);
+    }
+  }
+
   const dirty = file !== null || description.trim() !== '' || category !== 'verlauf';
 
   // Verwerfen setzt den Entwurf wirklich zurueck, sonst taucht die
@@ -796,11 +849,47 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
                 visibleLabel="Herunterladen" mode={buttonDisplayMode}
                 href={fileUrl(attachment, false)}
                 download={attachment.originalName} />
+              {!closed && attachment.canDelete
+                && <IconButton icon="trash"
+                  label={`Anhang löschen (${attachment.categoryLabel}, ${attachmentTypeLabel(attachment.mimeType)})`}
+                  mode="icon"
+                  className="ghost attachments-delete"
+                  disabled={deleting || starringId !== null}
+                  onClick={() => {
+                    setDeleteError('');
+                    setDeleteCandidate(attachment);
+                  }} />}
             </div>
           </li>)}
         </ul>}
     {error && <button type="button" className="ghost" disabled={loading}
       onClick={() => void load()}>Anhänge neu laden</button>}
+    {deleteCandidate && !closed && <FormSheet open
+      title="Anhang löschen?"
+      subtitle={`${deleteCandidate.categoryLabel} · ${deleteCandidate.originLabel} · `
+        + `${attachmentTypeLabel(deleteCandidate.mimeType)} · `
+        + formatSize(deleteCandidate.sizeBytes)}
+      dirty={false} busy={deleting} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => { setDeleteCandidate(null); setDeleteError(''); }}>
+      <p>Dieser Anhang wird endgültig gelöscht und kann nicht
+        wiederhergestellt werden.
+        {deleteCandidate.isCasePhoto
+          && ' Er ist aktuell das Aktenfoto; danach gilt wieder das'
+            + ' älteste Eingangsbild bzw. unverknüpfte Bild.'}</p>
+      {deleteError && <p className="error" role="alert">{deleteError}</p>}
+      <div className="attachments-form-actions form-sheet-actions">
+        <IconButton icon="trash" label="Anhang endgültig löschen"
+          visibleLabel="Löschen" mode={buttonDisplayMode} alwaysText
+          className="attachments-delete-confirm" disabled={deleting}
+          onClick={() => void deleteAttachment()} />
+        <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+          disabled={deleting} className="ghost attachments-cancel"
+          onClick={event => {
+            event.currentTarget.closest('.form-sheet')
+              ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+          }} />
+      </div>
+    </FormSheet>}
     {formOpen && !closed && <FormSheet open
       title="Foto oder Dokument hochladen"
       subtitle="Die Datei wird nur für Berechtigte dieser Akte ausgeliefert."

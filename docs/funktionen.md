@@ -420,7 +420,7 @@ beschrieben, dann umgesetzt.
   nur über den rechtegeprüften Endpunkt (Fallzugriff wie Akte, Labor
   allein nie, fremd/nicht zugeordnet 404), keine Direktlinks.
   Abgeschlossene Fälle sind nur lesbar. Probenbezogene Labor-Anhänge
-  und Lösch-/Retention-Regeln bleiben Folgeschritte (#29/#38).
+  und Retention-Regeln bleiben Folgeschritte (#29/#38).
   Bilder lassen sich zusätzlich direkt an eine Auffälligkeitsmeldung
   („Auffälligkeit melden“, mehrere Bilder), an jeden klinischen
   Eintrag (Diagnose, Befund, Behandlung, Wundversorgung, Kontrolle,
@@ -473,7 +473,13 @@ beschrieben, dann umgesetzt.
   dessen Sichtbarkeit nicht: Nur Station und Melder sehen es als
   Aktenfoto, andere mit Fallzugriff sehen den Fallback.
   Dokumente (PDF) können kein Aktenfoto sein, abgeschlossene
-  Fälle sind auch hier nur lesbar. „Hochladen“ und „Abbrechen“
+  Fälle sind auch hier nur lesbar. Neben „Herunterladen“ steht
+  ein roter Mülleimer (immer nur Symbol), der einen Anhang erst
+  nach Bestätigung im Dialog endgültig löscht (Zeile und Datei;
+  war er Aktenfoto, gilt wieder der Fallback). Löschen darf,
+  wer hochgeladen hat, plus Admin/Stationsleitung; nur bei
+  aktiver Akte, Meldungsbilder bleiben für andere als Station/
+  Melder unsichtbar, Audit nur mit IDs/Kategorie. „Hochladen“ und „Abbrechen“
   in den Anhänge-Formularen
   folgen beide derselben persönlichen Button-Darstellung,
   Abbrechen leicht rot.

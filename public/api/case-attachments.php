@@ -8,7 +8,8 @@ require_once __DIR__ . '/case-attachments-lib.php';
  * Bilder (batch=alert:<id>,clinical:<id>,history:<id>, eine Abfrage je Liste
  * statt N+1), Aktenfoto-Batch fuer Listen-Karten
  * (cover=<caseId>,<caseId>) oder Datei (attachmentId, inline=1),
- * POST Multipart-Upload oder action=setCover (Stern/Aktenfoto).
+ * POST Multipart-Upload, action=setCover (Stern/Aktenfoto)
+ * oder action=delete (Anhang loeschen, UI fragt vorher nach).
  * Fallzugriff nur ueber hogcare_case_access; Labor allein nie,
  * Paeppler nur zugeordnete Faelle, fremd/cross-tenant 404.
  * Dateien liegen ausserhalb des Webroots (FeWoDashboard-Muster),
@@ -165,6 +166,15 @@ try {
         hogcare_respond(hogcare_attachments_set_cover(
             $db, $tenantId, $membership, $caseId,
             $coverAttachmentId, $isCasePhoto === 1));
+    }
+    if (($_POST['action'] ?? '') === 'delete') {
+        $deleteAttachmentId = filter_var(
+            $_POST['attachmentId'] ?? null, FILTER_VALIDATE_INT);
+        if (!is_int($deleteAttachmentId) || $deleteAttachmentId < 1) {
+            hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
+        }
+        hogcare_respond(hogcare_attachments_delete(
+            $db, $tenantId, $membership, $caseId, $deleteAttachmentId));
     }
     $upload = $_FILES['file'] ?? null;
     $uploadError = is_array($upload) ? (int)($upload['error'] ?? UPLOAD_ERR_NO_FILE) : UPLOAD_ERR_NO_FILE;

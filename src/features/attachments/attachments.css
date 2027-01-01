@@ -154,6 +154,20 @@
 .attachments-star--active .icon-button-icon {
   fill: #facc15; stroke: #a16207;
 }
+/* Loeschen: roter Muelleimer neben Herunterladen, immer nur
+   Symbol; Bestaetigung im Dialog, Loeschen-Button rot gefuellt
+   (Nutzerfund 01.01.2027). */
+.attachments-delete {
+  min-height: 44px; min-width: 44px;
+  color: #8f1d1d; border-color: #e0a0a0;
+}
+.attachments-delete:hover:not(:disabled) { background: #fdecec; }
+.attachments-delete-confirm {
+  background: #8f1d1d; color: #fff; border-color: #8f1d1d;
+}
+.attachments-delete-confirm:hover:not(:disabled) {
+  background: #731616;
+}
 
 .case-photo-button {
   border: 0; padding: 0; cursor: pointer; font: inherit;
