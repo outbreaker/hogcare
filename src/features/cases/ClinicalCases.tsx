@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 
 export type ClinicalListItem = {
   id: number; key: string; code: string; label: string;
@@ -83,6 +84,7 @@ type SectionProps = {
   tenantId: number; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void;
   caseId: number; status: string; isAssignedToMe: boolean;
+  buttonDisplayMode?: ButtonDisplayMode;
 };
 
 // Diagnose/Behandlung als Abschnitt der bestehenden Fallakte
@@ -90,7 +92,7 @@ type SectionProps = {
 // doppelt gerendert werden. Rechte prueft das Backend; die
 // Schreibsicht hier ist nur Komfort.
 export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
-  caseId, status, isAssignedToMe }: SectionProps) {
+  caseId, status, isAssignedToMe, buttonDisplayMode }: SectionProps) {
   const [entries, setEntries] = useState<ClinicalEntry[]>([]);
   const [lists, setLists] = useState<ClinicalListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -275,12 +277,12 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
         </label>}
         </fieldset>
         <div className="form-sheet-actions wide">
-        <button type="submit" disabled={saving}>
-          {saving ? 'Speichert …' : entryKind === 'void' ? 'Storno speichern' : 'Eintrag speichern'}
-        </button>
-        <button type="button" className="ghost" disabled={saving} onClick={event => {
-          event.currentTarget.closest('.form-sheet')?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-        }}>Abbrechen</button>
+          <IconButton icon="save" type="submit" mode={buttonDisplayMode} disabled={saving}
+            label={saving ? 'Speichert …' : entryKind === 'void' ? 'Storno speichern' : 'Eintrag speichern'} />
+          <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+            className="ghost form-sheet-cancel-action" disabled={saving} onClick={event => {
+              event.currentTarget.closest('.form-sheet')?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
         </div>
       </form></FormSheet>}
       {!canWrite && <p>{status !== 'aktiv'

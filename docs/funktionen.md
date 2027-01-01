@@ -383,9 +383,11 @@ beschrieben, dann umgesetzt.
   Medikation (anordnen/ändern/absetzen/Freigabe/Gabe), Fütterungsplan
   und Auffälligkeit melden/bearbeiten/entscheiden
   öffnen auf PC/Tablet als Overlay und auf dem Smartphone als eigene
-  Formularseite. Bei Medikation, Fütterungsplan und Auffälligkeiten
-  folgen die Aktionen der Button-Darstellung, Abbrechen ist leicht
-  rot, die Aktionen stehen rechtsbündig.
+  Formularseite. Alle Aktionsleisten dieser Popup-Seiten sehen aus
+  wie bei „Fall aufnehmen“: Sticky-Leiste mit Rahmen und Schatten,
+  Primär-Button dunkelgrün als Pille links, Abbrechen leicht rot
+  rechts daneben (mobil nebeneinander), Aktionen folgen der
+  Button-Darstellung.
   Ausgangskontext, Filter und Scrollposition bleiben erhalten, Fehler
   erscheinen im Formular, ungespeicherte Eingaben werden nur nach
   Rückfrage verworfen. Inventar aller Erfassungsstellen und

@@ -359,7 +359,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       <p>Die Auswilderung wurde durchgeführt. Die Station schließt den Fall danach ab.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-sheet-actions">
-        <button type="submit" disabled={busy}>Auswilderung durchgeführt markieren</button>
+        <IconButton icon="check" type="submit" mode={buttonDisplayMode} disabled={busy}
+          label="Auswilderung durchgeführt markieren" />
         {cancelButton}
       </div>
     </form></FormSheet>}
@@ -435,7 +436,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-sheet-actions">
-        <button type="submit" disabled={busy || !reason.trim()}>Stammdaten speichern</button>
+        <IconButton icon="save" type="submit" mode={buttonDisplayMode}
+          disabled={busy || !reason.trim()} label="Stammdaten speichern" />
         {cancelButton}
       </div>
     </form></FormSheet>}
@@ -509,9 +511,10 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
                   placeholder="Warum wird der frühere Stand wiederhergestellt?" /></label>
               {error && <p className="error" role="alert">{error}</p>}
               <div className="cases-rollback-actions form-sheet-actions">
-                <button type="submit" disabled={busy || !rollbackReason.trim()}
-                  aria-label={`Wiederherstellung ausführen: Stand vor ${context}`}>
-                  Wiederherstellung ausführen</button>
+                <IconButton icon="retry" type="submit" mode={buttonDisplayMode}
+                  disabled={busy || !rollbackReason.trim()}
+                  label={`Wiederherstellung ausführen: Stand vor ${context}`}
+                  visibleLabel="Wiederherstellung ausführen" />
                 <IconButton icon="close" label={`Wiederherstellung abbrechen: Stand vor ${context}`}
                   visibleLabel="Abbrechen" mode={buttonDisplayMode}
                   className="ghost form-sheet-cancel-action" disabled={busy}
@@ -568,8 +571,9 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       </label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-sheet-actions">
-        <button type="submit" disabled={busy || !closureType || !closureConfirmed}>
-          Fall endgültig abschließen</button>
+        <IconButton icon="check" type="submit" mode={buttonDisplayMode}
+          disabled={busy || !closureType || !closureConfirmed}
+          label="Fall endgültig abschließen" />
         {cancelButton}
       </div>
     </form></FormSheet>}

@@ -2983,6 +2983,7 @@ export default function App() {
       {activeView === 'uebersicht' && <CaregiverHome key={tenant.id}
         tenantId={tenant.id} roles={tenant.roles} onOpenCase={openCaseQuick} />}
       <CaseSearch open={caseSearchOpen} tenantId={tenant.id}
+        buttonDisplayMode={buttonDisplayMode}
         csrfToken={csrfToken} onCsrfToken={setCsrfToken}
         canFinder={can(tenant, 'finder.view')
           || tenant.roles.includes('innenpaeppler')

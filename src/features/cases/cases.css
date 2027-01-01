@@ -24,7 +24,7 @@
 .cases-contact-form .cases-contact-actions{margin-top:4px}
 /* Aktionszeilen im Dialog rechtsbuendig (Speichern/Abbrechen,
    Abbrechen in der Suchansicht): intuitiver am rechten Rand. */
-.cases-contact-dialog .cases-contact-actions{justify-content:flex-end}
+.cases-contact-dialog .cases-contact-actions{justify-content:flex-end;margin-top:12px;padding:10px;background:color-mix(in srgb,var(--cream,#fff5f0) 92%,white);border:1px solid var(--sage,#ced6ce);border-radius:14px;box-shadow:0 10px 28px rgba(47,61,47,.16)}
 /* Kontakt/Ueberbringer in der Aufnahme: Bearbeiten/Entfernen
    nebeneinander rechtsbuendig wie im Dialog. */
 .cases-contact-summary .cases-contact-actions{justify-content:flex-end}
@@ -265,7 +265,7 @@
 .cases-rollback-form textarea{width:100%;min-width:0}
 .cases-rollback-actions{display:flex;gap:10px;flex-wrap:wrap}
 .cases-rollback-actions button{min-height:44px}
-@media(max-width:640px){.cases-master-form>button,.cases-rollback-button,.cases-rollback-actions button{width:100%}}
+@media(max-width:640px){.cases-master-form>button,.cases-rollback-button{width:100%}}
 /* Falllisten-Filter und Kennzahlen (Issue #23). */
 .cases-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px;align-items:end}
 .cases-filters>*{min-width:0}

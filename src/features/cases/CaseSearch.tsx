@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { formatGermanDateTime } from '../../date-time';
 import './case-search.css';
 
@@ -17,8 +18,9 @@ export type CaseSuggestion = {
 };
 
 export default function CaseSearch({ open, tenantId, canFinder, csrfToken, onCsrfToken,
-  onClose, onOpenCase, onOpenLab }: {
+  onClose, onOpenCase, onOpenLab, buttonDisplayMode }: {
   open: boolean; tenantId: number; canFinder: boolean;
+  buttonDisplayMode?: ButtonDisplayMode;
   csrfToken: string; onCsrfToken: (token: string) => void;
   onClose: () => void; onOpenCase: (caseId: number) => void;
   onOpenLab: (sampleId: number) => void;
@@ -156,7 +158,8 @@ export default function CaseSearch({ open, tenantId, canFinder, csrfToken, onCsr
         })}
       </ul>}
       <div className="form-sheet-actions">
-        <button type="button" className="ghost" onClick={onClose}>Abbrechen</button>
+        <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+          className="ghost form-sheet-cancel-action" onClick={onClose} />
       </div>
     </div>
   </FormSheet>;

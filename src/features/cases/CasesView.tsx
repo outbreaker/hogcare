@@ -1368,7 +1368,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         <div id="fall-diagnose"><ClinicalSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
           roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           caseId={detail.id} status={detail.status}
-          isAssignedToMe={detail.isAssignedToMe} /></div>
+          isAssignedToMe={detail.isAssignedToMe}
+          buttonDisplayMode={buttonDisplayMode} /></div>
         </div>
       </>}
     </section>

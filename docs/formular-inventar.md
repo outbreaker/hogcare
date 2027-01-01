@@ -48,7 +48,7 @@ in der Liste.
 
 | Scheibe | Stellen | Ist |
 | --- | --- | --- |
-| 4 | Zuweisung/Übergabe, Stammdaten ändern, Fallabschluss, Rollback, Boxenetikett; Tagesliste-Schnellaktionen mit Eingabe | FormSheet vorhanden, Button-/Abbrechen-Feinschliff offen |
+| 4 | Boxenetikett; Tagesliste-Schnellaktionen mit Eingabe | FormSheet vorhanden (Zuweisung, Stammdaten, Fallabschluss, Rollback: Aktionsleiste wie Fallaufnahme seit Scheibe 3) |
 | 5 | Labor Probe anlegen/Annahme/Befund/Storno/Etikett | Inline in Laboransicht |
 | 6 | Einladungen, Mitglieder/Rollen, Stationen, Branding, Diagnosekatalog, Retention, Export-Auswahl, Statistik-Sichtbarkeit | Inline in Verwaltung/Listen |
 

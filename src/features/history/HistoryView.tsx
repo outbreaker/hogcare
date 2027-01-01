@@ -624,13 +624,19 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       {formError && <p className="error" role="alert">{formError}</p>}
       {Object.values(fields).filter(Boolean).map((message, index) => <p className="error" role="alert" key={index}>{message}</p>)}
       {uncertain && <p role="alert">Der Speicherstand ist unklar. Wiederholen Sie die unveränderte Anfrage oder prüfen Sie den Verlauf, bevor Sie erneut erfassen.</p>}
-      <div className="history-actions form-sheet-actions"><button disabled={saving} type="submit">{saving ? 'Speichern …' : 'Speichern'}</button>
-        <button disabled={saving || uncertain} type="button" className="ghost" onClick={event => {
-          event.currentTarget.closest('.form-sheet')?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-        }}>Abbrechen</button>
-        {uncertain && <button disabled={saving} type="button" className="ghost" onClick={() => {
-          setForm(null); setUncertain(false); pending.current = null; void load();
-        }}>Verlauf prüfen</button>}</div>
+      <div className="history-actions form-sheet-actions">
+        <IconButton icon="save" type="submit" mode={buttonDisplayMode} disabled={saving}
+          label={saving ? 'Speichern …' : 'Speichern'} />
+        <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+          className="ghost form-sheet-cancel-action" disabled={saving || uncertain}
+          onClick={event => {
+            event.currentTarget.closest('.form-sheet')?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+          }} />
+        {uncertain && <IconButton icon="search" label="Verlauf prüfen" mode={buttonDisplayMode}
+          alwaysText className="ghost" disabled={saving} onClick={() => {
+            setForm(null); setUncertain(false); pending.current = null; void load();
+          }} />}
+      </div>
     </form></FormSheet>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}

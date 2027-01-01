@@ -107,3 +107,38 @@ assert.match(sheet, /label="Weiter bearbeiten" onClick=\{closeDiscard\}/);
 assert.match(sheet, /label="Entwurf verwerfen"/);
 assert.match(sheet, /event\.target === event\.currentTarget\) closeDiscard\(\);/);
 assert.match(sheet, /if \(!confirmDiscardRef\.current\) \{\s*\n\s*discardReturnRef\.current/);
+
+// Aktionsleisten aller Popup-Seiten wie „Fall aufnehmen“ (#176):
+// Sticky-Leiste mit Rahmen/Schatten, Primär links, Abbrechen leicht
+// rot rechts, Mobil nebeneinander statt Stapel, Symbol quadratisch.
+assert.match(css, /\.form-sheet-actions\{[^}]*border:1px solid var\(--sage/);
+assert.match(css, /\.form-sheet-actions\{[^}]*border-radius:14px;box-shadow:/);
+assert.match(css, /\.form-sheet-actions \.icon-button--icon\{width:48px;height:48px/);
+assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet-actions\{flex-wrap:nowrap/);
+assert.match(css, /\.form-sheet-actions button\[type=submit\]:not\(\.icon-button--icon\)\{flex:1 1 0\}/);
+for (const [name, source] of Object.entries({
+  history, clinical,
+  master: readFileSync('src/features/cases/CaseMasterDataSection.tsx', 'utf8'),
+  search: readFileSync('src/features/cases/CaseSearch.tsx', 'utf8'),
+  assignment: readFileSync('src/features/cases/AssignmentSection.tsx', 'utf8'),
+  shifts: readFileSync('src/features/shifts/ShiftCalendar.tsx', 'utf8'),
+  teams: readFileSync('src/TeamsView.tsx', 'utf8'),
+  alerts: readFileSync('src/features/alerts/CaseAlerts.tsx', 'utf8'),
+  medication: readFileSync('src/features/cases/MedicationSection.tsx', 'utf8'),
+  feeding: readFileSync('src/features/feeding/FeedingPlan.tsx', 'utf8'),
+})) {
+  // Kein plain <button> in einer form-sheet-actions-Leiste, Abbrechen
+  // immer IconButton mit Modus und leicht roter Klasse.
+  for (const bar of source.match(/form-sheet-actions[\s\S]*?<\/div>/g) ?? []) {
+    assert.doesNotMatch(bar, /<button[\s>]/, `${name}: plain Button in Aktionsleiste`);
+  }
+  assert.doesNotMatch(source, />Abbrechen<\/button>/, `${name}: plain Abbrechen`);
+}
+assert.match(history, /icon="save" type="submit" mode=\{buttonDisplayMode\}/);
+assert.match(history, /icon="search" label="Verlauf prüfen" mode=\{buttonDisplayMode\}\s+alwaysText/);
+assert.match(clinical, /buttonDisplayMode\?: ButtonDisplayMode/);
+assert.match(readFileSync('src/features/cases/CasesView.tsx', 'utf8'),
+  /<ClinicalSection[\s\S]*?buttonDisplayMode=\{buttonDisplayMode\}/);
+assert.match(readFileSync('src/features/cases/CaseSearch.tsx', 'utf8'),
+  /icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}\s+className="ghost form-sheet-cancel-action"/);
+console.log('form sheet action bar tests ok');
