@@ -127,6 +127,9 @@ assert.match(ui, /onChange\(\[\.\.\.images, \.\.\.pendingImages\(files\)\]\)/,
 assert.match(ui, /images\.length >= MAX_LINKED_IMAGES/);
 assert.match(css, /\.attachments-picker-actions/);
 assert.match(css, /\.attachments-file-input \{ display: none; \}/);
+assert.match(css,
+  /\.attachments-linked-actions button \{[^}]*flex: 1 1 0/,
+  'Bild hinzufuegen gleich breit wie andere Aktionen');
 // Button-Darstellungsmodus erreicht jeden Picker.
 for (const [name, source] of [['alerts', alertsUi], ['clinical', clinicalUi],
   ['history', historyUi], ['intake', appUi]]) {

@@ -58,6 +58,15 @@
 .attachments-linked-actions {
   display: flex; justify-content: flex-end; margin-top: 0.5rem;
 }
+/* Bild hinzufuegen gleich breit wie die anderen Aktionen der
+   Karte (volle Zeile, Nutzerfund 01.01.2027); Nur-Symbol kompakt. */
+.attachments-linked-actions button {
+  flex: 1 1 0; width: auto; min-width: 0; min-height: 44px;
+  white-space: nowrap;
+}
+.attachments-linked-actions .icon-button--icon {
+  flex: none; width: 48px;
+}
 .attachments-picker { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
 .attachments-picker-label { font-weight: 600; }
 /* Kamera oder Datei als zwei gleichwertige, grosse Touch-Ziele
