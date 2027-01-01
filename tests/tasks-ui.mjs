@@ -196,7 +196,7 @@ try {
     'Kein langes Fallakte-oeffnen als Button-Text');
   assert.match(source, /className="tasks-case-meta"/);
   const caseHeadCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
-  assert.match(caseHeadCss, /grid-template-areas:"title actions" "meta meta"/);
+  assert.match(caseHeadCss, /grid-template-areas:"photo title actions" "photo meta meta"/);
   assert.match(caseHeadCss, /\.tasks-case-actions\{grid-area:actions/);
   // Fallnummer mobil nicht senkrecht: kein overflow-wrap:anywhere
   // am Kartenkopf-Titel, Aktions-Buttons duerfen zweizeilig werden.
@@ -251,7 +251,7 @@ try {
   assert.match(tasksCss, /\.tasks-entry\{grid-column:2/);
   assert.match(tasksCss, /\.tasks-day-count-label\{display:none\}/);
   assert.match(tasksCss, /\.tasks-filters\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/, 'Filter mobil zweispaltig, Aussenpflege ohne Ueberlauf');
-  assert.match(tasksCss, /\.tasks-case-card header\{grid-template-columns:minmax\(11rem,1fr\) minmax\(0,auto\)\}/, 'Titel-Mindestbreite, Fallnummer eine Zeile');
+  assert.match(tasksCss, /\.tasks-case-card header\{grid-template-columns:auto minmax\(0,1fr\) minmax\(0,auto\)\}/, 'Aktenfoto-Kreis plus Titel, Aktionen rechts');
   assert.match(tasksCss, /\.tasks-case-actions\{flex-wrap:wrap;max-width:9rem\}/, 'Einklappen weicht aus statt zu ueberlagern');
   assert.match(source, /tasks-day-count-label/);
   assert.match(source, /abhakbare Aufgaben erledigt/);
