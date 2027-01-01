@@ -58,15 +58,23 @@
 .attachments-linked-actions {
   display: flex; justify-content: flex-end; margin-top: 0.5rem;
 }
-/* Bild hinzufuegen gleich breit wie die anderen Aktionen der
-   Karte (volle Zeile in JEDEM Button-Modus, Nutzerfunde
+/* Bild hinzufuegen mobil gleich breit wie die anderen Aktionen
+   der Karte (volle Zeile in JEDEM Button-Modus, Nutzerfunde
    01.01.2027): In der Tagesliste sind die Nachbar-Aktionen
    mobil ebenfalls volle Zeile (alerts-actions), auch das
    Nur-Symbol-„Fallakte öffnen“; ein kompakter 48px-Button
-   daneben wirkte daneben kurz. */
+   daneben wirkte daneben kurz. Auf dem Desktop dagegen normal
+   breit und rechtsbuendig unter den Aktionen der Meldungskarte
+   (Bearbeiten/Entscheiden/Zurueckziehen), nicht als eigene
+   volle Zeile (Nutzerfund Desktop 01.01.2027). */
 .attachments-linked-actions button {
   flex: 1 1 0; width: auto; min-width: 0; min-height: 44px;
   white-space: nowrap;
+}
+@media (min-width: 641px) {
+  .alerts-item .attachments-linked-actions button {
+    flex: none; width: auto;
+  }
 }
 .attachments-picker { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
 .attachments-picker-label { font-weight: 600; }

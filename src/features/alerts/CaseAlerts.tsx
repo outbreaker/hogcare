@@ -515,14 +515,6 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
         {alert.decidedByName ? ` durch ${alert.decidedByName}` : ''}
         {alert.decidedAt ? ` am ${formatAlertTime(alert.decidedAt)}` : ''}</p>}
       {alert.decisionNote && <p>Rückmeldung: {alert.decisionNote}</p>}
-      <LinkedAttachments tenantId={tenantId} caseId={alert.caseId}
-        link={{ alertId: alert.id }}
-        canAdd={alert.reporterMembershipId === viewerMembershipId
-          && alert.caseStatus === 'aktiv'
-          && (alert.status === 'offen' || alert.status === 'dokumentiert')}
-        label={`Auffälligkeit ${alert.categoryLabel} zu ${alert.caseNumber}`}
-        csrfToken={csrfToken} onCsrfToken={onCsrfToken}
-        buttonDisplayMode={buttonDisplayMode} />
       <div className="alerts-actions">
         {onOpenCase && <IconButton icon="open"
           label={`Fallakte ${alert.caseNumber} öffnen`}
@@ -549,6 +541,14 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
               action: 'withdraw', alertId: alert.id, expectedVersion: alert.version,
             })} />}
       </div>
+      <LinkedAttachments tenantId={tenantId} caseId={alert.caseId}
+        link={{ alertId: alert.id }}
+        canAdd={alert.reporterMembershipId === viewerMembershipId
+          && alert.caseStatus === 'aktiv'
+          && (alert.status === 'offen' || alert.status === 'dokumentiert')}
+        label={`Auffälligkeit ${alert.categoryLabel} zu ${alert.caseNumber}`}
+        csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+        buttonDisplayMode={buttonDisplayMode} />
     </li>)}
   </ul>}
   {editingAlert &&

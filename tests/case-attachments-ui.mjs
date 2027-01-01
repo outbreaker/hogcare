@@ -154,3 +154,14 @@ assert.equal((ui.match(
   ?? []).length, 2, 'Abbrechen folgt Button-Modus wie Hochladen');
 assert.doesNotMatch(ui, />Abbrechen<\/button>/,
   'kein Abbrechen-Button ohne Button-Modus');
+// Desktop Meldungskarte (Nutzerfund 01.01.2027): „Bild
+// hinzufügen“ steht unter den Aktionen (Bearbeiten/…) und ist
+// dort normal breit statt eigene volle Zeile; mobil bleibt die
+// volle Zeile wie bei den Nachbar-Aktionen.
+assert.ok(
+  alertsUi.indexOf('<div className="alerts-actions">')
+    < alertsUi.indexOf('<LinkedAttachments'),
+  'Bilder-Block unter den Meldungs-Aktionen');
+assert.match(css,
+  /@media \(min-width: 641px\) \{\s*\.alerts-item \.attachments-linked-actions button \{[^}]*flex: none/,
+  'Desktop: Bild hinzufuegen normal breit');
