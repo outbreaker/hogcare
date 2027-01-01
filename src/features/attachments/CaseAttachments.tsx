@@ -617,33 +617,38 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
     {attachments.length > 0 && <ul className="attachments-thumbs">
       {attachments.map(attachment => <li key={attachment.id}
         className="attachments-editor-item">
-        <a href={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
-            + `&attachmentId=${attachment.id}&inline=1`}
-          target="_blank" rel="noreferrer"
-          aria-label={`Bild groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}>
-          <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+        <span className="attachments-editor-thumb">
+          <a href={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
               + `&attachmentId=${attachment.id}&inline=1`}
-            alt={attachment.description
-              || `${attachmentTypeLabel(attachment.mimeType)}-Bild`}
-            loading="lazy" /></a>
-        {attachment.canDelete && (confirmId === attachment.id
-          ? <span className="attachments-editor-confirm">
-              <IconButton icon="trash" alwaysText
-                label="Bild wirklich entfernen"
-                visibleLabel="Wirklich entfernen"
-                mode={buttonDisplayMode} className="ghost"
-                disabled={locked}
-                onClick={() => void remove(attachment)} />
-              <IconButton icon="close" label="Entfernen abbrechen"
-                visibleLabel="Abbrechen" mode={buttonDisplayMode}
-                className="ghost form-sheet-cancel-action"
-                disabled={locked} onClick={() => setConfirmId(null)} />
-            </span>
-          : <IconButton icon="trash" alwaysText
-              label={`Bild entfernen: ${label}`}
-              visibleLabel="Entfernen" mode={buttonDisplayMode}
-              className="ghost" disabled={locked}
-              onClick={() => setConfirmId(attachment.id)} />)}
+            target="_blank" rel="noreferrer"
+            aria-label={`Bild groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}>
+            <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+                + `&attachmentId=${attachment.id}&inline=1`}
+              alt={attachment.description
+                || `${attachmentTypeLabel(attachment.mimeType)}-Bild`}
+              loading="lazy" /></a>
+          {/* Entfernen als X oben rechts auf dem Bild statt Button
+              darunter (Nutzerfund 01.01.2027); Rueckfrage als
+              Overlay auf dem Bild, kein Layout-Sprung der Liste. */}
+          {attachment.canDelete && (confirmId === attachment.id
+            ? <span className="attachments-editor-confirm">
+                <IconButton icon="trash" alwaysText
+                  label="Bild wirklich entfernen"
+                  visibleLabel="Wirklich entfernen"
+                  mode={buttonDisplayMode} className="ghost"
+                  disabled={locked}
+                  onClick={() => void remove(attachment)} />
+                <IconButton icon="close" alwaysText
+                  label="Entfernen abbrechen"
+                  visibleLabel="Abbrechen" mode={buttonDisplayMode}
+                  className="ghost form-sheet-cancel-action"
+                  disabled={locked} onClick={() => setConfirmId(null)} />
+              </span>
+            : <IconButton icon="close" mode="icon"
+                label={`Bild entfernen: ${label}`}
+                className="attachments-editor-remove" disabled={locked}
+                onClick={() => setConfirmId(attachment.id)} />)}
+        </span>
       </li>)}
     </ul>}
     {canAdd && <>

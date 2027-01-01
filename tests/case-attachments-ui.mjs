@@ -292,6 +292,15 @@ assert.doesNotMatch(casesCss, /\.cases-list li>button\{width:100%\}/);
 // Auffälligkeit (Nutzerfund 01.01.2027): Karte nur Miniaturen.
 assert.match(ui, /export function LinkedImagesEditor/);
 assert.match(ui, /Wirklich entfernen/);
+// Entfernen als X oben rechts auf dem Bild statt Button darunter
+// (Nutzerfund 01.01.2027): Symbol-Button mit aria-label,
+// Rueckfrage als Overlay auf dem Bild.
+assert.match(ui, /icon="close" mode="icon"[\s\S]*?label=\{`Bild entfernen:/);
+assert.match(ui, /className="attachments-editor-remove"/);
+assert.doesNotMatch(ui, /visibleLabel="Entfernen" mode=\{buttonDisplayMode\}/);
+assert.match(css, /\.attachments-editor-thumb \{ position: relative/);
+assert.match(css, /\.attachments-editor-thumb \.attachments-editor-remove \{[\s\S]*?position: absolute; top: 4px; right: 4px;/);
+assert.match(css, /\.attachments-editor-confirm \{[\s\S]*?position: absolute; inset: 0;/);
 assert.match(ui, /attachment\.canDelete/);
 assert.match(alertsUi, /<LinkedImagesEditor/);
 assert.match(alertsUi, /canAdd=\{false\}/);
