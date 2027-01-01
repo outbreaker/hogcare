@@ -89,12 +89,12 @@ export function ImagePicker({ images, disabled, onChange, label,
     <span className="attachments-picker-label">{pickerLabel}</span>
     <div className="attachments-picker-actions">
       <IconButton icon="camera" label="Foto mit Kamera aufnehmen"
-        visibleLabel="Foto aufnehmen" mode={buttonDisplayMode}
+        visibleLabel="Foto" mode={buttonDisplayMode}
         className="ghost"
         disabled={disabled || images.length >= MAX_LINKED_IMAGES}
         onClick={() => cameraInput.current?.click()} />
       <IconButton icon="upload" label="Vorhandene Bilder als Dateien auswählen"
-        visibleLabel="Dateien auswählen" mode={buttonDisplayMode}
+        visibleLabel="Datei" mode={buttonDisplayMode}
         className="ghost"
         disabled={disabled || images.length >= MAX_LINKED_IMAGES}
         onClick={() => fileInput.current?.click()} />
@@ -564,12 +564,12 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
               Datei (Foto oder PDF, max. 10 MB)</span>
             <div className="attachments-picker-actions">
               <IconButton icon="camera" label="Foto mit Kamera aufnehmen"
-                visibleLabel="Foto aufnehmen" mode={buttonDisplayMode}
+                visibleLabel="Foto" mode={buttonDisplayMode}
                 className="ghost" disabled={saving}
                 onClick={() => cameraInput.current?.click()} />
               <IconButton icon="upload"
                 label="Vorhandene Datei auswählen (Foto oder PDF)"
-                visibleLabel="Datei auswählen" mode={buttonDisplayMode}
+                visibleLabel="Datei" mode={buttonDisplayMode}
                 className="ghost" disabled={saving}
                 onClick={() => fileInput.current?.click()} />
             </div>

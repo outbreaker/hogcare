@@ -112,9 +112,15 @@ assert.doesNotMatch(lib, /entry_type.*!== 'treatment'/);
 // und Dateien auswaehlen (multiple, haengt an statt zu ersetzen).
 assert.equal((ui.match(/capture="environment"/g) ?? []).length, 2,
   'Kamera-Input im Picker und im Anhaenge-Tab');
-assert.equal((ui.match(/visibleLabel="Foto aufnehmen"/g) ?? []).length, 2);
-assert.match(ui, /visibleLabel="Dateien auswählen"/);
-assert.match(ui, /visibleLabel="Datei auswählen"/);
+// Kurze Labels, damit Foto/Datei mobil nebeneinander passen
+// (Nutzerfund 01.01.2027); volle Bezeichnung bleibt im aria-label.
+assert.equal((ui.match(/visibleLabel="Foto"/g) ?? []).length, 2);
+assert.equal((ui.match(/visibleLabel="Datei"/g) ?? []).length, 2);
+assert.doesNotMatch(ui, /visibleLabel="Foto aufnehmen"/);
+assert.doesNotMatch(ui, /visibleLabel="Dateien? auswählen"/);
+assert.match(css, /\.attachments-picker-actions \{[^}]*flex-wrap: nowrap/);
+assert.match(css,
+  /\.attachments-picker \.attachments-picker-actions button \{[^}]*flex: 1 1 0/);
 assert.match(ui, /icon="camera"/);
 assert.match(ui, /onChange\(\[\.\.\.images, \.\.\.pendingImages\(files\)\]\)/,
   'Kamera- und Dateiauswahl haengen an die Auswahl an');

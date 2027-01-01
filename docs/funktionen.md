@@ -434,8 +434,8 @@ beschrieben, dann umgesetzt.
   restlichen Bilder werden erneut hochgeladen (kein Duplikat).
   An allen Bildstellen (Anhänge-Tab, Meldung, klinischer Eintrag,
   Beobachtung, Fallaufnahme, nachträglich hinzufügen) stehen mobil
-  zwei gleichwertige Wege bereit: „Foto aufnehmen“ öffnet die Kamera
-  (je ein Foto, wiederholbar) und „Dateien auswählen“ vorhandene
+  zwei gleichwertige Wege bereit: „Foto“ öffnet die Kamera
+  (je ein Foto, wiederholbar) und „Datei“ vorhandene
   Bilder (mehrere auf einmal); beide hängen an die bisherige Auswahl
   an, statt sie zu ersetzen. Im Anhänge-Tab darf die Dateiauswahl
   zusätzlich ein PDF sein.
