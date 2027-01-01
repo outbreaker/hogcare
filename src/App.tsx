@@ -1259,8 +1259,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       <div className="wide intake-diagnoses">
         <strong>Diagnose</strong>
         {diagnoses.map((row, index) => <div key={row.id}
-          className="intake-clinical-row">
-          <select aria-label="Diagnose" value={row.listId}
+          className="intake-clinical-row intake-diagnosis-row">
+          <span className="intake-diagnosis-number"
+            aria-hidden="true">{index + 1}</span>
+          <div className="intake-diagnosis-fields">
+          <select aria-label={`Diagnose ${index + 1}`} value={row.listId}
             disabled={submitting || row.saved}
             onChange={e => setDiagnoses(current => current.map(item =>
               item.id === row.id
@@ -1272,6 +1275,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
           </select>
           <label>Freitext
             <textarea rows={2} maxLength={4000} value={row.text}
+              aria-label={`Diagnose ${index + 1} Freitext`}
               disabled={submitting || row.saved}
               onChange={e => setDiagnoses(current => current.map(item =>
                 item.id === row.id
@@ -1289,6 +1293,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
             disabled={submitting || row.saved}
             onClick={() => setDiagnoses(current =>
               current.filter(item => item.id !== row.id))} />}
+          </div>
         </div>)}
         <IconButton icon="plus" className="ghost" label="Diagnose hinzufügen"
           mode={buttonDisplayMode} disabled={submitting}

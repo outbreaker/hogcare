@@ -240,6 +240,9 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .intake-diagnoses,.intake-treatment{display:grid;gap:10px}
 .intake-clinical-row{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 .intake-clinical-row .icon-button{justify-self:end}
+.intake-diagnosis-row{grid-template-columns:36px minmax(0,1fr);align-items:start;border:1px solid var(--sage);border-radius:12px;padding:12px;background:#fbfcf8}
+.intake-diagnosis-number{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--dark);color:#fff;font-weight:700;line-height:1}
+.intake-diagnosis-fields{display:grid;gap:10px;min-width:0}
 .intake-diagnoses>.icon-button{justify-self:end}
 .intake-success-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:18px}
 .intake-retry-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:10px}

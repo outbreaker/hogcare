@@ -233,7 +233,9 @@ beschrieben, dann umgesetzt.
   speicherbar. Die Überschrift heißt „Diagnose“ (Singular), das
   Dropdown darunter hat keine eigene Überschrift, „Freitext“
   steht in einer eigenen Zeile darunter; gleiches Layout bei
-  der Behandlung.
+  der Behandlung. Jede Diagnose steht in einem eigenen Rahmen
+  mit Nummerierung links, damit mehrere Einträge
+  auseinanderzuhalten sind.
   Alle Buttons der Aufnahme stehen in einer Zeile und nutzen
   einheitlich die persönliche Button-Darstellung.
   Auf dem Desktop stehen auch die Karten-Buttons an Meldungen

@@ -70,10 +70,17 @@ assert.match(intake, /<strong>Diagnose<\/strong>/);
 assert.doesNotMatch(intake,
   /<strong>Diagnosen<\/strong>|<label>Diagnose \{index \+ 1\}/);
 assert.doesNotMatch(intake, /<label>Auswahl|<label>Behandlung\s|<label>Behandlung Freitext/);
-assert.match(intake, /<select aria-label="Diagnose"/);
+assert.match(intake, /<select aria-label=\{`Diagnose \$\{index \+ 1\}`\}/);
 assert.match(intake, /<select aria-label="Behandlung"/);
 assert.equal((intake.match(/<label>Freitext/g) ?? []).length, 2,
   'Freitext Diagnose und Behandlung');
+// Jede Diagnose steht in eigenem Rahmen mit Nummerierung links,
+// damit mehrere Eintraege auseinanderzuhalten sind.
+assert.match(intake, /className="intake-clinical-row intake-diagnosis-row"/);
+assert.match(intake, /className="intake-diagnosis-number"[\s\S]*?\{index \+ 1\}/);
+assert.match(intake, /className="intake-diagnosis-fields"/);
+assert.match(css, /\.intake-diagnosis-row\{grid-template-columns:36px minmax\(0,1fr\);[^}]*border:1px solid var\(--sage\);border-radius:12px/);
+assert.match(css, /\.intake-diagnosis-number\{[^}]*border-radius:50%;background:var\(--dark\);color:#fff/);
 assert.match(intake, /label="Diagnosebilder"/);
 assert.match(intake, /row\.entryId !== null && row\.images\.length > 0/);
 assert.match(intake, /link: \{ clinicalEntryId: entryId \}, images: row\.images/);
