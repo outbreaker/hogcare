@@ -243,6 +243,10 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .intake-diagnosis-row{grid-template-columns:36px minmax(0,1fr);align-items:start;border:1px solid var(--sage);border-radius:12px;padding:12px;background:#fbfcf8}
 .intake-diagnosis-number{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--dark);color:#fff;font-weight:700;line-height:1}
 .intake-diagnosis-fields{display:grid;gap:10px;min-width:0}
+.intake-diagnosis-remove-confirm{background:#8f1d1d;color:#fff;border-color:#8f1d1d}
+.intake-diagnosis-remove-confirm:hover:not(:disabled){background:#731616}
+.intake-diagnosis-remove-cancel{background:#fdecec;color:#8f1d1d;border:1px solid #e0a0a0}
+.intake-diagnosis-remove-cancel:hover:not(:disabled){background:#fbdcdc}
 .intake-diagnoses>.icon-button{justify-self:end}
 .intake-success-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:18px}
 .intake-retry-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:10px}

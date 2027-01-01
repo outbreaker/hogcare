@@ -719,6 +719,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     setFinderContact(null); setDeliveredBy(null);
     setCreatedCaseId(null); setCreatedNumber(''); setEditorTarget(null);
     setContactErrorsByTarget({}); setDiagnoses([emptyClinicalRow()]);
+    setDiagnosisRemoveId(null);
     setTreatment(emptyClinicalRow()); setTreatmentImages([]);
     setTreatmentEntryId(null);
     setClinicalError('');
@@ -756,6 +757,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   // Retry aussen vor, damit nichts doppelt entsteht.
   const [diagnoses, setDiagnoses] = useState<IntakeClinicalRow[]>(
     () => [emptyClinicalRow()]);
+  // Diagnose entfernen nur nach Bestaetigung im Popup (#252):
+  // der Muelleimer merkt sich nur die Zeile, entfernt wird erst
+  // nach ausdruecklichem Bestaetigen, Abbrechen laesst alles stehen.
+  const [diagnosisRemoveId, setDiagnosisRemoveId] =
+    useState<string | null>(null);
   // Behandlung direkt bei der Aufnahme wie klinischer Eintrag
   // inkl. Behandlungsliste, Freitext und Bildern (#252).
   const [treatment, setTreatment] = useState<IntakeClinicalRow>(
@@ -1291,8 +1297,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
             label={`Diagnose ${index + 1} entfernen`}
             visibleLabel="Entfernen" mode={buttonDisplayMode}
             disabled={submitting || row.saved}
-            onClick={() => setDiagnoses(current =>
-              current.filter(item => item.id !== row.id))} />}
+            onClick={() => setDiagnosisRemoveId(row.id)} />}
           </div>
         </div>)}
         <IconButton icon="plus" className="ghost" label="Diagnose hinzufügen"
@@ -1457,6 +1462,55 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         className="ghost intake-cancel" disabled={submitting}
         onClick={() => { resetForm(); onBack(); }} />
     </div>
+    {(() => {
+      const removeIndex = diagnoses.findIndex(
+        row => row.id === diagnosisRemoveId);
+      const removeRow = removeIndex >= 0 ? diagnoses[removeIndex] : null;
+      if (!removeRow || removeRow.saved || diagnoses.length < 2) return null;
+      const removeLabel = clinicalLists.find(
+        item => item.key === 'diagnosis'
+          && String(item.id) === removeRow.listId)?.label;
+      const removeDetails = [
+        removeLabel,
+        removeRow.text.trim() || null,
+        removeRow.images.length > 0
+          ? `${removeRow.images.length} Diagnosebild${
+            removeRow.images.length === 1 ? '' : 'er'}`
+          : null,
+      ].filter(Boolean).join(' · ');
+      return <FormSheet open
+        title={`Diagnose ${removeIndex + 1} entfernen?`}
+        subtitle={removeDetails || 'Ohne Auswahl, Freitext und Bilder'}
+        dirty={false} busy={submitting} buttonDisplayMode={buttonDisplayMode}
+        onClose={() => setDiagnosisRemoveId(null)}>
+        <p>Diese Diagnose wird aus der Fallaufnahme entfernt.
+          Auswahl, Freitext und Diagnosebilder dieser Zeile gehen
+          verloren. Gespeichert ist noch nichts, in der Fallakte
+          wird nichts gelöscht.</p>
+        <div className="form-sheet-actions">
+          <IconButton icon="trash"
+            label={`Diagnose ${removeIndex + 1} endgültig entfernen`}
+            visibleLabel="Entfernen" mode={buttonDisplayMode} alwaysText
+            className="intake-diagnosis-remove-confirm"
+            disabled={submitting}
+            onClick={() => {
+              setDiagnoses(current => current.length > 1
+                ? current.filter(item => item.id !== removeRow.id
+                  || item.saved)
+                : current);
+              setDiagnosisRemoveId(null);
+            }} />
+          <IconButton icon="close" label="Abbrechen"
+            mode={buttonDisplayMode} disabled={submitting}
+            className="ghost intake-diagnosis-remove-cancel"
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')
+                ?.click();
+            }} />
+        </div>
+      </FormSheet>;
+    })()}
     <ContactEditor open={contactEditorOpen}
         label={editorTarget === 'deliveredBy' ? 'Überbringer' : 'Kontakt'}
         initialValue={editorTarget === 'deliveredBy' ? deliveredBy : finderContact}

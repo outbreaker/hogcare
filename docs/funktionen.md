@@ -235,7 +235,10 @@ beschrieben, dann umgesetzt.
   steht in einer eigenen Zeile darunter; gleiches Layout bei
   der Behandlung. Jede Diagnose steht in einem eigenen Rahmen
   mit Nummerierung links, damit mehrere Einträge
-  auseinanderzuhalten sind.
+  auseinanderzuhalten sind. Eine Diagnose wird nur nach
+  Bestätigung in einem Popup entfernt (Abbrechen lässt Auswahl,
+  Freitext und Diagnosebilder stehen), nie direkt per
+  Mülleimer.
   Alle Buttons der Aufnahme stehen in einer Zeile und nutzen
   einheitlich die persönliche Button-Darstellung.
   Auf dem Desktop stehen auch die Karten-Buttons an Meldungen

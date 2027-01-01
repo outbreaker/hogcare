@@ -97,6 +97,24 @@ assert.match(css, /\.intake-actions\{[^}]*flex-wrap:nowrap/);
 assert.match(css,
   /\.intake-clinical-row\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
 assert.match(intake, /Diagnose \$\{index \+ 1\} entfernen/);
+// Diagnose entfernen nur nach Bestaetigung im Popup, nie direkt
+// per Muelleimer: Button merkt sich nur die Zeile, entfernt wird
+// erst im Popup, Abbrechen schliesst ohne Aenderung.
+assert.match(intake,
+  /onClick=\{\(\) => setDiagnosisRemoveId\(row\.id\)\}/);
+assert.doesNotMatch(intake,
+  /label=\{`Diagnose \$\{index \+ 1\} entfernen`\}[\s\S]{0,300}current\.filter/,
+  'Muelleimer entfernt nicht direkt');
+assert.match(intake, /title=\{`Diagnose \$\{removeIndex \+ 1\} entfernen\?`\}/);
+assert.match(intake, /Gespeichert ist noch nichts, in der Fallakte/);
+assert.match(intake,
+  /label=\{`Diagnose \$\{removeIndex \+ 1\} endgültig entfernen`\}/);
+assert.match(intake, /visibleLabel="Entfernen" mode=\{buttonDisplayMode\} alwaysText/);
+assert.match(intake,
+  /current\.filter\(item => item\.id !== removeRow\.id/);
+assert.match(intake, /onClose=\{\(\) => setDiagnosisRemoveId\(null\)\}/);
+assert.match(css, /\.intake-diagnosis-remove-confirm\{background:#8f1d1d;color:#fff/);
+assert.match(css, /\.intake-diagnosis-remove-cancel\{background:#fdecec;color:#8f1d1d/);
 assert.match(intake, /i\.key === 'treatment'/);
 assert.match(intake, /entryType: 'treatment'/);
 assert.match(intake, /link: \{ clinicalEntryId: entryId \}/);
