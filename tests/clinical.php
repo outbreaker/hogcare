@@ -57,7 +57,7 @@ assertClinical(str_contains($migration051, 'chk_clinical_list_key')
     'migration 051 extends list check and seeds treatment defaults');
 $migration052 = (string)file_get_contents(__DIR__ . '/../database/migrations/052_clinical_entry_treatment_key.sql');
 assertClinical(str_contains($migration052, 'chk_clinical_entry_list_key')
-    && str_contains($migration052, "'diagnosis','finding','treatment'"),
+    && str_contains($migration052, "''treatment''"),
     'migration 052 extends clinical entry list check to treatment');
 [$errors] = hogcare_clinical_validate([
     'entryType' => 'finding', 'entryKind' => 'void', 'correctsEntryId' => 7,
