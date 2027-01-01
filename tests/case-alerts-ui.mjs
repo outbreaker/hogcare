@@ -184,7 +184,7 @@ try {
   assert.match(component, /currentDeciding\.status !== 'offen'/);
   assert.match(component, /disabled=\{saving \|\| stale\} label=\"Entscheidung speichern\"/);
   assert.doesNotMatch(component, /if \(alerts\.length === 0\) \{\s*\n\s*return/);
-  assert.match(component, /onCancel=\{\(\) => \{ clearConflict\(`decide:\$\{decidingAlert\.id\}`\); setDecidingAlert\(null\); setFormError\(''\); \}\}/);
+  assert.match(component, /onCancel=\{\(\) => \{ setDecidingAlert\(null\); setFormError\(''\); \}\}/);
   // Bearbeiten (#215): FormSheet mit vorbelegten Werten, Aktion
   // edit mit expectedVersion, „Bearbeitet“-Badge plus wer/wann,
   // Button nur bei canEdit + eigener bearbeitbarer Meldung.
@@ -206,16 +206,26 @@ try {
   assert.doesNotMatch(component, /label="Abbrechen" disabled=\{saving \|\| stale\}/);
   assert.equal((component.match(/label="Abbrechen" disabled=\{saving\}/g) ?? []).length, 2);
   // 409-Reload-Fehlschlag sperrt fail-closed statt editierbar zu lassen.
-  assert.match(component, /async function load\(\): Promise<boolean>/);
+  assert.match(component, /async function load\(\): Promise<CaseAlert\[\] \| null>/);
   // Konflikte pro Meldung/Formular: zweiter 409 ueberschreibt den
-  // ersten nicht, Oeffnen loest nur die eigene Sperre (Copilot #251).
+  // ersten nicht. Die Sperre loest nur ein erfolgreiches Neuladen,
+  // nie Schliessen/Wiedereroeffnen aus dem veralteten Stand
+  // (Copilot #251); Wiedereroeffnen laedt erst frisch und oeffnet
+  // mit dem aktuellen Stand, sonst gesperrt.
   assert.match(component, /useState<ReadonlySet<string>>\(new Set\(\)\)/);
   assert.match(component, /const key = `\$\{payload\.action\}:\$\{payload\.alertId\}`;/);
   assert.match(component, /setUnresolvedConflicts\(prev => new Set\(prev\)\.add\(key\)\)/);
   assert.match(component, /unresolvedConflicts\.has\(`decide:\$\{decidingAlert\.id\}`\) \? 'reload-failed'/);
   assert.match(component, /unresolvedConflicts\.has\(`edit:\$\{editingAlert\.id\}`\) \? 'reload-failed'/);
-  assert.match(component, /clearConflict\(`edit:\$\{alert\.id\}`\); setEditingAlert\(alert\)/);
-  assert.match(component, /clearConflict\(`decide:\$\{alert\.id\}`\); setDecidingAlert\(alert\)/);
+  assert.doesNotMatch(component, /clearConflict\(`(?:edit|decide):/);
+  assert.match(component, /setUnresolvedConflicts\(new Set\(\)\);/);
+  assert.match(component, /async function openEdit\(alert: CaseAlert\)/);
+  assert.match(component, /async function openDecide\(alert: CaseAlert\)/);
+  assert.match(component, /const fresh = await reloadAlerts\(\);/);
+  assert.match(component, /setEditingAlert\(current \?\? alert\);/);
+  assert.match(component, /setDecidingAlert\(current \?\? alert\);/);
+  assert.match(component, /onClick=\{\(\) => void openEdit\(alert\)\}/);
+  assert.match(component, /onClick=\{\(\) => void openDecide\(alert\)\}/);
   assert.doesNotMatch(component, /setReloadFailed|unresolvedConflictId/);
   // Versionskonflikt != nicht mehr offen: differenzierte Meldung.
   assert.match(component, /currentDeciding\.version !== decidingAlert\.version \? 'changed'/);

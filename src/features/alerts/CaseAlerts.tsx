@@ -142,8 +142,9 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
   const [saving, setSaving] = useState(false);
   // 409-Reload fehlgeschlagen: betroffenes Formular fail-closed
   // sperren. Pro Meldung und Formular (edit/decide) getrennt, damit
-  // ein zweiter Konflikt den ersten nicht ueberschreibt und das
-  // Oeffnen/Schliessen eines Formulars nur dessen Sperre loest.
+  // ein zweiter Konflikt den ersten nicht ueberschreibt. Die Sperre
+  // loest nur ein erfolgreiches Neuladen der Liste, nie das
+  // Schliessen/Wiedereroeffnen aus dem veralteten Stand heraus.
   const [unresolvedConflicts, setUnresolvedConflicts] =
     useState<ReadonlySet<string>>(new Set());
   const clearConflict = (key: string) => setUnresolvedConflicts(prev => {
@@ -165,7 +166,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
     return () => { alive.current = false; };
   }, []);
 
-  async function load(): Promise<boolean> {
+  async function load(): Promise<CaseAlert[] | null> {
     const generation = ++request.current;
     const loadKey = `${props.tenantId}:${caseId}`;
     if (loadedKeyRef.current !== loadKey) setLoading(true);
@@ -178,20 +179,24 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
       if (!response.ok) throw new Error(response.status === 404 || response.status === 403
         ? 'Meldungen nicht gefunden oder keine Berechtigung.'
         : data.error || 'Meldungen konnten nicht geladen werden.');
-      if (!alive.current || generation !== request.current) return false;
-      setAlerts(data.alerts ?? []);
+      if (!alive.current || generation !== request.current) return null;
+      const freshAlerts: CaseAlert[] = data.alerts ?? [];
+      setAlerts(freshAlerts);
+      // Frische Liste belegt den aktuellen Stand: alle
+      // 409-Sperren aus fehlgeschlagenen Reloads sind damit gelöst.
+      setUnresolvedConflicts(new Set());
       setCanReport(Boolean(data.canReport));
       setCanDecide(Boolean(data.canDecide));
       setCanWithdraw(Boolean(data.canWithdraw));
       setCanEdit(Boolean(data.canEdit));
       setViewerMembershipId(typeof data.viewerMembershipId === 'number' ? data.viewerMembershipId : null);
       setError('');
-      return true;
+      return freshAlerts;
     } catch (e) {
       if (alive.current && generation === request.current) {
         setError(e instanceof Error ? e.message : 'Meldungen konnten nicht geladen werden.');
       }
-      return false;
+      return null;
     } finally {
       if (generation === request.current) loadedKeyRef.current = loadKey;
       if (alive.current && generation === request.current) setLoading(false);
@@ -230,7 +235,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
       if (!response.ok) {
         if (response.status === 409) {
           pending.current = null;
-          const reloaded = await load();
+          const reloaded = await load() !== null;
           if (alive.current
             && (payload.action === 'edit' || payload.action === 'decide')
             && typeof payload.alertId === 'number') {
@@ -466,12 +471,13 @@ function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel
   </form></FormSheet>;
 }
 
-function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, viewerIsAdmin = false, hideFilters = false, tenantId, csrfToken, onCsrfToken, saving, unresolvedConflicts, clearConflict, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
+function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, viewerIsAdmin = false, hideFilters = false, tenantId, csrfToken, onCsrfToken, saving, unresolvedConflicts, reloadAlerts, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
   alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean; canEdit: boolean;
   viewerMembershipId: number | null; viewerIsAdmin?: boolean;
   hideFilters?: boolean; tenantId: number;
   csrfToken: string; onCsrfToken: (token: string) => void; saving: boolean;
-  unresolvedConflicts: ReadonlySet<string>; clearConflict: (key: string) => void;
+  unresolvedConflicts: ReadonlySet<string>;
+  reloadAlerts: () => Promise<CaseAlert[] | null>;
   formError: string; setFormError: (message: string) => void;
   post: (payload: Record<string, unknown>, inForm?: boolean) => Promise<unknown>;
   onOpenCase?: (caseId: number) => void; ownOnly?: boolean;
@@ -506,6 +512,31 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
       || !canEditAlert(currentEditing, viewerMembershipId, viewerIsAdmin) ? 'closed'
     : currentEditing.version !== editingAlert.version ? 'changed' : null;
   const editingStale = editingStaleReason !== null;
+  // Wiederöffnen nach fehlgeschlagenem 409-Reload: erst frisch
+  // laden und mit dem aktuellen Stand öffnen. Schlägt das Laden
+  // erneut fehl, öffnet das Formular gesperrt (reload-failed)
+  // statt die alte expectedVersion wieder freizugeben.
+  async function openEdit(alert: CaseAlert) {
+    setFormError('');
+    if (!unresolvedConflicts.has(`edit:${alert.id}`)) {
+      setEditingAlert(alert); return;
+    }
+    const fresh = await reloadAlerts();
+    const current = fresh?.find(item => item.id === alert.id);
+    if (fresh && !current) return;
+    setEditingAlert(current ?? alert);
+  }
+  async function openDecide(alert: CaseAlert) {
+    setFormError('');
+    if (!unresolvedConflicts.has(`decide:${alert.id}`)) {
+      setDecidingAlert(alert); return;
+    }
+    const fresh = await reloadAlerts();
+    const current = fresh?.find(item => item.id === alert.id);
+    if (fresh && (!current || current.status !== 'offen'
+      || !current.decisionNeeded)) return;
+    setDecidingAlert(current ?? alert);
+  }
   const [showWithdrawn, setShowWithdrawn] = useState(false);
   const [onlyOpenDecisions, setOnlyOpenDecisions] = useState(false);
   const withdrawnCount = alerts.filter(
@@ -562,11 +593,11 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
           <IconButton icon="edit" label={`Meldung zu ${alert.caseNumber} bearbeiten`}
             visibleLabel="Bearbeiten" alwaysText
             mode={buttonDisplayMode} className="ghost" disabled={saving}
-            onClick={() => { setFormError(''); clearConflict(`edit:${alert.id}`); setEditingAlert(alert); }} />}
+            onClick={() => void openEdit(alert)} />}
         {canDecide && alert.decisionNeeded && decidingAlert?.id !== alert.id &&
           <IconButton icon="check" label={`Entscheiden zu ${alert.caseNumber}`} visibleLabel="Entscheiden" alwaysText
             mode={buttonDisplayMode} disabled={saving}
-            onClick={() => { setFormError(''); clearConflict(`decide:${alert.id}`); setDecidingAlert(alert); }} />}
+            onClick={() => void openDecide(alert)} />}
         {canWithdraw && ((alert.caseStatus === 'aktiv'
             && (alert.status === 'offen' || alert.status === 'dokumentiert'))
           // Offene Altmeldung an abgeschlossenem Fall: bereinigbar.
@@ -594,14 +625,14 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
       saving={saving} error={formError}
       buttonDisplayMode={buttonDisplayMode}
       onSubmit={payload => post(payload, true)}
-      onCancel={() => { clearConflict(`edit:${editingAlert.id}`); setEditingAlert(null); setFormError(''); }} />}
+      onCancel={() => { setEditingAlert(null); setFormError(''); }} />}
   {decidingAlert &&
     <DecisionForm key={decidingAlert.id}
       alert={currentDeciding ?? decidingAlert} stale={decidingStale} staleReason={decidingStaleReason}
       tenantId={tenantId} saving={saving} buttonDisplayMode={buttonDisplayMode}
       error={formError}
       onSubmit={payload => post(payload, true)}
-      onCancel={() => { clearConflict(`decide:${decidingAlert.id}`); setDecidingAlert(null); setFormError(''); }} />}
+      onCancel={() => { setDecidingAlert(null); setFormError(''); }} />}
   </>;
 }
 
@@ -727,7 +758,7 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
       tenantId={props.tenantId} csrfToken={props.csrfToken}
       onCsrfToken={props.onCsrfToken} saving={state.saving}
       unresolvedConflicts={state.unresolvedConflicts}
-      clearConflict={state.clearConflict} formError={state.formError}
+      reloadAlerts={state.load} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
       emptyText={state.canDecide ? 'Keine Meldungen.' : undefined}
@@ -832,7 +863,7 @@ export function AlertsOverview(props: Props & {
       tenantId={props.tenantId} csrfToken={props.csrfToken}
       onCsrfToken={props.onCsrfToken} saving={state.saving}
       unresolvedConflicts={state.unresolvedConflicts}
-      clearConflict={state.clearConflict} formError={state.formError}
+      reloadAlerts={state.load} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
       onOpenCase={props.onOpenCase} ownOnly={!staff} /></div>}
@@ -859,7 +890,7 @@ export function CaseAlertHints(props: Props & {
       tenantId={props.tenantId} csrfToken={props.csrfToken}
       onCsrfToken={props.onCsrfToken} saving={state.saving}
       unresolvedConflicts={state.unresolvedConflicts}
-      clearConflict={state.clearConflict}
+      reloadAlerts={state.load}
       formError={state.formError} setFormError={state.setFormError}
       post={async (payload, inForm) => {
         const result = await state.post(payload, inForm);
