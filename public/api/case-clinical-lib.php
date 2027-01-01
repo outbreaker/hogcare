@@ -307,6 +307,7 @@ function hogcare_clinical_find(PDO $db, int $tenantId, int $id): array {
         'correctsEntryId' => $row['corrects_entry_id'] === null ? null : (int)$row['corrects_entry_id'],
         'correctionReason' => $row['correction_reason'] === null ? null : (string)$row['correction_reason'],
         'canCorrect' => false,
+        'canAttachImages' => false,
     ];
 }
 
@@ -323,6 +324,12 @@ function hogcare_clinical_list_entries(PDO $db, int $tenantId, array $membership
     );
     $stmt->execute([$tenantId, $caseId]);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $correctedIds = [];
+    foreach ($rows as $row) {
+        if ($row['corrects_entry_id'] !== null) {
+            $correctedIds[(int)$row['corrects_entry_id']] = true;
+        }
+    }
     $entries = [];
     foreach ($rows as $row) {
         $entries[] = [
@@ -340,6 +347,13 @@ function hogcare_clinical_list_entries(PDO $db, int $tenantId, array $membership
             'canCorrect' => $predicate['canCorrectAny']
                 || ($predicate['canCorrectOwn']
                     && (int)$row['author_membership_id'] === (int)$membership['id']),
+            // Bilder an alle Arten (Diagnose/Befund/Behandlung/
+            // Wundversorgung/Kontrolle), nur durch den Autor an
+            // den aktuellen, nicht stornierten Eintrag.
+            'canAttachImages' => $predicate['canWrite']
+                && (string)$row['entry_kind'] !== 'void'
+                && !isset($correctedIds[(int)$row['id']])
+                && (int)$row['author_membership_id'] === (int)$membership['id'],
         ];
     }
     return $entries;

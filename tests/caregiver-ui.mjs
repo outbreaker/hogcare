@@ -39,7 +39,7 @@ assert.equal(nextWithHints.get(3).type, 'medication');
 assert.equal(taskLabel(next.get(2)), 'Medikation geben: Demo-Mittel');
 assert.equal(taskLabel(null), 'Keine Aufgabe heute');
 
-// Schnellaktionen deutsch, ohne Foto (Rest #29), Gabe im
+// Schnellaktionen deutsch, Foto über Anhänge-Tab (#29), Gabe im
 // Medikation-Tab, Kontakt zur Station über Meldungsformular.
 assert.deepEqual(CAREGIVER_QUICK_ACTIONS.map(a => a.label),
   ['Gewicht', 'Fütterung', 'Beobachtung', 'Gabe dokumentieren',
@@ -86,7 +86,7 @@ assert.match(view, /api\/tasks\.php\?tenantId=\$\{tenantId\}&scope=eigene/);
 assert.match(view, /Übergabe bestätigt · Ihnen zugewiesen/);
 assert.match(view, /Ablehnung melden/);
 assert.match(view, /Vorgeschichte lesen/);
-assert.match(view, /Foto-Upload ist noch nicht freigeschaltet/);
+assert.match(view, /Fotos und Dokumente im Anhänge-Tab der Fallakte hochladen/);
 // Keine Roh-Codes/Finder-PII in der Kartenansicht.
 assert.doesNotMatch(view, /finder|adult|closureType/);
 const css = readFileSync('src/features/caregiver/caregiver.css', 'utf8');

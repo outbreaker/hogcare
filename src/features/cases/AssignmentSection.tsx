@@ -476,7 +476,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     <FormSheet open title={assignment ? 'Zuweisung ändern' : 'Fall zuweisen'}
       subtitle="Zuerst Zieltyp wählen, dann Ziel. Die Zuweisung gilt sofort."
       dirty={stateKey !== initialAssign}
-      busy={busy} onClose={() => { setSheet(null); setError(''); }}>
+      busy={busy} buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-assignment-form"
       onSubmit={event => {
         event.preventDefault();
@@ -735,7 +735,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     <FormSheet open title="Zuweisung ablehnen"
       subtitle="Die Ablehnung geht an die zuweisende Gruppe zurück."
       dirty={declineReason !== ''} busy={busy}
-      onClose={() => { setSheet(null); setError(''); }}>
+      buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-assignment-form"
       onSubmit={event => {
         event.preventDefault();

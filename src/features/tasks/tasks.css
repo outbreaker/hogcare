@@ -88,7 +88,8 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
    als Icons rechts oben auf Titelhoehe, Meta-Zeile darunter
    ueber die volle Breite - lange Meta-Zeilen druecken die
    Aktionen nicht mehr unter den Titel. */
-.tasks-case-card header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title actions" "meta meta";column-gap:8px;row-gap:4px;align-items:center}
+.tasks-case-card header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"photo title actions" "photo meta meta";column-gap:10px;row-gap:4px;align-items:center}
+.tasks-case-photo{grid-area:photo}
 .tasks-case-card header h3{grid-area:title;min-width:0;overflow-wrap:anywhere}
 .tasks-case-meta{grid-area:meta;min-width:0;overflow-wrap:anywhere}
 .tasks-case-actions{grid-area:actions;display:flex;gap:8px;justify-content:flex-end;align-items:center}
@@ -151,7 +152,8 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
    Zeile aus statt zu ueberlagern. Filter zweispaltig, damit
    "Aussenpflege" ohne Ueberlauf in seine Zelle passt. */
 @media(max-width:600px){
-  .tasks-case-card header{grid-template-columns:minmax(11rem,1fr) minmax(0,auto)}
+  .tasks-case-card header{grid-template-columns:auto minmax(0,1fr) minmax(0,auto)}
+  .tasks-case-photo{width:44px;height:44px}
   .tasks-case-card header h3{min-width:0}
   .tasks-case-title{max-width:100%;white-space:normal}
   .tasks-case-actions{flex-wrap:wrap;max-width:9rem}
@@ -173,3 +175,43 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
    stapelte das Grid das Icon ueber den Text. */
 .tasks-case-actions .icon-button.tasks-case-open{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
 .tasks-case-actions .tasks-case-open .icon-button-label{white-space:nowrap}
+
+/* Fortschritt oben rechts (Tablet/Desktop): Kopfzeile mit Titel
+   links und Fortschritts-Panel rechts, Wochenleiste/Liste darunter
+   ueber die volle Breite. Mobil (<=600px) bleibt die bisherige
+   Reihenfolge: Titel, Woche, Meldungen, Filter, Liste, Fortschritt
+   darunter - dafuer wird die Kopfzeile per display:contents
+   aufgeloest und die Reihenfolge per order gesetzt. */
+.tasks-view{display:flex;flex-direction:column}
+.tasks-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.tasks-head .tasks-title{margin-top:0;min-width:0}
+.tasks-progress-panel{flex:0 1 340px;min-width:260px;margin-left:auto}
+.tasks-progress-panel .tasks-percent{font-size:1.6em;margin:4px 0}
+.tasks-progress-panel p{margin:6px 0 0}
+/* Hinweise links neben dem Fortschritt (Tablet/Desktop,
+   nur Aufgaben-Tab der Akte): kein sichtbarer Titel, die
+   Hinweise bekommen den ganzen freien Raum links, der
+   Fortschritt steht rechts. Mobil gilt im Aufgaben-Tab
+   der Akte die Reihenfolge Fortschritt, Hinweise, Aufgaben. */
+.tasks-head--case{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);align-items:start}
+.tasks-hints-panel{min-width:0}
+.tasks-hints-panel p{margin:6px 0 0}
+.tasks-head--case .tasks-progress-panel{margin-left:0}
+@media(max-width:600px){
+  .tasks-head{display:contents}
+  .tasks-title{order:0}
+  .tasks-week{order:1}
+  .tasks-below-week{order:2}
+  .tasks-filters{order:3}
+  .tasks-notice{order:4}
+  .tasks-state,.tasks-layout{order:5}
+  .tasks-progress-panel{order:6;flex:none;min-width:0;width:auto;margin:12px 0 0}
+  .tasks-hints-panel{order:7;margin:12px 0 0}
+  /* Aufgaben-Tab der Akte mobil: Fortschritt, Hinweise,
+     Aufgaben (Tagesliste behaelt ihre Reihenfolge oben). */
+  .tasks-view--case .tasks-progress-panel{order:0;margin-top:0}
+  .tasks-view--case .tasks-hints-panel{order:1}
+  .tasks-view--case .tasks-notice{order:2;margin:12px 0 0}
+  .tasks-view--case .tasks-state{order:3}
+  .tasks-view--case .tasks-layout{order:3;margin-top:12px}
+}

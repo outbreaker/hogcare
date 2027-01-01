@@ -142,7 +142,7 @@ export default function CaregiverHome({ tenantId, roles, onOpenCase }: {
                 </div>
               </li>;
             })}</ul>}
-        <p className="caregiver-hint">Foto-Upload ist noch nicht freigeschaltet.</p>
+        <p className="caregiver-hint">Fotos und Dokumente im Anhänge-Tab der Fallakte hochladen.</p>
       </section>;
     })}
   </>;

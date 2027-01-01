@@ -4,6 +4,10 @@ import { berlinDateInput, berlinTodayInput, formatGermanDateTime } from '../../d
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { ALERT_REPORT_OPEN_EVENT } from '../cases/case-navigation.js';
+import {
+  ImagePicker, LinkedAttachments, linkedImagesError, uploadLinkedImages,
+  type PendingImage,
+} from '../attachments/CaseAttachments';
 
 /**
  * Auffälligkeitsmeldungen (Issue #34): Melden in der Fallakte,
@@ -102,15 +106,16 @@ export function alertsOverviewRelevant<T extends Pick<CaseAlert,
     || berlinDateInput(alert.createdAt) === today);
 }
 
-// Bearbeiten darf nur der Melder die eigene offene/dokumentierte
-// Meldung bei aktivem Fall (#215); der Server prüft erneut,
-// fremde Meldungen beantwortet er mit 404.
+// Bearbeiten darf der Melder die eigene offene/dokumentierte
+// Meldung bei aktivem Fall (#215), ein Admin auch fremde
+// (Christians Vorgabe 01.01.2027); der Server prüft erneut.
 export function canEditAlert(
   alert: Pick<CaseAlert, 'status' | 'caseStatus' | 'reporterMembershipId'>,
   viewerMembershipId: number | null,
+  viewerIsAdmin = false,
 ): boolean {
   return viewerMembershipId !== null
-    && alert.reporterMembershipId === viewerMembershipId
+    && (alert.reporterMembershipId === viewerMembershipId || viewerIsAdmin)
     && alert.caseStatus === 'aktiv'
     && (alert.status === 'offen' || alert.status === 'dokumentiert');
 }
@@ -197,8 +202,8 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
   // inForm: Fehler im offenen FormSheet zeigen statt in der Liste
   // dahinter; das Formular bleibt offen, der Entwurf erhalten.
   async function post(payload: Record<string, unknown>,
-    inForm = false): Promise<boolean> {
-    if (savingRef.current) return false;
+    inForm = false): Promise<Record<string, unknown> | null> {
+    if (savingRef.current) return null;
     savingRef.current = true;
     setSaving(true);
     setError('');
@@ -237,7 +242,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
             const message = data.error || 'Die Meldung wurde inzwischen geändert. Sie wurde neu geladen.';
             if (inForm) setFormError(message); else setError(message);
           }
-          return false;
+          return null;
         }
         throw new Error(data.code === 'csrf_invalid' ? 'Die Sitzung muss erneut angemeldet werden.'
           : response.status === 403 ? 'Keine Berechtigung für diese Aktion.'
@@ -246,14 +251,14 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
       }
       pending.current = null;
       await load();
-      return true;
+      return data;
     } catch (e) {
       if (alive.current) {
         const message = e instanceof Error && !(e instanceof TypeError)
           ? e.message : 'Die Verbindung wurde unterbrochen. Die Meldung könnte bereits gespeichert sein.';
         if (inForm) setFormError(message); else setError(message);
       }
-      return false;
+      return null;
     } finally {
       savingRef.current = false;
       if (alive.current) setSaving(false);
@@ -268,7 +273,7 @@ type StaleReason = 'closed' | 'changed' | 'reload-failed' | null;
 function DecisionForm({ alert, stale, staleReason, tenantId, saving, error, onSubmit, onCancel, buttonDisplayMode }: {
   alert: CaseAlert; stale: boolean; staleReason: StaleReason; tenantId: number; saving: boolean; error: string;
   buttonDisplayMode?: ButtonDisplayMode;
-  onSubmit: (payload: Record<string, unknown>) => Promise<boolean>;
+  onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
   onCancel: () => void;
 }) {
   const [decision, setDecision] = useState('rueckkehr');
@@ -398,7 +403,7 @@ function DecisionForm({ alert, stale, staleReason, tenantId, saving, error, onSu
 function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel, buttonDisplayMode }: {
   alert: CaseAlert; stale: boolean; staleReason: StaleReason; saving: boolean; error: string;
   buttonDisplayMode?: ButtonDisplayMode;
-  onSubmit: (payload: Record<string, unknown>) => Promise<boolean>;
+  onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
   onCancel: () => void;
 }) {
   const [category, setCategory] = useState(alert.category);
@@ -461,12 +466,14 @@ function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel
   </form></FormSheet>;
 }
 
-function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, tenantId, saving, unresolvedConflicts, clearConflict, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
+function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, viewerIsAdmin = false, hideFilters = false, tenantId, csrfToken, onCsrfToken, saving, unresolvedConflicts, clearConflict, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
   alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean; canEdit: boolean;
-  viewerMembershipId: number | null; tenantId: number; saving: boolean;
+  viewerMembershipId: number | null; viewerIsAdmin?: boolean;
+  hideFilters?: boolean; tenantId: number;
+  csrfToken: string; onCsrfToken: (token: string) => void; saving: boolean;
   unresolvedConflicts: ReadonlySet<string>; clearConflict: (key: string) => void;
   formError: string; setFormError: (message: string) => void;
-  post: (payload: Record<string, unknown>, inForm?: boolean) => Promise<boolean>;
+  post: (payload: Record<string, unknown>, inForm?: boolean) => Promise<unknown>;
   onOpenCase?: (caseId: number) => void; ownOnly?: boolean;
   buttonDisplayMode?: ButtonDisplayMode; emptyText?: string;
 }) {
@@ -495,7 +502,8 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
     ? alerts.find(alert => alert.id === editingAlert.id) ?? null : null;
   const editingStaleReason: StaleReason = editingAlert === null ? null
     : unresolvedConflicts.has(`edit:${editingAlert.id}`) ? 'reload-failed'
-    : currentEditing === null || !canEditAlert(currentEditing, viewerMembershipId) ? 'closed'
+    : currentEditing === null
+      || !canEditAlert(currentEditing, viewerMembershipId, viewerIsAdmin) ? 'closed'
     : currentEditing.version !== editingAlert.version ? 'changed' : null;
   const editingStale = editingStaleReason !== null;
   const [showWithdrawn, setShowWithdrawn] = useState(false);
@@ -506,7 +514,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
     alert => alert.status === 'offen' && alert.decisionNeeded).length;
   const visible = filterCaseAlerts(alerts, { showWithdrawn, onlyOpenDecisions });
   return <>
-  {alerts.length > 0 && <div className="alerts-filters">
+  {!hideFilters && alerts.length > 0 && <div className="alerts-filters">
     <label className="alerts-filter">
       <input type="checkbox" checked={onlyOpenDecisions}
         onChange={e => setOnlyOpenDecisions(e.target.checked)} />
@@ -549,7 +557,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
           label={`Fallakte ${alert.caseNumber} öffnen`}
           visibleLabel="Fallakte öffnen" mode={buttonDisplayMode}
           className="ghost" onClick={() => onOpenCase(alert.caseId)} />}
-        {canEdit && canEditAlert(alert, viewerMembershipId)
+        {canEdit && canEditAlert(alert, viewerMembershipId, viewerIsAdmin)
           && editingAlert?.id !== alert.id &&
           <IconButton icon="edit" label={`Meldung zu ${alert.caseNumber} bearbeiten`}
             visibleLabel="Bearbeiten" alwaysText
@@ -563,13 +571,21 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
             && (alert.status === 'offen' || alert.status === 'dokumentiert'))
           // Offene Altmeldung an abgeschlossenem Fall: bereinigbar.
           || (alert.caseStatus !== 'aktiv' && alert.status === 'offen'))
-          && alert.reporterMembershipId === viewerMembershipId &&
+          && (alert.reporterMembershipId === viewerMembershipId || viewerIsAdmin) &&
           <IconButton icon="reset" label={`Meldung zu ${alert.caseNumber} zurückziehen`} visibleLabel="Meldung zurückziehen" alwaysText
             mode={buttonDisplayMode} className="ghost" disabled={saving}
             onClick={() => void post({
               action: 'withdraw', alertId: alert.id, expectedVersion: alert.version,
             })} />}
       </div>
+      <LinkedAttachments tenantId={tenantId} caseId={alert.caseId}
+        link={{ alertId: alert.id }}
+        canAdd={alert.reporterMembershipId === viewerMembershipId
+          && alert.caseStatus === 'aktiv'
+          && (alert.status === 'offen' || alert.status === 'dokumentiert')}
+        label={`Auffälligkeit ${alert.categoryLabel} zu ${alert.caseNumber}`}
+        csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+        buttonDisplayMode={buttonDisplayMode} />
     </li>)}
   </ul>}
   {editingAlert &&
@@ -599,29 +615,69 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
   // Verschlechterung ist immer entscheidungsbedürftig.
   const [decisionRequested, setDecisionRequested] = useState(false);
   const decisionNeeded = category === 'verschlechterung' || decisionRequested;
+  const [images, setImages] = useState<PendingImage[]>([]);
+  // Meldung schon gespeichert, Bilder noch offen: Retry laedt nur
+  // die restlichen Bilder, legt keine zweite Meldung an.
+  const [createdAlertId, setCreatedAlertId] = useState<number | null>(null);
+  const [uploadingImages, setUploadingImages] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const payload = { action: 'create', caseId: props.caseId, category,
-      note: note.trim() || undefined, decisionRequested: decisionNeeded };
-    const fingerprint = JSON.stringify(payload);
-    if (!state.pending.current || state.pending.current.payload !== fingerprint) {
-      state.pending.current = { payload: fingerprint, key: newKey() };
+    if (uploadingImages) return;
+    const invalid = linkedImagesError(images);
+    if (invalid) { state.setFormError(invalid); return; }
+    let alertId = createdAlertId;
+    if (alertId === null) {
+      const payload = { action: 'create', caseId: props.caseId, category,
+        note: note.trim() || undefined, decisionRequested: decisionNeeded };
+      const fingerprint = JSON.stringify(payload);
+      if (!state.pending.current || state.pending.current.payload !== fingerprint) {
+        state.pending.current = { payload: fingerprint, key: newKey() };
+      }
+      const result = await state.post(
+        { ...payload, idempotencyKey: state.pending.current.key }, true);
+      const created = result?.alert as { id?: unknown } | undefined;
+      if (!result || typeof created?.id !== 'number') return;
+      alertId = created.id;
+      setCreatedAlertId(alertId);
     }
-    if (await state.post({ ...payload, idempotencyKey: state.pending.current.key }, true)) {
-      setShowForm(false);
-      setCategory('verschlechterung');
-      setNote('');
-      setDecisionRequested(false);
-      state.setNotice(decisionNeeded
-        ? 'Auffälligkeit gemeldet. Die Station entscheidet über das weitere Vorgehen.'
-        : 'Beobachtung dokumentiert. Keine Entscheidung nötig.');
+    if (images.length > 0) {
+      setUploadingImages(true);
+      try {
+        await uploadLinkedImages({
+          tenantId: props.tenantId, caseId: props.caseId,
+          link: { alertId }, images,
+          csrfToken: props.csrfToken, onCsrfToken: props.onCsrfToken,
+          onUploaded: uploaded => setImages(previous =>
+            previous.filter(item => item.key !== uploaded.key)),
+        });
+      } catch (uploadError) {
+        state.setFormError('Die Meldung ist gespeichert, aber nicht alle '
+          + 'Bilder konnten hochgeladen werden. '
+          + (uploadError instanceof Error ? uploadError.message : '')
+          + ' Bitte erneut hochladen oder das Formular schließen; '
+          + 'die Bilder lassen sich auch an der Meldung ergänzen.');
+        return;
+      } finally {
+        setUploadingImages(false);
+      }
     }
+    setShowForm(false);
+    setCategory('verschlechterung');
+    setNote('');
+    setDecisionRequested(false);
+    setImages([]);
+    setCreatedAlertId(null);
+    await state.load();
+    state.setNotice(decisionNeeded
+      ? 'Auffälligkeit gemeldet. Die Station entscheidet über das weitere Vorgehen.'
+      : 'Beobachtung dokumentiert. Keine Entscheidung nötig.');
   }
 
   const openReport = () => {
     setCategory('verschlechterung'); setNote('');
     setDecisionRequested(false);
+    setImages([]); setCreatedAlertId(null);
     state.setFormError(''); setShowForm(true);
   };
   // Öffnen per Schnellaktion im Kartenkopf: nur für genau diesen
@@ -667,7 +723,11 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
       canDecide={state.canDecide}
       canWithdraw={state.canWithdraw} canEdit={state.canEdit}
       viewerMembershipId={state.viewerMembershipId}
-      tenantId={props.tenantId} saving={state.saving} unresolvedConflicts={state.unresolvedConflicts} clearConflict={state.clearConflict} formError={state.formError}
+      viewerIsAdmin={props.roles.includes('admin')}
+      tenantId={props.tenantId} csrfToken={props.csrfToken}
+      onCsrfToken={props.onCsrfToken} saving={state.saving}
+      unresolvedConflicts={state.unresolvedConflicts}
+      clearConflict={state.clearConflict} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
       emptyText={state.canDecide ? 'Keine Meldungen.' : undefined}
@@ -677,24 +737,30 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
         ? 'Die Station entscheidet über das weitere Vorgehen.'
         : 'Wird als Beobachtung dokumentiert, ohne Entscheidung der Station.'}
       dirty={category !== 'verschlechterung' || note !== ''
-        || decisionRequested}
-      busy={state.saving} buttonDisplayMode={props.buttonDisplayMode}
-      onClose={() => { setShowForm(false); state.setFormError(''); }}>
+        || decisionRequested || images.length > 0}
+      busy={state.saving || uploadingImages}
+      buttonDisplayMode={props.buttonDisplayMode}
+      onClose={() => {
+        setShowForm(false); setImages([]); setCreatedAlertId(null);
+        state.setFormError('');
+      }}>
     <form className="alerts-form" onSubmit={submit}>
       {state.formError && <p className="error" role="alert">{state.formError}</p>}
       <label>Kategorie
-        <select value={category} disabled={state.saving} onChange={e => setCategory(e.target.value)} required>
+        <select value={category} disabled={state.saving || createdAlertId !== null} onChange={e => setCategory(e.target.value)} required>
           {ALERT_CATEGORIES.map(([value, label]) =>
             <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
       <label>Notiz (optional)
-        <textarea value={note} disabled={state.saving} onChange={e => setNote(e.target.value)} rows={4} maxLength={2000} />
+        <textarea value={note} disabled={state.saving || createdAlertId !== null} onChange={e => setNote(e.target.value)} rows={4} maxLength={2000} />
       </label>
+      <ImagePicker images={images} disabled={state.saving || uploadingImages}
+        onChange={setImages} buttonDisplayMode={props.buttonDisplayMode} />
       <label className="alerts-decision-request">
         <input type="checkbox"
           checked={decisionNeeded}
-          disabled={state.saving || category === 'verschlechterung'}
+          disabled={state.saving || createdAlertId !== null || category === 'verschlechterung'}
           onChange={e => setDecisionRequested(e.target.checked)} />
         <span>Entscheidung der Station anfordern
           {category === 'verschlechterung'
@@ -704,9 +770,14 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
         dokumentiert („Keine Entscheidung nötig“) und löst keine
         Hervorhebung in der Fallliste aus.</p>}
       <div className="alerts-actions form-sheet-actions">
-        <IconButton type="submit" icon="check" mode={props.buttonDisplayMode} disabled={state.saving} label="Meldung senden" />
+        <IconButton type="submit" icon="check" mode={props.buttonDisplayMode}
+          disabled={state.saving || uploadingImages}
+          label={uploadingImages ? 'Bilder werden hochgeladen …'
+            : createdAlertId !== null ? 'Bilder erneut hochladen'
+            : 'Meldung senden'} />
         <IconButton icon="close" className="ghost form-sheet-cancel-action"
-          mode={props.buttonDisplayMode} label="Abbrechen" disabled={state.saving} onClick={event => {
+          mode={props.buttonDisplayMode} label="Abbrechen"
+          disabled={state.saving || uploadingImages} onClick={event => {
           event.currentTarget.closest('.form-sheet')
             ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
         }} />
@@ -757,9 +828,45 @@ export function AlertsOverview(props: Props & {
     {!state.loading && <div hidden={collapsed}><AlertList alerts={relevant} canDecide={state.canDecide}
       canWithdraw={state.canWithdraw} canEdit={state.canEdit}
       viewerMembershipId={state.viewerMembershipId}
-      tenantId={props.tenantId} saving={state.saving} unresolvedConflicts={state.unresolvedConflicts} clearConflict={state.clearConflict} formError={state.formError}
+      viewerIsAdmin={props.roles.includes('admin')}
+      tenantId={props.tenantId} csrfToken={props.csrfToken}
+      onCsrfToken={props.onCsrfToken} saving={state.saving}
+      unresolvedConflicts={state.unresolvedConflicts}
+      clearConflict={state.clearConflict} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
       onOpenCase={props.onOpenCase} ownOnly={!staff} /></div>}
   </section>;
+}
+
+/** Hinweise-Panel im Aufgaben-Tab der Akte: offene Meldungen
+ * mit denselben Aktionen wie in der Übersicht (Bearbeiten/
+ * Entscheiden/Zurückziehen, Admin auch fremde), statt einer
+ * reinen Aufgaben-Zeile ohne Buttons. */
+export function CaseAlertHints(props: Props & {
+  caseId: number; onChanged?: () => void;
+}) {
+  const state = useAlerts(props, props.caseId);
+  const open = sortCaseAlerts(state.alerts)
+    .filter(alert => alert.status === 'offen');
+  if (state.loading) return <p>Meldungen werden geladen …</p>;
+  return <>
+    {state.error && <p role="alert">{state.error}</p>}
+    <AlertList alerts={open} canDecide={state.canDecide}
+      canWithdraw={state.canWithdraw} canEdit={state.canEdit}
+      viewerMembershipId={state.viewerMembershipId}
+      viewerIsAdmin={props.roles.includes('admin')} hideFilters
+      tenantId={props.tenantId} csrfToken={props.csrfToken}
+      onCsrfToken={props.onCsrfToken} saving={state.saving}
+      unresolvedConflicts={state.unresolvedConflicts}
+      clearConflict={state.clearConflict}
+      formError={state.formError} setFormError={state.setFormError}
+      post={async (payload, inForm) => {
+        const result = await state.post(payload, inForm);
+        if (result) props.onChanged?.();
+        return result;
+      }}
+      buttonDisplayMode={props.buttonDisplayMode}
+      emptyText="Keine offenen Warnungen." />
+  </>;
 }

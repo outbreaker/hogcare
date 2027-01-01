@@ -7,6 +7,10 @@ import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 import { HISTORY_OPEN_EVENT, HISTORY_PERIOD_EVENT } from '../cases/case-navigation.js';
+import {
+  ImagePicker, LinkedAttachments, linkedImagesError, uploadLinkedImages,
+  type PendingImage,
+} from '../attachments/CaseAttachments';
 
 type EntryType = 'weight' | 'feeding' | 'observation' | 'urine' | 'feces' | 'cleaning';
 type Kind = 'normal' | 'correction' | 'void';
@@ -19,6 +23,7 @@ type Entry = {
   supersededById: number | null; supersededByKind?: string | null;
   supersededByAuthor?: string | null; supersededByRecordedAt?: string | null;
   supersededByReason?: string | null; isHead: boolean; isEffective: boolean;
+  canAttachImages?: boolean;
 };
 type Cursor = { cursorOccurredAt: string; cursorId: number };
 type Draft = {
@@ -227,6 +232,10 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
   const [initialDraft, setInitialDraft] = useState<Draft>(() => emptyDraft());
   const [formError, setFormError] = useState('');
+  // Bilder an Beobachtungen: Eintrag schon gespeichert, Bilder
+  // noch offen -> Retry laedt nur den Rest, kein Duplikat.
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const [createdEntryId, setCreatedEntryId] = useState<number | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -373,6 +382,7 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   }, [tenantId, caseId, roles.join(',')]);
 
   function open(type: EntryType, kind: Kind = 'normal', target?: Entry) {
+    setImages([]); setCreatedEntryId(null);
     setForm({ type, kind, target });
     const initial = emptyDraft(target);
     setDraft(initial);
@@ -393,6 +403,39 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!form || savingRef.current) return;
+    const withImages = form.type === 'observation' && form.kind !== 'void';
+    if (withImages) {
+      const invalid = linkedImagesError(images);
+      if (invalid) { setFormError(invalid); return; }
+    }
+    if (createdEntryId !== null) {
+      // Beobachtung ist gespeichert, nur Bilder erneut hochladen.
+      savingRef.current = true; setSaving(true); setFormError('');
+      try {
+        await uploadLinkedImages({
+          tenantId, caseId, link: { historyEntryId: createdEntryId },
+          images, csrfToken, onCsrfToken,
+          onUploaded: uploaded => setImages(previous =>
+            previous.filter(item => item.key !== uploaded.key)),
+        });
+        if (!alive.current) return;
+        setImages([]); setCreatedEntryId(null); setForm(null);
+        setNotice('Eintrag gespeichert.');
+        await load(); notifyHistoryChanged(tenantId, caseId);
+      } catch (e) {
+        if (alive.current) {
+          setFormError('Die Beobachtung ist gespeichert, aber nicht alle '
+            + 'Bilder konnten hochgeladen werden. '
+            + (e instanceof Error ? e.message : '')
+            + ' Bitte erneut hochladen oder das Formular schließen; '
+            + 'die Bilder lassen sich auch an der Beobachtung ergänzen.');
+        }
+      } finally {
+        savingRef.current = false;
+        if (alive.current) setSaving(false);
+      }
+      return;
+    }
     const payload: Record<string, string | number> = {
       tenantId, caseId, entryType: form.type, entryKind: form.kind,
     };
@@ -455,6 +498,30 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
       if (!alive.current) return;
       pending.current = null;
       setUncertain(false);
+      if (withImages && images.length > 0) {
+        const entryId = Number(data.entry?.id);
+        if (Number.isSafeInteger(entryId) && entryId > 0) {
+          try {
+            await uploadLinkedImages({
+              tenantId, caseId, link: { historyEntryId: entryId },
+              images, csrfToken, onCsrfToken,
+              onUploaded: uploaded => setImages(previous =>
+                previous.filter(item => item.key !== uploaded.key)),
+            });
+            setImages([]);
+          } catch (uploadError) {
+            if (!alive.current) return;
+            setCreatedEntryId(entryId);
+            setFormError('Die Beobachtung ist gespeichert, aber nicht alle '
+              + 'Bilder konnten hochgeladen werden. '
+              + (uploadError instanceof Error ? uploadError.message : '')
+              + ' Bitte erneut hochladen oder das Formular schließen; '
+              + 'die Bilder lassen sich auch an der Beobachtung ergänzen.');
+            await load(); notifyHistoryChanged(tenantId, caseId);
+            return;
+          }
+        }
+      }
       setForm(null);
       // Rückdatierter Eintrag darf nicht unsichtbar verschwinden:
       // Zeitraum ggf. so erweitern, dass er enthalten ist.
@@ -589,44 +656,55 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
     {form && !closed && <FormSheet open
       title={form.kind === 'normal' ? `${labels[form.type]} erfassen` : form.kind === 'void' ? 'Eintrag ungültig markieren' : 'Eintrag korrigieren'}
       subtitle={form.target ? `Eintrag #${form.target.id} · ${labels[form.type]}. Das Original bleibt erhalten.` : 'Nach dem Speichern geht es zurück in die Fallakte.'}
-      dirty={JSON.stringify(draft) !== JSON.stringify(initialDraft)}
-      busy={saving || uncertain} onClose={() => { setForm(null); setFormError(''); }}>
+      dirty={JSON.stringify(draft) !== JSON.stringify(initialDraft)
+        || images.length > 0}
+      busy={saving || uncertain} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => {
+        setForm(null); setFormError(''); setImages([]);
+        setCreatedEntryId(null);
+      }}>
     <form className="history-form" onSubmit={submit}
       data-history-entry-type={form.type} data-history-entry-kind={form.kind}>
+      {/* Nach Teilfehler ist der Eintrag schon angelegt: Felder
+          sperren, sonst wuerden Aenderungen beim Bilder-Retry
+          still verworfen. Bild-Picker bleibt bedienbar. */}
       <fieldset disabled={saving || uncertain} className="history-fields">
       {form.kind !== 'void' && <label>Datum und Uhrzeit (Berlin)
-        <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={draft.occurredAt} onChange={e => change('occurredAt', e.target.value)} />
+        <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required disabled={createdEntryId !== null} value={draft.occurredAt} onChange={e => change('occurredAt', e.target.value)} />
       </label>}
       {form.kind !== 'void' && form.type === 'weight' && <label>Gewicht in Gramm
-        <input inputMode="numeric" required value={draft.weightGrams} onChange={e => change('weightGrams', e.target.value)} /></label>}
+        <input inputMode="numeric" required disabled={createdEntryId !== null} value={draft.weightGrams} onChange={e => change('weightGrams', e.target.value)} /></label>}
       {form.kind !== 'void' && form.type === 'feeding' && <>
         <label>Was wurde gefüttert?
-          <input required maxLength={255} value={draft.foodText} onChange={e => change('foodText', e.target.value)} /></label>
+          <input required maxLength={255} disabled={createdEntryId !== null} value={draft.foodText} onChange={e => change('foodText', e.target.value)} /></label>
         <label>Menge (optional)
-          <input inputMode="decimal" value={draft.amountValue} onChange={e => change('amountValue', e.target.value)} /></label>
+          <input inputMode="decimal" disabled={createdEntryId !== null} value={draft.amountValue} onChange={e => change('amountValue', e.target.value)} /></label>
         <label>Einheit
-          <select value={draft.amountUnit} onChange={e => change('amountUnit', e.target.value)}>
+          <select disabled={createdEntryId !== null} value={draft.amountUnit} onChange={e => change('amountUnit', e.target.value)}>
             <option value="">Bitte wählen</option><option value="g">g</option>
             <option value="ml">ml</option><option value="stueck">Stück</option>
           </select></label>
       </>}
       {form.kind !== 'void' && (form.type === 'urine' || form.type === 'feces') && <label>Angabe
-        <select required value={draft.excretionStatus} onChange={e => change('excretionStatus', e.target.value)}>
+        <select required disabled={createdEntryId !== null} value={draft.excretionStatus} onChange={e => change('excretionStatus', e.target.value)}>
           <option value="">Bitte wählen</option><option value="normal">Normal</option>
           <option value="auffaellig">Auffällig</option><option value="keine">Keine</option>
         </select></label>}
       {form.kind !== 'void' && <label>{form.type === 'observation' ? 'Beobachtung' : 'Notiz (optional)'}
-        <textarea required={form.type === 'observation'} maxLength={2000}
+        <textarea required={form.type === 'observation'} maxLength={2000} disabled={createdEntryId !== null}
           value={draft.note} onChange={e => change('note', e.target.value)} /></label>}
       {form.kind !== 'normal' && <label>Grund
-        <textarea required maxLength={500} value={draft.correctionReason} onChange={e => change('correctionReason', e.target.value)} /></label>}
+        <textarea required maxLength={500} disabled={createdEntryId !== null} value={draft.correctionReason} onChange={e => change('correctionReason', e.target.value)} /></label>}
+      {form.kind !== 'void' && form.type === 'observation' &&
+        <ImagePicker images={images} disabled={saving || uncertain}
+          onChange={setImages} buttonDisplayMode={buttonDisplayMode} />}
       </fieldset>
       {formError && <p className="error" role="alert">{formError}</p>}
       {Object.values(fields).filter(Boolean).map((message, index) => <p className="error" role="alert" key={index}>{message}</p>)}
       {uncertain && <p role="alert">Der Speicherstand ist unklar. Wiederholen Sie die unveränderte Anfrage oder prüfen Sie den Verlauf, bevor Sie erneut erfassen.</p>}
       <div className="history-actions form-sheet-actions">
         <IconButton icon="save" type="submit" mode={buttonDisplayMode} disabled={saving}
-          label={saving ? 'Speichern …' : 'Speichern'} />
+          label={saving ? 'Speichern …' : createdEntryId !== null ? 'Bilder erneut hochladen' : 'Speichern'} />
         <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
           className="ghost form-sheet-cancel-action" disabled={saving || uncertain}
           onClick={event => {
@@ -701,6 +779,13 @@ export default function HistoryView({ tenantId, caseId, closed, roles, csrfToken
         <p className={invalid ? 'history-entry-value--invalid' : undefined}>
           {invalid && entry.entryKind !== 'void'
             ? <s>{valueText(entry)}</s> : valueText(entry)}</p>
+        {entry.entryType === 'observation' && entry.entryKind !== 'void' &&
+          <LinkedAttachments tenantId={tenantId} caseId={caseId}
+            link={{ historyEntryId: entry.id }}
+            canAdd={!closed && entry.canAttachImages === true}
+            label={`Beobachtung vom ${formatTime(entry.occurredAt)}`}
+            csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+            buttonDisplayMode={buttonDisplayMode} />}
         {invalid && <div className="history-actions">
           <IconButton icon={expanded ? 'collapse' : 'more'}
             label={expanded

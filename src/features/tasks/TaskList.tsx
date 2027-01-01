@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import './tasks.css';
 import IconButton, { ButtonIcon, type ButtonDisplayMode, type IconName } from '../../IconButton';
+import { CasePhoto } from '../attachments/CaseAttachments';
+import { CaseAlertHints } from '../alerts/CaseAlerts';
 import {
   berlinDateTimeInput, formatGermanDateTime, formatGermanNumber,
   formatGermanNumberString, formatGermanTime, formatGermanWeekdayDate,
@@ -437,7 +439,6 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   const overdue = countedTasks.filter(task => task.overdue && !isTaskCompleted(task)).length;
   const { done, total: completableTotal, percent } = taskProgress(tasks, roles, isTaskCompleted);
   const appointments = tasks.filter(task => task.type === 'appointment');
-  const warnings = tasks.filter(task => task.type === 'warning');
   const caseTasks = tasks.filter(task => task.type !== 'appointment' && task.type !== 'warning');
   const groups = [...caseTasks.reduce((map, task) => {
     const group = map.get(task.caseId) ?? [];
@@ -581,9 +582,59 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                 </div>
               </li>;
               };
-  return <section className={caseId ? 'tasks-view tasks-view--case' : 'card tasks-view'}>
-    <h2>{caseId ? 'Aufgaben dieser Akte'
-      : isTodaySelected ? 'Heute – Tagesliste und Aufgaben' : 'Tagesliste und Aufgaben'}</h2>
+  // Fortschritt oben rechts neben dem Titel (Tablet/Desktop);
+  // mobil steht er im Aufgaben-Tab der Akte vor Hinweisen und
+  // Aufgaben, in der Tagesliste unter der Liste (CSS-Ordnung
+  // in tasks.css). Erst nach dem Laden, damit keine falschen
+  // Zahlen aufblitzen.
+  const progressPanel = !loading && !error && currentTenant
+    ? <section className="tasks-panel tasks-progress-panel"
+        aria-label={isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}>
+        <h3>{isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}</h3>
+        <p className="tasks-percent">{percent} %</p>
+        <div className="tasks-progress" role="progressbar" aria-valuenow={percent}
+          aria-valuemin={0} aria-valuemax={100} aria-label="Erledigte Aufgaben">
+          <span style={{ width: `${percent}%` }} />
+        </div>
+        {/* Nenner erklaeren: Fortschritt zaehlt nur selbst
+            abhakbare Aufgaben, die Gesamtzahl daneben alle
+            gezaehlten (inkl. Probe/Termin) - sonst wirken
+            z. B. 0/16 und 19 Aufgaben widerspruechlich. */}
+        <p>{done} / {completableTotal} abhakbare Aufgaben erledigt
+          {' · '}{open} von {countedTasks.length} Aufgaben offen
+          {overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
+      </section>
+    : null;
+  // Hinweise im Aufgaben-Tab der Akte links neben dem
+  // Fortschritt in den freien Raum der Kopfzeile
+  // (Tablet/Desktop); mobil steht das Panel per CSS-Ordnung
+  // zwischen Fortschritt und Aufgaben.
+  const hintsPanel = caseId && !loading && !error && currentTenant
+    ? <section className="tasks-panel tasks-hints-panel"
+        aria-label={isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}>
+        <h3>{isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}</h3>
+        {/* Echte Meldungsliste mit Bearbeiten/Entscheiden/
+            Zurückziehen (Admin auch fremde) statt reiner
+            Aufgaben-Zeilen ohne Buttons. */}
+        <CaseAlertHints tenantId={tenantId} caseId={caseId}
+          roles={roles} csrfToken={csrfToken ?? ''}
+          onCsrfToken={token => onCsrfToken?.(token)}
+          buttonDisplayMode={buttonDisplayMode}
+          onChanged={() => setAttempt(value => value + 1)} />
+      </section>
+    : null;
+  // Im Aufgaben-Tab der Akte kein sichtbarer Titel
+  // "Aufgaben dieser Akte" (Christians Vorgabe): der Tab
+  // sagt es schon, der Raum geht an die Hinweise. Als
+  // aria-label bleibt die Bezeichnung fuer Screenreader.
+  return <section className={caseId ? 'tasks-view tasks-view--case' : 'card tasks-view'}
+    aria-label={caseId ? 'Aufgaben dieser Akte' : undefined}>
+    <div className={caseId ? 'tasks-head tasks-head--case' : 'tasks-head'}>
+      {!caseId && <h2 className="tasks-title">{isTodaySelected
+        ? 'Heute – Tagesliste und Aufgaben' : 'Tagesliste und Aufgaben'}</h2>}
+      {hintsPanel}
+      {progressPanel}
+    </div>
     {!caseId && <div className="tasks-week" aria-label="Woche – Tag wählen">
       {week.map(day => {
         const dayKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
@@ -611,20 +662,25 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
         className={scope === value ? 'tasks-filter-active' : 'ghost'}
         aria-pressed={scope === value} onClick={() => setScope(value)}>{label}</button>)}
     </div>}
-    {notice && <p role="status">{notice}</p>}
-    {loading || !currentTenant ? <p role="status">Tagesliste wird geladen …</p>
-      : error ? <div role="alert"><p className="error">{error}</p>
+    {notice && <p className="tasks-notice" role="status">{notice}</p>}
+    {loading || !currentTenant ? <p className="tasks-state" role="status">Tagesliste wird geladen …</p>
+      : error ? <div className="tasks-state" role="alert"><p className="error">{error}</p>
         <IconButton icon="retry" label="Erneut laden" mode={buttonDisplayMode}
           onClick={() => setAttempt(value => value + 1)} /></div>
         : <div className="tasks-layout">
           <div className="tasks-main">
           <p className="tasks-date">{date ? formatGermanWeekdayDate(date) : 'Heute'}
             {' · '}{open} offen{overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
-          {groups.length === 0 ? <p>{tasks.length === 0 ? `Für ${dayLabel} sind keine Aufgaben in dieser Auswahl vorhanden.` : caseId ? 'Keine Fallaufgaben – Hinweise stehen unten.' : 'Keine Fallaufgaben in dieser Auswahl – Termine stehen rechts, Meldungen unter der Datumsleiste.'}</p>
+          {groups.length === 0 ? <p>{tasks.length === 0 ? `Für ${dayLabel} sind keine Aufgaben in dieser Auswahl vorhanden.` : caseId ? 'Keine Fallaufgaben – Hinweise stehen oben.' : 'Keine Fallaufgaben in dieser Auswahl – Termine stehen rechts, Meldungen unter der Datumsleiste.'}</p>
             : groups.map(group => {
               const collapsed = collapsedCases.has(group[0].caseId);
               return <article key={group[0].caseId} className="tasks-case-card">
               <header>
+                <CasePhoto tenantId={tenantId} caseId={group[0].caseId}
+                  className="tasks-case-photo"
+                  label={group[0].animalName || group[0].caseNumber}
+                  onClick={onOpenCase && !caseId
+                    ? () => onOpenCase(group[0].caseId) : undefined} />
                 <h3>{onOpenCase && !caseId
                   ? <button type="button" className="tasks-case-title"
                       aria-label={`Fallakte ${group[0].animalName || group[0].caseNumber} öffnen`}
@@ -663,33 +719,13 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
               {!collapsed && <ul className="tasks-list">{group.map(renderTask)}</ul>}
             </article>; })}
           </div>
-          <aside className="tasks-aside">
-            <section className="tasks-panel" aria-label={isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}>
-              <h3>{isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}</h3>
-              <p className="tasks-percent">{percent} %</p>
-              <div className="tasks-progress" role="progressbar" aria-valuenow={percent}
-                aria-valuemin={0} aria-valuemax={100} aria-label="Erledigte Aufgaben">
-                <span style={{ width: `${percent}%` }} />
-              </div>
-              {/* Nenner erklaeren: Fortschritt zaehlt nur selbst
-                  abhakbare Aufgaben, die Gesamtzahl daneben alle
-                  gezaehlten (inkl. Probe/Termin) - sonst wirken
-                  z. B. 0/16 und 19 Aufgaben widerspruechlich. */}
-              <p>{done} / {completableTotal} abhakbare Aufgaben erledigt
-                {' · '}{open} von {countedTasks.length} Aufgaben offen
-                {overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
-            </section>
-            {!caseId && <section className="tasks-panel" aria-label="Nächste Termine">
+          {!caseId && <aside className="tasks-aside">
+            <section className="tasks-panel" aria-label="Nächste Termine">
               <h3>Nächste Termine</h3>
               {appointments.length === 0 ? <p>{isTodaySelected ? 'Heute keine Termine.' : 'An diesem Tag keine Termine.'}</p>
                 : <ul className="tasks-list tasks-list--appointments">{appointments.map(renderTask)}</ul>}
-            </section>}
-            {caseId && <section className="tasks-panel" aria-label={isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}>
-              <h3>{isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}</h3>
-              {warnings.length === 0 ? <p>Keine offenen Warnungen.</p>
-                : <ul className="tasks-list">{warnings.map(renderTask)}</ul>}
-            </section>}
-          </aside>
+            </section>
+          </aside>}
         </div>}
   </section>;
 }

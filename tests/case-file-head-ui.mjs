@@ -180,14 +180,14 @@ assert.match(css, /\.cases-entry-menu-items button\{min-height:44px/);
 assert.doesNotMatch(css, /\.cases-phase-bar li\.is-current span\{[^}]*border-radius:999px/);
 assert.match(css, /\.cases-phase-bar li\.is-current span\{font-weight:800;text-decoration:underline/);
 assert.match(view, /cases-file-meta/);
-// Designreferenz #162: Foto-Platz als Initiale (kein Fake-Foto,
-// Fotos bleiben #29), rechte Spalte Gewicht/Medikation/nächste
+// Designreferenz #162/#29: Aktenfoto im Kreis (Eingangsbild,
+// sonst Initiale, kein Fake-Foto), rechte Spalte Gewicht/Medikation/nächste
 // Schritte mit echten Daten/Links, mobil gestapelt.
 assert.match(view, /cases-file-avatar/);
 // Avatar bleibt links (Spalte 1, beide Zeilen); die Titel-Span-
 // Regeln dürfen ihn nicht in die Textspalte ziehen (Copilot #236).
 assert.match(css, /\.cases-file-title span:not\(\.cases-file-avatar\)\{grid-column:2\}/);
-assert.match(css, /\.cases-file-avatar\{grid-column:1;grid-row:1\/span 2;/);
+assert.match(css, /\.cases-file-avatar\{grid-column:1;grid-row:1\/span 3;/);
 assert.doesNotMatch(css, /\.cases-file-title span\{/);
 assert.match(view, /cases-overview-layout/);
 assert.match(view, /'Gewicht, Medikation und nächste Schritte'/);

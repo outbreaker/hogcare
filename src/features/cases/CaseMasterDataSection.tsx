@@ -344,7 +344,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     </div>}
     {!closed && detail.canMarkRelease && sheet === 'release' &&
     <FormSheet open title="Auswilderung markieren" dirty={false} busy={busy}
-      onClose={() => { setSheet(null); setError(''); }}>
+      buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-master-form"
       onSubmit={event => {
         event.preventDefault();
@@ -374,7 +374,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       subtitle="Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben unverändert."
       dirty={JSON.stringify([intakeReason, weightGrams, sex, ageClass,
         condition, notes, reason]) !== initialEdit}
-      busy={busy} onClose={() => { setSheet(null); setError(''); }}>
+      busy={busy} buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-master-form"
       onSubmit={event => {
         event.preventDefault();
@@ -442,8 +442,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       </div>
     </form></FormSheet>}
 
-    {detail.masterDataChanges && <div>
-      <h4>Stammdaten-Historie</h4>
+    {detail.masterDataChanges && <details className="cases-master-history">
+      <summary>Stammdaten-Historie ({detail.masterDataChanges.length})</summary>
       {detail.masterDataChanges.length === 0
         && <p className="muted">Noch keine Stammdaten-Änderungen.</p>}
       <ul className="cases-assignment-history">
@@ -456,7 +456,6 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
             {change.changedFields.map(field => FIELD_LABELS[field] ?? field).join(', ')}</strong>
           {' · '}{formatDateTime(change.createdAt)}
           {change.actorName ? ` · ${change.actorName}` : ''}
-          <br />Grund: {change.reason}
           {change.previousValues && change.newValues && change.changedFields.map(field =>
             <span key={field}><br />{FIELD_LABELS[field] ?? field}:{' '}
               {formatMasterValue(field,
@@ -484,7 +483,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
             <FormSheet open title="Stammdaten wiederherstellen"
               subtitle={`Stand vor ${context}`}
               dirty={rollbackReason !== ''} busy={busy}
-              onClose={() => { setError(''); closeRollback(changeId); }}>
+              buttonDisplayMode={buttonDisplayMode} onClose={() => { setError(''); closeRollback(changeId); }}>
             <form id={`cases-rollback-form-${changeId}`}
               className="cases-master-form cases-rollback-form"
               aria-label={`Wiederherstellung: Stand vor ${context}`}
@@ -527,7 +526,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
         </li>;
         })}
       </ul>
-    </div>}
+    </details>}
 
     {!closed && detail.canClose && <div className="cases-assignment-actions">
       <button type="button" disabled={busy} onClick={() => openSheet('close')}>
@@ -536,7 +535,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     {!closed && detail.canClose && sheet === 'close' &&
     <FormSheet open title="Fall abschließen"
       dirty={closureType !== '' || closureNote !== '' || closureConfirmed}
-      busy={busy} onClose={() => { setSheet(null); setError(''); }}>
+      busy={busy} buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-master-form cases-close-form"
       onSubmit={event => {
         event.preventDefault();

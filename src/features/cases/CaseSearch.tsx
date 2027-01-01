@@ -119,6 +119,7 @@ export default function CaseSearch({ open, tenantId, canFinder, csrfToken, onCsr
 
   const trimmed = query.trim();
   return <FormSheet open={open} title="Fall öffnen" dirty={false} onClose={onClose}
+    buttonDisplayMode={buttonDisplayMode}
     subtitle={canFinder
       ? 'Nach Fallnummer, Tiername oder Findername suchen.'
       : 'Nach Fallnummer oder Tiername suchen.'}>

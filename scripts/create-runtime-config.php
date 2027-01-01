@@ -77,6 +77,36 @@ if ($mailFrom !== '') {
     $config['HOGCARE_PUBLIC_URL'] = $publicUrl;
 }
 
+// Optional: Hauptordner fuer Anhaenge (#29) wie bei FeWoDashboard
+// im Document Root (Vorschau hogcare.test/hogcare-storage,
+// Produktion hogcare/hogcare-storage), per .htaccess-Guard
+// geschuetzt. Ohne Wert leitet die API hogcare-storage im
+// Document Root ab. Gesetzt darf der Wert relativ zum
+// Webspace-Root (Parent des Document Roots) oder absolut sein;
+// Punktsegmente/Backslashes/Steuerzeichen brechen fail-closed ab,
+// statt still an unerwarteter Stelle abzulegen. Die Runtime
+// prueft zusaetzlich, dass im Document Root nur exakt
+// hogcare-storage erlaubt ist. Der Workflow muss das Secret erst
+// durchreichen (Owner), bis dahin gilt der Default.
+$storageRaw = getenv('HOGCARE_STORAGE_PATH');
+if ($storageRaw !== false && $storageRaw !== '') {
+    $storagePath = rtrim(trim($storageRaw), '/');
+    $segments = explode('/', trim($storagePath, '/'));
+    $segmentsOk = $segments !== [] && array_filter(
+        $segments,
+        static fn(string $segment): bool =>
+            $segment === '' || $segment === '.' || $segment === '..',
+    ) === [];
+    if ($storagePath === '' || !$segmentsOk
+        || str_contains($storagePath, '\\')
+        || preg_match('/^[A-Za-z]:\//', $storagePath) === 1
+        || preg_match('/[\x00-\x1F\x7F]/', $storageRaw) === 1) {
+        fwrite(STDERR, "HOGCARE_STORAGE_PATH ungueltig (relativ zum Webspace-Root oder absolut, ohne Punktsegmente erforderlich).\n");
+        exit(1);
+    }
+    $config['HOGCARE_STORAGE_PATH'] = $storagePath;
+}
+
 $configFile = rtrim($targetDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'hogcare-config.php';
 $contents = "<?php\ndeclare(strict_types=1);\n\nreturn " . var_export($config, true) . ";\n";
 if (file_put_contents($configFile, $contents, LOCK_EX) === false) {

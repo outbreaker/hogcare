@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import QRCode from 'qrcode';
 import { buildCaseQrUrl } from './label-url.js';
 import {
-  caseListNeighbors, caseReturnLabel, caseTabHash, parseCaseTab, nextCaseTabKey,
+  caseHash, caseListNeighbors, caseReturnLabel, parseCaseTab, nextCaseTabKey,
   CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
   CASE_CLOSE_OPEN_EVENT, HISTORY_PERIOD_EVENT,
   CASE_LABEL_OPEN_EVENT,
   type CaseReturnView, type CaseTabKey,
 } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
+import { CasePhoto } from '../attachments/CaseAttachments';
 import {
   MedicationSection, MedicationOverviewSummary,
   type MedicationOverviewState,
@@ -352,7 +353,7 @@ export function formatPrintDate(date = new Date()) {
 }
 
 export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, buttonDisplayMode,
-  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onNavigateCase, onCloseCase, renderHistory, renderCaseTasks }: {
+  detailCaseId, returnTo, canCreate, onCreateCase, returnReloadCounter, onOpenCase, onNavigateCase, onCloseCase, renderHistory, renderCaseTasks, renderAttachments }: {
   tenant: Tenant; roles: string[]; csrfToken: string;
   // Persoenliche Button-Darstellung (#180), Default Icon.
   buttonDisplayMode?: ButtonDisplayMode;
@@ -380,6 +381,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   // Aufgaben-Tab: Tageslisten-Aufgaben genau dieser Akte (#163),
   // von App gerendert (Features importieren nicht gegenseitig).
   renderCaseTasks?: (caseId: number) => ReactNode;
+  // Anhaenge-Tab (#29), von App gerendert wie Aufgaben.
+  renderAttachments?: (caseId: number, closed: boolean) => ReactNode;
 }) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [detail, setDetail] = useState<CaseDetail | null>(null);
@@ -455,11 +458,13 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   const [pendingHistorySwitch, setPendingHistorySwitch] =
     useState<PendingHistorySwitch | null>(null);
   const historySwitchKeepRef = useRef<HTMLButtonElement>(null);
-  // Aktiver Fallakten-Tab (#185): Deep-Link #tab=<key>, ungültig
-  // gilt als Übersicht. Beim Öffnen/Reload und bei Nachbar-Akten
-  // aus dem Hash gelesen; Tabwechsel ersetzt nur den Hash im
-  // bestehenden History-Eintrag (State der Akte bleibt erhalten,
-  // Browser-Zurück führt weiter zur Ausgangsansicht).
+  // Aktiver Fallakten-Tab (#185): kanonischer Hash
+  // #tenant=<id>&case=<id>&tab=<key>, ungültiger Tab gilt als
+  // Übersicht. Beim Öffnen/Reload und bei Nachbar-Akten aus dem
+  // Hash gelesen; Tabwechsel ersetzt nur den Hash im bestehenden
+  // History-Eintrag (State der Akte bleibt erhalten, Browser-
+  // Zurück führt weiter zur Ausgangsansicht, Reload öffnet
+  // dieselbe Akte im selben Tab).
   // Aufgaben-Tab nur mit Aufgaben-Rolle: reines Labor sieht ihn
   // nicht (API wuerde 403 liefern, nie Finder-PII); Labor mit
   // Zusatzrolle Pflege/Station sieht ihn ueber diese Rolle.
@@ -499,14 +504,16 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     // liegt im aktiven Panel, ein Wechsel würde es per hidden
     // unsichtbar machen, während Fokusfalle/Scrollsperre weiter
     // aktiv blieben. Gilt für Klick, Tastatur und Schnellaktionen
-    // (Hashwechsel ist unten ebenso blockiert).
+    // (Hashwechsel ist unten ebenso blockiert). Ohne offene Akte
+    // gibt es keinen Tab (und keinen kanonischen Hash) zu setzen.
+    if (detailCaseId === null) return false;
     if (formSheetOpen()) return false;
     setEntryMenuOpen(false);
     pendingTabScrollRef.current = scrollTab;
     setActiveTab(tab);
     window.history.replaceState(window.history.state, '',
       window.location.pathname + window.location.search
-      + caseTabHash(window.location.hash, tab));
+      + caseHash(tenant.id, detailCaseId, tab));
     if (scrollTab && scrollActiveTabIntoView(tab)) {
       pendingTabScrollRef.current = false;
     }
@@ -529,11 +536,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     if (openedFromList) {
       pendingTabScrollRef.current = tab !== DEFAULT_CASE_TAB;
     }
-    // Hash normalisieren (fehlend/ungültig -> Übersicht), andere
-    // Parameter und der History-State bleiben unangetastet.
+    // Hash kanonisch normalisieren (Verein/Akte immer dabei,
+    // fehlender/ungültiger Tab -> Übersicht); der History-State
+    // bleibt unangetastet.
     window.history.replaceState(window.history.state, '',
       window.location.pathname + window.location.search
-      + caseTabHash(window.location.hash, tab));
+      + caseHash(tenant.id, detailCaseId, tab));
   }, [detailCaseId]);
   useEffect(() => {
     if (!pendingTabScrollRef.current) return;
@@ -552,7 +560,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       if (formSheetOpen()) {
         window.history.replaceState(window.history.state, '',
           window.location.pathname + window.location.search
-          + caseTabHash(window.location.hash, activeTabRef.current));
+          + caseHash(tenant.id, detailCaseId, activeTabRef.current));
         return;
       }
       const parsedTab = parseCaseTab(window.location.hash);
@@ -893,7 +901,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       : <>
           <ul className="rows cases-list">
             {cases.map(item => <li key={item.id}>
-              <div><strong>{item.caseNumber}{item.animalName ? ` · ${item.animalName}` : ''}</strong>
+              <CasePhoto tenantId={tenant.id} caseId={item.id}
+                label={item.animalName || item.caseNumber}
+                onClick={() => { setError(''); onOpenCase(item.id); }} />
+              <div><strong>{item.caseNumber}</strong>
+                {item.animalName?.trim()
+                  && <span className="cases-animal-name">{item.animalName}</span>}
                 <span>{item.stationName} · {formatDate(item.intakeAt)}
                   {item.placeName ? ` · ${item.placeName}` : ''}
                   {item.placeName && item.placeCapacity !== null
@@ -974,12 +987,14 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         : !detail ? <p role="status">Fallakte wird geprüft …</p> : <>
         <div className="cases-file-head">
           <div className="cases-file-title">
-            {/* Designreferenz #162: Foto-Platz im Kartenkopf.
-                Echte Fotos bleiben #29, daher ehrlich nur die
-                Initiale statt eines Fake-Fotos. */}
-            <span className="cases-file-avatar" aria-hidden="true">
-              {(detail.animalName?.trim() || 'Igel').charAt(0).toUpperCase()}</span>
-            <strong>{detail.caseNumber}{detail.animalName ? ` · ${detail.animalName}` : ''}</strong>
+            {/* Aktenfoto im Kreis (#162/#29): Eingangsbild der
+                Akte, sonst Initiale statt eines Fake-Fotos. */}
+            <CasePhoto tenantId={tenant.id} caseId={detail.id}
+              className="cases-file-avatar"
+              label={detail.animalName?.trim() || 'Igel'} />
+            <strong>{detail.caseNumber}</strong>
+            {detail.animalName?.trim()
+              && <span className="cases-animal-name">{detail.animalName}</span>}
             <span>{detail.stationName ?? 'Station unbekannt'} · Aufnahme {formatDate(detail.intakeAt)}</span>
           </div>
           {/* Status/Phase/Verantwortlich/Platz/Gewicht direkt im
@@ -1241,7 +1256,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             Übersicht dauerhaft mit Button oder Vorschau zu füllen. */}
         {labelOpen && <FormSheet open title="Boxenetikett – Druckvorschau"
           subtitle="Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Warnung/Hinweise werden nicht gespeichert. Die Größe wirkt auf Vorschau und Druck; ein Drucker wird nicht erkannt."
-          dirty={false} onClose={() => setLabelOpen(false)}>
+          dirty={false} buttonDisplayMode={buttonDisplayMode}
+          onClose={() => setLabelOpen(false)}>
         <div className="cases-label-block">
         <div className="cases-label-fields">
           <label htmlFor="cases-label-name">Name des Igels
@@ -1370,6 +1386,13 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           caseId={detail.id} status={detail.status}
           isAssignedToMe={detail.isAssignedToMe}
           buttonDisplayMode={buttonDisplayMode} /></div>
+        </div>
+        <div role="tabpanel" id="fall-panel-anhaenge"
+          aria-labelledby="fall-tab-anhaenge"
+          className="cases-tabpanel cases-tabpanel--anhaenge"
+          hidden={activeTab !== 'anhaenge'}>
+        <div id="fall-anhaenge">{detail.id === detailCaseId
+          && renderAttachments?.(detail.id, detail.status === 'abgeschlossen')}</div>
         </div>
       </>}
     </section>

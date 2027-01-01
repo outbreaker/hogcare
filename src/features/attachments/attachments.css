@@ -1,0 +1,177 @@
+/* Anhaenge der Fallakte (#29): Galerie/Liste, mobil einspaltig. */
+.attachments-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.75rem; flex-wrap: wrap;
+}
+.attachments-list {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+.attachments-item {
+  display: flex; flex-direction: column; gap: 0.5rem;
+  border: 1px solid var(--border, #d8ddd2); border-radius: 12px;
+  padding: 0.75rem; min-width: 0;
+}
+.attachments-item img {
+  width: 100%; height: 160px; object-fit: cover; border-radius: 8px;
+  display: block; background: #eef1e8;
+}
+.attachments-doc {
+  display: flex; align-items: center; justify-content: center;
+  height: 160px; border-radius: 8px; background: #eef1e8;
+  font-weight: 700; letter-spacing: 0.08em;
+}
+.attachments-meta { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.attachments-meta span { overflow-wrap: anywhere; }
+.attachments-actions {
+  display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap;
+  margin-top: auto;
+}
+/* Ansehen/Herunterladen als Button-Links wie button.ghost
+   (Nutzerfund 01.01.2027), Touch-Ziel mindestens 44px. */
+.attachments-action-link {
+  min-height: 44px; padding: 0.35rem 0.8rem; border-radius: 999px;
+  background: transparent; color: var(--green, #364a36);
+  border: 1px solid var(--sage, #ced6ce); font-weight: 700;
+  text-decoration: none; white-space: nowrap;
+}
+.attachments-action-link.icon-button--icon {
+  width: 48px; padding: 0;
+}
+.attachments-action-link:focus-visible {
+  outline: 3px solid var(--lime, #98d01a); outline-offset: 2px;
+}
+.attachments-fields { display: flex; flex-direction: column; gap: 0.75rem; border: 0; padding: 0; margin: 0; }
+.attachments-fields label { display: flex; flex-direction: column; gap: 0.3rem; }
+.attachments-form-actions {
+  display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap;
+  margin-top: 1rem;
+}
+/* Abbrechen leicht rot, wie ueberall (#176/#193). */
+.attachments-cancel { background: #fbe9e7; color: #8c2b1f; }
+@media (max-width: 640px) {
+  .attachments-list { grid-template-columns: 1fr; }
+  .attachments-item img, .attachments-doc { height: 200px; }
+}
+/* Bilder an Meldung/Behandlungseintrag (Migration 048). */
+.attachments-linked { margin: 0.5rem 0; min-width: 0; }
+.attachments-thumbs {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 0.5rem;
+}
+.attachments-thumbs a { display: block; border-radius: 8px; }
+.attachments-thumbs img {
+  width: 96px; height: 96px; object-fit: cover; border-radius: 8px;
+  display: block; background: #eef1e8;
+}
+.attachments-linked-actions {
+  display: flex; justify-content: flex-end; margin-top: 0.5rem;
+}
+/* Bild hinzufuegen mobil gleich breit wie die anderen Aktionen
+   der Karte (volle Zeile in JEDEM Button-Modus, Nutzerfunde
+   01.01.2027): In der Tagesliste sind die Nachbar-Aktionen
+   mobil ebenfalls volle Zeile (alerts-actions), auch das
+   Nur-Symbol-„Fallakte öffnen“; ein kompakter 48px-Button
+   daneben wirkte daneben kurz. Auf dem Desktop dagegen normal
+   breit und rechtsbuendig unter den Aktionen der Meldungs- bzw.
+   Behandlungskarte (Bearbeiten/Entscheiden/Zurueckziehen bzw.
+   Korrigieren/Stornieren; beim Anlegen im Eintragsformular),
+   nicht als eigene volle Zeile (Nutzerfunde Desktop
+   01.01.2027). */
+.attachments-linked-actions button {
+  flex: 1 1 0; width: auto; min-width: 0; min-height: 44px;
+  white-space: nowrap;
+}
+/* Klinische Zeile ist Flex (.rows li): Bilder-Block eigene
+   Zeile unter Korrigieren/Stornieren statt daneben. */
+.clinical-entry .attachments-linked { flex: 1 1 100%; }
+@media (min-width: 641px) {
+  .alerts-item .attachments-linked-actions button,
+  .clinical-entry .attachments-linked-actions button {
+    flex: none; width: auto;
+  }
+}
+.attachments-picker { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.attachments-picker-label { font-weight: 600; }
+/* Kamera oder Datei als zwei gleichwertige, grosse Touch-Ziele
+   nebeneinander (kurze Labels Foto/Datei, Nutzerfund 01.01.2027);
+   die nativen Inputs dahinter sind nur der Systemdialog. Die
+   hoehere Spezifitaet schlaegt Vollbreiten-Regeln der umgebenden
+   Formulare (z. B. Fallaufnahme mobil). */
+.attachments-picker-actions {
+  display: flex; flex-wrap: nowrap; gap: 0.5rem;
+}
+.attachments-picker .attachments-picker-actions button {
+  flex: 1 1 0; width: auto; min-width: 0; min-height: 44px;
+  white-space: nowrap;
+}
+.attachments-picker .attachments-picker-actions .icon-button--icon {
+  flex: none; width: 48px;
+}
+.attachments-file-input { display: none; }
+.attachments-picker-list { list-style: none; margin: 0.5rem 0; padding: 0; }
+.attachments-picker-list li {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 0.5rem; padding: 0.25rem 0; min-width: 0;
+}
+.attachments-picker-list span { overflow-wrap: anywhere; }
+.attachments-picker-list button { min-height: 44px; flex: none; }
+@media (max-width: 640px) {
+  .attachments-thumbs img { width: 80px; height: 80px; }
+}
+/* Aktenfoto im Kreis (Fallliste-/Tagesliste-Karten, Fallakte-
+   Kopf): Foto fuellt den Kreis, sonst Initiale auf Salbei. */
+.case-photo {
+  flex: none; width: 52px; height: 52px; border-radius: 50%;
+  overflow: hidden; display: grid; place-items: center;
+  background: var(--sage, #ced6ce); color: var(--dark, #22301f);
+}
+.case-photo img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.case-photo-hedgehog { font-size: 1.7rem; line-height: 1; }
+/* Filter + Stern/Aktenfoto im Anhaenge-Tab (#29): Typ, Herkunft
+   und Kategorie nebeneinander, mobil umbrechend; der Stern ist
+   immer nur Symbol (kein sichtbarer Text), als Aktenfoto gelb
+   gefuellt, sonst neutrale Kontur. */
+.attachments-filters {
+  display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end;
+  margin: 0.75rem 0;
+}
+.attachments-filters label {
+  display: flex; flex-direction: column; gap: 0.3rem; min-width: 0;
+  flex: 1 1 160px;
+}
+.attachments-filters select { min-height: 44px; width: 100%; }
+.attachments-filters button { min-height: 44px; }
+/* Kein Stern-Badge in den Metadaten: Der gelbe Stern auf dem
+   Button reicht (Nutzerfund 01.01.2027). */
+.attachments-star { min-height: 44px; min-width: 44px; }
+.attachments-star--active {
+  background: #fef9c3; color: #a16207; border-color: #eab308;
+}
+.attachments-star--active .icon-button-icon {
+  fill: #facc15; stroke: #a16207;
+}
+/* Loeschen: roter Muelleimer neben Herunterladen, immer nur
+   Symbol; Bestaetigung im Dialog, Loeschen-Button rot gefuellt
+   (Nutzerfund 01.01.2027). */
+.attachments-delete {
+  min-height: 44px; min-width: 44px;
+  color: #8f1d1d; border-color: #e0a0a0;
+}
+.attachments-delete:hover:not(:disabled) { background: #fdecec; }
+.attachments-delete-confirm {
+  background: #8f1d1d; color: #fff; border-color: #8f1d1d;
+}
+.attachments-delete-confirm:hover:not(:disabled) {
+  background: #731616;
+}
+
+.case-photo-button {
+  border: 0; padding: 0; cursor: pointer; font: inherit;
+}
+.case-photo-button:focus-visible {
+  outline: 3px solid var(--focus, #7aa33a); outline-offset: 2px;
+}

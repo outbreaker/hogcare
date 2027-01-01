@@ -218,7 +218,10 @@ beschrieben, dann umgesetzt.
   Fallnummer, Tiername, Station und Box-Status ohne Finder-/
   Kontakt-/Überbringer-Daten und bietet Boxenetikett drucken
   (bestehende Druckvorschau der Fallakte), Fall öffnen, weiteren
-  Fall aufnehmen und Zurück. Foto bei Aufnahme bleibt #29.
+  Fall aufnehmen und Zurück. Fotos können optional direkt in
+  Schritt 1 der Aufnahme ausgewählt bzw. aufgenommen werden; sie
+  werden nach der Fallanlage als Eingangsbilder hochgeladen, bei
+  Teilfehlern ohne doppelten Fall erneut versuchbar (#29).
 - Aufnahmegründe/Diagnosen/Befunde als erweiterbare Auswahllisten mit
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
@@ -294,7 +297,7 @@ beschrieben, dann umgesetzt.
   Station und Aufnahme, Status/Phase/Verantwortlich/Platz und
   letztes Gewicht als kompakte Liste (keine ovalen Chips; die
   Übersicht dupliziert diese Angaben nicht mehr; Foto-Platz
-  als Initiale, echte Fotos bleiben #29), eine Phasenleiste (Aufnahme, Station,
+  als Initiale, echte Fotos im Anhänge-Tab #29), eine Phasenleiste (Aufnahme, Station,
   Innenpflege, Außenpflege, Tierarzt, Abschluss;
   erreicht/aktuell/offen aus Zuweisung und Historie; auf Tablet-
   breite drei, auf Mobilbreite zwei Schritte je Reihe, damit Labels
@@ -361,11 +364,12 @@ beschrieben, dann umgesetzt.
   ohne Chips/Badges. Alle Panels bleiben gemountet, sodass
   Entwürfe und Kontext beim Tabwechsel erhalten bleiben; der
   Druck zeigt alle Panels ohne Tab-Leiste, Boxenetiketten bleiben
-  ein eigener Druckmodus. Der aktive Tab steht als `#tab=<key>` im
-  URL-Hash (ungültig = Übersicht, andere Hash-Parameter bleiben
-  erhalten, Tabwechsel ohne neuen History-Eintrag); Öffnen,
-  Reload über den Fall-Link und Vorherige/Nächste Akte behalten
-  den Tab. Menüband-Aktionen wechseln in den Ziel-Tab („Neuer Eintrag“
+  ein eigener Druckmodus. Verein, Akte und aktiver Tab stehen
+  dauerhaft als `#tenant=<id>&case=<id>&tab=<key>` im URL-Hash
+  (ungültiger Tab = Übersicht, Tabwechsel ohne neuen
+  History-Eintrag); Öffnen, Reload und Vorherige/Nächste Akte
+  behalten den Tab, ein Reload öffnet dieselbe Akte im selben
+  Tab statt auf die Haupt-Übersicht zu fallen. Menüband-Aktionen wechseln in den Ziel-Tab („Neuer Eintrag“
   öffnet das bestehende Verlaufsformular im Pflege-Tab,
   Medikation springt zum Abschnitt, Boxenetikett öffnet die
   Druckvorschau als Overlay, Druck wie bisher, Zuweisung
@@ -404,6 +408,97 @@ beschrieben, dann umgesetzt.
   direkt eine Erstdiagnose aus der Liste und/oder als Freitext erfasst werden.
 - Fotos jederzeit mit Beschreibung und Zeitstempel; Dokumente wie
   Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
+  Umgesetzt (#29, Migration 047): eigener Anhänge-Tab in der Fallakte,
+  Upload oben als Formular-Overlay (Kategorie Eingang/Verletzung/Verlauf/
+  Auswilderung/Labor/Röntgen/Tierarzt/Behörde/Sonstiges, Beschreibung
+  optional, Kamera/Datei mobil), Galerie/Liste mit Vorschau, Öffnen und
+  Herunterladen. Erlaubt sind JPG/PNG/WebP/PDF bis 10 MB (Inhalt wird
+  geprüft, SVG/ausführbare Dateien abgelehnt), Bilder werden ohne
+  Metadaten (EXIF/GPS) gespeichert. Storage wie bei FeWoDashboard:
+  Hauptordner `hogcare-storage` im Document Root (Vorschau
+  `hogcare.test/hogcare-storage`, Produktion
+  `hogcare/hogcare-storage`, per `.htaccess`-Guard geschützt; Uploads
+  laufen nur, wenn beide Schutzdateien (`.htaccess`, `index.html`) mit
+  erwartetem Inhalt vorhanden sind, sonst fail-closed 500;
+  `HOGCARE_STORAGE_PATH` per Runtime-Konfiguration relativ zum
+  Webspace-Root oder absolut, sonst dieser Default), darunter `<Stationsname>-<Stations-ID>/<Aktennummer>/
+  fotos|dokumente/` mit zufälligen Dateinamen und 0600; alle
+  Storage-Ordner werden vor jedem Upload auf 0700 gebracht
+  (vorhandene zu offene Rechte korrigiert, sonst fail-closed).
+  Der Prod-Deploy erlaubt im Document Root exakt diese
+  Storage-Struktur und bricht bei anderen Dateien weiter ab. Auslieferung
+  nur über den rechtegeprüften Endpunkt (Fallzugriff wie Akte, Labor
+  allein nie, fremd/nicht zugeordnet 404), keine Direktlinks.
+  Symlinks im Storage (Datei oder Ordner-Komponente) werden bei der
+  Auslieferung nie gefolgt: geprüft werden jede Komponente, der
+  aufgelöste Pfad unter dem Storage-Hauptordner und Device/Inode des
+  geöffneten Handles, sonst 404.
+  Abgeschlossene Fälle sind nur lesbar. Probenbezogene Labor-Anhänge
+  und Retention-Regeln bleiben Folgeschritte (#29/#38).
+  Bilder lassen sich zusätzlich direkt an eine Auffälligkeitsmeldung
+  („Auffälligkeit melden“, mehrere Bilder), an jeden klinischen
+  Eintrag (Diagnose, Befund, Behandlung, Wundversorgung, Kontrolle,
+  auch Korrektur) und an eine Beobachtung (Verlaufseintrag im
+  Pflege-Tab, auch Korrektur) anhängen (Migration 048/049); sie
+  erscheinen als Miniaturen an Meldung/Eintrag/Beobachtung und im
+  Anhänge-Tab, lassen sich dort vom Melder bzw. Autor auch
+  nachträglich ergänzen (Meldung offen/dokumentiert, Eintrag/
+  Beobachtung aktuell und nicht storniert) und sind nur Bilder
+  (JPG/PNG/WebP, max. 10 je Auswahl à 10 MB, max. 20 je Meldung/
+  Eintrag/Beobachtung). Meldungsbilder sehen nur Station und Melder
+  (auch nach Übergabe), klinische und Beobachtungsbilder alle mit
+  Fallzugriff außer reinem Labor. Fotos lassen sich außerdem direkt
+  bei der Fallaufnahme (Schritt 1, Kategorie Eingang) auswählen;
+  der Fall wird zuerst angelegt, die Fotos danach hochgeladen.
+  Scheitert ein Bild-Upload nach dem Speichern von Fall/Meldung/
+  Eintrag/Beobachtung, bleibt der Vorgang gespeichert und nur die
+  restlichen Bilder werden erneut hochgeladen (kein Duplikat);
+  die bereits gespeicherten Eintragsfelder sind dabei gesperrt,
+  damit Änderungen nicht still verworfen werden.
+  An allen Bildstellen (Anhänge-Tab, Meldung, klinischer Eintrag,
+  Beobachtung, Fallaufnahme, nachträglich hinzufügen) stehen mobil
+  zwei gleichwertige Wege bereit: „Foto“ öffnet die Kamera
+  (je ein Foto, wiederholbar) und „Datei“ vorhandene
+  Bilder (mehrere auf einmal); beide hängen an die bisherige Auswahl
+  an, statt sie zu ersetzen. Im Anhänge-Tab darf die Dateiauswahl
+  zusätzlich ein PDF sein. „Bild hinzufügen“ an Meldung/Eintrag/
+  Beobachtung ist mobil in jedem Button-Modus (auch nur Symbol) so
+  breit wie die übrigen Aktionen der Karte (volle Zeile,
+  Tagesliste); an Meldungs- und Behandlungskarte steht der
+  Bilder-Block unter den Aktionen (Bearbeiten/Entscheiden/
+  Zurückziehen bzw. Korrigieren/Stornieren, beim Anlegen im
+  Eintragsformular) und der Button ist auf dem Desktop normal
+  breit und rechtsbündig statt eigene volle Zeile. Fallliste- und
+  Tagesliste-Karten sowie der Fallakte-Kopf zeigen das Aktenfoto
+  als Kreis, ohne Foto ein Igel-Symbol statt Initiale/Zahl;
+  geladen per Batch nur für Fälle
+  mit Fallzugriff (Labor allein nie). Im Anhänge-Tab stehen alle
+  Fotos und Dokumente der Akte in einer Liste (auch verknüpfte
+  Bilder von Meldung, klinischem Eintrag/Behandlung und
+  Beobachtung, jeweils mit Herkunft), filterbar nach Typ
+  (Foto/Dokument), Herkunft (allgemeiner Anhang, Meldung,
+  Behandlung, Beobachtung) und Kategorie. Ein Bild lässt sich
+  dort mit einem Stern als Aktenfoto markieren (immer nur Symbol,
+  als Aktenfoto gelb gefüllt, kein sichtbarer Text und kein
+  zusätzliches Stern-Badge in den Metadaten; Migration 050,
+  genau ein Stern je Akte, erneutes Antippen entfernt ihn);
+  „Ansehen“/„Öffnen“ und „Herunterladen“ sind Buttons (Links in
+  Button-Darstellung, persönliche Button-Darstellung wie überall);
+  ohne Stern gilt das älteste Eingangsbild, sonst das älteste
+  unverknüpfte Bild. Ein Stern an einem Meldungsbild ändert
+  dessen Sichtbarkeit nicht: Nur Station und Melder sehen es als
+  Aktenfoto, andere mit Fallzugriff sehen den Fallback.
+  Dokumente (PDF) können kein Aktenfoto sein, abgeschlossene
+  Fälle sind auch hier nur lesbar. Neben „Herunterladen“ steht
+  ein roter Mülleimer (immer nur Symbol), der einen Anhang erst
+  nach Bestätigung im Dialog endgültig löscht (Zeile und Datei;
+  war er Aktenfoto, gilt wieder der Fallback). Löschen darf,
+  wer hochgeladen hat, plus Admin/Stationsleitung; nur bei
+  aktiver Akte, Meldungsbilder bleiben für andere als Station/
+  Melder unsichtbar, Audit nur mit IDs/Kategorie. „Hochladen“ und „Abbrechen“
+  in den Anhänge-Formularen
+  folgen beide derselben persönlichen Button-Darstellung,
+  Abbrechen leicht rot.
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim
   Abschluss Pflicht. Abschlussarten: Auswilderung, Euthanasie, zurück
   an Finder, Tod, Verlegung. Tierarzt ist keine Abschlussart, sondern
@@ -418,7 +513,8 @@ beschrieben, dann umgesetzt.
   Fälle mit Pflichtgrund;
   Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben
   unveränderlich. Versionierung verhindert stilles Überschreiben,
-  Grund/geänderte Felder/Akteur stehen in der Stammdaten-Historie,
+  geänderte Felder/Akteur stehen in der eingeklappten
+  Stammdaten-Historie (ohne Grund-Zeile),
   Audit enthält nur Feld-Codes. Rollback (#20, Migration 032):
   Station/Admin stellen den Stand vor einer Historien-Änderung als
   neue Aktion mit Pflichtgrund wieder her; die Historie bleibt
@@ -517,7 +613,8 @@ beschrieben, dann umgesetzt.
   (Badge plus wer/wann, Migration 045), entschiedene oder
   zurückgezogene Meldungen sind nicht mehr änderbar. Eigene
   offene/dokumentierte Meldungen sind bei aktivem Fall
-  zurückziehbar; nach Fallabschluss nur noch offene
+  bearbeit- und zurückziehbar, für Admins auch fremde (Buttons
+  in der Meldungsliste und im Hinweise-Panel des Aufgaben-Tabs); nach Fallabschluss nur noch offene
   Altmeldungen, dokumentierte nicht mehr. Offene
   entscheidungsbedürftige Meldungen sieht die Station in der
   Tagesliste (älteste zuerst, Arbeitsliste) und entscheidet;
@@ -595,6 +692,12 @@ beschrieben, dann umgesetzt.
   Wochenleiste öffnet jeden Tag der aktuellen Woche (heute
   eingefärbt, gewählter Tag markiert; Aufgaben/Fortschritt/
   Termine gelten für den gewählten Tag, Abhaken nur heute).
+  Der Aufgaben-Fortschritt steht auf Tablet und Desktop oben
+  rechts neben dem Titel, in der Tagesliste mobil unter der
+  Liste. Im Aufgaben-Tab der Fallakte stehen die Hinweise auf
+  Tablet und Desktop links neben dem Fortschritt im freien
+  Raum der Kopfzeile; mobil gilt dort die Reihenfolge
+  Fortschritt, Hinweise, Aufgaben.
   Fallkarten öffnen die Akte über Titel oder „Fallakte“-Button und
   sind je Fall einklappbar; Einklappen steht immer als Symbol
   rechts in der Titelzeile, links daneben der Fallakte-Button mit
@@ -610,8 +713,10 @@ beschrieben, dann umgesetzt.
   ersten Öffnen. Die aktive Hauptansicht steht als `#view=<key>`
   im URL-Hash (Tagesliste: `#view=tagesliste`), sodass ein Reload
   in der Tagesliste bleibt statt auf die Übersicht zurückzufallen;
-  Fallakte (`#tab=<key>`) und Fallaufnahme behalten ihre eigenen
-  History-Einträge, Token-/Etikett-Deep-Links haben Vorrang.
+  Fallakte (`#tenant=<id>&case=<id>&tab=<key>`, Reload öffnet
+  dieselbe Akte im selben Tab) und Fallaufnahme behalten ihre
+  eigenen History-Einträge, Token-/Etikett-Deep-Links haben
+  Vorrang.
   Beispielverein: Demo e.V.
 
 - Päppler-Startansichten (#168) auf der Übersicht: Innenpäppler
@@ -635,8 +740,8 @@ beschrieben, dann umgesetzt.
   änderbar) und Ablehnung melden (mit Grund, geht an die Station
   zurück). Keine stationsweiten Aggregate in diesen Karten, keine
   fremden Fälle, Labor sieht diese Ansicht nicht und erhält keine
-  Finder-PII. Foto-Upload bleibt aus, bis der Storage (#29)
-  geklärt ist; die Ansicht vermerkt das statt einer Attrappe.
+  Finder-PII. Fotos werden über den Anhänge-Tab der Fallakte
+  hochgeladen (#29); diese Ansicht bleibt ohne Upload.
   Beispielverein: Demo e.V.
 
 ## Medikation und Behandlung
@@ -1270,6 +1375,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `branding.php` | GET, POST | – | branding.manage | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/branding-admin.php` |
 | `case-alerts.php` | GET, POST | create, decide, edit, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
 | `case-assignments.php` | GET, POST | assign, close, createVeterinarian, decline, markRelease, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
+| `case-attachments.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 413, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-attachments.php` |
 | `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
 | `case-contacts.php` | DELETE, PUT | – | finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |
 | `case-history.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/history-access.php` |
