@@ -42,6 +42,17 @@ export function filterAttachments(
     && (category === 'alle' || attachment.category === category));
 }
 
+// Sichtbar nur Typ und Groesse statt Dateiname (Christians
+// Vorgabe 01.01.2027, Hash-Namen sagen nichts aus).
+export function attachmentTypeLabel(mimeType: string): string {
+  switch (mimeType) {
+    case 'image/jpeg': return 'JPG';
+    case 'image/png': return 'PNG';
+    case 'image/webp': return 'WebP';
+    case 'application/pdf': return 'PDF';
+    default: return 'Datei';
+  }
+}
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -142,9 +153,9 @@ export function ImagePicker({ images, disabled, onChange, label,
       {images.length} von {MAX_LINKED_IMAGES} Bildern ausgewählt.</p>}
     {images.length > 0 && <ul className="attachments-picker-list">
       {images.map(image => <li key={image.key}>
-        <span>{image.file.name} · {formatSize(image.file.size)}</span>
+        <span>{attachmentTypeLabel(image.file.type)} · {formatSize(image.file.size)}</span>
         <button type="button" className="ghost" disabled={disabled}
-          aria-label={`Bild ${image.file.name} entfernen`}
+          aria-label={`Ausgewähltes ${attachmentTypeLabel(image.file.type)}-Bild entfernen`}
           onClick={() => onChange(images.filter(item => item.key !== image.key))}>
           Entfernen</button>
       </li>)}
@@ -436,10 +447,10 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
         <a href={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
             + `&attachmentId=${attachment.id}&inline=1`}
           target="_blank" rel="noreferrer"
-          aria-label={`Bild groß ansehen: ${attachment.originalName}`}>
+          aria-label={`Bild groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}>
           <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
               + `&attachmentId=${attachment.id}&inline=1`}
-            alt={attachment.description || attachment.originalName}
+            alt={attachment.description || `${attachmentTypeLabel(attachment.mimeType)}-Bild`}
             loading="lazy" /></a>
       </li>)}
     </ul>}
@@ -750,16 +761,16 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
           {filtered.map(attachment => <li key={attachment.id} className="attachments-item">
             {attachment.isImage
               ? <a href={fileUrl(attachment, true)} target="_blank" rel="noreferrer"
-                  aria-label={`${attachment.categoryLabel} groß ansehen: ${attachment.originalName}`}>
+                  aria-label={`${attachment.categoryLabel} groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}>
                   <img src={fileUrl(attachment, true)} alt={attachment.description
-                    || `${attachment.categoryLabel}: ${attachment.originalName}`}
+                    || `${attachment.categoryLabel} (${attachmentTypeLabel(attachment.mimeType)})`}
                     loading="lazy" /></a>
               : <span className="attachments-doc" aria-hidden="true">PDF</span>}
             <div className="attachments-meta">
               <strong>{attachment.categoryLabel}</strong>
               <span>{attachment.originLabel}</span>
               {attachment.description && <span>{attachment.description}</span>}
-              <span>{attachment.originalName} · {formatSize(attachment.sizeBytes)}</span>
+              <span>{attachmentTypeLabel(attachment.mimeType)} · {formatSize(attachment.sizeBytes)}</span>
               <span>{formatGermanDateTime(attachment.createdAt, { fallback: attachment.createdAt })}
                 {attachment.uploadedByName ? ` · ${attachment.uploadedByName}` : ''}</span>
             </div>
@@ -767,8 +778,8 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
               {attachment.isImage && !closed && canSetCover
                 && <IconButton icon="star"
                   label={attachment.isCasePhoto
-                    ? `Stern entfernen, nicht mehr Aktenfoto: ${attachment.originalName}`
-                    : `Als Aktenfoto markieren: ${attachment.originalName}`}
+                    ? `Stern entfernen, nicht mehr Aktenfoto (${attachment.categoryLabel})`
+                    : `Als Aktenfoto markieren (${attachment.categoryLabel})`}
                   mode="icon"
                   aria-pressed={attachment.isCasePhoto}
                   className={`ghost attachments-star${
@@ -777,11 +788,11 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
                   onClick={() => void toggleCover(attachment)} />}
               <AttachmentActionLink
                 icon={attachment.isImage ? 'observation' : 'open'}
-                label={`${attachment.isImage ? 'Ansehen' : 'Öffnen'}: ${attachment.originalName}`}
+                label={`${attachment.isImage ? 'Ansehen' : 'Öffnen'} (${attachment.categoryLabel}, ${attachmentTypeLabel(attachment.mimeType)})`}
                 visibleLabel={attachment.isImage ? 'Ansehen' : 'Öffnen'}
                 mode={buttonDisplayMode} href={fileUrl(attachment, true)} />
               <AttachmentActionLink icon="download"
-                label={`Herunterladen: ${attachment.originalName}`}
+                label={`Herunterladen (${attachment.categoryLabel}, ${attachmentTypeLabel(attachment.mimeType)})`}
                 visibleLabel="Herunterladen" mode={buttonDisplayMode}
                 href={fileUrl(attachment, false)}
                 download={attachment.originalName} />
@@ -839,7 +850,7 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
                 event.target.value = '';
               }} />
           </div>
-          {file && <p role="status">{file.name} · {formatSize(file.size)}</p>}
+          {file && <p role="status">{attachmentTypeLabel(file.type)} · {formatSize(file.size)}</p>}
         </fieldset>
         {formError && <p className="error" role="alert">{formError}</p>}
         <div className="attachments-form-actions form-sheet-actions">

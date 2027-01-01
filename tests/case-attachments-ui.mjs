@@ -18,6 +18,10 @@ assert.match(ui, /'Idempotency-Key': pendingKey\.current/);
 assert.match(ui, /body\.code === 'csrf_invalid'/);
 assert.match(ui, /loading="lazy"/);
 assert.match(ui, /Herunterladen/);
+// Kein sichtbarer Dateiname, nur Typ und Groesse.
+assert.match(ui, /attachmentTypeLabel\(attachment\.mimeType\)\} · \{formatSize\(attachment\.sizeBytes\)/);
+assert.doesNotMatch(ui, /\{attachment\.originalName\} ·/);
+assert.match(ui, /case 'image\/jpeg': return 'JPG'/);
 assert.match(ui, /attachments-cancel/);
 assert.match(css, /\.attachments-cancel \{ background: #fbe9e7/);
 assert.match(css, /justify-content: flex-end/);
