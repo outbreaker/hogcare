@@ -14,12 +14,30 @@ export type CaseAttachment = {
   id: number; caseId: number;
   alertId: number | null; clinicalEntryId: number | null;
   historyEntryId: number | null;
+  origin: 'allgemein' | 'auffaelligkeit' | 'behandlung' | 'beobachtung';
+  originLabel: string; isCasePhoto: boolean;
   category: string; categoryLabel: string;
   description: string | null; originalName: string; mimeType: string;
   isImage: boolean; sizeBytes: number; uploadedByName: string | null;
   createdAt: string;
 };
 type Category = { key: string; label: string };
+export type AttachmentTypeFilter = 'alle' | 'foto' | 'dokument';
+export type AttachmentOriginFilter = 'alle' | CaseAttachment['origin'];
+
+/** Filter im Anhaenge-Tab: Typ (Foto/Dokument), Herkunft
+ * (allgemein/Meldung/Behandlung/Beobachtung) und Kategorie.
+ * Alle Fotos/Dokumente der Akte stehen in einer Liste, auch
+ * verknuepfte Bilder von Meldung/Eintrag/Beobachtung. */
+export function filterAttachments(
+  attachments: CaseAttachment[], type: AttachmentTypeFilter,
+  origin: AttachmentOriginFilter, category: string,
+): CaseAttachment[] {
+  return attachments.filter(attachment =>
+    (type === 'alle' || (type === 'foto') === attachment.isImage)
+    && (origin === 'alle' || attachment.origin === origin)
+    && (category === 'alle' || attachment.category === category));
+}
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -308,7 +326,18 @@ export function CasePhoto({ tenantId, caseId, label, className }: {
     loadCaseCover(tenantId, caseId)
       .then(found => { if (alive) setCover(found); })
       .catch(() => { if (alive) setFailed(true); });
-    return () => { alive = false; };
+    const onCoverChanged = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.tenantId !== tenantId || detail?.caseId !== caseId) return;
+      loadCaseCover(tenantId, caseId)
+        .then(found => { if (alive) { setCover(found); setFailed(false); } })
+        .catch(() => { if (alive) setFailed(true); });
+    };
+    window.addEventListener('hogcare-cover-changed', onCoverChanged);
+    return () => {
+      alive = false;
+      window.removeEventListener('hogcare-cover-changed', onCoverChanged);
+    };
   }, [tenantId, caseId]);
   const initial = (label.trim() || 'Igel').charAt(0).toUpperCase();
   return <span className={`case-photo${className ? ` ${className}` : ''}`}
@@ -443,6 +472,12 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
   const [attachments, setAttachments] = useState<CaseAttachment[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [canUpload, setCanUpload] = useState(false);
+  const [canSetCover, setCanSetCover] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<AttachmentTypeFilter>('alle');
+  const [originFilter, setOriginFilter] =
+    useState<AttachmentOriginFilter>('alle');
+  const [categoryFilter, setCategoryFilter] = useState('alle');
+  const [starringId, setStarringId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -481,6 +516,7 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
         item.key !== 'auffaelligkeit' && item.key !== 'behandlung'
         && item.key !== 'beobachtung'));
       setCanUpload(body.canUpload === true);
+      setCanSetCover(body.canSetCover === true);
       setError('');
     } catch (loadError) {
       if (!alive.current || current !== request.current) return;
@@ -555,6 +591,54 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
     }
   }
 
+  async function toggleCover(attachment: CaseAttachment) {
+    if (starringId !== null || closed || !canSetCover) return;
+    setStarringId(attachment.id);
+    setError('');
+    const send = (token: string) => {
+      const data = new FormData();
+      data.set('tenantId', String(tenantId));
+      data.set('caseId', String(caseId));
+      data.set('action', 'setCover');
+      data.set('attachmentId', String(attachment.id));
+      data.set('isCasePhoto', attachment.isCasePhoto ? '0' : '1');
+      return fetch('api/case-attachments.php', {
+        method: 'POST',
+        headers: { 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+        body: data,
+      });
+    };
+    try {
+      let response = await send(csrfToken);
+      let body = await response.json().catch(() => ({}));
+      if (response.status === 403 && body.code === 'csrf_invalid') {
+        const fresh = await fetch('api/me.php').then(r => r.json()).catch(() => null);
+        if (fresh?.csrfToken && alive.current) {
+          onCsrfToken(fresh.csrfToken);
+          response = await send(fresh.csrfToken);
+          body = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) {
+        throw new Error(body.error || 'Aktenfoto konnte nicht gespeichert werden.');
+      }
+      if (!alive.current) return;
+      setNotice(attachment.isCasePhoto
+        ? 'Stern entfernt – Aktenfoto ist wieder das älteste Eingangsbild.'
+        : 'Als Aktenfoto markiert.');
+      window.dispatchEvent(new CustomEvent('hogcare-cover-changed',
+        { detail: { tenantId, caseId } }));
+      await load();
+    } catch (starError) {
+      if (alive.current) {
+        setError(starError instanceof Error
+          ? starError.message : 'Aktenfoto konnte nicht gespeichert werden.');
+      }
+    } finally {
+      if (alive.current) setStarringId(null);
+    }
+  }
+
   const dirty = file !== null || description.trim() !== '' || category !== 'verlauf';
 
   // Verwerfen setzt den Entwurf wirklich zurueck, sonst taucht die
@@ -567,6 +651,14 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
     pendingKey.current = null;
   }
 
+  const filtered = filterAttachments(
+    attachments, typeFilter, originFilter, categoryFilter);
+  const filterActive = typeFilter !== 'alle' || originFilter !== 'alle'
+    || categoryFilter !== 'alle';
+  const presentCategories = [...new Map(attachments.map(attachment =>
+    [attachment.category, attachment.categoryLabel])).entries()]
+    .map(([key, label]) => ({ key, label }));
+
   return <section className="card attachments" aria-label="Anhänge">
     <div className="attachments-head">
       <h3>Anhänge</h3>
@@ -575,18 +667,55 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
         mode={buttonDisplayMode} className="ghost"
         onClick={() => { setFormError(''); setFormOpen(true); }} />}
     </div>
-    <p className="muted">Fotos und Dokumente zu dieser Akte, z. B. Eingang,
-      Verletzung, Verlauf, Auswilderung, Labor-PDF, Röntgen, Tierarztbericht
-      oder behördliche Unterlagen. Erlaubt sind JPG, PNG, WebP und PDF bis
+    <p className="muted">Alle Fotos und Dokumente zu dieser Akte in einer
+      Liste – auch Bilder an Auffälligkeitsmeldungen, klinischen Einträgen
+      (Behandlung) und Beobachtungen. Mit dem Stern wird ein Bild zum
+      Aktenfoto im Kreis. Erlaubt sind JPG, PNG, WebP und PDF bis
       10 MB; Bild-Metadaten (z. B. GPS) werden entfernt.</p>
     {closed && <p>Dieser Fall ist abgeschlossen – Anhänge sind nur lesbar.</p>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
+    {!loading && attachments.length > 0 && <div className="attachments-filters">
+      <label>Typ
+        <select value={typeFilter} aria-label="Anhänge nach Typ filtern"
+          onChange={event =>
+            setTypeFilter(event.target.value as AttachmentTypeFilter)}>
+          <option value="alle">Alle</option>
+          <option value="foto">Fotos</option>
+          <option value="dokument">Dokumente</option>
+        </select></label>
+      <label>Herkunft
+        <select value={originFilter} aria-label="Anhänge nach Herkunft filtern"
+          onChange={event =>
+            setOriginFilter(event.target.value as AttachmentOriginFilter)}>
+          <option value="alle">Alle</option>
+          <option value="allgemein">Allgemeiner Anhang</option>
+          <option value="auffaelligkeit">Auffälligkeitsmeldung</option>
+          <option value="behandlung">Behandlung / klinischer Eintrag</option>
+          <option value="beobachtung">Beobachtung</option>
+        </select></label>
+      <label>Kategorie
+        <select value={categoryFilter}
+          aria-label="Anhänge nach Kategorie filtern"
+          onChange={event => setCategoryFilter(event.target.value)}>
+          <option value="alle">Alle</option>
+          {presentCategories.map(item =>
+            <option key={item.key} value={item.key}>{item.label}</option>)}
+        </select></label>
+      <span role="status">{filtered.length} von {attachments.length}</span>
+      {filterActive && <button type="button" className="ghost"
+        onClick={() => {
+          setTypeFilter('alle'); setOriginFilter('alle');
+          setCategoryFilter('alle');
+        }}>Filter zurücksetzen</button>}
+    </div>}
     {loading ? <p role="status">Anhänge werden geladen …</p>
       : attachments.length === 0
         ? <p>Noch keine Anhänge zu dieser Akte.</p>
-        : <ul className="attachments-list">
-          {attachments.map(attachment => <li key={attachment.id} className="attachments-item">
+        : filtered.length === 0
+          ? <p>Keine Anhänge für diesen Filter.</p>
+          : <ul className="attachments-list">
+          {filtered.map(attachment => <li key={attachment.id} className="attachments-item">
             {attachment.isImage
               ? <a href={fileUrl(attachment, true)} target="_blank" rel="noreferrer"
                   aria-label={`${attachment.categoryLabel} groß ansehen: ${attachment.originalName}`}>
@@ -596,18 +725,29 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
               : <span className="attachments-doc" aria-hidden="true">PDF</span>}
             <div className="attachments-meta">
               <strong>{attachment.categoryLabel}</strong>
-              {attachment.alertId !== null
-                && <span>An Auffälligkeitsmeldung angehängt</span>}
-              {attachment.clinicalEntryId !== null
-                && <span>An klinischen Eintrag angehängt</span>}
-              {attachment.historyEntryId !== null
-                && <span>An Beobachtung angehängt</span>}
+              <span>{attachment.originLabel}</span>
+              {attachment.isCasePhoto
+                && <span className="attachments-cover-badge">
+                  ★ Aktenfoto</span>}
               {attachment.description && <span>{attachment.description}</span>}
               <span>{attachment.originalName} · {formatSize(attachment.sizeBytes)}</span>
               <span>{formatGermanDateTime(attachment.createdAt, { fallback: attachment.createdAt })}
                 {attachment.uploadedByName ? ` · ${attachment.uploadedByName}` : ''}</span>
             </div>
             <div className="attachments-actions">
+              {attachment.isImage && !closed && canSetCover
+                && <IconButton icon="star"
+                  label={attachment.isCasePhoto
+                    ? `Stern entfernen, nicht mehr Aktenfoto: ${attachment.originalName}`
+                    : `Als Aktenfoto markieren: ${attachment.originalName}`}
+                  visibleLabel={attachment.isCasePhoto
+                    ? 'Aktenfoto' : 'Aktenfoto'}
+                  mode={buttonDisplayMode}
+                  aria-pressed={attachment.isCasePhoto}
+                  className={`ghost attachments-star${
+                    attachment.isCasePhoto ? ' attachments-star--active' : ''}`}
+                  disabled={starringId !== null}
+                  onClick={() => void toggleCover(attachment)} />}
               <a className="ghost attachments-download" href={fileUrl(attachment, true)}
                 target="_blank" rel="noreferrer">
                 {attachment.isImage ? 'Ansehen' : 'Öffnen'}</a>

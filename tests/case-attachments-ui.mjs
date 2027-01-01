@@ -191,3 +191,28 @@ assert.match(casesUi, /<CasePhoto tenantId=\{tenant\.id\} caseId=\{detail\.id\}/
   'Aktenfoto im Fallakte-Kopf');
 assert.match(tasksUi, /<CasePhoto tenantId=\{tenantId\} caseId=\{group\[0\]\.caseId\}/,
   'Aktenfoto in Tagesliste-Karte');
+
+// Alle Anhaenge + Filter + Stern (Nutzerfund 01.01.2027):
+// Typ Foto/Dokument, Herkunft allgemein/Meldung/Behandlung/
+// Beobachtung, Kategorie; Stern macht Bild zum Aktenfoto.
+assert.match(ui, /export function filterAttachments/);
+assert.match(ui, /Anhänge nach Typ filtern/);
+assert.match(ui, /Anhänge nach Herkunft filtern/);
+assert.match(ui, /Anhänge nach Kategorie filtern/);
+assert.match(ui, /Allgemeiner Anhang/);
+assert.match(ui, /Behandlung \/ klinischer Eintrag/);
+assert.match(ui, /Keine Anhänge für diesen Filter/);
+assert.match(ui, /icon="star"/);
+assert.match(ui, /aria-pressed=\{attachment\.isCasePhoto\}/);
+assert.match(ui, /Als Aktenfoto markieren/);
+assert.match(ui, /action', 'setCover'/);
+assert.match(ui, /hogcare-cover-changed/);
+assert.match(css, /\.attachments-filters/);
+assert.match(css, /\.attachments-star--active/);
+assert.match(lib, /hogcare_attachments_set_cover/);
+assert.match(lib, /is_case_photo = 1/);
+assert.match(endpoint, /setCover/);
+const migration050 = readFileSync(
+  'database/migrations/050_attachment_case_photo.sql', 'utf8');
+assert.match(migration050, /is_case_photo/);
+assert.match(migration050, /chk_attachment_case_photo/);

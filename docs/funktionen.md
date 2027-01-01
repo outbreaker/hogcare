@@ -451,9 +451,21 @@ beschrieben, dann umgesetzt.
   Eintragsformular) und der Button ist auf dem Desktop normal
   breit und rechtsbündig statt eigene volle Zeile. Fallliste- und
   Tagesliste-Karten sowie der Fallakte-Kopf zeigen das Aktenfoto
-  (ältestes Eingangsbild, sonst ältestes unverknüpftes Bild) als
-  Kreis, ohne Foto die Initiale; geladen per Batch nur für Fälle
-  mit Fallzugriff (Labor allein nie). „Hochladen“ und „Abbrechen“
+  als Kreis, ohne Foto die Initiale; geladen per Batch nur für Fälle
+  mit Fallzugriff (Labor allein nie). Im Anhänge-Tab stehen alle
+  Fotos und Dokumente der Akte in einer Liste (auch verknüpfte
+  Bilder von Meldung, klinischem Eintrag/Behandlung und
+  Beobachtung, jeweils mit Herkunft), filterbar nach Typ
+  (Foto/Dokument), Herkunft (allgemeiner Anhang, Meldung,
+  Behandlung, Beobachtung) und Kategorie. Ein Bild lässt sich
+  dort mit einem Stern als Aktenfoto markieren (Migration 050,
+  genau ein Stern je Akte, erneutes Antippen entfernt ihn);
+  ohne Stern gilt das älteste Eingangsbild, sonst das älteste
+  unverknüpfte Bild. Ein Stern an einem Meldungsbild ändert
+  dessen Sichtbarkeit nicht: Nur Station und Melder sehen es als
+  Aktenfoto, andere mit Fallzugriff sehen den Fallback.
+  Dokumente (PDF) können kein Aktenfoto sein, abgeschlossene
+  Fälle sind auch hier nur lesbar. „Hochladen“ und „Abbrechen“
   in den Anhänge-Formularen
   folgen beide derselben persönlichen Button-Darstellung,
   Abbrechen leicht rot.

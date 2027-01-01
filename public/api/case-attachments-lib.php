@@ -329,6 +329,17 @@ function hogcare_attachment_dto(array $row): array {
             ? null : (int)$row['clinical_entry_id'],
         'historyEntryId' => ($row['history_entry_id'] ?? null) === null
             ? null : (int)$row['history_entry_id'],
+        'origin' => ($row['alert_id'] ?? null) !== null ? 'auffaelligkeit'
+            : (($row['clinical_entry_id'] ?? null) !== null ? 'behandlung'
+            : (($row['history_entry_id'] ?? null) !== null
+                ? 'beobachtung' : 'allgemein')),
+        'originLabel' => ($row['alert_id'] ?? null) !== null
+            ? 'Auffälligkeitsmeldung'
+            : (($row['clinical_entry_id'] ?? null) !== null
+                ? 'Klinischer Eintrag / Behandlung'
+                : (($row['history_entry_id'] ?? null) !== null
+                    ? 'Beobachtung' : 'Allgemeiner Anhang')),
+        'isCasePhoto' => (int)($row['is_case_photo'] ?? 0) === 1,
         'category' => (string)$row['category'],
         'categoryLabel' => HOGCARE_ATTACHMENT_CATEGORIES[$row['category']] ?? (string)$row['category'],
         'description' => $row['description'] === null ? null : (string)$row['description'],
@@ -597,11 +608,14 @@ function hogcare_attachments_linked_batch(
 
 /**
  * Aktenfoto je Fall fuer Listen-Karten (Fallliste/Tagesliste):
- * aeltestes unverknuepftes Eingangsbild, sonst aeltestes
- * unverknuepftes Bild. Verknuepfte Meldungs-/Eintragsbilder
- * nie (eigene Sichtbarkeit), PDF nie. Nur mit Fallzugriff
- * (Labor allein nie, Paeppler nur zugeordnet); fremde Faelle
- * liefern null statt Existenzverrat. Eine Abfrage je Liste.
+ * markiertes Stern-Bild, sonst aeltestes unverknuepftes
+ * Eingangsbild bzw. unverknuepftes Bild. Ein Stern an einem
+ * Meldungsbild macht es nur fuer Station/Melder zum Aktenfoto
+ * (eigene Sichtbarkeit bleibt), andere sehen den Fallback;
+ * klinische/Beobachtungsbilder folgen dem Fallzugriff, PDF
+ * nie. Nur mit Fallzugriff (Labor allein nie, Paeppler nur
+ * zugeordnet); fremde Faelle liefern null statt Existenzverrat.
+ * Eine Abfrage je Liste.
  */
 function hogcare_attachments_cover_batch(
     PDO $db, int $tenantId, array $membership, array $caseIds
@@ -627,24 +641,35 @@ function hogcare_attachments_cover_batch(
     }
     if ($allowed === []) return ['covers' => $result];
     $stmt = $db->prepare(
-        'SELECT a.*, u.display_name AS uploaded_by_name
+        'SELECT a.*, u.display_name AS uploaded_by_name,
+                al.reporter_membership_id AS alert_reporter_membership_id
          FROM case_attachments a
          JOIN tenant_memberships m ON m.tenant_id = a.tenant_id AND m.id = a.uploaded_by_membership_id
          JOIN users u ON u.id = m.user_id
+         LEFT JOIN case_alerts al ON al.tenant_id = a.tenant_id AND al.id = a.alert_id
          WHERE a.tenant_id = ? AND a.case_id IN ('
         . implode(',', array_fill(0, count($allowed), '?')) . ')
-           AND a.alert_id IS NULL AND a.clinical_entry_id IS NULL
-           AND a.history_entry_id IS NULL
            AND a.mime_type LIKE \'image/%\'
-         ORDER BY a.case_id ASC, (a.category = \'eingang\') DESC,
+           AND (a.is_case_photo = 1
+                OR (a.alert_id IS NULL AND a.clinical_entry_id IS NULL
+                    AND a.history_entry_id IS NULL))
+         ORDER BY a.case_id ASC, a.is_case_photo DESC,
+                  (a.category = \'eingang\') DESC,
                   a.created_at ASC, a.id ASC'
     );
     $stmt->execute([$tenantId, ...$allowed]);
+    $staff = hogcare_attachment_is_staff($membership['roles']);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $caseId = (int)$row['case_id'];
-        if ($result[$caseId] === null) {
-            $result[$caseId] = hogcare_attachment_dto($row);
+        if ($result[$caseId] !== null) continue;
+        // Stern an Meldungsbild: Sichtbarkeit der Meldung bleibt
+        // (Station + Melder), sonst Fallback statt Leak/404-Bild.
+        if (($row['alert_id'] ?? null) !== null && !$staff
+            && (int)($row['alert_reporter_membership_id'] ?? 0)
+                !== (int)$membership['id']) {
+            continue;
         }
+        $result[$caseId] = hogcare_attachment_dto($row);
     }
     return ['covers' => $result];
 }
@@ -713,10 +738,22 @@ function hogcare_attachments_list(
          ORDER BY a.created_at DESC, a.id DESC LIMIT 200'
     );
     $stmt->execute($params);
+    $attachments = array_map(
+        'hogcare_attachment_dto', $stmt->fetchAll(PDO::FETCH_ASSOC));
+    $coverAttachmentId = null;
+    foreach ($attachments as $attachment) {
+        if ($attachment['isCasePhoto']) {
+            $coverAttachmentId = $attachment['id'];
+            break;
+        }
+    }
     return [
-        'attachments' => array_map('hogcare_attachment_dto', $stmt->fetchAll(PDO::FETCH_ASSOC)),
+        'attachments' => $attachments,
         'canUpload' => !$reporterRead
             && ($access['case']['status'] ?? 'aktiv') === 'aktiv',
+        'canSetCover' => !$reporterRead
+            && ($access['case']['status'] ?? 'aktiv') === 'aktiv',
+        'coverAttachmentId' => $coverAttachmentId,
         'categories' => array_map(
             static fn(string $key, string $label): array => ['key' => $key, 'label' => $label],
             array_keys(HOGCARE_ATTACHMENT_CATEGORIES),
@@ -1016,6 +1053,90 @@ function hogcare_attachments_create(
          WHERE a.tenant_id = ? AND a.id = ? LIMIT 1');
     $stmt->execute([$tenantId, $attachmentId]);
     return ['attachment' => hogcare_attachment_dto($stmt->fetch(PDO::FETCH_ASSOC)), 'replayed' => false];
+}
+
+/**
+ * Stern als Aktenfoto setzen/entfernen (Anhaenge-Tab): nur
+ * Bilder, nur aktive Akte, nur mit Fallzugriff. Meldungsbilder
+ * nur fuer Station/Melder (Sichtbarkeit wie Liste/Download);
+ * der Stern aendert diese Sichtbarkeit nicht, andere sehen im
+ * Aktenfoto den Fallback. Genau ein Stern je Akte, Wechsel in
+ * einer Transaktion unter der Fall-Sperre, Audit nur IDs.
+ */
+function hogcare_attachments_set_cover(
+    PDO $db, int $tenantId, array $membership, int $caseId,
+    int $attachmentId, bool $isCasePhoto
+): array {
+    if ($attachmentId < 1) {
+        throw new HogcareAttachmentException('Bitte prüfen Sie die Eingaben.', 400);
+    }
+    $db->beginTransaction();
+    try {
+        if (function_exists('hogcare_write_actor')) {
+            $fresh = hogcare_write_actor(
+                $db, $tenantId, (int)$membership['id'],
+                isset($membership['userId']) ? (int)$membership['userId'] : null);
+            if ($fresh === null) throw new DomainException('case_not_found');
+            $membership = $fresh;
+        }
+        $lockedCase = hogcare_case_find($db, $tenantId, $caseId, true);
+        if ($lockedCase === null) throw new DomainException('case_not_found');
+        hogcare_attachment_access($db, $tenantId, $membership, $caseId);
+        if ((string)($lockedCase['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new HogcareAttachmentException(
+                'Der Fall ist abgeschlossen. Anhänge sind nur lesbar.', 409);
+        }
+        $stmt = $db->prepare(
+            'SELECT * FROM case_attachments
+             WHERE tenant_id = ? AND case_id = ? AND id = ? LIMIT 1');
+        $stmt->execute([$tenantId, $caseId, $attachmentId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            throw new HogcareAttachmentException('Anhang nicht gefunden.', 404);
+        }
+        if (!str_starts_with((string)$row['mime_type'], 'image/')) {
+            throw new HogcareAttachmentException(
+                'Nur ein Bild kann Aktenfoto sein, kein Dokument.', 422);
+        }
+        $alertId = ($row['alert_id'] ?? null) === null
+            ? null : (int)$row['alert_id'];
+        if ($alertId !== null
+            && !hogcare_attachment_is_staff($membership['roles'])) {
+            $target = hogcare_attachment_link_target(
+                $db, $tenantId, $membership, $caseId, $alertId, null, null, false);
+            if ((int)$target['reporter_membership_id'] !== (int)$membership['id']) {
+                throw new HogcareAttachmentException('Anhang nicht gefunden.', 404);
+            }
+        }
+        $db->prepare(
+            'UPDATE case_attachments SET is_case_photo = 0
+             WHERE tenant_id = ? AND case_id = ? AND is_case_photo = 1'
+        )->execute([$tenantId, $caseId]);
+        if ($isCasePhoto) {
+            $db->prepare(
+                'UPDATE case_attachments SET is_case_photo = 1
+                 WHERE tenant_id = ? AND case_id = ? AND id = ?'
+            )->execute([$tenantId, $caseId, $attachmentId]);
+        }
+        hogcare_case_assignment_audit($db, $tenantId, (int)$membership['userId'],
+            $isCasePhoto ? 'case.attachment_cover_set'
+                : 'case.attachment_cover_cleared',
+            $caseId, ['attachment_id' => $attachmentId], 'case_attachment');
+        $db->commit();
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+    $stmt = $db->prepare(
+        'SELECT a.*, u.display_name AS uploaded_by_name FROM case_attachments a
+         JOIN tenant_memberships m ON m.tenant_id = a.tenant_id AND m.id = a.uploaded_by_membership_id
+         JOIN users u ON u.id = m.user_id
+         WHERE a.tenant_id = ? AND a.case_id = ? AND a.id = ? LIMIT 1');
+    $stmt->execute([$tenantId, $caseId, $attachmentId]);
+    return [
+        'attachment' => hogcare_attachment_dto($stmt->fetch(PDO::FETCH_ASSOC)),
+        'coverAttachmentId' => $isCasePhoto ? $attachmentId : null,
+    ];
 }
 
 /**

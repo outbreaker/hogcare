@@ -41,7 +41,7 @@ $db->exec('CREATE TABLE case_history_entries (id INTEGER PRIMARY KEY, tenant_id 
   entry_type TEXT, entry_kind TEXT, author_membership_id INTEGER, corrects_entry_id INTEGER)');
 $db->exec('CREATE TABLE case_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL,
   case_id INTEGER NOT NULL, alert_id INTEGER, clinical_entry_id INTEGER,
-  history_entry_id INTEGER,
+  history_entry_id INTEGER, is_case_photo INTEGER NOT NULL DEFAULT 0,
   category TEXT NOT NULL, description TEXT, original_name TEXT NOT NULL,
   mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_key TEXT NOT NULL,
   uploaded_by_membership_id INTEGER NOT NULL, idempotency_key TEXT,
@@ -486,6 +486,68 @@ assertTrue($coversUnassigned[1] === null, 'cover fremd leer');
 $coversVet = hogcare_attachments_cover_batch($db, 1, $vet, [1])['covers'];
 assertTrue($coversVet[1]['id'] === $created['attachment']['id'],
     'cover tierarzt mit fallzugriff');
+
+// Stern/Aktenfoto (Migration 050): Liste traegt Herkunft aller
+// Anhaenge (allgemein/Meldung/Behandlung/Beobachtung), Stern an
+// Behandlungsbild gewinnt gegen Eingangs-Fallback, Wechsel auf
+// Meldungsbild bleibt fuer Tierarzt unsichtbar (Fallback),
+// PDF/Fremde/Labor/abgeschlossene Akte abgelehnt.
+$allOrigins = array_unique(array_column(
+    hogcare_attachments_list($db, 1, $station, 1)['attachments'], 'origin'));
+sort($allOrigins);
+assertTrue($allOrigins === ['allgemein', 'auffaelligkeit', 'behandlung',
+    'beobachtung'], 'liste alle herkuenfte');
+$starred = hogcare_attachments_set_cover($db, 1, $station, 1,
+    (int)$clinicalImage['attachment']['id'], true);
+assertTrue($starred['attachment']['isCasePhoto'] === true
+    && $starred['coverAttachmentId'] === (int)$clinicalImage['attachment']['id'],
+    'stern behandlungsbild');
+assertTrue(hogcare_attachments_cover_batch($db, 1, $vet, [1])['covers'][1]['id']
+    === (int)$clinicalImage['attachment']['id'], 'cover stern behandlung tierarzt');
+assertTrue(hogcare_attachments_list($db, 1, $station, 1)['coverAttachmentId']
+    === (int)$clinicalImage['attachment']['id'], 'liste cover id');
+hogcare_attachments_set_cover($db, 1, $station, 1,
+    (int)$alertImage['attachment']['id'], true);
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_attachments '
+    . 'WHERE tenant_id = 1 AND case_id = 1 AND is_case_photo = 1')
+    ->fetchColumn() === 1, 'genau ein stern');
+assertTrue(hogcare_attachments_cover_batch($db, 1, $station, [1])['covers'][1]['id']
+    === (int)$alertImage['attachment']['id'], 'cover stern meldung station');
+assertTrue(hogcare_attachments_cover_batch($db, 1, $vet, [1])['covers'][1]['id']
+    === (int)$created['attachment']['id'],
+    'cover stern meldung tierarzt fallback kein leak');
+try {
+    hogcare_attachments_set_cover($db, 1, $vet, 1,
+        (int)$alertImage['attachment']['id'], true);
+    assertTrue(false, 'tierarzt stern meldungsbild verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 404, 'tierarzt stern meldungsbild 404');
+}
+try {
+    hogcare_attachments_set_cover($db, 1, $station, 1,
+        (int)$pdf['attachment']['id'], true);
+    assertTrue(false, 'pdf stern verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 422, 'pdf stern 422');
+}
+foreach ([$unassigned, $lab] as $member) {
+    try {
+        hogcare_attachments_set_cover($db, 1, $member, 1,
+            (int)$created['attachment']['id'], true);
+        assertTrue(false, 'fremd/labor stern verboten');
+    } catch (DomainException $e) { assertTrue(true, 'fremd/labor stern 404'); }
+}
+try {
+    hogcare_attachments_set_cover($db, 1, $station, 2,
+        (int)$created['attachment']['id'], true);
+    assertTrue(false, 'stern fremde/abgeschlossene akte verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 409, 'stern abgeschlossen 409');
+}
+hogcare_attachments_set_cover($db, 1, $station, 1,
+    (int)$alertImage['attachment']['id'], false);
+assertTrue(hogcare_attachments_cover_batch($db, 1, $station, [1])['covers'][1]['id']
+    === (int)$created['attachment']['id'], 'stern entfernt fallback eingang');
 
 // Audit ohne Dateiname/Freitext.
 $audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
