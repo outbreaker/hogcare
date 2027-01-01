@@ -3,7 +3,9 @@ declare(strict_types=1);
 // Anhaenge (#29): Storage ausserhalb Webroot (FeWoDashboard-Muster),
 // Rechte ueber hogcare_case_access, Typ/Groesse, EXIF-Strip,
 // Idempotenz, Traversal-Schutz. Bewusst keine Finder-Tabelle.
-$storage = sys_get_temp_dir() . '/hogcare-attachments-test-' . bin2hex(random_bytes(4));
+// Storage strikt im Website-Root: Test nutzt hogcare-storage
+// im Repo-Root (Document Root des Test-Layouts), Cleanup unten.
+$storage = dirname(__DIR__) . '/hogcare-storage';
 putenv('HOGCARE_STORAGE_PATH=' . $storage);
 require_once __DIR__ . '/../public/api/case-attachments-lib.php';
 set_exception_handler(static function (Throwable $e): void {
@@ -487,5 +489,14 @@ assertTrue($coversVet[1]['id'] === $created['attachment']['id'],
 // Audit ohne Dateiname/Freitext.
 $audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
 assertTrue(!str_contains($audit, 'eingang.png') && !str_contains($audit, 'Demo-Foto'), 'audit ohne pii');
+
+// Test-Storage im Repo-Root wieder entfernen.
+$cleanup = new RecursiveIteratorIterator(
+    new RecursiveDirectoryIterator($storage, FilesystemIterator::SKIP_DOTS),
+    RecursiveIteratorIterator::CHILD_FIRST);
+foreach ($cleanup as $item) {
+    $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+}
+rmdir($storage);
 
 echo "case attachments tests ok\n";
