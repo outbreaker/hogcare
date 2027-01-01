@@ -195,17 +195,16 @@ beschrieben, dann umgesetzt.
 - Umgesetzt (#169): Die Fallaufnahme ist nummeriert geführt
   (1. Igel, 2. Fundort und Finder, 3. Kontakt und Überbringer,
   4. Platz/Box, 5. Abschluss) als helle Karten mit nummeriertem
-  Badge und kompakter Schrift, Erstdiagnose und Freitext nutzen
-  die ganze Zeile; Pflichtfelder sind mit * markiert und
-  optionale Felder als optional bzw. freiwillig gekennzeichnet;
+  Badge und kompakter Schrift, Diagnosen, Behandlung und Freitext
+  nutzen die ganze Zeile; Pflichtfelder sind mit * markiert, ein
+  „(optional)“ steht nirgends in der Aufnahme (#252);
   Geschlecht und
   Alter sind deutsche Auswahlen statt Freitext mit Roh-Codes.
   Speichern/Abbrechen kleben als Sticky-Aktion unten (mobil über
   der Bottom-Navigation, rechtsbündig, Abbrechen leicht rot und
   verwirft den Entwurf; Zurück erhält ihn). Auf breiten
-  Bildschirmen stehen Zustand und Box in der rechten Spalte wie
-  in der Designreferenz im Ticket, mobil bleibt die Reihenfolge
-  1 bis 5. In Schritt 4 kann optional eine freie Box der
+  Bildschirmen steht die Box in der rechten Spalte, mobil bleibt
+  die Reihenfolge 1 bis 5. In Schritt 4 kann eine freie Box der
   gewählten Station ausgewählt werden; geladen werden nur freie
   Stationsplätze aus den bestehenden Zuweisungs-Kandidaten
   (`case-assignments.php?candidates=1`, ohne `cases.assign` 403
@@ -218,13 +217,21 @@ beschrieben, dann umgesetzt.
   Fallnummer, Tiername, Station und Box-Status ohne Finder-/
   Kontakt-/Überbringer-Daten und bietet Boxenetikett drucken
   (bestehende Druckvorschau der Fallakte), Fall öffnen, weiteren
-  Fall aufnehmen und Zurück. Fotos können optional direkt in
+  Fall aufnehmen und Zurück. Fotos können direkt in
   Schritt 1 der Aufnahme ausgewählt bzw. aufgenommen werden; sie
   werden nach der Fallanlage als Eingangsbilder hochgeladen, bei
   Teilfehlern ohne doppelten Fall erneut versuchbar (#29).
-- Aufnahmegründe/Diagnosen/Befunde als erweiterbare Auswahllisten mit
-  Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
-- Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde
+- Aufnahmegründe/Diagnosen/Befunde/Behandlungen als erweiterbare
+  Auswahllisten mit Default-Liste (Migration 051 für die
+  Behandlungsliste); bei der Aufnahme sind mehrere Diagnosen je
+  Diagnose einzeln (Liste und/oder Freitext) und eine Behandlung
+  wie klinischer Eintrag inkl. Behandlungsliste, Freitext und
+  Bildern erfassbar, jede als eigener Eintrag in der Fallakte;
+  Teilfehler sind ohne doppelten Fall und ohne Duplikate erneut
+  speicherbar. Das frühere Feld „Zustand“ ist nur aus der
+  Fallaufnahme entfernt, Bestand und Stammdaten bleiben (#252).
+- Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen,
+  Befunde und Behandlungen
   mandantenbezogen. Deaktivierte Einträge bleiben historisch erhalten.
 - Die Fallaufnahme ist eine eigene Formularseite (#144): Erst „Neuen
   Fall aufnehmen“ in Fallliste oder Übersicht öffnet sie; unter der
@@ -404,8 +411,9 @@ beschrieben, dann umgesetzt.
   ein eigener Druckmodus.
 - Diagnose, Befund, Behandlung, Wundversorgung und Kontrolle erscheinen als
   append-only Verlaufseinträge in der Fallakte (Fallliste → Fallakte öffnen).
-  Korrekturen und Storno sind neue Einträge mit Grund; bei der Aufnahme kann
-  direkt eine Erstdiagnose aus der Liste und/oder als Freitext erfasst werden.
+  Korrekturen und Storno sind neue Einträge mit Grund; bei der Aufnahme
+  können direkt mehrere Diagnosen und eine Behandlung aus Liste
+  und/oder als Freitext erfasst werden (#252).
 - Fotos jederzeit mit Beschreibung und Zeitstempel; Dokumente wie
   Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
   Umgesetzt (#29, Migration 047): eigener Anhänge-Tab in der Fallakte,

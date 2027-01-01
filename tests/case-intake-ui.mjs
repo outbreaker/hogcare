@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 // Fallaufnahme #169: nummerierte Abschnitte, Sticky-Aktion,
 // Box-Reservierung über die bestehende Zuweisung und Erfolgsseite
 // mit Etikett/Fall öffnen. Designreferenz aus dem Ticket:
-// Kartenlayout, rechte Spalte Zustand/Box, Sticky-Aktion unten.
+// Kartenlayout, rechte Spalte Box, Sticky-Aktion unten.
 // Fotos direkt bei der Aufnahme (#29, Kategorie Eingang).
 const app = readFileSync('src/App.tsx', 'utf8');
 const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
@@ -26,7 +26,7 @@ assert.deepEqual(legends, [
   '1. Igel',
   '2. Fundort und Finder',
   '3. Kontakt und Überbringer',
-  '4. Platz/Box (optional)',
+  '4. Platz/Box',
   '5. Abschluss',
 ]);
 // Kartenoptik + kompaktere Schrift, Touch-Ziele bleiben >= 44px.
@@ -34,30 +34,42 @@ assert.match(css, /\.intake-group\{[^}]*background:#fff;[^}]*border-radius:16px;
 assert.match(css, /\.intake-step-badge\{[^}]*background:var\(--dark\);color:#fff/);
 assert.match(css, /\.intake-card\{[^}]*font-size:\.92rem\}/);
 assert.match(css, /\.intake-group label\{[^}]*font-size:\.88rem/);
-// Erstdiagnose und Freitext nutzen die ganze Zeile.
-for (const cls of ['wide intake-diagnosis', 'wide intake-diagnosis-text',
+// Diagnosen, Behandlung und Freitext nutzen die ganze Zeile.
+for (const cls of ['wide intake-diagnoses', 'wide intake-treatment',
   'wide intake-notes']) {
   assert.ok(intake.includes(`className="${cls}"`), `Ganze Zeile: ${cls}`);
 }
 
-// Pflichtfelder mit *, optionale Felder als freiwillig erkennbar
-// (Akzeptanzkriterium #169).
+// Pflichtfelder mit *, kein "(optional)" mehr in der Aufnahme
+// (#252, ersetzt die #169-Kennzeichnung).
 for (const label of ['Station *', 'Datum/Uhrzeit der Aufnahme *',
   'Finder *', 'Fundort *']) {
   assert.ok(intake.includes(label), `Pflichtfeld ${label}`);
 }
-for (const label of ['Tiername (optional)',
-  'Aufnahmegrund (optional)', 'Erstdiagnose (optional)',
-  'Erstdiagnose Freitext (optional)', 'Gewicht in Gramm (optional)',
-  'Geschlecht (optional)', 'Alter (optional)', 'Zustand (optional)',
-  'Freitext (optional)', 'Kontakt (soweit bekannt, optional)',
-  'Überbringer (falls abweichend, optional)',
-  'Freie Box an der gewählten Station (optional)',
-  'Bitte wählen (optional)', 'Keine Auswahl (optional)',
-  'Keine Box reservieren (optional)',
+for (const label of ['Tiername', 'Aufnahmegrund', 'Diagnosen',
+  'Diagnose hinzufügen', 'Behandlung', 'Behandlungsbilder',
+  'Gewicht in Gramm', 'Geschlecht', 'Alter', 'Freitext',
+  'Kontakt (soweit bekannt)', 'Überbringer (falls abweichend)',
+  'Freie Box an der gewählten Station', 'Bitte wählen',
+  'Keine Auswahl', 'Keine Box reservieren',
   'Alle Angaben in diesem Schritt sind freiwillig.']) {
-  assert.ok(intake.includes(label), `Optionales Feld ${label}`);
+  assert.ok(intake.includes(label), `Feld ohne (optional): ${label}`);
 }
+assert.doesNotMatch(intake, /\(optional\)/,
+  'kein (optional) in der Fallaufnahme');
+assert.doesNotMatch(intake, /Zustand|fields\.condition/,
+  'Zustand nicht mehr in der Fallaufnahme (#252)');
+// Diagnosen einzeln hinzufuegen/entfernen, Behandlung inkl.
+// Liste und Bildern, Teilfehler-Retry ohne Duplikat (#252).
+assert.match(intake, /label="Diagnose hinzufügen"/);
+assert.match(intake, /Diagnose \$\{index \+ 1\} entfernen/);
+assert.match(intake, /i\.key === 'treatment'/);
+assert.match(intake, /entryType: 'treatment'/);
+assert.match(intake, /link: \{ clinicalEntryId: entryId \}/);
+assert.match(intake, /!row\.saved && \(row\.listId \|\| row\.text\.trim\(\)\)/);
+assert.match(intake, /item\.id === row\.id \? \{ \.\.\.item, saved: true \}/);
+assert.match(intake, /treatmentImages\.length > 0 && !treatment\.listId/,
+  'Behandlungsbilder ohne Eintrag werden nicht lautlos verworfen');
 assert.equal((intake.match(/aria-required="true"/g) ?? []).length, 4);
 
 // Keine Roh-Codes in der Aufnahme: Geschlecht/Alter sind deutsche
@@ -85,11 +97,10 @@ assert.match(intake, /icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}[
 assert.match(intake, /className="ghost" disabled=\{submitting\} onClick=\{onBack\}>← \{intakeReturnLabel\(returnTo\)\}/);
 assert.match(css, /\.intake-group input,\.intake-group select,\.intake-group textarea\{min-height:44px/);
 
-// Designreferenz: Desktop rechte Spalte für Zustand und Box,
-// Mobilreihenfolge bleibt die DOM-Reihenfolge 1 bis 5.
+// Desktop: Box rechte Spalte, Mobilreihenfolge bleibt 1 bis 5.
 assert.match(css, /@media\(min-width:1361px\)\{[\s\S]*?\.intake-section-box\{grid-column:2;grid-row:2\/span 2;position:sticky;top:16px\}/);
-assert.match(css, /\.intake-section-igel \.intake-condition\{grid-column:3;grid-row:2\/span 4;align-self:start;align-content:start\}/);
-assert.match(intake, /label="Fotos \(optional\)"/);
+assert.doesNotMatch(css, /intake-condition/);
+assert.match(intake, /label="Fotos"/);
 assert.match(intake, /uploadIntakePhotos/);
 
 // Box nur über bestehende Zuweisungs-/Kapazitätslogik: Kandidaten
@@ -129,7 +140,7 @@ assert.doesNotMatch(success, /finderName|findLocation|finderContact|deliveredBy|
 assert.match(success, /onOpenCase\(createdCaseId, true\)/);
 assert.match(success, /onOpenCase\(createdCaseId, false\)/);
 assert.match(success, /Box erneut reservieren/);
-assert.match(success, /Erstdiagnose erneut speichern/);
+assert.match(success, /Diagnosen\/Behandlung erneut speichern/);
 
 // Etikett über die bestehende Druckvorschau der Fallakte öffnen,
 // nicht über eine zweite Etikett-Logik in der Aufnahme.
@@ -166,24 +177,24 @@ assert.doesNotMatch(intakeBranch, /hogcare_case_assignment_candidates/);
 // Etikett-Intervall stoppt bei Navigation weg von der Akte.
 assert.match(app, /current\.caseId !== caseId\s*\n\s*\|\| current\.tenantId !== targetTenantId/);
 
-// Copilot-Fix: Listen-Reload (onCreated) erst nach Box-Reservierung
-// und Erstdiagnose, sonst laedt die gemountete Fallliste den neuen
+// Copilot-Fix: Listen-Reload (onCreated) erst nach Box-Reservierung,
+// Diagnosen und Behandlung, sonst laedt die gemountete Fallliste den neuen
 // Fall ohne Box/Diagnose und korrigiert das nie. Auch die Retries
 // auf der Erfolgsseite laden erst nach ihrem Abschluss neu.
 const submitBody = intake.slice(intake.indexOf('async function submit'),
   intake.indexOf('async function persistContact'));
 assert.ok(submitBody.indexOf('await reserveSelectedPlace')
-  < submitBody.indexOf('await saveInitialDiagnosis'),
-  'Box-Reservierung vor Erstdiagnose');
-assert.ok(submitBody.indexOf('await saveInitialDiagnosis')
+  < submitBody.indexOf('await saveIntakeClinical'),
+  'Box-Reservierung vor Diagnosen/Behandlung');
+assert.ok(submitBody.indexOf('await saveIntakeClinical')
   < submitBody.indexOf('onCreated();'),
-  'onCreated erst nach Reservierung und Erstdiagnose');
+  'onCreated erst nach Reservierung und Diagnosen/Behandlung');
 assert.equal((submitBody.match(/onCreated\(\);/g) ?? []).length, 1,
   'genau ein Reload-Ausloeser im Submit');
 assert.match(success,
   /reserveSelectedPlace\(createdCaseId, selectedPlace,[\s\S]*?\)\.then\(\(\) => onCreated\(\)\)/);
 assert.match(success,
-  /saveInitialDiagnosis\(createdCaseId\)\.then\(\(\) => onCreated\(\)\)/);
+  /saveIntakeClinical\(createdCaseId\)\.then\(\(\) => onCreated\(\)\)/);
 
 // Copilot-Fix: mobile Aufnahme-Aktionen schneiden die Beschriftung
 // nicht per Ellipsis ab, sondern lassen sie umbrechen.

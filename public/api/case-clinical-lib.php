@@ -42,7 +42,7 @@ function hogcare_clinical_validate(array $data, ?DateTimeImmutable $nowBerlin = 
     $key = $data['listKey'] ?? null;
     $values['listKey'] = null;
     if ($key !== null && $key !== '') {
-        if (is_string($key) && in_array($key, ['diagnosis','finding'], true)) $values['listKey'] = $key;
+        if (is_string($key) && in_array($key, ['diagnosis','finding','treatment'], true)) $values['listKey'] = $key;
         else $errors['listKey'] = 'Die Listenart ist ungültig.';
     }
     $text = $data['freeText'] ?? null;
@@ -52,7 +52,7 @@ function hogcare_clinical_validate(array $data, ?DateTimeImmutable $nowBerlin = 
         else $errors['freeText'] = 'Freitext darf höchstens 4000 Zeichen lang sein.';
     }
     if ($values['listKey'] !== null
-        && (!in_array($type, ['diagnosis', 'finding'], true) || $values['listKey'] !== $type)) {
+        && (!in_array($type, ['diagnosis', 'finding', 'treatment'], true) || $values['listKey'] !== $type)) {
         $errors['listKey'] = 'Die Listenart passt nicht zur Eintragsart.';
     }
     if ($kind === 'void'

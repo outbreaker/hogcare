@@ -200,7 +200,7 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
           occurredAt: entryKind === 'void' ? undefined : occurredAt,
           listItemId: entryKind !== 'void' && listItemId ? Number(listItemId) : undefined,
           listKey: entryKind !== 'void' && listItemId
-            && (entryType === 'diagnosis' || entryType === 'finding') ? entryType : undefined,
+            && (entryType === 'diagnosis' || entryType === 'finding' || entryType === 'treatment') ? entryType : undefined,
           freeText: entryKind === 'void' ? undefined : (freeText.trim() || undefined),
           correctsEntryId: correctsId ?? undefined,
           correctionReason: entryKind === 'normal' ? undefined : reason.trim(),
@@ -304,8 +304,8 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
           <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={occurredAt} disabled={createdEntryId !== null}
             onChange={e => { setOccurredAt(e.target.value); edited(); }} />
         </label>}
-        {entryKind !== 'void' && (entryType === 'diagnosis' || entryType === 'finding') &&
-          <label>{entryType === 'diagnosis' ? 'Diagnose' : 'Befund'} aus Liste
+        {entryKind !== 'void' && (entryType === 'diagnosis' || entryType === 'finding' || entryType === 'treatment') &&
+          <label>{entryType === 'diagnosis' ? 'Diagnose' : entryType === 'finding' ? 'Befund' : 'Behandlung'} aus Liste
             <select value={listItemId} disabled={createdEntryId !== null} onChange={e => { setListItemId(e.target.value); edited(); }}>
               <option value="">Keine Auswahl</option>
               {correcting?.listItemId && !listOptions.some(i => i.id === correcting.listItemId) &&

@@ -43,6 +43,18 @@ assertClinical(isset($errors['correctsEntryId']), 'correction needs target');
     'idempotencyKey' => 'clinical-key-0004',
 ], $now);
 assertClinical(isset($errors['listKey']), 'cross-type listKey rejected');
+// #252: Behandlung wie klinischer Eintrag inkl. Behandlungsliste.
+[$errors, $values] = hogcare_clinical_validate([
+    'entryType' => 'treatment', 'occurredAt' => '2026-12-24T10:00',
+    'listItemId' => 7, 'listKey' => 'treatment', 'freeText' => null,
+    'idempotencyKey' => 'clinical-test-treatment-list',
+], $now);
+assertClinical($errors === [] && $values['listKey'] === 'treatment',
+    'treatment listKey accepted');
+$migration051 = (string)file_get_contents(__DIR__ . '/../database/migrations/051_treatment_list.sql');
+assertClinical(str_contains($migration051, 'chk_clinical_list_key')
+    && str_contains($migration051, "'treatment', 'erstversorgung'"),
+    'migration 051 extends list check and seeds treatment defaults');
 [$errors] = hogcare_clinical_validate([
     'entryType' => 'finding', 'entryKind' => 'void', 'correctsEntryId' => 7,
     'correctionReason' => 'Fehleintrag', 'freeText' => 'darf nicht sein',

@@ -104,7 +104,7 @@ assert.match(historyUi, /link: \{ historyEntryId: entryId \}/);
 assert.match(historyUi, /link=\{\{ historyEntryId: entry\.id \}\}/);
 assert.match(historyUi, /Die Beobachtung ist gespeichert, aber nicht alle/);
 assert.match(historyUi, /Bilder erneut hochladen/);
-assert.match(appUi, /label="Fotos \(optional\)"/);
+assert.match(appUi, /label="Fotos"/);
 assert.match(appUi, /uploadIntakePhotos/);
 assert.match(appUi, /link: \{\}/);
 assert.match(appUi, /Fotos erneut hochladen/);
