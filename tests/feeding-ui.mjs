@@ -61,6 +61,13 @@ try {
   assert.doesNotMatch(component, /status === 409\) \{\s*setForm\(null\)/);
   assert.match(component, /Entwurf nicht still verwerfen/);
   assert.match(component, /setFormError\(e instanceof Error/);
+  // Copilot PR #251: fehlgeschlagener Reload nach 409 leert den
+  // letzten bekannten Plan nicht und sperrt Aktionen bis zum
+  // erfolgreichen Reload, sonst wäre "anlegen" trotz Plan möglich.
+  assert.match(component, /if \(loadedKey\.current !== key\) \{ setEntries\(\[\]\); setEffective\(null\); \}/);
+  assert.match(component, /!closed && writeRole && canWrite && !form && !loading && !error/);
+  assert.match(component, /const refreshed = await load\(\);/);
+  assert.match(component, /erst neu laden, bevor ein neuer Plan angelegt/);
   assert.match(component, /X-CSRF-Token/);
   assert.doesNotMatch(component, /confirm\(/);
   assert.doesNotMatch(component, /method: '(?:PUT|PATCH|DELETE)'/);
