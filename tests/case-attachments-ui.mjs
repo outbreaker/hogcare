@@ -156,10 +156,11 @@ assert.doesNotMatch(css,
   'Bild hinzufuegen auch nur Symbol volle Breite');
 // Hochladen und Abbrechen folgen beide demselben Button-Modus
 // (Nutzerfund 01.01.2027), in beiden Anhaenge-Formularen
-// (nachtraeglich hinzufuegen und Anhaenge-Tab).
+// (nachtraeglich hinzufuegen und Anhaenge-Tab) und im
+// Loesch-Bestaetigungsdialog.
 assert.equal((ui.match(
   /<IconButton icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}/g)
-  ?? []).length, 2, 'Abbrechen folgt Button-Modus wie Hochladen');
+  ?? []).length, 3, 'Abbrechen folgt Button-Modus wie Hochladen');
 assert.doesNotMatch(ui, />Abbrechen<\/button>/,
   'kein Abbrechen-Button ohne Button-Modus');
 // Desktop Meldungskarte (Nutzerfund 01.01.2027): „Bild
