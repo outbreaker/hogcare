@@ -222,7 +222,7 @@ beschrieben, dann umgesetzt.
   werden nach der Fallanlage als Eingangsbilder hochgeladen, bei
   Teilfehlern ohne doppelten Fall erneut versuchbar (#29).
 - Aufnahmegründe/Diagnosen/Befunde/Behandlungen als erweiterbare
-  Auswahllisten mit Default-Liste (Migration 051 für die
+  Auswahllisten mit Default-Liste (Migrationen 051/052 für die
   Behandlungsliste); bei der Aufnahme sind mehrere Diagnosen je
   Diagnose einzeln (Liste und/oder Freitext) und eine Behandlung
   wie klinischer Eintrag inkl. Behandlungsliste, Freitext und

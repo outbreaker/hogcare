@@ -55,6 +55,10 @@ $migration051 = (string)file_get_contents(__DIR__ . '/../database/migrations/051
 assertClinical(str_contains($migration051, 'chk_clinical_list_key')
     && str_contains($migration051, "'treatment', 'erstversorgung'"),
     'migration 051 extends list check and seeds treatment defaults');
+$migration052 = (string)file_get_contents(__DIR__ . '/../database/migrations/052_clinical_entry_treatment_key.sql');
+assertClinical(str_contains($migration052, 'chk_clinical_entry_list_key')
+    && str_contains($migration052, "'diagnosis','finding','treatment'"),
+    'migration 052 extends clinical entry list check to treatment');
 [$errors] = hogcare_clinical_validate([
     'entryType' => 'finding', 'entryKind' => 'void', 'correctsEntryId' => 7,
     'correctionReason' => 'Fehleintrag', 'freeText' => 'darf nicht sein',
@@ -219,5 +223,18 @@ assertClinical($byId[$own['id']]['canCorrect'] === true, 'carer can correct own 
 $stationList = hogcare_clinical_list_entries($db, 1, $station, 5);
 assertClinical(array_reduce($stationList, static fn($c, $r) => $c && $r['canCorrect'], true),
     'station can correct any entry (DTO)');
+
+// #252 Copilot-Review: Behandlung mit Listenwert ueber den echten
+// Create-Pfad speichern (nicht nur Validator/UI).
+$db->exec("INSERT INTO clinical_list_items (tenant_id,list_key,code,label) VALUES (1,'treatment','erstversorgung','Erstversorgung')");
+$treatmentItemId = (int)$db->lastInsertId();
+$treatmentEntry = hogcare_clinical_create($db, 1, $station, 5, $mk([
+    'listItemId' => $treatmentItemId, 'listKey' => 'treatment', 'freeText' => null,
+    'idempotencyKey' => 'clinical-test-treatment-create',
+]))['entry'];
+assertClinical($treatmentEntry['listKey'] === 'treatment'
+    && $treatmentEntry['listItemId'] === $treatmentItemId
+    && $treatmentEntry['listLabel'] === 'Erstversorgung',
+    'treatment list item saved via create path');
 
 echo "clinical tests ok\n";

@@ -188,7 +188,7 @@ function hogcare_clinical_create(PDO $db, int $tenantId, array $membership, int 
     }
     $listLabelSnapshot = null;
     if ($values['listItemId'] !== null) {
-        $expectedKey = in_array($values['entryType'], ['diagnosis','finding'], true) ? $values['entryType'] : null;
+        $expectedKey = in_array($values['entryType'], ['diagnosis','finding','treatment'], true) ? $values['entryType'] : null;
         $stmt = $db->prepare('SELECT list_key, label, is_active FROM clinical_list_items WHERE tenant_id = ? AND id = ?');
         $stmt->execute([$tenantId, $values['listItemId']]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
