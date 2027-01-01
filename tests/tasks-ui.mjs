@@ -43,7 +43,7 @@ try {
   assert.match(source, /import FormSheet from '..\/..\/FormSheet'/);
   assert.match(source, /label="Gewicht erfassen" visibleLabel="Wiegen"/);
   assert.match(source, /<FormSheet open title="Gewicht erfassen"/);
-  assert.match(source, /dirty=\{weightInput !== ''\}/);
+  assert.match(source, /dirty=\{weightInput !== '' && !weighLocked\}/);
   assert.match(source, /className="ghost form-sheet-cancel-action"/);
   assert.doesNotMatch(source, /weights\[task\.caseId\]/);
   assert.match(source, /label="Fütterung erledigt"/);
@@ -52,6 +52,17 @@ try {
   assert.match(source, /fieldset disabled=\{saving !== '' \|\| weighLocked \|\| stale\}/);
   assert.match(source, /Unverändert erneut versuchen/);
   assert.match(source, /result\.notAttempted/);
+  // Copilot-Review #254: Ladefehler sperrt das Wiegen (alte Liste
+  // unverifiziert), fehlgeschlagener Versuch kommt beim
+  // Wiederoeffnen gesperrt mit Wert + Fehler zurueck, statt einen
+  // korrigierten Wert unter dem alten Idempotenzschluessel zu senden.
+  assert.match(source, /const stale = Boolean\(error\) \|\|/);
+  assert.match(source, /if \(error\) return \{ ok: false, notAttempted: true/);
+  assert.match(source, /failedWeighDrafts\.current\.get\(taskCompletionKey\(tenantId, task\)\)/);
+  assert.match(source, /setWeightInput\(draft\?\.input \?\? ''\)/);
+  assert.match(source, /setWeighLocked\(Boolean\(draft\)\)/);
+  assert.match(source, /failedWeighDrafts\.current\.set\(draftKey, \{ input: weightInput, error: message \}\)/);
+  assert.match(source, /failedWeighDrafts\.current\.delete\(draftKey\)/);
   assert.match(source, /api\/medication\.php/);
   assert.match(source, /csrf_invalid/);
   assert.match(source, /api\/me\.php/);

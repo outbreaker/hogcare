@@ -407,6 +407,23 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
     // Nur beim Öffnen festhalten, nicht bei jeder Eingabe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [labelOpen]);
+  // Schliessen stellt den Ausgangsstand wieder her: Ein verworfener
+  // Entwurf darf beim Wiederoeffnen nicht wieder auftauchen und
+  // dann ohne Dirty-Rueckfrage stehen (Copilot-Review #254).
+  // Sauberes Schliessen aendert nichts, Snapshot = aktueller Stand.
+  function closeLabel() {
+    try {
+      const snapshot: unknown = JSON.parse(labelSnapshot);
+      if (Array.isArray(snapshot) && snapshot.length === 4) {
+        const [name, hints, size, count] = snapshot;
+        if (typeof name === 'string') setLabelName(name);
+        if (typeof hints === 'string') setLabelHints(hints);
+        if (typeof size === 'string' && isLabelSize(size)) setLabelSize(size);
+        if (typeof count === 'string') setCopies(count);
+      }
+    } catch { /* Kein Snapshot: nur schliessen. */ }
+    setLabelOpen(false);
+  }
   // Medikations-Zusammenfassung der Übersicht (#162), gespeist
   // aus dem Ladezustand des Medikation-Tabs (gleiche API-Antwort).
   const [medicationOverview, setMedicationOverview] =
@@ -1252,7 +1269,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
           dirty={labelSnapshot !== '' && labelSnapshot !== JSON.stringify(
             [labelName, labelHints, labelSize, copies])}
           buttonDisplayMode={buttonDisplayMode}
-          onClose={() => setLabelOpen(false)}>
+          onClose={closeLabel}>
         <div className="cases-label-block">
         <div className="cases-label-fields">
           <label htmlFor="cases-label-name">Name des Igels

@@ -113,5 +113,10 @@ assert.match(labStyles, /width:62mm;height:42mm;overflow:hidden/);
 assert.match(component, /labelSnapshot/);
 assert.doesNotMatch(component, /dirty=\{false\} buttonDisplayMode/);
 assert.match(component, /cases-label-actions form-sheet-actions/);
+// Copilot-Review #254: Verwerfen stellt den Ausgangsstand wieder
+// her, der Entwurf taucht beim Wiederoeffnen nicht wieder auf.
+assert.match(component, /function closeLabel\(\)/);
+assert.match(component, /JSON\.parse\(labelSnapshot\)/);
+assert.match(component, /onClose=\{closeLabel\}/);
 assert.match(component, /icon="close" label="Abbrechen"[\s\S]*?form-sheet-cancel-action/);
 console.log('label tests ok');

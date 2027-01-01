@@ -429,7 +429,12 @@ beschrieben, dann umgesetzt.
   Button-Darstellung.
   Ausgangskontext, Filter und Scrollposition bleiben erhalten, Fehler
   erscheinen im Formular, ungespeicherte Eingaben werden nur nach
-  Rückfrage verworfen. Inventar aller Erfassungsstellen und
+  Rückfrage verworfen; ein verworfenes Boxenetikett stellt den
+  Ausgangsstand wieder her. Wiegen aus der Tagesliste ist bei
+  fehlgeschlagenem Aktualisieren der Liste gesperrt, und ein
+  fehlgeschlagener Wiege-Versuch bleibt beim Wiederöffnen mit Wert
+  und Fehler gesperrt stehen (nur unverändert wiederholen).
+  Inventar aller Erfassungsstellen und
   Folgescheiben: `docs/formular-inventar.md`.
 - Die geöffnete Fallakte lässt sich über „Fallakte drucken“ im
   Browser-Druckdialog druckoptimiert ausgeben (Kopf mit Fallnummer,

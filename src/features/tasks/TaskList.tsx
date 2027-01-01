@@ -257,6 +257,12 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   // Idempotenzschlüssel senden (#176 Review Scheibe 4).
   const [weighLocked, setWeighLocked] = useState(false);
   const [weighConflict, setWeighConflict] = useState(false);
+  // Fehlgeschlagener Wiege-Versuch je Aufgabe: Der Idempotenz-
+  // schluessel in pendingCompletions bleibt bestehen, also muss
+  // auch Wert + Fehler beim Wiederoeffnen gesperrt zurueckkommen,
+  // statt einen korrigierten Wert unter dem alten Schluessel zu
+  // senden (Copilot-Review #254).
+  const failedWeighDrafts = useRef(new Map<string, { input: string; error: string }>());
   const [saving, setSaving] = useState('');
   const generation = useRef(0);
   const loadedTenantRef = useRef<number | null>(null);
@@ -336,6 +342,9 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
     // Waehrend eines Tag-/Scope-Wechsels keine Aktion auf der
     // alten Liste (Anzeige zeigt dann ohnehin den Ladezustand).
     if (loading) return { ok: false, notAttempted: true, error: 'Die Tagesliste wird gerade geladen. Bitte kurz warten und erneut speichern.' };
+    // Fehlgeschlagener Hintergrund-Reload: alte Liste ist nicht
+    // verifiziert, kein Abhaken darauf (Copilot-Review #254).
+    if (error) return { ok: false, notAttempted: true, error: 'Die Tagesliste konnte nicht aktualisiert werden. Bitte schließen, erneut laden und den aktuellen Stand prüfen.' };
     if (completedKeysRef.current.has(attemptKey)) return { ok: false, notAttempted: true, error: 'Diese Aufgabe ist bereits erledigt. Bitte schließen und den aktuellen Stand prüfen.' };
     const completionAttempt = pendingCompletionAttempt(
       pendingCompletions.current, attemptKey, berlinDateTimeInput());
@@ -566,7 +575,14 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                     && task.canComplete !== false &&
                     <IconButton icon="weight" label="Gewicht erfassen" visibleLabel="Wiegen"
                       mode={buttonDisplayMode} disabled={saving !== ''}
-                      onClick={() => { setWeighTask(task); setWeightInput(''); setWeighError(''); setWeighLocked(false); setWeighConflict(false); }} />}
+                      onClick={() => {
+                        const draft = failedWeighDrafts.current.get(taskCompletionKey(tenantId, task));
+                        setWeighTask(task);
+                        setWeightInput(draft?.input ?? '');
+                        setWeighError(draft?.error ?? '');
+                        setWeighLocked(Boolean(draft));
+                        setWeighConflict(false);
+                      }} />}
                   {isTodaySelected && !completed && task.type === 'feeding' && canCompleteCareTask(roles)
                     && task.canComplete !== false &&
                     <IconButton icon="feeding" label="Fütterung erledigt" visibleLabel="Erledigt"
@@ -740,12 +756,14 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
       // nicht mehr abhakbar -> Sheet sperren statt Duplikat.
       const current = tasks.find(task => task.type === 'weighing'
         && task.caseId === weighTask.caseId && task.dueAt === weighTask.dueAt);
-      const stale = !loading && currentTenant
+      // Ladefehler zaehlt als stale: Die alte Liste bleibt zwar
+      // gemountet, ist aber nicht verifiziert (Copilot #254).
+      const stale = Boolean(error) || (!loading && currentTenant
         && (!current || Boolean(current.event) || current.canComplete === false
-          || completedKeys.has(taskCompletionKey(tenantId, weighTask)));
+          || completedKeys.has(taskCompletionKey(tenantId, weighTask))));
       return <FormSheet open title="Gewicht erfassen"
       subtitle={`${weighTask.animalName || weighTask.caseNumber} · ${weighTask.caseNumber}`}
-      dirty={weightInput !== ''} busy={saving !== ''}
+      dirty={weightInput !== '' && !weighLocked} busy={saving !== ''}
       buttonDisplayMode={buttonDisplayMode}
       onClose={() => { setWeighTask(null); setWeightInput(''); setWeighError(''); setWeighLocked(false); setWeighConflict(false); }}>
       <form onSubmit={async event => {
@@ -757,16 +775,27 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
         }
         setWeighError('');
         const result = await complete(weighTask, grams, true);
-        if (result.ok) { setWeighTask(null); setWeightInput(''); setWeighLocked(false); }
-        else if (result.notAttempted) {
+        const draftKey = taskCompletionKey(tenantId, weighTask);
+        if (result.ok) {
+          failedWeighDrafts.current.delete(draftKey);
+          setWeighTask(null); setWeightInput(''); setWeighLocked(false);
+        } else if (result.notAttempted) {
           setWeighError(result.error || 'Das Gewicht wurde noch nicht gespeichert.');
         } else {
           setWeighLocked(true);
-          if (result.conflict) setWeighConflict(true);
-          setWeighError((result.error || 'Das Gewicht konnte nicht gespeichert werden.')
+          const message = (result.error || 'Das Gewicht konnte nicht gespeichert werden.')
             + (result.conflict
               ? ' Bitte schließen und den aktuellen Stand prüfen.'
-              : ' Der Speicherstand ist unklar: unverändert erneut versuchen oder abbrechen und den Verlauf prüfen.'));
+              : ' Der Speicherstand ist unklar: unverändert erneut versuchen oder abbrechen und den Verlauf prüfen. Beim erneuten Öffnen bleibt dieser Versuch gesperrt stehen.');
+          if (result.conflict) {
+            // Schluessel ist bereits verworfen (409): kein gesperrter
+            // Entwurf fuer das Wiederoeffnen, Stand wird neu geladen.
+            failedWeighDrafts.current.delete(draftKey);
+            setWeighConflict(true);
+          } else {
+            failedWeighDrafts.current.set(draftKey, { input: weightInput, error: message });
+          }
+          setWeighError(message);
         }
       }}>
         {weighTask.weighing?.latestWeightGrams
@@ -774,7 +803,9 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
             {weighTask.weighing.latestWeightAt
               ? ` · ${formatGermanDateTime(weighTask.weighing.latestWeightAt)}` : ''}</p>
           : <p>Noch kein Gewicht dokumentiert.</p>}
-        {stale && <p className="error" role="alert">Diese Aufgabe ist inzwischen erledigt oder nicht mehr abhakbar. Bitte schließen und den aktuellen Stand prüfen.</p>}
+        {stale && <p className="error" role="alert">{error
+          ? 'Die Tagesliste konnte nicht aktualisiert werden. Bitte schließen, erneut laden und den aktuellen Stand prüfen.'
+          : 'Diese Aufgabe ist inzwischen erledigt oder nicht mehr abhakbar. Bitte schließen und den aktuellen Stand prüfen.'}</p>}
         <fieldset disabled={saving !== '' || weighLocked || stale}>
         <label>Gewicht in Gramm
           <input inputMode="numeric" pattern="[0-9]*" min="1" max="100000" required

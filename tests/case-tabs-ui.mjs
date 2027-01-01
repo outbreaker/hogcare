@@ -145,7 +145,7 @@ assert.match(view,
   'Schnellaktion oben öffnet das Overlay');
 assert.match(panel('uebersicht'),
   /\{labelOpen && <FormSheet open title="Boxenetikett – Druckvorschau"/);
-assert.match(panel('uebersicht'), /dirty=\{labelSnapshot[\s\S]*?buttonDisplayMode=\{buttonDisplayMode\}\s*onClose=\{\(\) => setLabelOpen\(false\)\}/);
+assert.match(panel('uebersicht'), /dirty=\{labelSnapshot[\s\S]*?buttonDisplayMode=\{buttonDisplayMode\}\s*onClose=\{closeLabel\}/);
 assert.match(view, /const \[labelOpen, setLabelOpen\] = useState\(false\);/);
 assert.match(view, /setLabelOpen\(false\);\s*\n\s*setPendingLabelCaseId\(current => current === detailCaseId \? current : null\);\s*\n\s*\}, \[tenant\.id, detailCaseId\]\);/,
   'Overlay schließt bei Fallwechsel');
