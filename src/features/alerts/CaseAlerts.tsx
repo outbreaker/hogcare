@@ -28,6 +28,8 @@ export type CaseAlert = {
   edited: boolean; editedAt: string | null; editedByName: string | null;
   // Eigener Gelesen-Stand (#255), nur in der Übersicht ausgeblendet.
   read: boolean; readAt: string | null;
+  readForAll: boolean; readForAllByName: string | null;
+  readForAllAt: string | null;
 };
 type Candidate = { membershipId: number; displayName: string; roles: string[] };
 type Place = {
@@ -149,6 +151,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
   const [canDecide, setCanDecide] = useState(false);
   const [canWithdraw, setCanWithdraw] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
+  const [canMarkReadForAll, setCanMarkReadForAll] = useState(false);
   const [viewerMembershipId, setViewerMembershipId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -204,6 +207,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
       setCanDecide(Boolean(data.canDecide));
       setCanWithdraw(Boolean(data.canWithdraw));
       setCanEdit(Boolean(data.canEdit));
+      setCanMarkReadForAll(Boolean(data.canMarkReadForAll));
       setViewerMembershipId(typeof data.viewerMembershipId === 'number' ? data.viewerMembershipId : null);
       setError('');
       return freshAlerts;
@@ -285,7 +289,7 @@ function useAlerts(props: Props, caseId: number | null, reloadCounter = 0) {
     }
   }
 
-  return { alerts, canReport, canDecide, canWithdraw, canEdit, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, unresolvedConflicts, clearConflict, post, pending, load };
+  return { alerts, canReport, canDecide, canWithdraw, canEdit, canMarkReadForAll, viewerMembershipId, loading, error, formError, setFormError, notice, setNotice, saving, unresolvedConflicts, clearConflict, post, pending, load };
 }
 
 type StaleReason = 'closed' | 'changed' | 'reload-failed' | null;
@@ -486,7 +490,7 @@ function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel
   </form></FormSheet>;
 }
 
-function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, viewerIsAdmin = false, hideFilters = false, tenantId, csrfToken, onCsrfToken, saving, unresolvedConflicts, reloadAlerts, formError, setFormError, post, onOpenCase, ownOnly, enableRead = false, buttonDisplayMode, emptyText }: {
+function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, viewerIsAdmin = false, hideFilters = false, tenantId, csrfToken, onCsrfToken, saving, unresolvedConflicts, reloadAlerts, formError, setFormError, post, onOpenCase, ownOnly, enableRead = false, canMarkReadForAll = false, buttonDisplayMode, emptyText }: {
   alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean; canEdit: boolean;
   viewerMembershipId: number | null; viewerIsAdmin?: boolean;
   hideFilters?: boolean; tenantId: number;
@@ -498,6 +502,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
   onOpenCase?: (caseId: number) => void; ownOnly?: boolean;
   // Gelesen-Filter/-Buttons nur in der Übersicht (#255).
   enableRead?: boolean;
+  canMarkReadForAll?: boolean;
   buttonDisplayMode?: ButtonDisplayMode; emptyText?: string;
 }) {
   // Snapshot der Meldung im Entscheidungs-Sheet: Verschwindet sie
@@ -599,7 +604,10 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
             ? `Bearbeitet${alert.editedByName ? ` von ${alert.editedByName}` : ''} am ${formatAlertTime(alert.editedAt)}`
             : 'Bearbeitet'}>Bearbeitet</span></>}
         {enableRead && alert.read && <>{' '}<span className="alerts-status alerts-status--read"
-          title={alert.readAt ? `Gelesen am ${formatAlertTime(alert.readAt)}` : 'Gelesen'}>Gelesen</span></>}
+          title={alert.readForAll
+            ? `Für alle gelesen${alert.readForAllByName ? ` von ${alert.readForAllByName}` : ''}${alert.readForAllAt ? ` am ${formatAlertTime(alert.readForAllAt)}` : ''}`
+            : alert.readAt ? `Gelesen am ${formatAlertTime(alert.readAt)}` : 'Gelesen'}>
+          {alert.readForAll ? 'Für alle gelesen' : 'Gelesen'}</span></>}
         {' '}· {alert.caseNumber} · {formatAlertTime(alert.createdAt)}
         {alert.reporterName ? ` · gemeldet von ${alert.reporterName}` : ''}</p>
       {alert.note && <p>{alert.note}</p>}
@@ -632,7 +640,14 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
             onClick={() => void post({
               action: 'markRead', alertId: alert.id, expectedVersion: alert.version,
             })} />}
-        {enableRead && alert.read &&
+        {enableRead && canMarkReadForAll && canMarkAlertRead(alert) && !alert.readForAll &&
+          <IconButton icon="check" label={`Meldung zu ${alert.caseNumber} für alle als gelesen markieren`}
+            visibleLabel="Für alle gelesen" alwaysText
+            mode={buttonDisplayMode} className="ghost" disabled={saving}
+            onClick={() => void post({
+              action: 'markReadForAll', alertId: alert.id, expectedVersion: alert.version,
+            })} />}
+        {enableRead && alert.read && !alert.readForAll &&
           <IconButton icon="observation" label={`Meldung zu ${alert.caseNumber} als ungelesen markieren`}
             visibleLabel="Ungelesen markieren" alwaysText
             mode={buttonDisplayMode} className="ghost" disabled={saving}
@@ -912,7 +927,8 @@ export function AlertsOverview(props: Props & {
       reloadAlerts={state.load} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
-      onOpenCase={props.onOpenCase} ownOnly={!staff} enableRead /></div>}
+      onOpenCase={props.onOpenCase} ownOnly={!staff} enableRead
+      canMarkReadForAll={state.canMarkReadForAll} /></div>}
   </section>;
 }
 

@@ -52,6 +52,14 @@ foreach (['CREATE TABLE IF NOT EXISTS case_alert_reads',
 }
 assertTrue(!str_contains($m054, 'DROP TABLE') && !str_contains($m054, 'DROP COLUMN'),
     '054 additive');
+// Migration 055 (#255): Fuer-alle-Gelesen durch Stationsleitung.
+$m055 = (string)file_get_contents(__DIR__ . '/../database/migrations/055_case_alert_read_all.sql');
+foreach (['read_all_version', 'read_all_by_membership_id', 'read_all_at',
+    'fk_case_alert_read_all_by_tenant'] as $needle) {
+    assertTrue(str_contains($m055, $needle), "055 contains $needle");
+}
+assertTrue(!str_contains($m055, 'DROP TABLE') && !str_contains($m055, 'DROP COLUMN'),
+    '055 additive');
 $lib = (string)file_get_contents(__DIR__ . '/../public/api/case-alerts-lib.php');
 assertTrue(!preg_match('/(FROM|JOIN)\\s+case_finder_details/i', $lib), 'kein Finder-Joinpfad');
 // #17: Meldungsanlage sperrt die Mitgliedschaftszeile des Melders
@@ -109,6 +117,7 @@ $db->exec("CREATE TABLE case_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, tenan
   resulting_assignment_id INTEGER, version INTEGER NOT NULL DEFAULT 1,
   decision_requested INTEGER NOT NULL DEFAULT 1,
   edited_by_membership_id INTEGER, edited_at TEXT,
+  read_all_version INTEGER, read_all_by_membership_id INTEGER, read_all_at TEXT,
   UNIQUE(tenant_id, idempotency_key))");
 $db->exec('CREATE TABLE case_alert_reads (tenant_id INTEGER NOT NULL,
   alert_id INTEGER NOT NULL, membership_id INTEGER NOT NULL,
@@ -638,6 +647,37 @@ hogcare_case_alert_decide($db, 1, $member(2), $decidedDoc['id'], [
 ]);
 expectAlertError(fn() => hogcare_case_alert_set_read($db, 1, $member(2), $decidedDoc['id'], true, 2),
     409, 'alert_not_documented', 'entschieden nicht gelesen-markierbar');
+// Fuer alle gelesen (#255): nur Stationsleitung/Admin, wirkt auf
+// zweiten Benutzer, persoenlicher Stand bleibt, Bearbeiten macht
+// wieder fuer alle ungelesen, offene Entscheidung bleibt sichtbar.
+expectAlertError(fn() => hogcare_case_alert_mark_read_for_all($db, 1, $member(2), $carerDoc['id'], 1),
+    403, 'alert_read_all_forbidden', 'stationspersonal fuer alle 403');
+expectAlertError(fn() => hogcare_case_alert_mark_read_for_all($db, 1, $member(4), $carerDoc['id'], 1),
+    403, 'alert_read_all_forbidden', 'paeppler fuer alle 403');
+expectAlertError(fn() => hogcare_case_alert_mark_read_for_all($db, 1, $member(5), $carerDoc['id'], 1),
+    404, 'alert_not_found', 'labor fuer alle 404');
+$allMarked = hogcare_case_alert_mark_read_for_all($db, 1, $member(1), $carerDoc['id'], $carerDoc['version']);
+assertTrue($allMarked['alert']['readForAll'] === true
+    && $allMarked['alert']['readForAllByName'] === 'Demo 1'
+    && $allMarked['alert']['readForAllAt'] !== null, 'fuer alle gelesen mit wer/wann');
+$overviewOther = hogcare_case_alerts_overview($db, 1, $member(2))['alerts'];
+$foundOther = array_values(array_filter($overviewOther, fn($a) => $a['id'] === $carerDoc['id']))[0];
+assertTrue($foundOther['read'] === true && $foundOther['readForAll'] === true,
+    'fuer alle wirkt auf zweiten benutzer');
+assertTrue(hogcare_case_alerts_overview($db, 1, $member(1))['canMarkReadForAll'] === true
+    && hogcare_case_alerts_overview($db, 1, $member(2))['canMarkReadForAll'] === false,
+    'canMarkReadForAll nur leitung/admin');
+$allOpen = hogcare_case_alert_create($db, 1, $member(2), 5,
+    $mk(['category' => 'verschlechterung']))['alert'];
+expectAlertError(fn() => hogcare_case_alert_mark_read_for_all($db, 1, $member(1), $allOpen['id'], 1),
+    409, 'alert_decision_needed', 'offene entscheidung nicht fuer alle lesbar');
+hogcare_case_alert_withdraw($db, 1, $member(2), $allOpen['id'], 1);
+$carerEdited = hogcare_case_alert_edit($db, 1, $member(4), $carerDoc['id'], [
+    'category' => 'sonstige', 'note' => 'Nach Fuer-alle korrigiert',
+    'decisionRequested' => false, 'expectedVersion' => $carerDoc['version'],
+])['alert'];
+assertTrue($carerEdited['readForAll'] === false && $carerEdited['read'] === false,
+    'bearbeitet wieder fuer alle ungelesen');
 
 
 // Audit: Aktionen vorhanden, keine Notiz-/Begruendungs-Freitexte.

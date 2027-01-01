@@ -36,6 +36,10 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * wieder. Gespeichert wird die gelesene Version: Bearbeiten
  * erhoeht die Version und macht die Meldung damit automatisch
  * wieder ungelesen. Persoenlicher Ansichtsstand, kein Audit.
+ * Zusaetzlich kann die Stationsleitung (oder Admin) eine solche
+ * Meldung fuer alle als gelesen markieren (read_all_*, Migration
+ * 055); Entscheidungs-Hinweise bleiben sichtbar, weil offene
+ * Entscheidungen nicht markierbar sind.
  *
  * Rechte serverseitig: nicht sichtbar/Cross-Tenant = 404 ohne Leak,
  * sichtbarer Fall ohne Entscheidungsrecht = 403. Labor allein hat
@@ -149,10 +153,37 @@ function hogcare_case_alert_has_reads_table(PDO $db): bool {
     return $cache[$db] = $result;
 }
 
+function hogcare_case_alert_has_read_all_columns(PDO $db): bool {
+    // Vor Migration 055 gibt es kein Fuer-alle-Gelesen.
+    static $cache = null;
+    $cache ??= new WeakMap();
+    if (isset($cache[$db])) return $cache[$db];
+    try {
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $cols = $db->query('PRAGMA table_info(case_alerts)')->fetchAll(PDO::FETCH_ASSOC);
+            $names = array_column($cols, 'name');
+            $result = in_array('read_all_version', $names, true)
+                && in_array('read_all_by_membership_id', $names, true)
+                && in_array('read_all_at', $names, true);
+        } else {
+            $stmt = $db->prepare(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'case_alerts'
+                   AND COLUMN_NAME IN ('read_all_version',
+                     'read_all_by_membership_id', 'read_all_at')"
+            );
+            $stmt->execute();
+            $result = (int)$stmt->fetchColumn() === 3;
+        }
+    } catch (Throwable) { $result = false; }
+    return $cache[$db] = $result;
+}
+
 function hogcare_case_alert_select(PDO $db, ?int $viewerMembershipId = null): string {
     $edited = hogcare_case_alert_has_edited_columns($db);
     $reads = $viewerMembershipId !== null
         && hogcare_case_alert_has_reads_table($db);
+    $readAll = hogcare_case_alert_has_read_all_columns($db);
     return 'SELECT a.*, c.case_number, c.station_id, c.status AS case_status,
             COALESCE(rm.offboard_label, ru.display_name) AS reporter_name,
             COALESCE(dm.offboard_label, du.display_name) AS decided_by_name'
@@ -165,6 +196,9 @@ function hogcare_case_alert_select(PDO $db, ?int $viewerMembershipId = null): st
         . ($reads
             ? ', rd.read_version AS read_version, rd.read_at AS read_at'
             : ', NULL AS read_version, NULL AS read_at')
+        . ($readAll
+            ? ', COALESCE(rbm.offboard_label, rbu.display_name) AS read_all_by_name'
+            : ', NULL AS read_all_by_name')
         . ' FROM case_alerts a
      JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
      JOIN tenant_memberships rm ON rm.id = a.reporter_membership_id AND rm.tenant_id = a.tenant_id
@@ -179,6 +213,10 @@ function hogcare_case_alert_select(PDO $db, ?int $viewerMembershipId = null): st
             ? ' LEFT JOIN case_alert_reads rd ON rd.tenant_id = a.tenant_id
      AND rd.alert_id = a.id AND rd.membership_id = '
                 . (int)$viewerMembershipId
+            : '')
+        . ($readAll
+            ? ' LEFT JOIN tenant_memberships rbm ON rbm.id = a.read_all_by_membership_id AND rbm.tenant_id = a.tenant_id
+     LEFT JOIN users rbu ON rbu.id = rbm.user_id'
             : '');
 }
 
@@ -258,8 +296,20 @@ function hogcare_case_alert_dto(array $row): array {
         // Gelesen (#255) nur fuer den Betrachter und nur solange
         // die Meldung seit dem Lesen nicht geaendert wurde
         // (Bearbeiten erhoeht die Version).
-        'read' => ($row['read_version'] ?? null) !== null
-            && (int)$row['read_version'] >= (int)$row['version'],
+        'read' => ((($row['read_version'] ?? null) !== null
+            && (int)$row['read_version'] >= (int)$row['version'])
+            || (($row['read_all_version'] ?? null) !== null
+            && (int)$row['read_all_version'] >= (int)$row['version'])),
+        'readForAll' => ($row['read_all_version'] ?? null) !== null
+            && (int)$row['read_all_version'] >= (int)$row['version'],
+        'readForAllByName' => ($row['read_all_by_name'] ?? null) === null
+            || ($row['read_all_version'] ?? null) === null
+            || (int)$row['read_all_version'] < (int)$row['version']
+            ? null : (string)$row['read_all_by_name'],
+        'readForAllAt' => ($row['read_all_at'] ?? null) === null
+            || ($row['read_all_version'] ?? null) === null
+            || (int)$row['read_all_version'] < (int)$row['version']
+            ? null : str_replace(' ', 'T', (string)$row['read_all_at']),
         'readAt' => ($row['read_at'] ?? null) === null
             || ($row['read_version'] ?? null) === null
             || (int)$row['read_version'] < (int)$row['version']
@@ -371,7 +421,7 @@ function hogcare_case_alerts_overview(PDO $db, int $tenantId, array $membership)
         $stmt->execute([$tenantId, (int)$membership['id']]);
     } else {
         return ['alerts' => [], 'canDecide' => false, 'canWithdraw' => false,
-            'canEdit' => false,
+            'canEdit' => false, 'canMarkReadForAll' => false,
             'viewerMembershipId' => (int)$membership['id']];
     }
     return [
@@ -379,6 +429,10 @@ function hogcare_case_alerts_overview(PDO $db, int $tenantId, array $membership)
         'canDecide' => $staff,
         'canWithdraw' => true,
         'canEdit' => true,
+        // Fuer alle gelesen (#255) nur Stationsleitung/Admin,
+        // wie Entscheiden rollenbasiert ohne eigene Permission.
+        'canMarkReadForAll' => array_intersect(
+            $membership['roles'], ['admin', 'stationsleitung']) !== [],
         'viewerMembershipId' => (int)$membership['id'],
     ];
 }
@@ -1058,6 +1112,86 @@ function hogcare_case_alert_set_read(
                  WHERE tenant_id = ? AND alert_id = ? AND membership_id = ?'
             )->execute([$tenantId, $alertId, (int)$membership['id']]);
         }
+        $row = hogcare_case_alert_fetch($db, $tenantId, $alertId, (int)$membership['id']);
+        $db->commit();
+        return ['alert' => hogcare_case_alert_dto($row)];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
+ * Fuer alle als gelesen markieren (#255): nur Stationsleitung
+ * oder Admin, nur Meldungen ohne Entscheidungsbedarf. Wirkt auf
+ * jeden Betrachter (read_all_version), persoenlicher Stand
+ * bleibt daneben bestehen; Bearbeiten (Version + 1) macht die
+ * Meldung wieder fuer alle ungelesen. Sichtbar, aber ohne
+ * Leitungsrolle = 403, nicht sichtbar/Labor/Cross-Tenant = 404.
+ */
+function hogcare_case_alert_mark_read_for_all(
+    PDO $db, int $tenantId, array $membership, int $alertId,
+    mixed $expectedVersion
+): array {
+    if (!is_int($expectedVersion) || $expectedVersion < 1) {
+        throw new HogcareCaseAlertException('Ungültige Anfrage.', 422, 'alert_invalid');
+    }
+    if (!hogcare_case_alert_has_read_all_columns($db)) {
+        throw new HogcareCaseAlertException(
+            'Der Gelesen-Stand ist noch nicht verfügbar. Bitte später erneut versuchen.',
+            409, 'alert_read_unavailable'
+        );
+    }
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, (int)$membership['id'], (int)$membership['userId']);
+        if ($actor === null) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        $stmt = $db->prepare(
+            'SELECT * FROM case_alerts WHERE tenant_id = ? AND id = ? LIMIT 1'
+            . hogcare_case_assignment_lock($db)
+        );
+        $stmt->execute([$tenantId, $alertId]);
+        $alert = $stmt->fetch(PDO::FETCH_ASSOC);
+        $roles = $actor['roles'];
+        $visible = $alert && (hogcare_case_alert_is_staff($roles)
+            || (array_intersect($roles, HOGCARE_CASE_ALERT_CARER_ROLES) !== []
+                && (int)$alert['reporter_membership_id'] === (int)$membership['id']));
+        if (!$visible) {
+            throw new HogcareCaseAlertException('Meldung nicht gefunden.', 404, 'alert_not_found');
+        }
+        if (array_intersect($roles, ['admin', 'stationsleitung']) === []) {
+            throw new HogcareCaseAlertException(
+                'Nur die Stationsleitung kann Meldungen für alle als gelesen markieren.',
+                403, 'alert_read_all_forbidden'
+            );
+        }
+        if (hogcare_case_alert_decision_needed($alert)) {
+            throw new HogcareCaseAlertException(
+                'Für diese Meldung ist eine Entscheidung nötig. Sie kann nicht als gelesen markiert werden.',
+                409, 'alert_decision_needed'
+            );
+        }
+        if ((string)$alert['status'] !== 'dokumentiert') {
+            throw new HogcareCaseAlertException(
+                'Nur dokumentierte Meldungen ohne Entscheidung können als gelesen markiert werden.',
+                409, 'alert_not_documented'
+            );
+        }
+        if ($expectedVersion !== (int)$alert['version']) {
+            throw new HogcareCaseAlertException(
+                'Die Meldung wurde inzwischen geändert. Bitte neu laden.', 409, 'alert_changed'
+            );
+        }
+        $db->prepare(
+            'UPDATE case_alerts SET read_all_version = ?,
+                 read_all_by_membership_id = ?,
+                 read_all_at = CURRENT_TIMESTAMP
+             WHERE tenant_id = ? AND id = ?'
+        )->execute([$expectedVersion, (int)$membership['id'], $tenantId, $alertId]);
         $row = hogcare_case_alert_fetch($db, $tenantId, $alertId, (int)$membership['id']);
         $db->commit();
         return ['alert' => hogcare_case_alert_dto($row)];

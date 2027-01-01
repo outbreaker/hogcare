@@ -164,7 +164,11 @@ try {
   assert.match(component, /action: 'markRead', alertId: alert\.id, expectedVersion: alert\.version/);
   assert.match(component, /action: 'markUnread', alertId: alert\.id/);
   assert.match(component, /enableRead && canMarkAlertRead\(alert\) && !alert\.read/);
-  assert.match(component, /ownOnly=\{!staff\} enableRead \/>/);
+  assert.match(component, /ownOnly=\{!staff\} enableRead/);
+  assert.match(component, /visibleLabel="Für alle gelesen" alwaysText/);
+  assert.match(component, /action: 'markReadForAll', alertId: alert\.id, expectedVersion: alert\.version/);
+  assert.match(component, /canMarkReadForAll && canMarkAlertRead\(alert\) && !alert\.readForAll/);
+  assert.match(component, /canMarkReadForAll=\{state\.canMarkReadForAll\}/);
   assert.match(component, /const unreadRelevant = filterCaseAlerts\(relevant,/);
   assert.match(alertsCss, /\.alerts-status--read\{/);
   assert.match(component, /const \[showWithdrawn, setShowWithdrawn\] = useState\(false\);/);
