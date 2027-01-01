@@ -65,13 +65,13 @@ foreach (HOGCARE_PERMISSIONS as $grants) {
 }
 $expectedGrants = [
     'stationsleitung' => ['dashboard.view','stations.view','stations.manage',
-        'cases.view_all','cases.assign','cases.close','cases.reopen','cases.create','finder.view',
+        'cases.view_all','cases.assign','cases.close','cases.reopen','cases.create','cases.edit_master_data','finder.view',
         'teams.view','teams.manage','members.invite','members.manage','roles.assign','export.run','audit.view','samples.manage', 'privacy.retention',
         'medication.order',
         'places.view_own','places.manage_own','places.view_summary','places.view_all','places.manage_all',
         'shifts.view','shifts.manage','shifts.assign','shifts.participate','shifts.demand'],
     'stationspersonal' => ['dashboard.view','stations.view','cases.view_all',
-        'cases.assign','cases.close','cases.create','finder.view','teams.view',
+        'cases.assign','cases.close','cases.create','cases.edit_master_data','finder.view','teams.view',
         'medication.order','tasks.assign',
         'samples.manage','places.view_own','places.manage_own','places.view_summary','shifts.view','shifts.manage','shifts.assign','shifts.participate'],
     'innenpaeppler' => ['dashboard.view','cases.view_assigned','care.document',
@@ -106,6 +106,14 @@ foreach ($expectedGrants as $role => $expected) {
     assertTrue($actual === $expected, "$role Payload-Matrix-Abweichung");
 }
 assertTrue(!hogcare_role_can('stationspersonal', 'export.run'), 'personal kein Export');
+// #261: Stammdaten/Kontaktperson nur Admin/Stationsleitung/Stationspersonal.
+assertTrue(hogcare_role_can('admin', 'cases.edit_master_data')
+    && hogcare_role_can('stationsleitung', 'cases.edit_master_data')
+    && hogcare_role_can('stationspersonal', 'cases.edit_master_data'),
+    'Stammdaten-Recht Station/Admin');
+foreach (['innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
+    assertTrue(!hogcare_role_can($role, 'cases.edit_master_data'), "$role kein Stammdaten-Recht");
+}
 assertTrue(hogcare_role_can('stationspersonal', 'cases.close')
     && !hogcare_role_can('stationspersonal', 'cases.reopen')
     && hogcare_role_can('stationsleitung', 'cases.reopen')
