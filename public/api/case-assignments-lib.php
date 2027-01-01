@@ -144,7 +144,7 @@ function hogcare_case_access(
         'canClose' => ($case['status'] ?? 'aktiv') === 'aktiv'
             && hogcare_cases_roles_can($roles, 'cases.close'),
         'canReopen' => ($case['status'] ?? 'aktiv') === 'abgeschlossen'
-            && hogcare_cases_roles_can($roles, 'cases.close'),
+            && hogcare_cases_roles_can($roles, 'cases.reopen'),
         'canEditMasterData' => ($case['status'] ?? 'aktiv') === 'aktiv'
             && hogcare_cases_roles_can($roles, 'cases.create'),
         // Historie bleibt fuer Station/Admin auch nach Abschluss lesbar;
@@ -2368,12 +2368,14 @@ function hogcare_case_close(
     }
 }
 
-/** Abgeschlossenen Fall wieder oeffnen: Zuweisung, Platz und
- * zurueckgezogene Meldungen werden nicht wiederhergestellt. */
+/** Abgeschlossenen Fall wieder oeffnen (nur cases.reopen, also
+ * Admin/Stationsleitung; cases.close des Stationspersonals reicht
+ * nicht): Zuweisung, Platz und zurueckgezogene Meldungen werden
+ * nicht wiederhergestellt. */
 function hogcare_case_reopen(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
 ): array {
-    if (!hogcare_cases_roles_can($actorRoles, 'cases.close')) {
+    if (!hogcare_cases_roles_can($actorRoles, 'cases.reopen')) {
         throw new HogcareCaseAssignmentException(
             'Sie dürfen keine Fälle wieder öffnen.', 403, 'reopen_forbidden'
         );
@@ -2388,7 +2390,7 @@ function hogcare_case_reopen(
     try {
         $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
         $actorRoles = $actor['roles'] ?? [];
-        if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.close')) {
+        if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.reopen')) {
             throw new HogcareCaseAssignmentException(
                 'Sie dürfen keine Fälle wieder öffnen.', 403, 'reopen_forbidden');
         }

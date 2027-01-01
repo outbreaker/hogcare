@@ -806,8 +806,21 @@ foreach (['case.assigned','case.assignment_declined','case.closed','case.release
 }
 assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text');
 
-// Wieder oeffnen: nur Abschlussrecht, Zuweisung/Platz bleiben beendet,
+// Wieder oeffnen: nur cases.reopen (Admin/Stationsleitung), nicht
+// cases.close des Stationspersonals. Zuweisung/Platz bleiben beendet,
 // Abschlussdaten werden geleert, Audit nennt nur fruehere Art/Zeit.
+$db->exec("INSERT INTO users VALUES (11,'personal2@example.invalid','Demo personal2',1)");
+$db->exec("INSERT INTO tenant_memberships VALUES (11,1,11,'member',1)");
+$db->exec("INSERT INTO membership_roles VALUES (11,'stationspersonal')");
+assertTrue(hogcare_cases_roles_can($roles(11), 'cases.close')
+    && !hogcare_case_detail($db,1,11,$roles(11),2)['canReopen'],
+    'stationspersonal detail cannot reopen despite cases.close');
+expectError(fn() => hogcare_case_reopen($db,1,11,$roles(11),11,['caseId'=>2]),
+    403,'reopen_forbidden','stationspersonal cannot reopen');
+assertTrue(hogcare_case_detail($db,1,1,$roles(1),2)['status'] === 'abgeschlossen',
+    'stationspersonal reopen attempt leaves case closed');
+assertTrue(hogcare_case_detail($db,1,8,$roles(8),2)['canReopen'],
+    'admin detail can reopen');
 expectError(fn() => hogcare_case_reopen($db,1,7,$roles(7),7,['caseId'=>2]),
     403,'reopen_forbidden','vet cannot reopen');
 hogcare_case_reopen($db,1,1,$roles(1),1,['caseId'=>2]);

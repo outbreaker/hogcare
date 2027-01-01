@@ -78,6 +78,9 @@ in die Deploy-Allowlists auf und registriert
     Fall in Liste/Historie.
   - `close {caseId, closureType, note?}` — nur `cases.close`,
     beendet Zuweisung (`abschluss`) und Platzbelegung.
+  - `reopen {caseId}` — nur `cases.reopen` (Admin/Stationsleitung;
+    Stationspersonal mit `cases.close` darf nicht wieder öffnen),
+    Zuweisung/Platz/Meldungen werden nicht wiederhergestellt.
   - `markRelease {caseId}` — nur aktuell zugewiesene
     Außenpäppler-Person, setzt Auswilderungs-Markierung, Abschluss
     bleibt Sache der Station.
@@ -85,7 +88,7 @@ in die Deploy-Allowlists auf und registriert
   409 Konflikt (voll/geschlossen/geändert), 422 Eingabe.
 - Audit (`audit_events`, nur IDs/Codes, keine Freitexte):
   `case.assigned`, `case.unassigned`, `case.assignment_declined`,
-  `case.closed`, `case.release_requested`.
+  `case.closed`, `case.reopened`, `case.release_requested`.
 
 ## Akzeptanz auf Ist-Stand gekürzt
 

@@ -65,7 +65,7 @@ foreach (HOGCARE_PERMISSIONS as $grants) {
 }
 $expectedGrants = [
     'stationsleitung' => ['dashboard.view','stations.view','stations.manage',
-        'cases.view_all','cases.assign','cases.close','cases.create','finder.view',
+        'cases.view_all','cases.assign','cases.close','cases.reopen','cases.create','finder.view',
         'teams.view','teams.manage','members.invite','members.manage','roles.assign','export.run','audit.view','samples.manage', 'privacy.retention',
         'medication.order',
         'places.view_own','places.manage_own','places.view_all','places.manage_all',
@@ -106,6 +106,11 @@ foreach ($expectedGrants as $role => $expected) {
     assertTrue($actual === $expected, "$role Payload-Matrix-Abweichung");
 }
 assertTrue(!hogcare_role_can('stationspersonal', 'export.run'), 'personal kein Export');
+assertTrue(hogcare_role_can('stationspersonal', 'cases.close')
+    && !hogcare_role_can('stationspersonal', 'cases.reopen')
+    && hogcare_role_can('stationsleitung', 'cases.reopen')
+    && hogcare_role_can('admin', 'cases.reopen'),
+    'Wiederöffnen nur Admin/Stationsleitung, nicht Stationspersonal');
 // Statistik (#160): statistics.view/configure statisch nur Admin,
 // Sichtbarkeit je Verein konfiguriert (tests/statistics-settings.php).
 assertTrue(hogcare_role_can('admin', 'statistics.view'), 'admin statistik');
