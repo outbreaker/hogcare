@@ -59,6 +59,9 @@ $migration052 = (string)file_get_contents(__DIR__ . '/../database/migrations/052
 assertClinical(str_contains($migration052, 'chk_clinical_entry_list_key')
     && str_contains($migration052, "''treatment''"),
     'migration 052 extends clinical entry list check to treatment');
+$migration053 = (string)file_get_contents(__DIR__ . '/../database/migrations/053_treatment_folgebehandlung.sql');
+assertClinical(str_contains($migration053, "'treatment', 'folgebehandlung', 'Folgebehandlung'"),
+    'migration 053 seeds Folgebehandlung for existing tenants');
 [$errors] = hogcare_clinical_validate([
     'entryType' => 'finding', 'entryKind' => 'void', 'correctsEntryId' => 7,
     'correctionReason' => 'Fehleintrag', 'freeText' => 'darf nicht sein',

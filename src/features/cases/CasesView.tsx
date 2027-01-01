@@ -1032,9 +1032,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             })}
           </ol>
           <nav className="cases-quick-actions" aria-label="Menüband der Fallakte">
-            {/* Menüband (#162): Neuer Eintrag mit Art-Auswahl,
-                Zeitraumfilter und klar abgesetztes Fall
-                abschließen neben den Schnellaktionen. */}
+            {/* Menüband (#162): Neuer Eintrag mit Art-Auswahl und
+                grünes Fall abschließen neben den Schnellaktionen.
+                Kein Zeitraum-Button; der Filter steht im Verlauf. */}
             {careEntryActions(roles, detail.status).length > 0
               && <span className="cases-entry-menu" ref={entryMenuRef}>
                 <IconButton ref={entryMenuButtonRef} icon="plus" label="Neuer Eintrag"
@@ -1128,19 +1128,6 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                 label={item.label} mode={buttonDisplayMode} className="ghost"
                 onClick={item.run} />;
             })}
-            <IconButton icon="week"
-              label={`Zeitraumfilter im Verlauf, aktiv: ${historyPeriodDays ? `letzte ${historyPeriodDays} Tage` : 'alle Einträge'}`}
-              visibleLabel={`Zeitraum: ${historyPeriodDays ? `${historyPeriodDays} Tage` : 'alle'}`}
-              mode={buttonDisplayMode}
-              className="ghost"
-              onClick={() => goToTabSection('pflege', () => {
-                const select = document.getElementById(
-                  'history-period-filter') as HTMLSelectElement | null;
-                select?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                if (select && !select.disabled) {
-                  select.focus({ preventScroll: true });
-                }
-              })} />
             {detail.status === 'aktiv' && detail.canClose
               && <IconButton icon="check" label="Fall abschließen"
                 mode={buttonDisplayMode} className="cases-close-action"

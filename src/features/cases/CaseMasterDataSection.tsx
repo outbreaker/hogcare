@@ -529,8 +529,9 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     </details>}
 
     {!closed && detail.canClose && <div className="cases-assignment-actions">
-      <button type="button" disabled={busy} onClick={() => openSheet('close')}>
-        Fall abschließen</button>
+      <IconButton icon="check" label="Fall abschließen"
+        mode={buttonDisplayMode} className="cases-close-action"
+        disabled={busy} onClick={() => openSheet('close')} />
     </div>}
     {!closed && detail.canClose && sheet === 'close' &&
     <FormSheet open title="Fall abschließen"
@@ -571,6 +572,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-sheet-actions">
         <IconButton icon="check" type="submit" mode={buttonDisplayMode}
+          className="cases-close-submit"
           disabled={busy || !closureType || !closureConfirmed}
           label="Fall endgültig abschließen" />
         {cancelButton}

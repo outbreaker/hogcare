@@ -223,7 +223,8 @@ beschrieben, dann umgesetzt.
   Teilfehlern ohne doppelten Fall erneut versuchbar (#29).
 - Aufnahmegründe/Diagnosen/Befunde/Behandlungen als erweiterbare
   Auswahllisten mit Default-Liste (Migrationen 051/052 für die
-  Behandlungsliste); bei der Aufnahme sind mehrere Diagnosen je
+  Behandlungsliste mit Defaults Erstversorgung, Folgebehandlung
+  und Sonstige); bei der Aufnahme sind mehrere Diagnosen je
   Diagnose einzeln (Liste und/oder Freitext) und eine Behandlung
   wie klinischer Eintrag inkl. Behandlungsliste, Freitext und
   Bildern erfassbar, jede als eigener Eintrag in der Fallakte;
@@ -331,12 +332,14 @@ beschrieben, dann umgesetzt.
   Das Menüband im Kartenkopf enthält zusätzlich „Neuer Eintrag“
   mit Auswahl der Erfassungsart (rechteabhängig wie die
   Pflege-Aktionsleiste, öffnet das jeweilige Formular im
-  Pflege-Tab), „Zeitraumfilter“ (wechselt in den Pflege-Tab und
-  fokussiert den Zeitraumfilter des Verlaufs; der aktive
-  Zeitraum steht schon im Menüband, Default letzte 5 Tage)
-  und – nur bei aktivem Fall mit serverseitigem
-  Abschlussrecht – klar abgesetzt rechts „Fall abschließen“,
-  das dasselbe Abschluss-Formular wie in den Stammdaten öffnet.
+  Pflege-Tab) und – nur bei aktivem Fall mit serverseitigem
+  Abschlussrecht – rechts das grüne „Fall abschließen“, das
+  dasselbe Abschluss-Formular wie in den Stammdaten als
+  Bestätigungs-Popup öffnet (Abschlussart, Folgen-Checkbox,
+  grüner Endgültig-Button). Kein Zeitraum-Button im Menüband;
+  der Zeitraumfilter steht im Verlauf (Default letzte 5 Tage).
+  Ungültige Verlaufseinträge sind eingeklappt und oben rechts
+  per Symbol aufklappbar.
   Abweichung zum Entwurf, ehrlich benannt: Es gibt keine
   Schnellaktion „Probe“ und keinen Labor-Schritt in der
   Phasenleiste, weil Labor eine eigene Ansicht mit eigenen

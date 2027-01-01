@@ -12,6 +12,7 @@
 .history-entry--valid{background:#fff}
 .history-entry--invalid{background:#eef0ea;color:#334033}
 .history-entry-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.history-entry-toggle{margin-left:auto;flex:none}
 .history-badge{font-size:.82rem;font-weight:700;border:1px solid #5a6b5a;border-radius:999px;padding:2px 10px;white-space:nowrap;background:#fff;color:#2f3d2f}
 .history-badge--current{border-color:var(--green,#364a36);background:#e7f0d8}
 .history-entry-value--invalid{color:#435243}

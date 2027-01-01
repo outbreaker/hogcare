@@ -297,15 +297,15 @@
 .cases-phase-bar li.is-current span{font-weight:800;text-decoration:underline;text-decoration-color:var(--lime);text-decoration-thickness:3px;text-underline-offset:3px}
 .cases-quick-actions{display:flex;flex-wrap:wrap;gap:8px}
 .cases-quick-actions button{min-height:44px}
-/* Menüband (#162): Neuer-Eintrag-Menü, Zeitraumfilter und klar
-   abgesetztes Fall abschließen (rechts, rot umrandet, Button-
-   Darstellung wie alle Aktionen). */
+/* Menüband (#162): Neuer-Eintrag-Menü und grünes Fall
+   abschließen (rechts, Button-Darstellung wie alle Aktionen);
+   öffnet das Bestätigungs-Popup mit Abschlussart und Checkbox. */
 .cases-entry-menu{position:relative;display:inline-flex}
 .cases-entry-menu-items{position:absolute;top:calc(100% + 6px);left:0;z-index:20;display:grid;gap:2px;min-width:220px;padding:6px;border:1px solid var(--sage);border-radius:12px;background:#fff;box-shadow:0 8px 24px rgb(0 0 0/.18)}
 .cases-entry-menu-items button{min-height:44px;text-align:left;background:transparent;border:0;border-radius:8px;padding:8px 10px;font:inherit;color:var(--dark);cursor:pointer;overflow-wrap:normal}
 .cases-entry-menu-items button:hover,.cases-entry-menu-items button:focus-visible{background:var(--cream)}
-.cases-close-action{margin-left:auto;min-height:44px;border:1px solid #b3261e;border-radius:10px;background:#fff5f5;color:#8c1d18;font:inherit;font-weight:700;padding:8px 14px;cursor:pointer;overflow-wrap:normal}
-.cases-close-action:hover,.cases-close-action:focus-visible{background:#fde8e8}
+.cases-close-action,.cases-close-submit{margin-left:auto;min-height:44px;border:1px solid var(--green);border-radius:10px;background:var(--green);color:#fff;font:inherit;font-weight:700;padding:8px 14px;cursor:pointer;overflow-wrap:normal}
+.cases-close-action:hover,.cases-close-action:focus-visible,.cases-close-submit:hover:not(:disabled),.cases-close-submit:focus-visible{background:var(--dark)}
 .cases-history-switch{display:grid;gap:10px;border:1px solid var(--green);border-radius:10px;padding:12px;background:#fff;min-width:0}
 .cases-history-switch p{margin:0;overflow-wrap:normal}
 .cases-history-switch-actions{display:flex;flex-wrap:wrap;gap:8px}

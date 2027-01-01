@@ -254,12 +254,15 @@ try {
   assert.match(component, /periodAfterSave\(periodDays, covering\)/);
   assert.match(component, /element\.focus\(\{ preventScroll: true \}\)/);
   assert.match(component, /Details anzeigen/);
+  // Einklappen oben rechts in der Kopfzeile, immer Symbol.
+  assert.match(component, /className="ghost history-entry-toggle"/);
   assert.match(component, /'Ungültig'/);
   assert.match(component, /<s>\{valueText\(entry\)\}<\/s>/);
   assert.match(component, /Wiederherstellen/);
   assert.match(component, /sortHistoryEntries\(periodCutoff/);
   const historyCss = readFileSync('src/features/history/history.css', 'utf8');
   assert.match(historyCss, /\.history-entry--invalid\{background:#eef0ea/);
+  assert.match(historyCss, /\.history-entry-toggle\{margin-left:auto;flex:none\}/);
   assert.match(historyCss, /justify-content:flex-end/);
   assert.match(historyCss, /\.history-actions button\{min-height:44px\}/);
   assert.match(historyCss, /\.history-entry-reference\{[^}]*min-height:44px;min-width:44px/);

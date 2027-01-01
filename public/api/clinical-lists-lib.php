@@ -48,7 +48,8 @@ const HOGCARE_CLINICAL_DEFAULTS = [
     ['finding', 'auffaellig', 'Auffällig', 20],
     ['finding', 'untersuchung_ausstehend', 'Untersuchung ausstehend', 30],
     ['treatment', 'erstversorgung', 'Erstversorgung', 10],
-    ['treatment', 'sonstige', 'Sonstige', 20],
+    ['treatment', 'folgebehandlung', 'Folgebehandlung', 20],
+    ['treatment', 'sonstige', 'Sonstige', 30],
 ];
 
 function hogcare_clinical_seed_defaults(PDO $db, int $tenantId): void {

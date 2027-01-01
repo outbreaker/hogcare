@@ -52,7 +52,7 @@ try {
   assert.match(station, /aria-haspopup="dialog"/);
   assert.doesNotMatch(station, /cases-rollback-form-7/);
   assert.match(station, /aria-label="Stand vor Änderung vom [^"]*\(Notizen, Gewicht\) wiederherstellen"/);
-  assert.match(station, />Fall abschließen<\/button>/);
+  assert.match(station, /aria-label="Fall abschließen"[^>]*class="[^"]*cases-close-action/);
   assert.doesNotMatch(station, /Abschlussart/);
   assert.doesNotMatch(station, /Fall endgültig abschließen/);
   assert.doesNotMatch(station, /Tierarzt/);
@@ -140,6 +140,10 @@ try {
   assert.match(component, /<FormSheet open title="Stammdaten bearbeiten"/);
   assert.match(component, /<FormSheet open title="Stammdaten wiederherstellen"/);
   assert.match(component, /<FormSheet open title="Fall abschließen"/);
+  // Grünes Abschließen, Bestätigung im Popup (Checkbox + Endgültig).
+  assert.match(component, /icon="check" label="Fall abschließen"/);
+  assert.match(component, /className="cases-close-submit"/);
+  assert.match(component, /closureConfirmed/);
   assert.match(component, /<FormSheet open title="Auswilderung markieren" dirty=\{false\} busy=\{busy\}/);
   assert.match(component, /dirty=\{rollbackReason !== ''\} busy=\{busy\}/);
   assert.match(component, /dirty=\{closureType !== '' \|\| closureNote !== '' \|\| closureConfirmed\}/);

@@ -157,7 +157,7 @@ assert.match(view, /label="Neuer Eintrag"/);
 assert.match(view, /aria-haspopup="menu" aria-expanded=\{entryMenuOpen\}/);
 assert.match(view, /role="menuitem"/);
 assert.match(view, /careEntryActions\(roles, detail\.status\)\.map\(type =>/);
-assert.match(view, /label=\{`Zeitraumfilter im Verlauf, aktiv:/);
+assert.doesNotMatch(view, /Zeitraumfilter im Verlauf/);
 assert.match(view, /HISTORY_PERIOD_EVENT/);
 assert.match(historyView, /HISTORY_PERIOD_EVENT/);
 assert.match(view, /document\.getElementById\(\s*'history-period-filter'\)/);
@@ -173,7 +173,8 @@ assert.match(master, /form-sheet-cancel-action/);
 assert.match(master, /CASE_CLOSE_OPEN_EVENT/);
 assert.match(master, /detailEvent\?\.tenantId !== tenantId \|\| detailEvent\?\.caseId !== caseId/);
 assert.match(master, /detail\.status === 'abgeschlossen' \|\| !detail\.canClose \|\| sheet \|\| busy\s*\|\| contactEditorOpen/);
-assert.match(css, /\.cases-close-action\{margin-left:auto;min-height:44px/);
+assert.match(css, /\.cases-close-action,\.cases-close-submit\{margin-left:auto;min-height:44px;border:1px solid var\(--green\);[^}]*background:var\(--green\);color:#fff/);
+assert.doesNotMatch(css, /cases-close-action\{[^}]*#b3261e/);
 assert.match(css, /\.cases-entry-menu-items button\{min-height:44px/);
 // Keine ovale Pille/Chips im Kartenkopf: aktuelle Phase nur
 // fett/unterstrichen, Meta als Liste.
