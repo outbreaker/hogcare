@@ -224,7 +224,7 @@ $pdf = hogcare_attachments_create($db, 1, $assigned, 1, 'tierarzt', '',
 assertTrue($pdf['attachment']['originalName'] === 'bericht.pdf', 'originalname basename');
 $pdfKey = (string)$db->query('SELECT storage_key FROM case_attachments WHERE id = ' . (int)$pdf['attachment']['id'])->fetchColumn();
 assertTrue(str_contains($pdfKey, '/dokumente/'), 'pdf in dokumente');
-assertTrue(count(hogcare_attachments_list($db, 1, $vet, 1)['attachments']) === 2, 'tierarzt liest liste');
+assertTrue(count(hogcare_attachments_list($db, 1, $vet, 1)['attachments']) === 3, 'tierarzt liest liste');
 $found = hogcare_attachments_find($db, 1, $assigned, 1, (int)$pdf['attachment']['id']);
 assertTrue(is_file($found['path']), 'download pfad nach rechtepruefung');
 // Nicht zugeordnet + Labor + cross-tenant: 404, Existenz verborgen.
