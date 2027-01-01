@@ -144,6 +144,7 @@ foreach ([
         assertTrue($e->status === 500, 'storage ausserhalb website-root 500');
     }
 }
+putenv('HOGCARE_STORAGE_PATH=' . $storage);
 // Upload Foto durch Station: Ablage Hauptordner/Station-ID/Akte/fotos.
 $created = hogcare_attachments_create($db, 1, $station, 1, 'eingang', 'Demo-Foto',
     $upload('eingang.png', $png), 'attachment-key-0001', $mover);
