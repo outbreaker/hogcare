@@ -75,6 +75,9 @@ function hogcare_members_list(PDO $db, array $actor, ?DateTimeImmutable $nowBerl
                 && ((int)$row['user_active'] === 1 || (int)$row['memberships_disabled'] === 1)
                 && (int)$row['user_id'] !== $actor['userId']
                 && (!in_array('admin', $roles, true) || in_array('admin', $actor['roles'], true)),
+            'canEditRoles' => (int)$row['is_active'] === 1 && (int)$row['user_active'] === 1
+                && $row['offboarded_at'] === null && $row['offboard_label'] === null
+                && (!in_array('admin', $roles, true) || in_array('admin', $actor['roles'], true)),
             'roles' => $roles,
             'teams' => $memberTeams, 'cases' => $memberCases, 'shifts' => $memberShifts,
         ];
@@ -221,4 +224,91 @@ function hogcare_members_password_reset_link(PDO $db, int $actorUserId, int $ten
         $db->commit();
         return $token;
     } catch (Throwable $e) { if ($db->inTransaction()) $db->rollBack(); throw $e; }
+}
+
+function hogcare_members_update_roles(PDO $db, int $actorUserId, int $tenantId, int $membershipId, mixed $rolesInput, mixed $expectedInput = null): void {
+    if (!is_array($rolesInput)) { throw new HogcareMembersException('Rollen fehlen.', 422); }
+    $newRoles = [];
+    foreach ($rolesInput as $role) {
+        if (!is_string($role) || !isset(HOGCARE_ROLES[$role])) {
+            throw new HogcareMembersException('Unbekannte Rolle.', 422);
+        }
+        if (!in_array($role, $newRoles, true)) { $newRoles[] = $role; }
+    }
+    if ($newRoles === []) { throw new HogcareMembersException('Eine aktive Person braucht mindestens eine Rolle.', 422); }
+    if ($expectedInput === null) {
+        throw new HogcareMembersException('Die Rollen wurden inzwischen geändert. Bitte neu laden und erneut prüfen.', 409);
+    }
+    $expectedRoles = null;
+    if ($expectedInput !== null) {
+        if (!is_array($expectedInput)) { throw new HogcareMembersException('Veralteter Stand.', 409); }
+        $expectedRoles = [];
+        foreach ($expectedInput as $role) {
+            if (!is_string($role) || !isset(HOGCARE_ROLES[$role])) { throw new HogcareMembersException('Veralteter Stand.', 409); }
+            if (!in_array($role, $expectedRoles, true)) { $expectedRoles[] = $role; }
+        }
+        sort($expectedRoles);
+    }
+    sort($newRoles);
+    $lock = hogcare_members_lock($db);
+    $db->beginTransaction();
+    try {
+        $tenant = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $lock);
+        $tenant->execute([$tenantId]);
+        if (!$tenant->fetchColumn()) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
+        $actor = hogcare_members_actor($db, $actorUserId, $tenantId, true);
+        $targetStmt = $db->prepare('SELECT id, user_id, is_active, offboarded_at, offboard_label
+            FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
+        $targetStmt->execute([$tenantId, $membershipId]);
+        $target = $targetStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$target) { throw new HogcareMembersException('Mitglied nicht gefunden.', 404); }
+        if ($target['offboarded_at'] !== null || $target['offboard_label'] !== null) {
+            throw new HogcareMembersException('Dieses Mitglied wurde endgültig verabschiedet.', 409);
+        }
+        if ((int)$target['is_active'] !== 1) {
+            throw new HogcareMembersException('Deaktivierte Personen bitte zuerst reaktivieren.', 409);
+        }
+        $userStmt = $db->prepare('SELECT is_active FROM users WHERE id = ?' . $lock);
+        $userStmt->execute([(int)$target['user_id']]);
+        if ((int)$userStmt->fetchColumn() !== 1) {
+            throw new HogcareMembersException('Das Benutzerkonto ist deaktiviert.', 409);
+        }
+        $oldRoles = hogcare_membership_roles($db, $membershipId, true);
+        sort($oldRoles);
+        if ($expectedRoles !== null && $expectedRoles !== $oldRoles) {
+            throw new HogcareMembersException('Die Rollen wurden inzwischen geändert. Bitte neu laden und erneut prüfen.', 409);
+        }
+        $actorIsAdmin = in_array('admin', $actor['roles'], true);
+        if (!$actorIsAdmin && (in_array('admin', $oldRoles, true) || in_array('admin', $newRoles, true))) {
+            throw new HogcareMembersException('Nur ein Admin darf Admin-Rollen vergeben oder entziehen und Admin-Personen bearbeiten.', 403);
+        }
+        if ((int)$target['user_id'] === $actorUserId) {
+            foreach (['admin', 'stationsleitung'] as $critical) {
+                if (in_array($critical, $oldRoles, true) && !in_array($critical, $newRoles, true)) {
+                    throw new HogcareMembersException('Die eigene Admin- oder Stationsleitungsrolle kann hier nicht entfernt werden.', 403);
+                }
+            }
+        }
+        if (in_array('admin', $oldRoles, true) && !in_array('admin', $newRoles, true)) {
+            $stmt = $db->prepare("SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id
+                JOIN membership_roles r ON r.membership_id = m.id AND r.role_key = 'admin'
+                WHERE m.tenant_id = ? AND m.is_active = 1 AND m.offboarded_at IS NULL AND m.offboard_label IS NULL AND u.is_active = 1");
+            $stmt->execute([$tenantId]);
+            if ((int)$stmt->fetchColumn() <= 1) {
+                throw new HogcareMembersException('Der letzte aktive Admin bleibt erhalten.', 409);
+            }
+        }
+        if ($oldRoles === $newRoles) { $db->commit(); return; }
+        $db->prepare('DELETE FROM membership_roles WHERE membership_id = ?')->execute([$membershipId]);
+        $insert = $db->prepare('INSERT INTO membership_roles (membership_id, role_key) VALUES (?, ?)');
+        foreach ($newRoles as $role) { $insert->execute([$membershipId, $role]); }
+        $db->prepare('UPDATE tenant_memberships SET role_key = ? WHERE id = ? AND tenant_id = ?')
+            ->execute([in_array('admin', $newRoles, true) ? 'admin' : 'member', $membershipId, $tenantId]);
+        hogcare_audit_log($db, $tenantId, $actorUserId, 'member.roles_updated', 'membership', $membershipId,
+            ['previous_roles' => $oldRoles, 'new_roles' => $newRoles]);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) { $db->rollBack(); }
+        throw $e;
+    }
 }

@@ -95,3 +95,9 @@
 .admin-matrix tbody th[scope=row] small{font-size:.82rem;line-height:1.3}
 .admin-matrix-group th span{left:10px}
 }
+
+.admin-role-edit{border:1px solid var(--sage);border-radius:14px;padding:14px 16px;display:grid;gap:4px;min-width:0}
+.admin-role-option{display:flex;align-items:center;gap:10px;min-height:44px;min-width:0;flex-wrap:wrap}
+.admin-role-option input{width:22px;height:22px;flex:0 0 auto}
+.admin-role-option small{flex-basis:100%;margin-left:32px}
+.admin-role-warning{background:var(--cream);border-radius:12px;padding:12px 14px}

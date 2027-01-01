@@ -3495,7 +3495,8 @@ export default function App() {
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
           <div id="verwaltung-mitglieder" className="admin-anchor">
             <MembersView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
-              viewerId={user.id} isAdmin={tenant.roles.includes('admin')} />
+              viewerId={user.id} isAdmin={tenant.roles.includes('admin')}
+              buttonDisplayMode={buttonDisplayMode} />
           </div>}
         {can(tenant, 'members.invite') &&
           <div id="verwaltung-einladungen" className="admin-anchor">

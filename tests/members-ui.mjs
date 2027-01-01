@@ -76,6 +76,10 @@ try {
   assert.match(css, /\.admin-member-toggle:focus-visible\{outline:3px/);
   assert.match(css, /\.admin-member-details\[hidden\]\{display:none\}/);
   assert.match(css, /@media\(max-width:640px\)\{\.admin-member-toggle\{width:100%\}\}/);
+  const editable = renderCard(member({ canEditRoles: true }), { onEditRoles: () => {}, buttonDisplayMode: 'icon-text' });
+  assert.match(editable, /Rollen bearbeiten/);
+  const notEditable = renderCard(member({ canEditRoles: false }), { onEditRoles: () => {} });
+  assert.doesNotMatch(notEditable, /Rollen bearbeiten/);
   console.log('members UI tests ok');
 } finally {
   await server.close();
