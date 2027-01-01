@@ -232,6 +232,30 @@ if (extension_loaded('gd')) {
     // 4 vertikal spiegeln: Zeile bleibt, Reihenfolge unveraendert.
     assertTrue($probe(4) === [2, 1, ['R', 'B']], 'exif 4 vertikal');
 }
+// Orientierung ohne EXIF-Erweiterung: eigener APP1-Parser, beide
+// Byte-Reihenfolgen, kein EXIF = 1 (nicht still ueberspringen).
+$exifJpeg = static function (bool $littleEndian, int $orientation): string {
+    $u16 = static fn(int $v): string => pack($littleEndian ? 'v' : 'n', $v);
+    $u32 = static fn(int $v): string => pack($littleEndian ? 'V' : 'N', $v);
+    $tiff = ($littleEndian ? 'II' : 'MM') . $u16(42) . $u32(8)
+        . $u16(1) . $u16(0x0112) . $u16(3) . $u32(1)
+        . $u16($orientation) . "\0\0" . $u32(0);
+    $segment = "Exif\0\0" . $tiff;
+    $path = tempnam(sys_get_temp_dir(), 'hogcare-exif-test-');
+    file_put_contents($path, "\xFF\xD8\xFF\xE1"
+        . pack('n', strlen($segment) + 2) . $segment . "\xFF\xD9");
+    return $path;
+};
+foreach ([[true, 6], [false, 8]] as [$littleEndian, $orientation]) {
+    $path = $exifJpeg($littleEndian, $orientation);
+    assertTrue(hogcare_attachment_jpeg_orientation($path) === $orientation,
+        'exif parser ' . ($littleEndian ? 'little' : 'big') . ' endian');
+    @unlink($path);
+}
+$noExif = tempnam(sys_get_temp_dir(), 'hogcare-exif-test-');
+file_put_contents($noExif, "\xFF\xD8\xFF\xD9");
+assertTrue(hogcare_attachment_jpeg_orientation($noExif) === 1, 'exif parser ohne exif');
+@unlink($noExif);
 // Bilder an Meldung + Behandlungseintrag (Migration 048):
 // Kategorie folgt der Verknuepfung, DTO traegt die IDs.
 $alertImage = hogcare_attachments_create($db, 1, $assigned, 1, 'verlauf', '',

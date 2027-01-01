@@ -218,7 +218,10 @@ beschrieben, dann umgesetzt.
   Fallnummer, Tiername, Station und Box-Status ohne Finder-/
   Kontakt-/Überbringer-Daten und bietet Boxenetikett drucken
   (bestehende Druckvorschau der Fallakte), Fall öffnen, weiteren
-  Fall aufnehmen und Zurück. Foto bei Aufnahme über den Anhänge-Tab der Akte (#29).
+  Fall aufnehmen und Zurück. Fotos können optional direkt in
+  Schritt 1 der Aufnahme ausgewählt bzw. aufgenommen werden; sie
+  werden nach der Fallanlage als Eingangsbilder hochgeladen, bei
+  Teilfehlern ohne doppelten Fall erneut versuchbar (#29).
 - Aufnahmegründe/Diagnosen/Befunde als erweiterbare Auswahllisten mit
   Default-Liste; neue Diagnose direkt bei Aufnahme anlegbar; Freitextfelder.
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen und Befunde

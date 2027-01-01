@@ -204,6 +204,59 @@ function hogcare_attachment_apply_orientation(GdImage $image, int $orientation):
 }
 
 /**
+ * EXIF-Orientierung (Tag 0x0112) direkt aus dem JPEG-APP1-Segment
+ * lesen, unabhaengig von der EXIF-Erweiterung: fehlt sie, darf die
+ * Orientierung nicht still uebersprungen werden. Kein EXIF-Segment
+ * oder kein Tag bedeutet Orientierung 1; kaputte Strukturen werden
+ * als 1 gewertet, das Re-Encoding entfernt die Metadaten ohnehin.
+ */
+function hogcare_attachment_jpeg_orientation(string $file): int {
+    $data = @file_get_contents($file, false, null, 0, 262144);
+    if ($data === false || strlen($data) < 4
+        || $data[0] !== "\xFF" || $data[1] !== "\xD8") {
+        return 1;
+    }
+    $length = strlen($data);
+    $offset = 2;
+    while ($offset + 4 <= $length) {
+        if ($data[$offset] !== "\xFF") return 1;
+        $marker = ord($data[$offset + 1]);
+        // SOS/EOI: ab hier keine Metadaten-Segmente mehr.
+        if ($marker === 0xDA || $marker === 0xD9) return 1;
+        $segmentLength = (ord($data[$offset + 2]) << 8) | ord($data[$offset + 3]);
+        if ($segmentLength < 2 || $offset + 2 + $segmentLength > $length) return 1;
+        $segment = substr($data, $offset + 4, $segmentLength - 2);
+        if ($marker === 0xE1 && str_starts_with($segment, "Exif\0\0")) {
+            $tiff = substr($segment, 6);
+            if (strlen($tiff) < 8) return 1;
+            $littleEndian = str_starts_with($tiff, "II");
+            if (!$littleEndian && !str_starts_with($tiff, "MM")) return 1;
+            $u16 = static fn(int $at): ?int => $at + 2 <= strlen($tiff)
+                ? unpack($littleEndian ? 'v' : 'n', substr($tiff, $at, 2))[1] : null;
+            $u32 = static fn(int $at): ?int => $at + 4 <= strlen($tiff)
+                ? unpack($littleEndian ? 'V' : 'N', substr($tiff, $at, 4))[1] : null;
+            if ($u16(2) !== 42) return 1;
+            $ifd = $u32(4);
+            if ($ifd === null) return 1;
+            $entries = $u16($ifd);
+            if ($entries === null || $entries > 512) return 1;
+            for ($i = 0; $i < $entries; $i++) {
+                $entry = $ifd + 2 + $i * 12;
+                if ($u16($entry) !== 0x0112) continue;
+                // SHORT, ein Wert: steht linksbuendig im Wertfeld.
+                if ($u16($entry + 2) !== 3 || $u32($entry + 4) !== 1) return 1;
+                $orientation = $u16($entry + 8);
+                return $orientation !== null && $orientation >= 1 && $orientation <= 8
+                    ? $orientation : 1;
+            }
+            return 1;
+        }
+        $offset += 2 + $segmentLength;
+    }
+    return 1;
+}
+
+/**
  * Bilder re-encodieren: EXIF (GPS!) und eingebettete Zusatzdaten
  * fallen weg, Orientierung wird angewendet. Ohne GD fail-closed,
  * statt das Original mit Metadaten zu speichern.
@@ -224,10 +277,11 @@ function hogcare_attachment_reencode_image(string $file, string $mime): string {
         throw new HogcareAttachmentException(
             'Die Datei konnte nicht als Bild gelesen werden. Erlaubt sind JPG, PNG, WebP und PDF.', 422);
     }
-    if ($mime === 'image/jpeg' && function_exists('exif_read_data')) {
-        $exif = @exif_read_data($file);
-        $orientation = is_array($exif) ? (int)($exif['Orientation'] ?? 1) : 1;
-        $image = hogcare_attachment_apply_orientation($image, $orientation);
+    if ($mime === 'image/jpeg') {
+        // Eigener Parser statt exif_read_data: ohne EXIF-Erweiterung
+        // wuerde die Orientierung sonst still uebersprungen.
+        $image = hogcare_attachment_apply_orientation(
+            $image, hogcare_attachment_jpeg_orientation($file));
     }
     $tmp = tempnam(sys_get_temp_dir(), 'hogcare-attachment-');
     if ($tmp === false) {
@@ -868,8 +922,13 @@ function hogcare_attachments_create(
                  'clinical_entry_id' => $clinicalEntryId,
                  'history_entry_id' => $historyEntryId],
                 'case_attachment');
-            $db->commit();
+            // Ab hier ist der Ausgang mehrdeutig: commit() kann
+            // serverseitig durchgehen und trotzdem werfen (z. B.
+            // Verbindungsabbruch beim Zurueckmelden). Die Datei
+            // bleibt dann liegen (ggf. Waise zur Nachbereinigung),
+            // statt eine committete Zeile ins Leere zeigen zu lassen.
             $committed = true;
+            $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) $db->rollBack();
             // Nach Commit-Versuch nicht loeschen: Zeile koennte
