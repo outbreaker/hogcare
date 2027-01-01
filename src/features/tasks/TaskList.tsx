@@ -439,7 +439,6 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   const overdue = countedTasks.filter(task => task.overdue && !isTaskCompleted(task)).length;
   const { done, total: completableTotal, percent } = taskProgress(tasks, roles, isTaskCompleted);
   const appointments = tasks.filter(task => task.type === 'appointment');
-  const warnings = tasks.filter(task => task.type === 'warning');
   const caseTasks = tasks.filter(task => task.type !== 'appointment' && task.type !== 'warning');
   const groups = [...caseTasks.reduce((map, task) => {
     const group = map.get(task.caseId) ?? [];
