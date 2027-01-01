@@ -112,7 +112,7 @@ function hogcare_case_active_assignment(PDO $db, int $tenantId, int $caseId, boo
  * und alle Aktionen. null = nicht sichtbar (Endpunkt antwortet 404,
  * Existenz wird nicht verraten).
  * @return ?array{case:array,assignment:?array,canViewAll:bool,isAssigned:bool,
- *                canFinder:bool,canAssign:bool,canClose:bool,canEditMasterData:bool,canViewMasterDataChanges:bool}
+ *                canFinder:bool,canAssign:bool,canClose:bool,canReopen:bool,canEditMasterData:bool,canViewMasterDataChanges:bool}
  */
 function hogcare_case_access(
     PDO $db, int $tenantId, int $membershipId, array $roles, int $caseId
@@ -142,6 +142,8 @@ function hogcare_case_access(
         'canFinder' => hogcare_cases_roles_can($roles, 'finder.view') || ($isAssigned && $isCarer),
         'canAssign' => hogcare_cases_roles_can($roles, 'cases.assign'),
         'canClose' => ($case['status'] ?? 'aktiv') === 'aktiv'
+            && hogcare_cases_roles_can($roles, 'cases.close'),
+        'canReopen' => ($case['status'] ?? 'aktiv') === 'abgeschlossen'
             && hogcare_cases_roles_can($roles, 'cases.close'),
         'canEditMasterData' => ($case['status'] ?? 'aktiv') === 'aktiv'
             && hogcare_cases_roles_can($roles, 'cases.create'),
@@ -495,6 +497,7 @@ function hogcare_case_detail(PDO $db, int $tenantId, int $membershipId, array $r
         'history' => $history,
         'canAssign' => $access['canAssign'],
         'canClose' => $access['canClose'],
+        'canReopen' => $access['canReopen'],
         'canEditMasterData' => $access['canEditMasterData'],
         'masterDataVersion' => max(1, (int)($case['master_data_version'] ?? 1)),
         'canMarkRelease' => ($case['status'] ?? 'aktiv') === 'aktiv'
@@ -2357,6 +2360,62 @@ function hogcare_case_close(
             $db->rollBack();
         }
         throw new HogcareCaseAssignmentException($e->getMessage(), $e->status, $e->errorCode);
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/** Abgeschlossenen Fall wieder oeffnen: Zuweisung, Platz und
+ * zurueckgezogene Meldungen werden nicht wiederhergestellt. */
+function hogcare_case_reopen(
+    PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
+): array {
+    if (!hogcare_cases_roles_can($actorRoles, 'cases.close')) {
+        throw new HogcareCaseAssignmentException(
+            'Sie dürfen keine Fälle wieder öffnen.', 403, 'reopen_forbidden'
+        );
+    }
+    $caseId = $data['caseId'] ?? null;
+    if (!is_int($caseId) || $caseId < 1) {
+        throw new HogcareCaseAssignmentException(
+            'Ungültige Anfrage.', 422, 'reopen_invalid'
+        );
+    }
+    $db->beginTransaction();
+    try {
+        $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
+        $actorRoles = $actor['roles'] ?? [];
+        if ($actor === null || !hogcare_cases_roles_can($actorRoles, 'cases.close')) {
+            throw new HogcareCaseAssignmentException(
+                'Sie dürfen keine Fälle wieder öffnen.', 403, 'reopen_forbidden');
+        }
+        $case = hogcare_case_find($db, $tenantId, $caseId, true);
+        if ($case === null) {
+            throw new HogcareCaseAssignmentException('Fall nicht gefunden.', 404, 'case_not_found');
+        }
+        if (($case['status'] ?? 'aktiv') !== 'abgeschlossen') {
+            throw new HogcareCaseAssignmentException(
+                'Der Fall ist bereits aktiv.', 409, 'case_active'
+            );
+        }
+        $db->prepare(
+            'UPDATE cases SET status = \'aktiv\', closure_type = NULL,
+                    closed_at = NULL, closed_by_membership_id = NULL,
+                    closure_note = NULL, release_requested_at = NULL,
+                    release_requested_by_membership_id = NULL
+             WHERE tenant_id = ? AND id = ? AND status = \'abgeschlossen\''
+        )->execute([$tenantId, $caseId]);
+        hogcare_case_assignment_audit($db, $tenantId, $actorUserId, 'case.reopened', $caseId, [
+            'previous_type' => ($case['closure_type'] ?? null) === null
+                ? null : (string)$case['closure_type'],
+            'previous_closed_at' => ($case['closed_at'] ?? null) === null
+                ? null : (string)$case['closed_at'],
+        ]);
+        $db->commit();
+        return ['caseId' => $caseId, 'status' => 'aktiv'];
     } catch (Throwable $e) {
         if ($db->inTransaction()) {
             $db->rollBack();

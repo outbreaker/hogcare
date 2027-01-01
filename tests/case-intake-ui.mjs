@@ -47,7 +47,8 @@ for (const label of ['Station *', 'Datum/Uhrzeit der Aufnahme *',
   assert.ok(intake.includes(label), `Pflichtfeld ${label}`);
 }
 for (const label of ['Tiername', 'Aufnahmegrund', 'Diagnose',
-  'Diagnose hinzufügen', 'Behandlung', 'Behandlungsbilder',
+  'Diagnose hinzufügen', 'Diagnosebilder', 'Behandlung',
+  'Behandlungsbilder',
   'Gewicht in Gramm', 'Geschlecht', 'Alter', 'Freitext',
   'Kontakt (soweit bekannt)', 'Überbringer (falls abweichend)',
   'Freie Box an der gewählten Station', 'Bitte wählen',
@@ -62,12 +63,22 @@ assert.doesNotMatch(intake, /Zustand|fields\.condition/,
 // Diagnosen einzeln hinzufuegen/entfernen, Behandlung inkl.
 // Liste und Bildern, Teilfehler-Retry ohne Duplikat (#252).
 assert.match(intake, /label="Diagnose hinzufügen"/);
-// Ueberschrift "Diagnose" (Singular), Felder Auswahl/Freitext
-// ohne Nummerierung wie "Diagnose 1".
+// Ueberschrift "Diagnose" (Singular), Dropdown ohne sichtbare
+// Ueberschrift, Freitext in eigener Zeile darunter; gleiches
+// Layout bei Behandlung. Bilder je Diagnose am Eintrag.
 assert.match(intake, /<strong>Diagnose<\/strong>/);
 assert.doesNotMatch(intake,
   /<strong>Diagnosen<\/strong>|<label>Diagnose \{index \+ 1\}/);
-assert.match(intake, /<label>Auswahl/);
+assert.doesNotMatch(intake, /<label>Auswahl|<label>Behandlung\s|<label>Behandlung Freitext/);
+assert.match(intake, /<select aria-label="Diagnose"/);
+assert.match(intake, /<select aria-label="Behandlung"/);
+assert.equal((intake.match(/<label>Freitext/g) ?? []).length, 2,
+  'Freitext Diagnose und Behandlung');
+assert.match(intake, /label="Diagnosebilder"/);
+assert.match(intake, /row\.entryId !== null && row\.images\.length > 0/);
+assert.match(intake, /link: \{ clinicalEntryId: entryId \}, images: row\.images/);
+assert.match(intake, /diagnoses\.some\(row => row\.images\.length > 0 && !row\.listId/,
+  'Diagnosebilder ohne Eintrag werden nicht lautlos verworfen');
 // Buttons eine Zeile, einheitlicher Modus: jeder IconButton der
 // Aufnahme nutzt buttonDisplayMode, Gruppen brechen nicht um.
 assert.equal((intake.match(/<IconButton/g) ?? []).length,
@@ -77,13 +88,13 @@ assert.match(css, /\.intake-success-actions\{[^}]*flex-wrap:nowrap/);
 assert.match(css, /\.intake-retry-actions\{[^}]*flex-wrap:nowrap/);
 assert.match(css, /\.intake-actions\{[^}]*flex-wrap:nowrap/);
 assert.match(css,
-  /\.intake-clinical-row\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\) auto/);
+  /\.intake-clinical-row\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
 assert.match(intake, /Diagnose \$\{index \+ 1\} entfernen/);
 assert.match(intake, /i\.key === 'treatment'/);
 assert.match(intake, /entryType: 'treatment'/);
 assert.match(intake, /link: \{ clinicalEntryId: entryId \}/);
 assert.match(intake, /!row\.saved && \(row\.listId \|\| row\.text\.trim\(\)\)/);
-assert.match(intake, /item\.id === row\.id \? \{ \.\.\.item, saved: true \}/);
+assert.match(intake, /\{ \.\.\.item, saved: true, entryId \}/);
 assert.match(intake, /treatmentImages\.length > 0 && !treatment\.listId/,
   'Behandlungsbilder ohne Eintrag werden nicht lautlos verworfen');
 assert.equal((intake.match(/aria-required="true"/g) ?? []).length, 4);

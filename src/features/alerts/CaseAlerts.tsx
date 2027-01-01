@@ -583,6 +583,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
         {alert.decidedByName ? ` durch ${alert.decidedByName}` : ''}
         {alert.decidedAt ? ` am ${formatAlertTime(alert.decidedAt)}` : ''}</p>}
       {alert.decisionNote && <p>Rückmeldung: {alert.decisionNote}</p>}
+      <div className="alerts-card-actions">
       <div className="alerts-actions">
         {onOpenCase && <IconButton icon="open"
           label={`Fallakte ${alert.caseNumber} öffnen`}
@@ -591,11 +592,11 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
         {canEdit && canEditAlert(alert, viewerMembershipId, viewerIsAdmin)
           && editingAlert?.id !== alert.id &&
           <IconButton icon="edit" label={`Meldung zu ${alert.caseNumber} bearbeiten`}
-            visibleLabel="Bearbeiten" alwaysText
+            visibleLabel="Bearbeiten"
             mode={buttonDisplayMode} className="ghost" disabled={saving}
             onClick={() => void openEdit(alert)} />}
         {canDecide && alert.decisionNeeded && decidingAlert?.id !== alert.id &&
-          <IconButton icon="check" label={`Entscheiden zu ${alert.caseNumber}`} visibleLabel="Entscheiden" alwaysText
+          <IconButton icon="check" label={`Entscheiden zu ${alert.caseNumber}`} visibleLabel="Entscheiden"
             mode={buttonDisplayMode} disabled={saving}
             onClick={() => void openDecide(alert)} />}
         {canWithdraw && ((alert.caseStatus === 'aktiv'
@@ -603,7 +604,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
           // Offene Altmeldung an abgeschlossenem Fall: bereinigbar.
           || (alert.caseStatus !== 'aktiv' && alert.status === 'offen'))
           && (alert.reporterMembershipId === viewerMembershipId || viewerIsAdmin) &&
-          <IconButton icon="reset" label={`Meldung zu ${alert.caseNumber} zurückziehen`} visibleLabel="Meldung zurückziehen" alwaysText
+          <IconButton icon="reset" label={`Meldung zu ${alert.caseNumber} zurückziehen`} visibleLabel="Meldung zurückziehen"
             mode={buttonDisplayMode} className="ghost" disabled={saving}
             onClick={() => void post({
               action: 'withdraw', alertId: alert.id, expectedVersion: alert.version,
@@ -617,6 +618,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
         label={`Auffälligkeit ${alert.categoryLabel} zu ${alert.caseNumber}`}
         csrfToken={csrfToken} onCsrfToken={onCsrfToken}
         buttonDisplayMode={buttonDisplayMode} />
+      </div>
     </li>)}
   </ul>}
   {editingAlert &&

@@ -225,14 +225,22 @@ beschrieben, dann umgesetzt.
   Auswahllisten mit Default-Liste (Migrationen 051/052 für die
   Behandlungsliste mit Defaults Erstversorgung, Folgebehandlung
   und Sonstige); bei der Aufnahme sind mehrere Diagnosen je
-  Diagnose einzeln (Liste und/oder Freitext) und eine Behandlung
-  wie klinischer Eintrag inkl. Behandlungsliste, Freitext und
-  Bildern erfassbar, jede als eigener Eintrag in der Fallakte;
+  Diagnose einzeln (Liste und/oder Freitext, Bilder je Diagnose
+  am jeweiligen Eintrag) und eine Behandlung wie klinischer
+  Eintrag inkl. Behandlungsliste, Freitext und Bildern
+  erfassbar, jede als eigener Eintrag in der Fallakte;
   Teilfehler sind ohne doppelten Fall und ohne Duplikate erneut
-  speicherbar. Die Überschrift heißt „Diagnose“ (Singular), die
-  Felder darunter nur „Auswahl“ und „Freitext“ ohne Nummerierung.
+  speicherbar. Die Überschrift heißt „Diagnose“ (Singular), das
+  Dropdown darunter hat keine eigene Überschrift, „Freitext“
+  steht in einer eigenen Zeile darunter; gleiches Layout bei
+  der Behandlung.
   Alle Buttons der Aufnahme stehen in einer Zeile und nutzen
-  einheitlich die persönliche Button-Darstellung. Das frühere Feld „Zustand“ ist nur aus der
+  einheitlich die persönliche Button-Darstellung.
+  Auf dem Desktop stehen auch die Karten-Buttons an Meldungen
+  (Bearbeiten/Entscheiden/Zurückziehen/Bild hinzufügen) und
+  klinischen Einträgen (Korrigieren/Stornieren/Bild hinzufügen)
+  in einer Zeile und einheitlich in der persönlichen
+  Button-Darstellung. Das frühere Feld „Zustand“ ist nur aus der
   Fallaufnahme entfernt, Bestand und Stammdaten bleiben (#252).
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen,
   Befunde und Behandlungen
@@ -335,8 +343,12 @@ beschrieben, dann umgesetzt.
   Pflege-Tab) und – nur bei aktivem Fall mit serverseitigem
   Abschlussrecht – rechts das grüne „Fall abschließen“, das
   dasselbe Abschluss-Formular wie in den Stammdaten als
-  Bestätigungs-Popup öffnet (Abschlussart, Folgen-Checkbox,
-  grüner Endgültig-Button). Kein Zeitraum-Button im Menüband;
+  Bestätigungs-Popup öffnet (Abschlussart, Folgen-Checkbox in
+  einer Zeile mit ihrem Text, grüner Endgültig-Button). Bei
+  abgeschlossenem Fall mit Abschlussrecht steht dort stattdessen
+  das grüne „Fall wieder öffnen“ mit Bestätigungs-Popup und
+  Checkbox-Zeile; Zuweisung, Platzbelegung und zurückgezogene
+  Meldungen werden nicht wiederhergestellt. Kein Zeitraum-Button im Menüband;
   der Zeitraumfilter steht im Verlauf (Default letzte 5 Tage).
   Ungültige Verlaufseinträge sind eingeklappt und oben rechts
   per Symbol aufklappbar.
@@ -418,8 +430,9 @@ beschrieben, dann umgesetzt.
 - Diagnose, Befund, Behandlung, Wundversorgung und Kontrolle erscheinen als
   append-only Verlaufseinträge in der Fallakte (Fallliste → Fallakte öffnen).
   Korrekturen und Storno sind neue Einträge mit Grund; bei der Aufnahme
-  können direkt mehrere Diagnosen und eine Behandlung aus Liste
-  und/oder als Freitext erfasst werden (#252).
+  können direkt mehrere Diagnosen (mit Bildern je Diagnose) und
+  eine Behandlung aus Liste und/oder als Freitext erfasst
+  werden (#252).
 - Fotos jederzeit mit Beschreibung und Zeitstempel; Dokumente wie
   Labor-PDF, Röntgen, Tierarztbericht und behördliche Unterlagen in der Akte.
   Umgesetzt (#29, Migration 047): eigener Anhänge-Tab in der Fallakte,
@@ -548,7 +561,11 @@ beschrieben, dann umgesetzt.
   durchgeführte Auswilderung, der Fall bleibt aktiv; die Station
   schließt ihn mit Abschlussart und optionaler Notiz ab, wodurch
   Zuweisung/Platzbelegung enden und offene Meldungen zurückgezogen
-  werden. Abgeschlossene Fälle sind nicht mehr bearbeitbar.
+  werden. Abgeschlossene Fälle sind nicht mehr bearbeitbar, können
+  aber von Admin/Stationsleitung mit Bestätigungs-Checkbox wieder
+  geöffnet werden (Audit `case.reopened` nur mit früherer
+  Abschlussart/-zeit; Zuweisung, Platz und Meldungen bleiben
+  beendet bzw. zurückgezogen).
 - Boxen aktuell mit Namen beschriftet; Boxen-/Raum-/Gehegenummern und
   Kapazitäten können kommen und werden vorbereitet.
 
@@ -1388,7 +1405,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `audit.php` | GET | – | audit.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/audit-read.php` |
 | `branding.php` | GET, POST | – | branding.manage | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/branding-admin.php` |
 | `case-alerts.php` | GET, POST | create, decide, edit, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
-| `case-assignments.php` | GET, POST | assign, close, createVeterinarian, decline, markRelease, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
+| `case-assignments.php` | GET, POST | assign, close, createVeterinarian, decline, markRelease, reopen, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
 | `case-attachments.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 413, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-attachments.php` |
 | `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
 | `case-contacts.php` | DELETE, PUT | – | finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |

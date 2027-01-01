@@ -5,6 +5,7 @@ import {
   caseHash, caseListNeighbors, caseReturnLabel, parseCaseTab, nextCaseTabKey,
   CASE_TABS, DEFAULT_CASE_TAB, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
   CASE_CLOSE_OPEN_EVENT,
+  CASE_REOPEN_OPEN_EVENT,
   CASE_LABEL_OPEN_EVENT,
   type CaseReturnView, type CaseTabKey,
 } from './case-navigation.js';
@@ -1123,6 +1124,14 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                   window.dispatchEvent(new CustomEvent(CASE_CLOSE_OPEN_EVENT,
                     { detail: { tenantId: tenant.id, caseId: detail.id } }));
                 })} />}
+            {detail.status === 'abgeschlossen' && detail.canReopen
+              && <IconButton icon="reset" label="Fall wieder öffnen"
+                mode={buttonDisplayMode} className="cases-reopen-action"
+                onClick={() => goToTabSection('stammdaten', () => {
+                  scrollToCaseSection('fall-stammdaten');
+                  window.dispatchEvent(new CustomEvent(CASE_REOPEN_OPEN_EVENT,
+                    { detail: { tenantId: tenant.id, caseId: detail.id } }));
+                })} />}
           </nav>
           {pendingHistorySwitch && <div className="cases-history-switch"
             role="alert">
@@ -1208,7 +1217,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             <section className="cases-side-card" aria-label="Nächste Schritte">
               <h3>Nächste Schritte</h3>
               {detail.status === 'abgeschlossen'
-                ? <p>Fall abgeschlossen{detail.closureLabel ? ` · ${detail.closureLabel}` : ''}. Keine weiteren Schritte.</p>
+                ? <p>Fall abgeschlossen{detail.closureLabel ? ` · ${detail.closureLabel}` : ''}.{detail.canReopen ? ' Er kann in den Stammdaten wieder geöffnet werden.' : ' Keine weiteren Schritte.'}</p>
                 : !detail.assignment
                   ? <p>Fall ist nicht zugewiesen. Zuweisung in den Stammdaten festlegen.</p>
                   : detail.releaseRequestedAt

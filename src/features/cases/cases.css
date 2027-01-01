@@ -263,8 +263,11 @@
 .cases-master-fields .wide{grid-column:1/-1}
 .cases-master-fields input,.cases-master-fields select,.cases-master-fields textarea{width:100%;min-width:0}
 .cases-master-form>button{justify-self:start;min-height:44px}
-.cases-close-confirm{display:flex;gap:10px;align-items:flex-start}
-.cases-close-confirm input{flex:none;margin-top:3px;width:20px;height:20px}
+/* Checkbox + Text eine Zeile: spezifischer als
+   .form-sheet-body label{display:grid}. */
+.cases-master-form label.cases-close-confirm{display:flex;gap:10px;align-items:flex-start;min-height:44px;overflow-wrap:normal}
+.cases-close-confirm input{flex:none;margin-top:3px;width:20px;height:20px;min-height:0;padding:0;accent-color:var(--green)}
+.cases-close-confirm span{min-width:0}
 .cases-rollback-button{margin-top:8px;min-height:44px}
 .cases-rollback-form{margin-top:10px}
 .cases-rollback-form[hidden]{display:none}
@@ -304,8 +307,8 @@
 .cases-entry-menu-items{position:absolute;top:calc(100% + 6px);left:0;z-index:20;display:grid;gap:2px;min-width:220px;padding:6px;border:1px solid var(--sage);border-radius:12px;background:#fff;box-shadow:0 8px 24px rgb(0 0 0/.18)}
 .cases-entry-menu-items button{min-height:44px;text-align:left;background:transparent;border:0;border-radius:8px;padding:8px 10px;font:inherit;color:var(--dark);cursor:pointer;overflow-wrap:normal}
 .cases-entry-menu-items button:hover,.cases-entry-menu-items button:focus-visible{background:var(--cream)}
-.cases-close-action,.cases-close-submit{margin-left:auto;min-height:44px;border:1px solid var(--green);border-radius:10px;background:var(--green);color:#fff;font:inherit;font-weight:700;padding:8px 14px;cursor:pointer;overflow-wrap:normal}
-.cases-close-action:hover,.cases-close-action:focus-visible,.cases-close-submit:hover:not(:disabled),.cases-close-submit:focus-visible{background:var(--dark)}
+.cases-close-action,.cases-close-submit,.cases-reopen-action,.cases-reopen-submit{margin-left:auto;min-height:44px;border:1px solid var(--green);border-radius:10px;background:var(--green);color:#fff;font:inherit;font-weight:700;padding:8px 14px;cursor:pointer;overflow-wrap:normal}
+.cases-close-action:hover,.cases-close-action:focus-visible,.cases-close-submit:hover:not(:disabled),.cases-close-submit:focus-visible,.cases-reopen-action:hover,.cases-reopen-action:focus-visible,.cases-reopen-submit:hover:not(:disabled),.cases-reopen-submit:focus-visible{background:var(--dark)}
 .cases-history-switch{display:grid;gap:10px;border:1px solid var(--green);border-radius:10px;padding:12px;background:#fff;min-width:0}
 .cases-history-switch p{margin:0;overflow-wrap:normal}
 .cases-history-switch-actions{display:flex;flex-wrap:wrap;gap:8px}

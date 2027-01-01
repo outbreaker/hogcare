@@ -7,7 +7,7 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * Fallliste/Detail und Zuweisung (Issues #18/#33, Grundlage #23/#24).
  * GET ?tenantId=[&caseId=|&candidates=1|&status=&stationId=&assignment=&phase=&search=
  *      &limit=&offset=|&cursorIntakeAt=&cursorCaseId=]
- * POST {tenantId, action: assign|unassign|decline|close|markRelease|updateMasterData|rollbackMasterData|createVeterinarian, ...}
+ * POST {tenantId, action: assign|unassign|decline|close|reopen|markRelease|updateMasterData|rollbackMasterData|createVeterinarian, ...}
  * POST {tenantId, action: searchCases, q} Live-Suche (#179): Suchbegriff
  * nur im Body, nie als GET-Parameter (Findername in Logs/Verlauf).
  * Fremder Verein und nicht sichtbarer Fall: 404. Mitglied ohne
@@ -123,7 +123,7 @@ try {
     }
     // Sichtbarkeits-Ordnung: Wer den Fall nicht sehen darf, bekommt
     // auch bei verbotenen Aktionen 404 statt 403 (keine Existenzinfo).
-    if (in_array($action, ['assign', 'unassign', 'close', 'updateMasterData', 'rollbackMasterData'], true)
+    if (in_array($action, ['assign', 'unassign', 'close', 'reopen', 'updateMasterData', 'rollbackMasterData'], true)
         && is_int($data['caseId'] ?? null)
         && hogcare_case_access($db, $tenantId, $membershipId, $roles, (int)$data['caseId']) === null) {
         hogcare_respond(['error' => 'Fall nicht gefunden.', 'code' => 'case_not_found'], 404);
@@ -136,6 +136,7 @@ try {
         'unassign' => hogcare_case_unassign($db, $tenantId, $membershipId, $roles, $userId, $data),
         'decline' => hogcare_case_decline($db, $tenantId, $membershipId, $roles, $userId, $data),
         'close' => hogcare_case_close($db, $tenantId, $membershipId, $roles, $userId, $data),
+        'reopen' => hogcare_case_reopen($db, $tenantId, $membershipId, $roles, $userId, $data),
         'markRelease' => hogcare_case_mark_release($db, $tenantId, $membershipId, $roles, $userId, $data),
         'updateMasterData' => hogcare_case_update_master_data($db, $tenantId, $membershipId, $roles, $userId, $data),
         'rollbackMasterData' => hogcare_case_rollback_master_data($db, $tenantId, $membershipId, $roles, $userId, $data),

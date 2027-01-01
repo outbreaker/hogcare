@@ -616,11 +616,14 @@ function PlacesView({ tenant, csrfToken, buttonDisplayMode }: {
 type IntakeClinicalRow = {
   // id bleibt stabil (React-Key, sonst Fokusverlust beim Tippen),
   // key ist der Idempotency-Key und wechselt bei jeder Änderung.
+  // entryId/images: Diagnosebilder haengen am gespeicherten
+  // Diagnose-Eintrag, Teilfehler-Retry laedt nur den Rest.
   id: string; key: string; listId: string; text: string; saved: boolean;
+  entryId: number | null; images: PendingImage[];
 };
 function emptyClinicalRow(): IntakeClinicalRow {
   return { id: newClinicalKey(), key: newClinicalKey(),
-    listId: '', text: '', saved: false };
+    listId: '', text: '', saved: false, entryId: null, images: [] };
 }
 
 type IntakeFields = {
@@ -736,7 +739,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   }, [visible, createdNumber, resetForm]);
   // Unberührtes Formular bekommt beim Öffnen eine frische Aufnahmezeit.
   useEffect(() => {
-    if (!visible || createdNumber || finderContact || deliveredBy || diagnoses.some(d => d.listId || d.text.trim()) || treatment.listId || treatment.text.trim() || selectedPlaceId || intakeImages.length > 0 || treatmentImages.length > 0) return;
+    if (!visible || createdNumber || finderContact || deliveredBy || diagnoses.some(d => d.listId || d.text.trim() || d.images.length > 0) || treatment.listId || treatment.text.trim() || selectedPlaceId || intakeImages.length > 0 || treatmentImages.length > 0) return;
     setFields(current => Object.entries(current).every(([key, value]) =>
       key === 'intakeAt' || value === '')
       ? { ...current, intakeAt: nowLocal() } : current);
@@ -838,13 +841,15 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   };
 
   // Diagnosen und Behandlung nach der Fallanlage speichern
-  // (#252): jede Diagnose einzeln, Behandlung inkl. Bildern.
-  // Teilfehler ohne doppelten Fall: gespeicherte Zeilen sind
-  // markiert, der Retry auf der Erfolgsseite speichert nur den
-  // Rest; Behandlungsbilder haengen am gespeicherten Eintrag.
+  // (#252): jede Diagnose einzeln inkl. Diagnosebildern,
+  // Behandlung inkl. Bildern. Teilfehler ohne doppelten Fall:
+  // gespeicherte Zeilen sind markiert, der Retry auf der
+  // Erfolgsseite speichert nur den Rest; Bilder haengen am
+  // jeweils gespeicherten Eintrag.
   async function saveIntakeClinical(caseId: number) {
     const pendingDiagnoses = diagnoses.filter(row =>
-      !row.saved && (row.listId || row.text.trim()));
+      (!row.saved && (row.listId || row.text.trim()))
+      || (row.entryId !== null && row.images.length > 0));
     const pendingTreatment = !treatment.saved
       && (treatment.listId || treatment.text.trim()) ? treatment : null;
     if (pendingDiagnoses.length === 0 && !pendingTreatment
@@ -853,20 +858,47 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     const failures: string[] = [];
     try {
       for (const row of pendingDiagnoses) {
-        try {
-          await postJson('api/case-clinical.php', {
-            tenantId: tenant.id, caseId, entryType: 'diagnosis',
-            entryKind: 'normal', occurredAt: fields.intakeAt,
-            listItemId: row.listId ? Number(row.listId) : undefined,
-            listKey: row.listId ? 'diagnosis' : undefined,
-            freeText: row.text.trim() || undefined,
-            idempotencyKey: row.key,
-          }, csrfToken, onCsrfToken);
-          setDiagnoses(current => current.map(item =>
-            item.id === row.id ? { ...item, saved: true } : item));
-        } catch (error) {
-          failures.push(error instanceof Error ? error.message
-            : 'Eine Diagnose konnte nicht gespeichert werden.');
+        let entryId = row.entryId;
+        if (!row.saved) {
+          try {
+            const result = await postJson('api/case-clinical.php', {
+              tenantId: tenant.id, caseId, entryType: 'diagnosis',
+              entryKind: 'normal', occurredAt: fields.intakeAt,
+              listItemId: row.listId ? Number(row.listId) : undefined,
+              listKey: row.listId ? 'diagnosis' : undefined,
+              freeText: row.text.trim() || undefined,
+              idempotencyKey: row.key,
+            }, csrfToken, onCsrfToken);
+            const created = result.entry as { id?: unknown } | undefined;
+            if (typeof created?.id !== 'number') {
+              throw new Error('Eine Diagnose konnte nicht gespeichert werden.');
+            }
+            entryId = created.id;
+            setDiagnoses(current => current.map(item =>
+              item.id === row.id
+                ? { ...item, saved: true, entryId } : item));
+          } catch (error) {
+            failures.push(error instanceof Error ? error.message
+              : 'Eine Diagnose konnte nicht gespeichert werden.');
+            continue;
+          }
+        }
+        if (entryId !== null && row.images.length > 0) {
+          try {
+            await uploadLinkedImages({
+              tenantId: tenant.id, caseId,
+              link: { clinicalEntryId: entryId }, images: row.images,
+              csrfToken, onCsrfToken,
+              onUploaded: uploaded => setDiagnoses(current =>
+                current.map(item => item.id === row.id
+                  ? { ...item, images: item.images.filter(
+                      image => image.key !== uploaded.key) }
+                  : item)),
+            });
+          } catch (error) {
+            failures.push(error instanceof Error ? error.message
+              : 'Die Diagnosebilder konnten nicht hochgeladen werden.');
+          }
         }
       }
       let entryId = treatmentEntryId;
@@ -1003,10 +1035,18 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     event.preventDefault();
     if (submitting || stationId === null) return;
     const invalidImages = linkedImagesError(intakeImages)
+      || diagnoses.map(row => linkedImagesError(row.images)).find(Boolean)
       || linkedImagesError(treatmentImages);
     if (invalidImages) { setGeneralError(invalidImages); return; }
-    // Behandlungsbilder brauchen einen Eintrag: ohne Liste und
-    // Freitext gaebe es nichts, woran sie haengen (#252).
+    // Diagnose-/Behandlungsbilder brauchen einen Eintrag: ohne
+    // Liste und Freitext gaebe es nichts, woran sie haengen (#252).
+    if (diagnoses.some(row => row.images.length > 0 && !row.listId
+      && !row.text.trim())) {
+      setGeneralError('Bitte zur Diagnose eine Auswahl oder einen '
+        + 'Freitext ergänzen, damit die Diagnosebilder gespeichert '
+        + 'werden können.');
+      return;
+    }
     if (treatmentImages.length > 0 && !treatment.listId
       && !treatment.text.trim()) {
       setGeneralError('Bitte zur Behandlung eine Auswahl oder einen '
@@ -1220,16 +1260,16 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         <strong>Diagnose</strong>
         {diagnoses.map((row, index) => <div key={row.id}
           className="intake-clinical-row">
-          <label>Auswahl
-            <select value={row.listId} disabled={submitting || row.saved}
-              onChange={e => setDiagnoses(current => current.map(item =>
-                item.id === row.id
-                  ? { ...item, listId: e.target.value, key: newClinicalKey() }
-                  : item))}>
-              <option value="">Keine Auswahl</option>
-              {clinicalLists.filter(i => i.key === 'diagnosis')
-                .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
-            </select></label>
+          <select aria-label="Diagnose" value={row.listId}
+            disabled={submitting || row.saved}
+            onChange={e => setDiagnoses(current => current.map(item =>
+              item.id === row.id
+                ? { ...item, listId: e.target.value, key: newClinicalKey() }
+                : item))}>
+            <option value="">Keine Auswahl</option>
+            {clinicalLists.filter(i => i.key === 'diagnosis')
+              .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
+          </select>
           <label>Freitext
             <textarea rows={2} maxLength={4000} value={row.text}
               disabled={submitting || row.saved}
@@ -1238,6 +1278,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
                   ? { ...item, text: e.target.value, key: newClinicalKey() }
                   : item))} />
           </label>
+          <ImagePicker images={row.images} disabled={submitting}
+            label="Diagnosebilder" buttonDisplayMode={buttonDisplayMode}
+            onChange={images => setDiagnoses(current =>
+              current.map(item => item.id === row.id
+                ? { ...item, images } : item))} />
           {diagnoses.length > 1 && <IconButton icon="trash" className="ghost"
             label={`Diagnose ${index + 1} entfernen`}
             visibleLabel="Entfernen" mode={buttonDisplayMode}
@@ -1253,16 +1298,15 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       <div className="wide intake-treatment">
         <strong>Behandlung</strong>
         <div className="intake-clinical-row">
-          <label>Behandlung
-            <select value={treatment.listId}
-              disabled={submitting || treatment.saved}
-              onChange={e => setTreatment(current =>
-                ({ ...current, listId: e.target.value, key: newClinicalKey() }))}>
-              <option value="">Keine Auswahl</option>
-              {clinicalLists.filter(i => i.key === 'treatment')
-                .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
-            </select></label>
-          <label>Behandlung Freitext
+          <select aria-label="Behandlung" value={treatment.listId}
+            disabled={submitting || treatment.saved}
+            onChange={e => setTreatment(current =>
+              ({ ...current, listId: e.target.value, key: newClinicalKey() }))}>
+            <option value="">Keine Auswahl</option>
+            {clinicalLists.filter(i => i.key === 'treatment')
+              .map(i => <option key={i.id} value={i.id}>{i.label}</option>)}
+          </select>
+          <label>Freitext
             <textarea rows={2} maxLength={4000} value={treatment.text}
               disabled={submitting || treatment.saved}
               onChange={e => setTreatment(current =>

@@ -743,6 +743,7 @@ assertTrue(!$detail['canEditMasterData'] && count($detail['masterDataChanges']) 
     'closed case master history stays readable for station/admin');
 assertTrue(!isset(hogcare_case_detail($db,1,7,$roles(7),2)['masterDataChanges']),
     'closed case master history hidden from vet');
+assertTrue($detail['canReopen'] && !$detail['canClose'], 'closed detail can reopen');
 assertTrue($detail['status'] === 'abgeschlossen' && $detail['closureType'] === 'verlegung'
     && $detail['assignment'] === null && $detail['history'][0]['endReason'] === 'abschluss', 'close ends assignment');
 assertTrue((int)$db->query('SELECT occupied_count FROM places WHERE id=1')->fetchColumn() === 0, 'close releases place');
@@ -804,6 +805,22 @@ foreach (['case.assigned','case.assignment_declined','case.closed','case.release
     assertTrue(in_array($action, $actions, true), "audit $action");
 }
 assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text');
+
+// Wieder oeffnen: nur Abschlussrecht, Zuweisung/Platz bleiben beendet,
+// Abschlussdaten werden geleert, Audit nennt nur fruehere Art/Zeit.
+expectError(fn() => hogcare_case_reopen($db,1,7,$roles(7),7,['caseId'=>2]),
+    403,'reopen_forbidden','vet cannot reopen');
+hogcare_case_reopen($db,1,1,$roles(1),1,['caseId'=>2]);
+$detail = hogcare_case_detail($db,1,1,$roles(1),2);
+assertTrue($detail['status'] === 'aktiv' && $detail['canClose'] && !$detail['canReopen']
+    && $detail['closureType'] === null && $detail['closedAt'] === null
+    && $detail['assignment'] === null, 'reopen activates without restoring assignment');
+expectError(fn() => hogcare_case_reopen($db,1,1,$roles(1),1,['caseId'=>2]),
+    409,'case_active','double reopen');
+$reopenAudit = $db->query("SELECT metadata FROM audit_events WHERE action='case.reopened'")->fetchColumn();
+assertTrue(str_contains((string)$reopenAudit, 'verlegung')
+    && !str_contains((string)$reopenAudit, 'Demo Abschluss'), 'reopen audit without closure note');
+hogcare_case_close($db,1,1,$roles(1),1,['caseId'=>2,'closureType'=>'verlegung','note'=>'Demo Abschluss']);
 
 // Zieltyp zuerst (#204): Station ohne Person, Tierarzt-Verzeichnis,
 // Innen/Aussen nur mit passendem freien eigenen Platz; Winterschlaf

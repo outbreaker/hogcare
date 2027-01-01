@@ -263,10 +263,13 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
                 {entry.freeText ? <><br />{entry.freeText}</> : null}
                 {entry.correctionReason ? <><br />Grund: {entry.correctionReason}</> : null}
               </span>
-              {canWrite && entry.canCorrect && isHead && entry.entryKind !== 'void' && <span>
-                <button type="button" onClick={() => startCorrection(entry, 'correction')}>Korrigieren</button>
-                {' '}
-                <button type="button" onClick={() => startCorrection(entry, 'void')}>Stornieren</button>
+              {canWrite && entry.canCorrect && isHead && entry.entryKind !== 'void' && <span className="clinical-entry-actions">
+                <IconButton icon="edit" label="Korrigieren" mode={buttonDisplayMode}
+                  className="ghost"
+                  onClick={() => startCorrection(entry, 'correction')} />
+                <IconButton icon="void" label="Stornieren" mode={buttonDisplayMode}
+                  className="ghost"
+                  onClick={() => startCorrection(entry, 'void')} />
               </span>}
               <LinkedAttachments tenantId={tenantId} caseId={caseId}
                 link={{ clinicalEntryId: entry.id }}
