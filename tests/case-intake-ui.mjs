@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 // Fallaufnahme #169: nummerierte Abschnitte, Sticky-Aktion,
 // Box-Reservierung über die bestehende Zuweisung und Erfolgsseite
 // mit Etikett/Fall öffnen. Designreferenz aus dem Ticket:
-// Kartenlayout, rechte Spalte Box, Sticky-Aktion unten.
+// Kartenlayout untereinander (Schritt 4 direkt nach Schritt 3),
+// Sticky-Aktion unten.
 // Fotos direkt bei der Aufnahme (#29, Kategorie Eingang).
 const app = readFileSync('src/App.tsx', 'utf8');
 const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
@@ -149,8 +150,17 @@ assert.match(intake, /icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}[
 assert.match(intake, /className="ghost" disabled=\{submitting\} onClick=\{onBack\}>← \{intakeReturnLabel\(returnTo\)\}/);
 assert.match(css, /\.intake-group input,\.intake-group select,\.intake-group textarea\{min-height:44px/);
 
-// Desktop: Box rechte Spalte, Mobilreihenfolge bleibt 1 bis 5.
-assert.match(css, /@media\(min-width:1361px\)\{[\s\S]*?\.intake-section-box\{grid-column:2;grid-row:2\/span 2;position:sticky;top:16px\}/);
+// Schritt 4 Platz/Box steht direkt nach Schritt 3, auch auf
+// breiten Bildschirmen keine rechte Spalte und kein Sticky-Box-Block:
+// Formular bleibt einspaltig, Reihenfolge 1 bis 5 wie im DOM.
+assert.match(css, /\.intake-form\{display:grid;grid-template-columns:1fr;gap:16px\}/);
+assert.doesNotMatch(css, /intake-section-box\{grid-column:2/);
+assert.doesNotMatch(css, /intake-section-fund,\.intake-section-kontakt\{grid-column:1\}/);
+assert.ok(intake.indexOf('intake-section-kontakt')
+  < intake.indexOf('intake-section-box')
+  && intake.indexOf('intake-section-box')
+  < intake.indexOf('intake-section-abschluss'),
+  'Schritt 4 direkt nach Schritt 3, vor Schritt 5');
 assert.doesNotMatch(css, /intake-condition/);
 assert.match(intake, /label="Fotos"/);
 assert.match(intake, /uploadIntakePhotos/);

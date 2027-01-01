@@ -202,9 +202,10 @@ beschrieben, dann umgesetzt.
   Alter sind deutsche Auswahlen statt Freitext mit Roh-Codes.
   Speichern/Abbrechen kleben als Sticky-Aktion unten (mobil über
   der Bottom-Navigation, rechtsbündig, Abbrechen leicht rot und
-  verwirft den Entwurf; Zurück erhält ihn). Auf breiten
-  Bildschirmen steht die Box in der rechten Spalte, mobil bleibt
-  die Reihenfolge 1 bis 5. In Schritt 4 kann eine freie Box der
+  verwirft den Entwurf; Zurück erhält ihn). Die Schritte stehen
+  immer untereinander in der Reihenfolge 1 bis 5, Schritt 4
+  Platz/Box direkt nach Schritt 3, auch auf breiten Bildschirmen
+  keine rechte Spalte. In Schritt 4 kann eine freie Box der
   gewählten Station ausgewählt werden; geladen werden nur freie
   Stationsplätze aus den bestehenden Zuweisungs-Kandidaten
   (`case-assignments.php?candidates=1`, ohne `cases.assign` 403

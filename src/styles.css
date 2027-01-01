@@ -254,21 +254,9 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .intake-success-actions .icon-button--icon{flex:none;width:48px}
 .intake-retry-actions .icon-button{min-width:0}
 .intake-success>.icon-button{min-height:48px;margin:8px 8px 0 0}
-/* Designreferenz #169: nummerierte Karten, auf breiten Bildschirmen
-   Box als rechte Spalte neben Igel/Fund/Kontakt; DOM- und
-   Mobilreihenfolge bleiben 1 bis 5. Foto bleibt #29 und wird hier
-   nicht als Attrappe angedeutet. */
-@media(min-width:1361px){
-  .intake-form{grid-template-columns:minmax(0,1fr) 340px;align-items:start}
-  .intake-section-igel{grid-column:1/-1}
-  .intake-section-igel{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .intake-section-igel .wide{grid-column:1/-1}
-  .intake-section-fund,.intake-section-kontakt{grid-column:1}
-  .intake-section-box{grid-column:2;grid-row:2/span 2;position:sticky;top:16px}
-  .intake-section-abschluss,.intake-form>.error{grid-column:1/-1}
-  .intake-section-box .wide{grid-column:1/-1}
-  .intake-section-box{grid-template-columns:1fr}
-}
+/* Nummerierte Karten immer untereinander in Reihenfolge 1 bis 5:
+   Schritt 4 Platz/Box steht direkt nach Schritt 3 Kontakt und
+   Ueberbringer, auch auf breiten Bildschirmen keine rechte Spalte. */
 @media(max-width:640px){
   .intake-place-status{align-items:stretch;flex-direction:column}
   .intake-place-status .icon-button{align-self:flex-end}
