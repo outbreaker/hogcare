@@ -157,6 +157,39 @@ $path = hogcare_attachment_file_path($key);
 assertTrue(is_file($path), 'datei im storage');
 assertTrue((fileperms($path) & 0777) === 0600, 'datei 0600');
 assertTrue(is_file($storage . '/.htaccess'), 'htaccess guard');
+assertTrue(file_get_contents($storage . '/.htaccess') === "Require all denied\n",
+    'htaccess guard inhalt');
+assertTrue(is_file($storage . '/index.html')
+    && file_get_contents($storage . '/index.html') === '', 'index guard');
+// Guard ist Vertraulichkeitsgrenze (Storage im Document Root):
+// manipulierter Inhalt oder blockierte Schutzdatei brechen den
+// Upload fail-closed ab, statt ungeschuetzt zu speichern.
+$attachmentCount = (int)$db->query('SELECT COUNT(*) FROM case_attachments')->fetchColumn();
+file_put_contents($storage . '/.htaccess', "Require all granted\n");
+try {
+    hogcare_attachments_create($db, 1, $station, 1, 'verlauf', '',
+        $upload('guard.png', $png), null, $mover);
+    assertTrue(false, 'guard manipuliert upload verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 500, 'guard manipuliert 500');
+}
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_attachments')->fetchColumn()
+    === $attachmentCount, 'guard manipuliert keine db zeile');
+file_put_contents($storage . '/.htaccess', "Require all denied\n");
+unlink($storage . '/index.html');
+mkdir($storage . '/index.html');
+try {
+    hogcare_attachments_create($db, 1, $station, 1, 'verlauf', '',
+        $upload('guard.png', $png), null, $mover);
+    assertTrue(false, 'guard blockiert upload verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 500, 'guard blockiert 500');
+}
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_attachments')->fetchColumn()
+    === $attachmentCount, 'guard blockiert keine db zeile');
+rmdir($storage . '/index.html');
+hogcare_attachment_ensure_storage_guard($storage);
+assertTrue(is_file($storage . '/index.html'), 'guard wiederhergestellt');
 // DTO ohne Storage-Key/Pfad.
 assertTrue(!isset($created['attachment']['storageKey']), 'dto ohne storage key');
 

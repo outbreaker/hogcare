@@ -140,6 +140,42 @@ function hogcare_attachment_storage_root(?string $appRoot = null): string {
     return $root;
 }
 
+/**
+ * Direktzugriffs-Guard im Storage-Hauptordner sicherstellen.
+ *
+ * Der Hauptordner liegt bewusst im Document Root (FeWo-Muster),
+ * damit ist der .htaccess-Guard Teil der Vertraulichkeitsgrenze:
+ * Uploads duerfen nur laufen, wenn beide Schutzdateien mit exakt
+ * dem erwarteten Inhalt existieren. Fehlgeschlagenes Erstellen,
+ * fremder/veraenderter Inhalt, Symlinks oder nicht lesbare Dateien
+ * brechen fail-closed mit 500 ab, statt die Datei ungeschuetzt
+ * abzulegen.
+ */
+function hogcare_attachment_ensure_storage_guard(string $root): void {
+    $fail = static fn(): HogcareAttachmentException => new HogcareAttachmentException(
+        'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
+    if (is_link($root)) throw $fail();
+    if (!is_dir($root) && !@mkdir($root, 0700, true) && !is_dir($root)) {
+        throw $fail();
+    }
+    if (is_link($root) || !is_dir($root)) throw $fail();
+    foreach (['.htaccess' => "Require all denied\n", 'index.html' => ''] as $guard => $content) {
+        $guardFile = $root . DIRECTORY_SEPARATOR . $guard;
+        if (is_link($guardFile)) throw $fail();
+        if (!is_file($guardFile)) {
+            $written = @file_put_contents($guardFile, $content, LOCK_EX);
+            // Paralleler Upload kann die Datei inzwischen angelegt
+            // haben; entscheidend ist die Validierung unten.
+            if ($written !== strlen($content) && !is_file($guardFile)) {
+                throw $fail();
+            }
+        }
+        if (is_link($guardFile) || !is_file($guardFile)) throw $fail();
+        $actual = @file_get_contents($guardFile);
+        if ($actual !== $content) throw $fail();
+    }
+}
+
 /** Relativer Storage-Key aus DB-Werten (Station/Fall), nie Client. */
 function hogcare_attachment_storage_key(array $station, array $case, string $mime, string $extension): string {
     $stationSegment = hogcare_attachment_segment((string)($station['name'] ?? ''), 'station')
@@ -908,17 +944,14 @@ function hogcare_attachments_create(
 
         $storageKey = hogcare_attachment_storage_key($station, $access['case'], $mime, $extension);
         $target = hogcare_attachment_file_path($storageKey);
+        // Guard zuerst und fail-closed: der Hauptordner liegt im
+        // Document Root, ohne wirksamen .htaccess-Guard darf keine
+        // Datei (und kein Zielordner) angelegt werden.
+        hogcare_attachment_ensure_storage_guard(hogcare_attachment_storage_root());
         $directory = dirname($target);
         if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new HogcareAttachmentException(
                 'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
-        }
-        // Verteidigung in der Tiefe, falls der Hauptordner doch einmal
-        // unter einem Webroot landet (Muster FeWoDashboard .htaccess).
-        $root = hogcare_attachment_storage_root();
-        foreach (['.htaccess' => "Require all denied\n", 'index.html' => ''] as $guard => $content) {
-            $guardFile = $root . DIRECTORY_SEPARATOR . $guard;
-            if (!is_file($guardFile)) @file_put_contents($guardFile, $content, LOCK_EX);
         }
 
         $db->beginTransaction();

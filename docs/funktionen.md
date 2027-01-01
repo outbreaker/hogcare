@@ -411,7 +411,9 @@ beschrieben, dann umgesetzt.
   Metadaten (EXIF/GPS) gespeichert. Storage wie bei FeWoDashboard:
   Hauptordner `hogcare-storage` im Document Root (Vorschau
   `hogcare.test/hogcare-storage`, Produktion
-  `hogcare/hogcare-storage`, per `.htaccess`-Guard geschützt;
+  `hogcare/hogcare-storage`, per `.htaccess`-Guard geschützt; Uploads
+  laufen nur, wenn beide Schutzdateien (`.htaccess`, `index.html`) mit
+  erwartetem Inhalt vorhanden sind, sonst fail-closed 500;
   `HOGCARE_STORAGE_PATH` per Runtime-Konfiguration relativ zum
   Webspace-Root oder absolut, sonst dieser Default), darunter `<Stationsname>-<Stations-ID>/<Aktennummer>/
   fotos|dokumente/` mit zufälligen Dateinamen und 0600. Auslieferung
