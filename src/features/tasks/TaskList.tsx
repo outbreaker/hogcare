@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import './tasks.css';
 import IconButton, { ButtonIcon, type ButtonDisplayMode, type IconName } from '../../IconButton';
+import FormSheet from '../../FormSheet';
 import { CasePhoto } from '../attachments/CaseAttachments';
 import { CaseAlertHints } from '../alerts/CaseAlerts';
 import {
@@ -245,7 +246,17 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [weights, setWeights] = useState<Record<number, string>>({});
+  // Wiegen ist die Schnellaktion mit Eingabe: Gewicht wird im
+  // gemeinsamen FormSheet erfasst (#176 Scheibe 4), nicht inline
+  // in der Liste. Abhaken ohne Eingabe bleibt direkte Aktion.
+  const [weighTask, setWeighTask] = useState<Task | null>(null);
+  const [weightInput, setWeightInput] = useState('');
+  const [weighError, setWeighError] = useState('');
+  // Nach Fehler/409/Stale ist der Entwurf gesperrt: nur unverändert
+  // wiederholen oder abbrechen, nie geänderten Wert unter demselben
+  // Idempotenzschlüssel senden (#176 Review Scheibe 4).
+  const [weighLocked, setWeighLocked] = useState(false);
+  const [weighConflict, setWeighConflict] = useState(false);
   const [saving, setSaving] = useState('');
   const generation = useRef(0);
   const loadedTenantRef = useRef<number | null>(null);
@@ -319,21 +330,22 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
 
   useEffect(() => { setSelectedDate(''); }, [tenantId, caseId]);
 
-  async function complete(task: Task) {
+  async function complete(task: Task, weightGrams?: number, quiet = false): Promise<{ ok: boolean; error?: string; conflict?: boolean }> {
     const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}`;
     const attemptKey = taskCompletionKey(tenantId, task);
     // Waehrend eines Tag-/Scope-Wechsels keine Aktion auf der
     // alten Liste (Anzeige zeigt dann ohnehin den Ladezustand).
-    if (loading) return;
-    if (completedKeysRef.current.has(attemptKey)) return;
+    if (loading) return { ok: false };
+    if (completedKeysRef.current.has(attemptKey)) return { ok: false };
     const completionAttempt = pendingCompletionAttempt(
       pendingCompletions.current, attemptKey, berlinDateTimeInput());
     setSaving(key);
     setNotice('');
+    let conflict = false;
     let endpoint = 'api/case-history.php';
     let payload: Record<string, unknown>;
     if (task.type === 'medication') {
-      if (!task.orderId || !task.versionId) { setSaving(''); return; }
+      if (!task.orderId || !task.versionId) { setSaving(''); return { ok: false }; }
       endpoint = 'api/medication.php';
       payload = {
         tenantId, caseId: task.caseId, action: 'event',
@@ -352,7 +364,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
       };
       if (task.type === 'weighing') {
         payload.entryType = 'weight';
-        payload.weightGrams = Number(weights[task.caseId]);
+        payload.weightGrams = weightGrams;
       } else if (task.type === 'cleaning') {
         payload.entryType = 'cleaning';
       } else if (task.type === 'feeding' && task.feeding) {
@@ -362,7 +374,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           payload.amountValue = task.feeding.amountValue.replace('.', ',');
           payload.amountUnit = task.feeding.amountUnit;
         }
-      } else { setSaving(''); return; }
+      } else { setSaving(''); return { ok: false }; }
     }
     try {
       const bodyText = JSON.stringify(payload);
@@ -395,9 +407,10 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           const details = body.warnings.map((warning: {
             medication: string; administeredAt: string;
           }) => `${warning.medication} um ${displayTime(warning.administeredAt)}`).join(', ');
-          setNotice(`Weitere Gabe innerhalb des Intervalls: ${details}. `
-            + 'Bitte prüfen und mit erneutem Klick ausdrücklich bestätigen.');
-          return;
+          const message = `Weitere Gabe innerhalb des Intervalls: ${details}. `
+            + 'Bitte prüfen und mit erneutem Klick ausdrücklich bestätigen.';
+          setNotice(message);
+          return { ok: false, error: message };
         }
         if (response.status === 409) {
           // Der Schlüssel gehört bereits zu einem gespeicherten
@@ -405,6 +418,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           // demselben Schlüssel weiter zu versuchen.
           pendingCompletions.current.delete(attemptKey);
           pendingWarnings.current.delete(attemptKey);
+          conflict = true;
           setAttempt(value => value + 1);
         }
         throw new Error(body.fields?.weightGrams || body.error
@@ -420,8 +434,11 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
         ? `Medikation für ${task.caseNumber} als gegeben dokumentiert.`
         : `${typeLabels[task.type]} für ${task.caseNumber} erledigt und im Verlauf dokumentiert.`);
       setAttempt(value => value + 1);
+      return { ok: true };
     } catch (saveError) {
-      setNotice(saveError instanceof Error ? saveError.message : 'Die Aufgabe konnte nicht abgehakt werden.');
+      const message = saveError instanceof Error ? saveError.message : 'Die Aufgabe konnte nicht abgehakt werden.';
+      if (!quiet) setNotice(message);
+      return { ok: false, error: message, conflict };
     } finally {
       setSaving('');
     }
@@ -546,19 +563,10 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                       mode={buttonDisplayMode} disabled={saving !== ''}
                       onClick={() => complete(task)} />}
                   {isTodaySelected && !completed && task.type === 'weighing' && canCompleteCareTask(roles)
-                    && task.canComplete !== false && <>
-                    <label>Gewicht in Gramm
-                      <input inputMode="numeric" pattern="[0-9]*" min="1" max="100000"
-                        value={weights[task.caseId] ?? ''}
-                        onChange={event => setWeights(value => ({
-                          ...value, [task.caseId]: event.target.value.replace(/\D/g, ''),
-                        }))} />
-                    </label>
-                    <IconButton icon="weight" label="Wiegen erledigt" visibleLabel="Erledigt"
-                      mode={buttonDisplayMode}
-                      disabled={!weights[task.caseId] || saving !== ''}
-                      onClick={() => complete(task)} />
-                  </>}
+                    && task.canComplete !== false &&
+                    <IconButton icon="weight" label="Gewicht erfassen" visibleLabel="Wiegen"
+                      mode={buttonDisplayMode} disabled={saving !== ''}
+                      onClick={() => { setWeighTask(task); setWeightInput(''); setWeighError(''); setWeighLocked(false); setWeighConflict(false); }} />}
                   {isTodaySelected && !completed && task.type === 'feeding' && canCompleteCareTask(roles)
                     && task.canComplete !== false &&
                     <IconButton icon="feeding" label="Fütterung erledigt" visibleLabel="Erledigt"
@@ -727,5 +735,66 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
             </section>
           </aside>}
         </div>}
+    {weighTask && (() => {
+      // Reload-Abgleich: Aufgabe inzwischen erledigt/entfernt/
+      // nicht mehr abhakbar -> Sheet sperren statt Duplikat.
+      const current = tasks.find(task => task.type === 'weighing'
+        && task.caseId === weighTask.caseId && task.dueAt === weighTask.dueAt);
+      const stale = !loading && currentTenant
+        && (!current || Boolean(current.event) || current.canComplete === false
+          || completedKeys.has(taskCompletionKey(tenantId, weighTask)));
+      return <FormSheet open title="Gewicht erfassen"
+      subtitle={`${weighTask.animalName || weighTask.caseNumber} · ${weighTask.caseNumber}`}
+      dirty={weightInput !== ''} busy={saving !== ''}
+      buttonDisplayMode={buttonDisplayMode}
+      onClose={() => { setWeighTask(null); setWeightInput(''); setWeighError(''); setWeighLocked(false); setWeighConflict(false); }}>
+      <form onSubmit={async event => {
+        event.preventDefault();
+        const grams = Number(weightInput);
+        if (!Number.isInteger(grams) || grams < 1 || grams > 100000) {
+          setWeighError('Bitte ein Gewicht zwischen 1 und 100000 Gramm eingeben.');
+          return;
+        }
+        setWeighError('');
+        const result = await complete(weighTask, grams, true);
+        if (result.ok) { setWeighTask(null); setWeightInput(''); setWeighLocked(false); }
+        else {
+          setWeighLocked(true);
+          if (result.conflict) setWeighConflict(true);
+          setWeighError((result.error || 'Das Gewicht konnte nicht gespeichert werden.')
+            + (result.conflict
+              ? ' Bitte schließen und den aktuellen Stand prüfen.'
+              : ' Der Speicherstand ist unklar: unverändert erneut versuchen oder abbrechen und den Verlauf prüfen.'));
+        }
+      }}>
+        {weighTask.weighing?.latestWeightGrams
+          ? <p>Letztes Gewicht {formatGermanNumber(weighTask.weighing.latestWeightGrams)} g
+            {weighTask.weighing.latestWeightAt
+              ? ` · ${formatGermanDateTime(weighTask.weighing.latestWeightAt)}` : ''}</p>
+          : <p>Noch kein Gewicht dokumentiert.</p>}
+        {stale && <p className="error" role="alert">Diese Aufgabe ist inzwischen erledigt oder nicht mehr abhakbar. Bitte schließen und den aktuellen Stand prüfen.</p>}
+        <fieldset disabled={saving !== '' || weighLocked || stale}>
+        <label>Gewicht in Gramm
+          <input inputMode="numeric" pattern="[0-9]*" min="1" max="100000" required
+            autoFocus value={weightInput}
+            onChange={event => setWeightInput(event.target.value.replace(/\D/g, ''))} />
+        </label>
+        </fieldset>
+        {weighError && <p className="error" role="alert">{weighError}</p>}
+        <div className="form-sheet-actions">
+          <IconButton type="submit" icon="weight"
+            label={weighLocked ? 'Unverändert erneut versuchen' : 'Gewicht speichern'}
+            alwaysText={weighLocked}
+            mode={buttonDisplayMode} disabled={saving !== '' || !weightInput || stale || weighConflict} />
+          <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+            className="ghost form-sheet-cancel-action" disabled={saving !== ''}
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
+        </div>
+      </form>
+    </FormSheet>;
+    })()}
   </section>;
 }

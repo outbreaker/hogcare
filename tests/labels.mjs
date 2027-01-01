@@ -109,4 +109,9 @@ assert.match(labStyles, /\.lab-print-details span\{[^}]*-webkit-line-clamp:2;ove
 assert.match(labStyles, /lab-label-preview--kompakt/);
 assert.match(labStyles, /width:62mm;height:42mm;overflow:hidden/);
 
+// Scheibe 4 (#176): Dirty-Rückfrage + Aktionsleiste wie Aufnahme.
+assert.match(component, /labelSnapshot/);
+assert.doesNotMatch(component, /dirty=\{false\} buttonDisplayMode/);
+assert.match(component, /cases-label-actions form-sheet-actions/);
+assert.match(component, /icon="close" label="Abbrechen"[\s\S]*?form-sheet-cancel-action/);
 console.log('label tests ok');

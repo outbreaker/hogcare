@@ -396,6 +396,16 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
   const [labelSize, setLabelSize] = useState<LabelSize>('gross');
   const [copies, setCopies] = useState('1');
   const [labelOpen, setLabelOpen] = useState(false);
+  // Ausgangsstand beim Öffnen für die Dirty-Rückfrage (#176
+  // Scheibe 4): Name/Hinweise werden nicht gespeichert, ein
+  // versehentliches Schließen darf Eingaben nicht still verwerfen.
+  const [labelSnapshot, setLabelSnapshot] = useState('');
+  useEffect(() => {
+    if (labelOpen) setLabelSnapshot(JSON.stringify(
+      [labelName, labelHints, labelSize, copies]));
+    // Nur beim Öffnen festhalten, nicht bei jeder Eingabe.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labelOpen]);
   // Medikations-Zusammenfassung der Übersicht (#162), gespeist
   // aus dem Ladezustand des Medikation-Tabs (gleiche API-Antwort).
   const [medicationOverview, setMedicationOverview] =
@@ -1256,7 +1266,9 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             Übersicht dauerhaft mit Button oder Vorschau zu füllen. */}
         {labelOpen && <FormSheet open title="Boxenetikett – Druckvorschau"
           subtitle="Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Warnung/Hinweise werden nicht gespeichert. Die Größe wirkt auf Vorschau und Druck; ein Drucker wird nicht erkannt."
-          dirty={false} buttonDisplayMode={buttonDisplayMode}
+          dirty={labelSnapshot !== '' && labelSnapshot !== JSON.stringify(
+            [labelName, labelHints, labelSize, copies])}
+          buttonDisplayMode={buttonDisplayMode}
           onClose={() => setLabelOpen(false)}>
         <div className="cases-label-block">
         <div className="cases-label-fields">
@@ -1306,7 +1318,10 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
                 && <span className="cases-label-hints">Warnung: {labelHints.trim()}</span>}
             </article>)}
         </div>
-        <div className="cases-label-actions">
+        {!qrImage && <p className="muted" role="status">
+          {qrError ? 'Druck erst nach erfolgreicher QR-Erstellung.'
+            : 'Druck wird nach der QR-Erstellung freigegeben.'}</p>}
+        <div className="cases-label-actions form-sheet-actions">
           {qrError && <IconButton icon="retry" label="QR-Code erneut erstellen"
             mode={buttonDisplayMode} className="ghost"
             onClick={() => setQrAttempt(attempt => attempt + 1)} />}
@@ -1314,9 +1329,12 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             mode={buttonDisplayMode}
             onClick={() => printWithMode('cases-printing-labels')}
             disabled={!qrImage} />
-          {!qrImage && <span className="muted" role="status">
-            {qrError ? 'Druck erst nach erfolgreicher QR-Erstellung.'
-              : 'Druck wird nach der QR-Erstellung freigegeben.'}</span>}
+          <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+            className="ghost form-sheet-cancel-action"
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
         </div>
         </div>
         </FormSheet>}
