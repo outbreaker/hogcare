@@ -216,3 +216,6 @@ const migration050 = readFileSync(
   'database/migrations/050_attachment_case_photo.sql', 'utf8');
 assert.match(migration050, /is_case_photo/);
 assert.match(migration050, /chk_attachment_case_photo/);
+
+assert.match(ui, /case-photo-hedgehog">🦔/);
+assert.doesNotMatch(ui, /case-photo-initial/);

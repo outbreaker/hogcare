@@ -268,6 +268,7 @@ export function loadLinkedAttachments(
 // sonst aeltestes unverknuepftes Bild, sonst Initiale. Karten
 // einer Liste sammeln ihre Fall-IDs in einem Batch-Request
 // (cover=...) statt N+1; Auslieferung rechtegeprueft wie oben.
+// Ohne Foto Igel-Symbol statt Initiale/Zahl (Nutzerfund).
 type CoverWaiter = {
   resolve: (cover: CaseAttachment | null) => void;
   reject: (error: Error) => void;
@@ -315,7 +316,7 @@ export function loadCaseCover(
   });
 }
 
-export function CasePhoto({ tenantId, caseId, label, className }: {
+export function CasePhoto({ tenantId, caseId, className }: {
   tenantId: number; caseId: number; label: string; className?: string;
 }) {
   const [cover, setCover] = useState<CaseAttachment | null>(null);
@@ -339,14 +340,13 @@ export function CasePhoto({ tenantId, caseId, label, className }: {
       window.removeEventListener('hogcare-cover-changed', onCoverChanged);
     };
   }, [tenantId, caseId]);
-  const initial = (label.trim() || 'Igel').charAt(0).toUpperCase();
   return <span className={`case-photo${className ? ` ${className}` : ''}`}
     aria-hidden="true">
     {cover && !failed
       ? <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
             + `&attachmentId=${cover.id}&inline=1`}
           alt="" loading="lazy" onError={() => setFailed(true)} />
-      : <span className="case-photo-initial">{initial}</span>}
+      : <span className="case-photo-hedgehog">🦔</span>}
   </span>;
 }
 

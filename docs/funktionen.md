@@ -451,7 +451,8 @@ beschrieben, dann umgesetzt.
   Eintragsformular) und der Button ist auf dem Desktop normal
   breit und rechtsbündig statt eigene volle Zeile. Fallliste- und
   Tagesliste-Karten sowie der Fallakte-Kopf zeigen das Aktenfoto
-  als Kreis, ohne Foto die Initiale; geladen per Batch nur für Fälle
+  als Kreis, ohne Foto ein Igel-Symbol statt Initiale/Zahl;
+  geladen per Batch nur für Fälle
   mit Fallzugriff (Labor allein nie). Im Anhänge-Tab stehen alle
   Fotos und Dokumente der Akte in einer Liste (auch verknüpfte
   Bilder von Meldung, klinischem Eintrag/Behandlung und

@@ -120,7 +120,7 @@
 .case-photo img {
   width: 100%; height: 100%; object-fit: cover; display: block;
 }
-.case-photo-initial { font-size: 1.4rem; font-weight: 800; }
+.case-photo-hedgehog { font-size: 1.7rem; line-height: 1; }
 /* Filter + Stern/Aktenfoto im Anhaenge-Tab (#29): Typ, Herkunft
    und Kategorie nebeneinander, mobil umbrechend; Stern-Button
    folgt dem Button-Modus, aktiv deutlich markiert. */
