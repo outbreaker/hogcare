@@ -810,7 +810,7 @@ assertTrue(!str_contains(json_encode($audit), 'Demo Grund'), 'audit no free text
 // cases.close des Stationspersonals. Zuweisung/Platz bleiben beendet,
 // Abschlussdaten werden geleert, Audit nennt nur fruehere Art/Zeit.
 $db->exec("INSERT INTO users VALUES (11,'personal2@example.invalid','Demo personal2',1)");
-$db->exec("INSERT INTO tenant_memberships VALUES (11,1,11,'member',1)");
+$db->exec("INSERT INTO tenant_memberships (id,tenant_id,user_id,role_key,is_active) VALUES (11,1,11,'member',1)");
 $db->exec("INSERT INTO membership_roles VALUES (11,'stationspersonal')");
 assertTrue(hogcare_cases_roles_can($roles(11), 'cases.close')
     && !hogcare_case_detail($db,1,11,$roles(11),2)['canReopen'],
