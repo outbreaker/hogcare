@@ -231,7 +231,10 @@ try {
   // Abbrechen bleibt bei stale bedienbar (nur saving sperrt), sonst
   // waere das gesperrte Formular nicht schliessbar (Copilot #251).
   assert.doesNotMatch(component, /label="Abbrechen" disabled=\{saving \|\| stale\}/);
-  assert.equal((component.match(/label="Abbrechen" disabled=\{saving\}/g) ?? []).length, 2);
+  assert.equal((component.match(/label="Abbrechen" disabled=\{saving\}/g) ?? []).length, 1);
+  // Bearbeiten: Abbrechen sperrt zusaetzlich waehrend laufender
+  // Bildoperationen, bleibt bei stale aber bedienbar.
+  assert.match(component, /label="Abbrechen" disabled=\{saving \|\| imagesBusy\}/);
   // 409-Reload-Fehlschlag sperrt fail-closed statt editierbar zu lassen.
   assert.match(component, /async function load\(\): Promise<CaseAlert\[\] \| null>/);
   // Konflikte pro Meldung/Formular: zweiter 409 ueberschreibt den
