@@ -51,10 +51,10 @@ $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER,
   action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
 $db->exec('INSERT INTO tenants VALUES (1),(2)');
 $db->exec("INSERT INTO users (id, display_name) VALUES (1,'Demo Station'),(2,'Demo Innen'),
-  (3,'Demo Aussen'),(4,'Demo Labor'),(5,'Demo Tierarzt')");
-$db->exec('INSERT INTO tenant_memberships (id, tenant_id, user_id) VALUES (1,1,1),(2,1,2),(3,1,3),(4,1,4),(5,1,5)');
+  (3,'Demo Aussen'),(4,'Demo Labor'),(5,'Demo Tierarzt'),(6,'Demo Admin')");
+$db->exec('INSERT INTO tenant_memberships (id, tenant_id, user_id) VALUES (1,1,1),(2,1,2),(3,1,3),(4,1,4),(5,1,5),(6,1,6)');
 $db->exec("INSERT INTO membership_roles VALUES (1,'stationspersonal'),(2,'innenpaeppler'),
-  (3,'aussenpaeppler'),(4,'labor'),(5,'tierarzt')");
+  (3,'aussenpaeppler'),(4,'labor'),(5,'tierarzt'),(6,'admin')");
 $db->exec("INSERT INTO stations VALUES (1,1,'Demo-Station Süd'),(2,2,'Demo-Station Süd')");
 $db->exec("INSERT INTO cases VALUES (1,1,1,'2026-DEMO-0001','aktiv'),(2,1,1,'2026-DEMO-0002','abgeschlossen')");
 $db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
@@ -645,7 +645,7 @@ try {
     assertTrue($e->status === 404, 'erneut loeschen 404');
 }
 // Admin darf fremde Uploads loeschen (Aufraeumen).
-$admin = ['id' => 1, 'userId' => 1, 'roles' => ['admin']];
+$admin = ['id' => 6, 'userId' => 6, 'roles' => ['admin']];
 hogcare_attachments_delete($db, 1, $admin, 1,
     (int)$pdf['attachment']['id']);
 assertTrue((int)$db->query('SELECT COUNT(*) FROM case_attachments WHERE id = '
