@@ -187,7 +187,8 @@
 }
 /* Bilder-Editor im Bearbeiten-Formular der Meldung: Entfernen
    als X oben rechts auf dem Bild statt Button darunter,
-   Rueckfrage als Overlay auf dem Bild (Nutzerfund 01.01.2027). */
+   Rueckfrage als lesbare Zeile unter der Bilderliste
+   (.attachments-editor-confirm-bar, Nutzerfund 01.01.2027). */
 .attachments-editor { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .attachments-editor-item { display: flex; align-items: flex-start; }
 .attachments-editor-thumb { position: relative; display: block; }
