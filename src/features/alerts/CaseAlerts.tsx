@@ -347,7 +347,7 @@ function DecisionForm({ alert, stale, staleReason, tenantId, saving, error, onSu
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (stale || imagesBusy) return;
+    if (stale) return;
     const payload: Record<string, unknown> = {
       action: 'decide', alertId: alert.id, decision,
       expectedVersion: alert.version,
@@ -448,7 +448,7 @@ function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (stale) return;
+    if (stale || imagesBusy) return;
     if (await onSubmit({
       action: 'edit', alertId: alert.id, category,
       note: note.trim() || undefined, decisionRequested: decisionNeeded,
