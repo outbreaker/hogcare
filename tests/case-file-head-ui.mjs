@@ -160,7 +160,7 @@ assert.match(view, /careEntryActions\(roles, detail\.status\)\.map\(type =>/);
 assert.doesNotMatch(view, /Zeitraumfilter im Verlauf/);
 assert.doesNotMatch(view, /HISTORY_PERIOD_EVENT/);
 assert.match(historyView, /HISTORY_PERIOD_EVENT/);
-assert.match(view, /document\.getElementById\(\s*'history-period-filter'\)/);
+assert.doesNotMatch(view, /history-period-filter/);
 assert.match(historyView, /id="history-period-filter"/);
 assert.match(view, /detail\.status === 'aktiv' && detail\.canClose/);
 assert.match(view, /icon="check" label="Fall abschließen"\s*\n\s*mode=\{buttonDisplayMode\} className="cases-close-action"/);
