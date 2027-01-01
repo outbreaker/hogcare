@@ -18,6 +18,15 @@ try {
   assert.match(markup, /Heute – Tagesliste und Aufgaben/);
   assert.match(markup, /Woche – Tag wählen/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Fortschritt heute/);
+  // Fortschritt oben rechts neben dem Titel (Tablet/Desktop),
+  // mobil unter der Liste: Panel steht in der Kopfzeile, nicht
+  // mehr in der Seitenspalte; CSS ordnet es mobil ans Ende.
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /tasks-head[\s\S]*?\{progressPanel\}/);
+  assert.doesNotMatch(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /<aside className="tasks-aside">\s*<section className="tasks-panel" aria-label=\{isTodaySelected \? 'Fortschritt/);
+  const progressCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
+  assert.match(progressCss, /\.tasks-head\{display:flex;justify-content:space-between/);
+  assert.match(progressCss, /\.tasks-progress-panel\{flex:0 1 340px;[^}]*margin-left:auto\}/);
+  assert.match(progressCss, /@media\(max-width:600px\)\{[\s\S]*?\.tasks-head\{display:contents\}[\s\S]*?\.tasks-progress-panel\{order:6/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Nächste Termine/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /Hinweise für heute/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /tasks-case-card/);
@@ -153,9 +162,25 @@ try {
   assert.doesNotMatch(source, />Medikation gegeben<\/button>/);
   // Warnungen nicht doppelt: Hinweise-Panel nur im Aufgaben-Tab,
   // Tagesliste zaehlt sie nicht (Meldungen stehen darunter).
-  assert.match(source, /\{caseId && <section className="tasks-panel" aria-label=\{isTodaySelected \? 'Hinweise/);
+  assert.match(source, /const hintsPanel = caseId && !loading && !error && currentTenant/);
+  // Hinweise links neben dem Fortschritt in der Kopfzeile
+  // (Tablet/Desktop); mobil im Aufgaben-Tab der Akte die
+  // Reihenfolge Fortschritt, Hinweise, Aufgaben.
+  assert.match(source, /tasks-head--case[\s\S]*?\{hintsPanel\}\s*\{progressPanel\}/);
+  assert.doesNotMatch(source, /<aside className="tasks-aside">[\s\S]*?Hinweise für/);
+  // Kein sichtbarer Titel im Aufgaben-Tab der Akte, Hinweise
+  // bekommen den freien Raum links neben dem Fortschritt.
+  assert.match(progressCss, /\.tasks-head--case\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(260px,340px\)/);
+  assert.match(progressCss, /@media\(max-width:600px\)\{[\s\S]*?\.tasks-hints-panel\{order:7/);
+  assert.match(progressCss, /\.tasks-view--case \.tasks-progress-panel\{order:0;margin-top:0\}/,
+    'Mobil Akte: Fortschritt zuerst');
+  assert.match(progressCss, /\.tasks-view--case \.tasks-hints-panel\{order:1\}/,
+    'Mobil Akte: Hinweise nach dem Fortschritt');
+  assert.match(progressCss, /\.tasks-view--case \.tasks-layout\{order:3;margin-top:12px\}/,
+    'Mobil Akte: Aufgaben nach den Hinweisen');
   assert.match(source, /countedTasks = caseId \? tasks : tasks\.filter\(task => task\.type !== 'warning'\)/);
-  assert.match(source, /caseId \? 'Aufgaben dieser Akte'/);
+  assert.doesNotMatch(source, /<h2 className="tasks-title">\{caseId \? 'Aufgaben dieser Akte'/);
+  assert.match(source, /aria-label=\{caseId \? 'Aufgaben dieser Akte' : undefined\}/);
   assert.match(source, /&caseId=\$\{caseId\}/);
   assert.match(source, /isTodaySelected && !completed && task\.type === 'cleaning'/);
   // #163 Christians Wuensche: Eintraege mit Igelname + Box statt
@@ -196,7 +221,7 @@ try {
     'Kein langes Fallakte-oeffnen als Button-Text');
   assert.match(source, /className="tasks-case-meta"/);
   const caseHeadCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
-  assert.match(caseHeadCss, /grid-template-areas:"title actions" "meta meta"/);
+  assert.match(caseHeadCss, /grid-template-areas:"photo title actions" "photo meta meta"/);
   assert.match(caseHeadCss, /\.tasks-case-actions\{grid-area:actions/);
   // Fallnummer mobil nicht senkrecht: kein overflow-wrap:anywhere
   // am Kartenkopf-Titel, Aktions-Buttons duerfen zweizeilig werden.
@@ -251,7 +276,7 @@ try {
   assert.match(tasksCss, /\.tasks-entry\{grid-column:2/);
   assert.match(tasksCss, /\.tasks-day-count-label\{display:none\}/);
   assert.match(tasksCss, /\.tasks-filters\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/, 'Filter mobil zweispaltig, Aussenpflege ohne Ueberlauf');
-  assert.match(tasksCss, /\.tasks-case-card header\{grid-template-columns:minmax\(11rem,1fr\) minmax\(0,auto\)\}/, 'Titel-Mindestbreite, Fallnummer eine Zeile');
+  assert.match(tasksCss, /\.tasks-case-card header\{grid-template-columns:auto minmax\(0,1fr\) minmax\(0,auto\)\}/, 'Aktenfoto-Kreis plus Titel, Aktionen rechts');
   assert.match(tasksCss, /\.tasks-case-actions\{flex-wrap:wrap;max-width:9rem\}/, 'Einklappen weicht aus statt zu ueberlagern');
   assert.match(source, /tasks-day-count-label/);
   assert.match(source, /abhakbare Aufgaben erledigt/);

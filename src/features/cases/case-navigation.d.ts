@@ -41,12 +41,13 @@ export function resolveIntakePopState(
   { action: 'open'; target: IntakeTarget }
   | { action: 'close'; returnTo: IntakeReturnView }
   | { action: 'none' };
-export type CaseTabKey = 'uebersicht' | 'pflege' | 'aufgaben' | 'stammdaten' | 'medikation' | 'behandlung';
+export type CaseTabKey = 'uebersicht' | 'pflege' | 'aufgaben' | 'stammdaten' | 'medikation' | 'behandlung' | 'anhaenge';
 export const CASE_TABS: { key: CaseTabKey; label: string }[];
 export const CASE_TAB_KEYS: CaseTabKey[];
 export const DEFAULT_CASE_TAB: CaseTabKey;
 export function parseCaseTab(hash: string | null | undefined): CaseTabKey;
 export function caseTabHash(hash: string | null | undefined, tab: string): string;
+export function caseHash(tenantId: number, caseId: number, tab: string): string;
 export function caseTabHashSuffix(hash: string | null | undefined): string;
 export function deepLinkCaseTabHashSuffix(
   hash: string | null | undefined, tenantId: number, caseId: number): string;

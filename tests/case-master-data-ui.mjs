@@ -40,7 +40,10 @@ try {
   assert.doesNotMatch(station, /Änderungsgrund \(Pflichtfeld\)/);
   assert.doesNotMatch(station, /<textarea/);
   assert.match(station, /Stammdaten-Historie/);
-  assert.match(station, /Grund: Demo Korrektur/);
+  // Historie eingeklappt, ohne Grund-Zeile (Nutzerfund 01.01.2027).
+  assert.match(station, /<details class="cases-master-history">/);
+  assert.doesNotMatch(station, /<details class="cases-master-history" open/);
+  assert.doesNotMatch(station, /Grund: Demo Korrektur/);
   assert.match(station, /Notizen: Demo alte Notiz → Demo Notiz/);
   assert.match(station, /Gewicht: 600 g → 650 g/);
   assert.match(station, /Stand vor dieser Änderung wiederherstellen/);

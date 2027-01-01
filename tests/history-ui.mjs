@@ -264,6 +264,10 @@ try {
   assert.match(historyCss, /\.history-actions button\{min-height:44px\}/);
   assert.match(historyCss, /\.history-entry-reference\{[^}]*min-height:44px;min-width:44px/);
   assert.match(historyCss, /\.history-entry:focus\{outline:/);
+  // Bilder-Retry nach Teilfehler: Eintragsfelder gesperrt (sonst
+  // still verworfene Aenderungen), Bild-Picker bleibt bedienbar.
+  assert.ok((component.match(/disabled=\{createdEntryId !== null\}/g) ?? []).length >= 8);
+  assert.match(component, /<ImagePicker images=\{images\} disabled=\{saving \|\| uncertain\}/);
   console.log('history UI tests ok');
 } finally {
   await server.close();

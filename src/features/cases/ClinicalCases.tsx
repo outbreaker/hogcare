@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
+import type { ButtonDisplayMode } from '../../IconButton';
+import {
+  ImagePicker, LinkedAttachments, linkedImagesError, uploadLinkedImages,
+  type PendingImage,
+} from '../attachments/CaseAttachments';
 
 export type ClinicalListItem = {
   id: number; key: string; code: string; label: string;
@@ -14,7 +19,7 @@ export type ClinicalEntry = {
   phase: string | null; canCorrect: boolean;
   listItemId: number | null; listKey: string | null; listLabel: string | null;
   freeText: string | null; correctsEntryId: number | null;
-  correctionReason: string | null;
+  correctionReason: string | null; canAttachImages?: boolean;
 };
 
 export const CLINICAL_TYPE_LABELS: Record<string, string> = {
@@ -83,6 +88,7 @@ type SectionProps = {
   tenantId: number; roles: string[]; csrfToken: string;
   onCsrfToken: (token: string) => void;
   caseId: number; status: string; isAssignedToMe: boolean;
+  buttonDisplayMode?: ButtonDisplayMode;
 };
 
 // Diagnose/Behandlung als Abschnitt der bestehenden Fallakte
@@ -90,7 +96,7 @@ type SectionProps = {
 // doppelt gerendert werden. Rechte prueft das Backend; die
 // Schreibsicht hier ist nur Komfort.
 export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
-  caseId, status, isAssignedToMe }: SectionProps) {
+  caseId, status, isAssignedToMe, buttonDisplayMode }: SectionProps) {
   const [entries, setEntries] = useState<ClinicalEntry[]>([]);
   const [lists, setLists] = useState<ClinicalListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -107,6 +113,10 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
   const [formOpen, setFormOpen] = useState(false);
   const [formError, setFormError] = useState('');
   const [initialSnapshot, setInitialSnapshot] = useState('');
+  const [images, setImages] = useState<PendingImage[]>([]);
+  // Eintrag schon gespeichert, Bilder noch offen: Retry laedt nur
+  // die restlichen Bilder, legt keinen zweiten Eintrag an.
+  const [createdEntryId, setCreatedEntryId] = useState<number | null>(null);
   const idempotencyKey = useRef(newClinicalKey());
   const generationRef = useRef(0);
 
@@ -131,6 +141,7 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
   function resetForm() {
     setEntryKind('normal'); setCorrectsId(null); setOccurredAt(nowLocalInput());
     setListItemId(''); setFreeText(''); setReason('');
+    setImages([]); setCreatedEntryId(null);
     idempotencyKey.current = newClinicalKey();
   }
   function edited() { idempotencyKey.current = newClinicalKey(); }
@@ -178,23 +189,53 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
   async function saveEntry(event: React.FormEvent) {
     event.preventDefault();
     if (saving) return;
+    const invalid = entryKind === 'void' ? '' : linkedImagesError(images);
+    if (invalid) { setFormError(invalid); return; }
     setSaving(true); setFormError(''); setNotice('');
     try {
-      await postJson('api/case-clinical.php', {
-        tenantId, caseId, entryType, entryKind,
-        occurredAt: entryKind === 'void' ? undefined : occurredAt,
-        listItemId: entryKind !== 'void' && listItemId ? Number(listItemId) : undefined,
-        listKey: entryKind !== 'void' && listItemId
-          && (entryType === 'diagnosis' || entryType === 'finding') ? entryType : undefined,
-        freeText: entryKind === 'void' ? undefined : (freeText.trim() || undefined),
-        correctsEntryId: correctsId ?? undefined,
-        correctionReason: entryKind === 'normal' ? undefined : reason.trim(),
-        idempotencyKey: idempotencyKey.current,
-      }, csrfToken, onCsrfToken);
+      let entryId = createdEntryId;
+      if (entryId === null) {
+        const result = await postJson('api/case-clinical.php', {
+          tenantId, caseId, entryType, entryKind,
+          occurredAt: entryKind === 'void' ? undefined : occurredAt,
+          listItemId: entryKind !== 'void' && listItemId ? Number(listItemId) : undefined,
+          listKey: entryKind !== 'void' && listItemId
+            && (entryType === 'diagnosis' || entryType === 'finding') ? entryType : undefined,
+          freeText: entryKind === 'void' ? undefined : (freeText.trim() || undefined),
+          correctsEntryId: correctsId ?? undefined,
+          correctionReason: entryKind === 'normal' ? undefined : reason.trim(),
+          idempotencyKey: idempotencyKey.current,
+        }, csrfToken, onCsrfToken);
+        const created = result.entry as { id?: unknown } | undefined;
+        if (typeof created?.id !== 'number') {
+          throw new Error('Eintrag konnte nicht gespeichert werden.');
+        }
+        entryId = created.id;
+        setCreatedEntryId(entryId);
+      }
+      if (entryKind !== 'void' && images.length > 0) {
+        try {
+          await uploadLinkedImages({
+            tenantId, caseId, link: { clinicalEntryId: entryId }, images,
+            csrfToken, onCsrfToken,
+            onUploaded: uploaded => setImages(previous =>
+              previous.filter(item => item.key !== uploaded.key)),
+          });
+        } catch (uploadError) {
+          setFormError('Der Eintrag ist gespeichert, aber nicht alle '
+            + 'Bilder konnten hochgeladen werden. '
+            + (uploadError instanceof Error ? uploadError.message : '')
+            + ' Bitte erneut hochladen oder das Formular schließen; '
+            + 'die Bilder lassen sich auch am Eintrag ergänzen.');
+          await loadEntries();
+          return;
+        }
+      }
+      const kind = entryKind;
       resetForm();
       setFormOpen(false);
       await loadEntries();
-      setNotice(entryKind === 'void' ? 'Eintrag storniert.' : 'Eintrag gespeichert.');
+      setNotice(kind === 'void' ? 'Eintrag storniert.' : 'Eintrag gespeichert.');
     } catch (saveError) {
       setFormError(saveError instanceof Error ? saveError.message : 'Eintrag konnte nicht gespeichert werden.');
     } finally {
@@ -211,7 +252,7 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
         ? <p>Noch keine Diagnose, Befunde oder Behandlungen eingetragen.</p>
         : <ul className="rows">{entries.map(entry => {
             const isHead = !correctedIds.has(entry.id);
-            return <li key={entry.id}>
+            return <li key={entry.id} className="clinical-entry">
               <span>
                 <strong>{CLINICAL_TYPE_LABELS[entry.entryType] ?? entry.entryType}</strong>
                 {entry.entryKind === 'correction' ? ' · Korrektur' : ''}
@@ -227,6 +268,12 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
                 {' '}
                 <button type="button" onClick={() => startCorrection(entry, 'void')}>Stornieren</button>
               </span>}
+              <LinkedAttachments tenantId={tenantId} caseId={caseId}
+                link={{ clinicalEntryId: entry.id }}
+                canAdd={canWrite && entry.canAttachImages === true}
+                label={`${CLINICAL_TYPE_LABELS[entry.entryType] ?? entry.entryType} vom ${formatDateTime(entry.occurredAt)}`}
+                csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+                buttonDisplayMode={buttonDisplayMode} />
             </li>;
           })}</ul>}
 
@@ -237,25 +284,28 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
         title={entryKind === 'correction' ? 'Eintrag korrigieren'
           : entryKind === 'void' ? 'Eintrag stornieren' : 'Neuer Eintrag'}
         subtitle={correcting ? `Bezieht sich auf: ${CLINICAL_TYPE_LABELS[correcting.entryType]}${correcting.listLabel ? ` · ${correcting.listLabel}` : ''}${correcting.freeText ? ` · ${correcting.freeText}` : ''}` : 'Diagnose, Befund, Behandlung, Wundversorgung oder Kontrolle erfassen.'}
-        dirty={snapshot() !== initialSnapshot} busy={saving}
+        dirty={snapshot() !== initialSnapshot || images.length > 0} busy={saving}
         onClose={() => { setFormOpen(false); resetForm(); setFormError(''); }}>
       <form className="intake-form" onSubmit={saveEntry}>
         {formError && <p className="error wide" role="alert">{formError}</p>}
         <fieldset disabled={saving} className="wide" style={{display:'contents'}}>
         <label>Art
-          <select value={entryType} disabled={entryKind !== 'normal'}
-            onChange={e => { setEntryType(e.target.value); setListItemId(''); edited(); }}>
+          <select value={entryType} disabled={entryKind !== 'normal' || createdEntryId !== null}
+            onChange={e => {
+              setEntryType(e.target.value); setListItemId('');
+              edited();
+            }}>
             {Object.entries(CLINICAL_TYPE_LABELS).map(([key, label]) =>
               <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
         {entryKind !== 'void' && <label>Datum/Uhrzeit
-          <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={occurredAt}
+          <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" required value={occurredAt} disabled={createdEntryId !== null}
             onChange={e => { setOccurredAt(e.target.value); edited(); }} />
         </label>}
         {entryKind !== 'void' && (entryType === 'diagnosis' || entryType === 'finding') &&
           <label>{entryType === 'diagnosis' ? 'Diagnose' : 'Befund'} aus Liste
-            <select value={listItemId} onChange={e => { setListItemId(e.target.value); edited(); }}>
+            <select value={listItemId} disabled={createdEntryId !== null} onChange={e => { setListItemId(e.target.value); edited(); }}>
               <option value="">Keine Auswahl</option>
               {correcting?.listItemId && !listOptions.some(i => i.id === correcting.listItemId) &&
                 <option value={correcting.listItemId}>{correcting.listLabel ?? 'Bisherige Auswahl'} (deaktiviert)</option>}
@@ -263,20 +313,24 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
             </select>
           </label>}
         {entryKind !== 'void' && <label className="wide">Freitext
-          <textarea rows={3} maxLength={4000} value={freeText}
+          <textarea rows={3} maxLength={4000} value={freeText} disabled={createdEntryId !== null}
             onChange={e => { setFreeText(e.target.value); edited(); }}
             placeholder={entryType === 'treatment' || entryType === 'woundcare' || entryType === 'control'
               ? 'Behandlung, Wundversorgung oder Kontrolle beschreiben'
               : 'Optional ergänzen oder ohne Listenauswahl eintragen'} />
         </label>}
+        {entryKind !== 'void' && <div className="wide">
+          <ImagePicker images={images} disabled={saving} onChange={setImages}
+            buttonDisplayMode={buttonDisplayMode} />
+        </div>}
         {entryKind !== 'normal' && <label className="wide">Grund *
-          <input required maxLength={500} value={reason}
+          <input required maxLength={500} value={reason} disabled={createdEntryId !== null}
             onChange={e => { setReason(e.target.value); edited(); }} />
         </label>}
         </fieldset>
         <div className="form-sheet-actions wide">
         <button type="submit" disabled={saving}>
-          {saving ? 'Speichert …' : entryKind === 'void' ? 'Storno speichern' : 'Eintrag speichern'}
+          {saving ? 'Speichert …' : createdEntryId !== null ? 'Bilder erneut hochladen' : entryKind === 'void' ? 'Storno speichern' : 'Eintrag speichern'}
         </button>
         <button type="button" className="ghost" disabled={saving} onClick={event => {
           event.currentTarget.closest('.form-sheet')?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();

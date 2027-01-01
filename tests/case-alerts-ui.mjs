@@ -50,6 +50,8 @@ try {
   assert.equal(canEditAlert(ownAlert, 3), true);
   assert.equal(canEditAlert({ ...ownAlert, status: 'offen' }, 3), true);
   assert.equal(canEditAlert(ownAlert, 2), false, 'fremde Meldung');
+  assert.equal(canEditAlert(ownAlert, 2, true), true, 'Admin fremde Meldung');
+  assert.equal(canEditAlert({ ...ownAlert, status: 'entschieden' }, 2, true), false);
   assert.equal(canEditAlert(ownAlert, null), false);
   assert.equal(canEditAlert({ ...ownAlert, status: 'entschieden' }, 3), false);
   assert.equal(canEditAlert({ ...ownAlert, status: 'zurueckgezogen' }, 3), false);
@@ -100,13 +102,13 @@ try {
   assert.match(component, /import FormSheet from '..\/..\/FormSheet'/);
   assert.match(component, /<FormSheet open title=\{`Entscheidung zu \$\{alert\.caseNumber\}`\}/);
   assert.match(component, /<FormSheet open title="Auffälligkeit melden"/);
-  assert.match(component, /dirty=\{category !== 'verschlechterung' \|\| note !== ''/);
+  assert.match(component, /dirty=\{category !== 'verschlechterung' \|\| note !== ''\s*\|\| decisionRequested \|\| images\.length > 0\}/);
   // #215: Anfrage-Checkbox Standard aus, Verschlechterung erzwungen,
   // Entscheiden nur bei decisionNeeded, Zurückziehen auch dokumentiert.
   assert.match(component, /Entscheidung der Station anfordern/);
   assert.match(component, /bei Verschlechterung immer erforderlich/);
   assert.match(component, /checked=\{decisionNeeded\}/);
-  assert.match(component, /disabled=\{state\.saving \|\| category === 'verschlechterung'\}/);
+  assert.match(component, /disabled=\{state\.saving \|\| createdAlertId !== null \|\| category === 'verschlechterung'\}/);
   assert.match(component, /decisionRequested: decisionNeeded/);
   assert.match(component, /canDecide && alert\.decisionNeeded/);
   assert.match(component, /alert\.status === 'dokumentiert'\)/);
@@ -187,7 +189,9 @@ try {
   assert.match(component, /alerts-status--edited/);
   assert.match(component, />Bearbeitet<\/span>/);
   assert.match(component, /Bearbeitet\{alert\.editedByName/);
-  assert.match(component, /canEdit && canEditAlert\(alert, viewerMembershipId\)/);
+  assert.match(component, /canEdit && canEditAlert\(alert, viewerMembershipId, viewerIsAdmin\)/);
+  assert.match(component, /viewerIsAdmin=\{props\.roles\.includes\('admin'\)\}/);
+  assert.match(component, /export function CaseAlertHints/);
   assert.match(component, /icon="edit" label=\{`Meldung zu \$\{alert\.caseNumber\} bearbeiten`\}/);
   assert.match(component, /disabled=\{saving \|\| stale\}>Änderungen speichern/);
   assert.match(alertsCss, /\.alerts-status--edited\{/);

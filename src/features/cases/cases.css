@@ -59,7 +59,7 @@
 @media(max-width:640px){.cases-list-head button{width:100%}}
 .cases-view>label{max-width:520px}
 .cases-list li{align-items:center;flex-wrap:wrap}
-.cases-list li>div{display:grid;gap:4px;overflow-wrap:anywhere}
+.cases-list li>div{display:grid;gap:4px;overflow-wrap:anywhere;flex:1 1 0;min-width:0}
 .cases-list li>div span{font-size:.9rem;color:#5a6b5a}
 .cases-detail{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;margin:0}
 .cases-detail dt{font-size:.82rem;color:#5a6b5a}
@@ -93,7 +93,13 @@
 .cases-label-hints{grid-column:1/-1;font-size:.82rem;line-height:1.15;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 .cases-label-qr,.cases-label-qr-placeholder{width:90px;height:90px;flex:none}
 .cases-label-qr-placeholder{display:grid;place-items:center;text-align:center;font-size:.75rem}
-@media(max-width:640px){.cases-label-preview{grid-template-columns:1fr}.cases-list li>button{width:100%}}
+@media(max-width:640px){.cases-label-preview{grid-template-columns:1fr}
+  /* Mobil Icon links neben Titel/Text, Oeffnen-Button volle Zeile
+     darunter; Aktenfoto-Button nicht auf volle Breite ziehen. */
+  .cases-list li{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center}
+  .cases-list li>.case-photo{grid-column:1}
+  .cases-list li>div{grid-column:2}
+  .cases-list li>.icon-button{grid-column:1/-1;width:100%}}
 .cases-medication{border-top:1px solid var(--sage);padding-top:16px;min-width:0}
 .cases-medication-list{list-style:none;padding:0;display:grid;gap:10px}
 .cases-medication-list>li{border:1px solid var(--sage);border-radius:10px;padding:12px;min-width:0;overflow-wrap:anywhere}
@@ -279,7 +285,7 @@
 .cases-file-head{display:grid;gap:12px;border:1px solid var(--sage);border-radius:14px;padding:16px;background:linear-gradient(135deg,var(--cream),#fff);min-width:0}
 .cases-file-title{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center;min-width:0}
 .cases-file-title span:not(.cases-file-avatar){grid-column:2}
-.cases-file-avatar{grid-column:1;grid-row:1/span 2;display:grid;place-items:center;width:52px;height:52px;border-radius:12px;background:var(--sage);color:var(--dark);font-size:1.4rem;font-weight:800}
+.cases-file-avatar{grid-column:1;grid-row:1/span 3;}
 .cases-file-title strong{font-size:1.35rem;color:var(--dark);min-width:0;overflow-wrap:anywhere}
 .cases-file-title span:not(.cases-file-avatar){color:#43543f;min-width:0;overflow-wrap:anywhere}
 .cases-phase-bar{list-style:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0;padding:0}
@@ -382,3 +388,6 @@
   body:not(.cases-printing-labels) .cases-care-actions{display:none!important}
 }
 .cases-list li>div span.cases-alert-badge{justify-self:start;font-size:.85rem;font-weight:700;border:1px solid #8a5a00;border-radius:999px;padding:2px 10px;background:#fff3d6;color:#4a3200;white-space:nowrap}
+
+.cases-animal-name{font-weight:600;color:#43543f}
+.cases-master-history>summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}

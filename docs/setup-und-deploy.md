@@ -64,6 +64,41 @@ Die Bedingung sorgt dafür, dass ohne gesetztes dev-Secret weiterhin ein leerer 
 4. Gegenprobe ohne Secrets bzw. mit unbekannter Adresse: gleiche generische Antwort, kein Versand, Admin-Reset-Link in der Mitgliederverwaltung funktioniert weiter als Fallback.
 5. Kommt keine Mail an: zuerst `api/health.php` prüfen (`mail.mailFromSet`/`publicUrlSet` müssen `true` sein, sonst fehlen die Environment-Secrets im jeweiligen Environment `dev`/`prod` oder der Deploy lief vor dem Setzen), dann Hosting-/SMTP-Einstellung (1blu), Absenderberechtigung (SPF/DKIM) und PHP-Fehlerlog (`hogcare password reset mail REJECTED by mail()`) beim Provider prüfen; die App meldet bewusst keinen Unterschied zwischen bekannter/unbekannter Adresse.
 
+### Anhänge-Storage (#29)
+
+Fotos/Dokumente liegen wie bei FeWoDashboard im Hauptordner
+`hogcare-storage` im Document Root (Vorschau
+`hogcare.test/hogcare-storage`, Produktion
+`hogcare/hogcare-storage`), darunter
+`<Stationsname>-<Stations-ID>/<Aktennummer>/fotos|dokumente/` mit
+zufälligen Dateinamen (0600). Der Hauptordner wird beim ersten
+Upload angelegt, muss für PHP schreibbar sein und bekommt eine
+`.htaccess`-Guard-Datei (`Require all denied`) plus `index.html`;
+nach dem ersten Upload prüfen, dass eine Direkt-URL auf
+`/hogcare-storage/` mit 403/404 verweigert wird (Apache muss
+`.htaccess` auswerten). Ohne Konfiguration leitet die API genau
+diesen Default je Umgebung ab (Vorschau `pr-<nr>`: Document Root
+ist der Parent; Produktion: App-Ordner ist der Document Root).
+Optional kann der Owner je Environment das Secret
+`HOGCARE_STORAGE_PATH` setzen und in beiden Workflows im
+Runtime-Config-Schritt durchreichen
+(`HOGCARE_STORAGE_PATH: ${{ secrets.HOGCARE_STORAGE_PATH }}`);
+`scripts/create-runtime-config.php` validiert und übernimmt es
+fail-closed. Workflow-Dateien kann `robodev2026` nicht schreiben.
+Relativ ist erlaubt und wird gegen den Webspace-Root (Parent des
+Document Roots) aufgelöst: `hogcare.test/hogcare-storage` (dev)
+bzw. `hogcare/hogcare-storage` (prod) sind die korrekten Werte
+und entsprechen dem Default; ein absoluter Server-Pfad geht
+ebenfalls. Punktsegmente sind verboten. Der Storage liegt strikt
+innerhalb des eigenen Website-Roots und nur exakt in
+`hogcare-storage`: kein `../` in andere Pages (z. B.
+`hogcare/...` aus der Vorschau oder `hogcare.test/...` aus der
+Produktion) und kein Geschwisterordner außerhalb; die Runtime
+lehnt alles andere fail-closed ab.
+Backup/Restore muss den Hauptordner zusammen mit der DB sichern;
+Preview-Dateien sind Testdaten und werden beim PR-Cleanup nicht
+automatisch gelöscht.
+
 Die Admin-Werte als GitHub-Environment-Secrets jeweils in `dev` und `prod`
 anlegen. Nach erfolgreichem Upload verwendet der Deploy die vorhandene CLI-
 Bootstrap-Logik. Fehlt eines der drei Secrets, wird der Bootstrap mit einer

@@ -472,6 +472,25 @@ expectAlertError(fn() => hogcare_case_alert_edit($db, 1, $member(3), $editable['
     ['category' => 'sonstige', 'expectedVersion' => 4]),
     409, 'alert_changed', 'zurueckgezogen bearbeiten 409');
 
+// Admin darf fremde Meldung bearbeiten und zurueckziehen
+// (Buttons fehlten dem Admin), Station ohne Melder-Rolle nicht.
+$adminEditable = hogcare_case_alert_create($db, 1, $member(3), 1,
+    $mk(['category' => 'sonstige', 'note' => 'Demo Admin',
+        'decisionRequested' => false]))['alert'];
+$adminEdited = hogcare_case_alert_edit($db, 1, $member(8), $adminEditable['id'],
+    ['category' => 'verletzt', 'note' => 'Demo Admin Korrektur',
+     'decisionRequested' => false, 'expectedVersion' => 1]);
+assertTrue($adminEdited['changed'] === true
+    && $adminEdited['alert']['editedByName'] === 'Demo 8',
+    'admin bearbeitet fremde meldung');
+expectAlertError(fn() => hogcare_case_alert_withdraw($db, 1, $member(2),
+    $adminEditable['id'], 2), 404, 'alert_not_found',
+    'station fremd zurueckziehen 404');
+$adminWithdrawn = hogcare_case_alert_withdraw($db, 1, $member(8),
+    $adminEditable['id'], 2);
+assertTrue($adminWithdrawn['alert']['status'] === 'zurueckgezogen',
+    'admin zieht fremde meldung zurueck');
+
 // Abgeschlossener Fall: keine neue Meldung 409, Entscheidung 409.
 expectAlertError(fn() => hogcare_case_alert_create($db, 1, $member(2), 4, $mk()),
     409, 'case_closed', 'abgeschlossen melden 409');

@@ -21,6 +21,10 @@ import {
 import HistoryView, { WeightCurveOverview } from './features/history/HistoryView';
 import { TaskList } from './features/tasks/TaskList';
 import FeedingPlan, { FeedingOverview } from './features/feeding/FeedingPlan';
+import CaseAttachments, {
+  ImagePicker, linkedImagesError, uploadLinkedImages,
+  type PendingImage,
+} from './features/attachments/CaseAttachments';
 import CaseAlerts, { AlertsOverview } from './features/alerts/CaseAlerts';
 import PlacesOverview from './features/places/PlacesOverview';
 import { DEFAULT_BRANDING, applyBranding, loadBranding, normalizeBranding, type Branding } from './branding';
@@ -30,7 +34,8 @@ import {
   caseHistoryState, intakeHistoryState, intakeReturnLabel, resolveCasePopState,
   isCurrentCaseHistoryEntry, isCurrentIntakeHistoryEntry,
   parseCaseHistoryState, parseIntakeHistoryState, resolveIntakePopState, scrollRestoreStep, scrollToSaveOnPopOpen,
-  caseTabHashSuffix, deepLinkCaseTabHashSuffix, HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
+  caseHash, caseTabHashSuffix, deepLinkCaseTabHashSuffix, parseCaseTab,
+  HISTORY_OPEN_EVENT, ALERT_REPORT_OPEN_EVENT,
   MEDICATION_EVENT_OPEN_EVENT, ASSIGNMENT_DECLINE_OPEN_EVENT, CASE_LABEL_OPEN_EVENT,
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
@@ -701,6 +706,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     setClinicalError(''); setClinicalKey(newClinicalKey());
     setSelectedPlaceId(''); setReservedPlaceName('');
     setAssignmentError(''); setAssignmentSaving(false);
+    setIntakeImages([]); setPhotoError(''); setPhotoSaving(false);
     // Belegung kann sich durch die Aufnahme geändert haben: freie
     // Plätze beim nächsten Öffnen frisch laden statt alte Auswahl
     // oder alte Freizahlen zu zeigen.
@@ -715,7 +721,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   }, [visible, createdNumber, resetForm]);
   // Unberührtes Formular bekommt beim Öffnen eine frische Aufnahmezeit.
   useEffect(() => {
-    if (!visible || createdNumber || finderContact || deliveredBy || diagnosisId || diagnosisText || selectedPlaceId) return;
+    if (!visible || createdNumber || finderContact || deliveredBy || diagnosisId || diagnosisText || selectedPlaceId || intakeImages.length > 0) return;
     setFields(current => Object.entries(current).every(([key, value]) =>
       key === 'intakeAt' || value === '')
       ? { ...current, intakeAt: nowLocal() } : current);
@@ -731,6 +737,12 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   const [clinicalError, setClinicalError] = useState('');
   const [clinicalSaving, setClinicalSaving] = useState(false);
   const [clinicalKey, setClinicalKey] = useState(newClinicalKey);
+  // Fotos direkt bei der Aufnahme (Kategorie Eingang): Fall wird
+  // zuerst angelegt, Bilder danach hochgeladen; Teilfehler steht
+  // auf der Erfolgsseite mit Retry nur fuer den Rest.
+  const [intakeImages, setIntakeImages] = useState<PendingImage[]>([]);
+  const [photoError, setPhotoError] = useState('');
+  const [photoSaving, setPhotoSaving] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   useEffect(() => {
     let cancelled = false;
@@ -888,9 +900,29 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     }
   }
 
+  async function uploadIntakePhotos(caseId: number) {
+    if (intakeImages.length === 0) return;
+    setPhotoSaving(true); setPhotoError('');
+    try {
+      await uploadLinkedImages({
+        tenantId: tenant.id, caseId, link: {}, images: intakeImages,
+        csrfToken, onCsrfToken,
+        onUploaded: uploaded => setIntakeImages(previous =>
+          previous.filter(item => item.key !== uploaded.key)),
+      });
+    } catch (error) {
+      setPhotoError(error instanceof Error ? error.message
+        : 'Die Fotos konnten nicht hochgeladen werden.');
+    } finally {
+      setPhotoSaving(false);
+    }
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (submitting || stationId === null) return;
+    const invalidImages = linkedImagesError(intakeImages);
+    if (invalidImages) { setGeneralError(invalidImages); return; }
     setSubmitting(true); setErrors({}); setGeneralError('');
     setAssignmentError(''); setReservedPlaceName('');
     const run = intakeRunRef.current;
@@ -943,6 +975,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       }
       setCreatedNumber(data.case?.caseNumber ?? '');
       setCreatedCaseId(caseId);
+      await uploadIntakePhotos(caseId);
       if (placeToReserve) {
         await reserveSelectedPlace(caseId, placeToReserve, targetStationId, run);
       }
@@ -996,7 +1029,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       <p>Für diesen Verein ist keine aktive Station verfügbar.</p></section>;
   }
   if (createdNumber) {
-    const successBusy = submitting || assignmentSaving || clinicalSaving;
+    const successBusy = submitting || assignmentSaving || clinicalSaving || photoSaving;
     const createdStation = activeStations.find(station => station.id === stationId);
     return <section className="card intake-success" aria-live="polite">
       <p className="eyebrow">Aufnahme abgeschlossen</p>
@@ -1036,6 +1069,17 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
                 stationId, intakeRunRef.current).then(() => onCreated());
             }
           }} /></div>}
+      </>}
+      {photoError && intakeImages.length > 0 && <>
+        <p className="error" role="alert">Der Fall ist aufgenommen, aber nicht alle Fotos konnten hochgeladen werden: {photoError}</p>
+        <div className="intake-retry-actions"><IconButton icon="retry" mode={buttonDisplayMode}
+          label={photoSaving ? 'Fotos werden hochgeladen …' : 'Fotos erneut hochladen'}
+          disabled={successBusy || createdCaseId === null}
+          onClick={() => {
+            if (createdCaseId !== null) {
+              void uploadIntakePhotos(createdCaseId).then(() => onCreated());
+            }
+          }} /></div>
       </>}
       {clinicalError && <>
         <p className="error" role="alert">Der Fall ist aufgenommen, aber die Erstdiagnose fehlt noch: {clinicalError}</p>
@@ -1119,6 +1163,11 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
         <textarea rows={3} value={fields.condition} onChange={set('condition')} />{fieldError('condition')}</label>
       <label className="wide intake-notes">Freitext (optional)
         <textarea rows={3} value={fields.notes} onChange={set('notes')} />{fieldError('notes')}</label>
+      <div className="wide intake-photos">
+        <ImagePicker images={intakeImages} disabled={submitting}
+          label="Fotos (optional)" onChange={setIntakeImages}
+          buttonDisplayMode={buttonDisplayMode} />
+      </div>
       </fieldset>
       <fieldset className="intake-group intake-section-fund"><legend><span className="intake-step-badge" aria-hidden="true">2</span><span className="sr-only">Schritt 2: </span>Fundort und Finder</legend>
       <label>Station *
@@ -1837,17 +1886,21 @@ export default function App() {
     setView('fallakte');
     // Tab nur bei Deep-Link mit case-Param auf diese Akte behalten
     // (#185); ein veralteter #tab=… aus Liste/Tagesliste wird nicht
-    // in die nächste Akte geerbt. Der Etikett-Flow konsumiert
-    // tenant/case vorher und übergibt den Tab explizit. Andere
-    // Hash-Parameter (tenant/case/invite/reset) werden konsumiert.
-    const tabHash = deepLinkTabHash
+    // in die nächste Akte geerbt. Der Etikett-Flow konsumiert den
+    // eingehenden Hash-Eintrag vorher und übergibt den Tab
+    // explizit. Geschrieben wird immer der kanonische Hash mit
+    // Verein, Akte und Tab, damit ein Reload dieselbe Akte im
+    // selben Tab wieder öffnet; andere Hash-Parameter
+    // (invite/reset/view) bleiben nicht stehen.
+    const tabSuffix = deepLinkTabHash
       ?? deepLinkCaseTabHashSuffix(window.location.hash, caseTenantId, caseId);
+    const hash = caseHash(caseTenantId, caseId, parseCaseTab(tabSuffix));
     if (intakeEntryUnderneath) {
       window.history.replaceState(caseHistoryState(caseTenantId, caseId, returnTo), '',
-        window.location.pathname + window.location.search + tabHash);
+        window.location.pathname + window.location.search + hash);
     } else {
       window.history.pushState(caseHistoryState(caseTenantId, caseId, returnTo), '',
-        window.location.pathname + window.location.search + tabHash);
+        window.location.pathname + window.location.search + hash);
     }
     casePushedRef.current = true;
     window.scrollTo(0, 0);
@@ -1925,11 +1978,14 @@ export default function App() {
     const current = caseTargetRef.current;
     if (!current || current.caseId === caseId) return;
     setCaseTarget({ ...current, caseId });
-    // Nachbar-Akte behält den aktiven Tab (#185).
+    // Nachbar-Akte behält den aktiven Tab (#185); die case-ID im
+    // kanonischen Hash wird mit aktualisiert, damit ein Reload
+    // die Nachbar-Akte und nicht die vorige öffnet.
     window.history.replaceState(
       caseHistoryState(current.tenantId, caseId, current.returnTo), '',
       window.location.pathname + window.location.search
-      + caseTabHashSuffix(window.location.hash));
+      + caseHash(current.tenantId, caseId,
+        parseCaseTab(window.location.hash)));
     window.scrollTo(0, 0);
   }, []);
   const closeCaseTo = useCallback((returnTo: CaseReturnView) => {
@@ -2152,15 +2208,31 @@ export default function App() {
     setLabelLinkDenied(!targetTenant || !can(targetTenant, 'cases.view_assigned'));
     if (targetTenant) setTenantId(targetTenant.id);
     if (targetTenant && can(targetTenant, 'cases.view_assigned')) {
-      // Hash-Eintrag (#tenant=…&case=…) zuerst per replaceState
-      // konsumieren, sonst stellt Browser-Zurück das Fragment wieder
-      // her und hashchange öffnet den Fall erneut. openCase pusht
-      // danach den Fallakten-State nur mit dem Tab-Fragment; den
-      // Tab des Deep-Links übergibt dieser Flow explizit, weil der
+      // Reload des eigenen Fallakten-Eintrags: History-State und
+      // kanonischer Hash (#tenant=…&case=…&tab=…) zeigen schon auf
+      // genau diese Akte. Nur den State wiederherstellen, keinen
+      // weiteren Eintrag pushen; Browser-Zurück führt weiter zur
+      // Ausgangsansicht, der Tab kommt aus dem Hash.
+      const ownEntry = parseCaseHistoryState(window.history.state);
+      if (ownEntry && ownEntry.tenantId === labelTarget.tenantId
+        && ownEntry.caseId === labelTarget.caseId) {
+        setCaseTarget(ownEntry);
+        setView('fallakte');
+        casePushedRef.current = true;
+        setLabelTarget(null);
+        return;
+      }
+      // Frischer Deep-Link: den eingehenden Hash-Eintrag zuerst per
+      // replaceState in den Falllisten-Eintrag verwandeln, sonst
+      // stellt Browser-Zurück das Fragment wieder her und
+      // hashchange öffnet den Fall erneut. openCase pusht danach
+      // den Fallakten-Eintrag mit kanonischem Hash; den Tab des
+      // Deep-Links übergibt dieser Flow explizit, weil der
       // case-Param dann schon konsumiert ist.
       const tabHash = caseTabHashSuffix(window.location.hash);
       window.history.replaceState(null, '',
-        window.location.pathname + window.location.search + tabHash);
+        window.location.pathname + window.location.search
+        + mainViewHash('', 'faelle'));
       openCase(labelTarget.tenantId, labelTarget.caseId, 'faelle', tabHash);
       setLabelTarget(null);
     } else {
@@ -2185,7 +2257,21 @@ export default function App() {
   useEffect(() => {
     const onHashChange = () => {
       setLabelLinkDenied(false);
-      setLabelTarget(caseLinkFromUrl());
+      // Der kanonische Fallakten-Hash enthält tenant/case: Beim
+      // Browser-Vorwärts in die Akte (popstate hat sie geöffnet)
+      // oder bei manueller Tab-Änderung an der offenen Akte darf
+      // er den Deep-Link-Flow nicht erneut auslösen, sonst würde
+      // dieselbe Akte ein zweites Mal gepusht. Nur ein Link auf
+      // eine andere Akte ist ein neuer Deep-Link.
+      const link = caseLinkFromUrl();
+      const ownEntry = parseCaseHistoryState(window.history.state);
+      const openTarget = caseTargetRef.current;
+      const isOpenCaseLink = link !== null && (
+        (ownEntry !== null && ownEntry.tenantId === link.tenantId
+          && ownEntry.caseId === link.caseId)
+        || (openTarget !== null && openTarget.tenantId === link.tenantId
+          && openTarget.caseId === link.caseId));
+      setLabelTarget(isOpenCaseLink ? null : link);
       setSampleLabelLinkDenied(false);
       setSampleLabelTarget(sampleLinkFromUrl());
       // Teams/Organisation besitzt den Hash mit Unteransicht und
@@ -2221,8 +2307,8 @@ export default function App() {
       }
       // Manuell geänderter/eingefügter #view=…-Hash wechselt die
       // Hauptansicht. Bei offener Akte/Aufnahme besitzt deren
-      // History-Eintrag den Hash (#tab=…), dann nichts tun;
-      // Browser-Zurück aus der Akte regelt popstate.
+      // History-Eintrag den Hash (#tenant=…&case=…&tab=…), dann
+      // nichts tun; Browser-Zurück aus der Akte regelt popstate.
       const mainView = parseMainView(window.location.hash);
       if (mainView && !formSheetOpen()
         && !caseTargetRef.current && !intakeTargetRef.current) {
@@ -3038,6 +3124,11 @@ export default function App() {
               onCsrfToken={setCsrfToken} caseId={caseId}
               buttonDisplayMode={buttonDisplayMode}
               returnReloadCounter={taskListReturnReload} />}
+            renderAttachments={(caseId, closed) => <CaseAttachments
+              key={`attachments-${tenant.id}-${caseId}`}
+              tenantId={tenant.id} caseId={caseId} closed={closed}
+              csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+              buttonDisplayMode={buttonDisplayMode} />}
             renderHistory={(caseId, closed, part, intakeWeight) => part === 'uebersicht'
               ? <CaseAlerts key={`alerts-${tenant.id}-${caseId}`}
                   tenantId={tenant.id} caseId={caseId} closed={closed}

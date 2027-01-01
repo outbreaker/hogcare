@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+// Anhaenge-Tab (#29): Upload oben als FormSheet, Galerie/Liste,
+// Vorschau/Download nur ueber rechtegepruefte API, Button-Modi,
+// Abbrechen leicht rot, Aktionen rechtsbuendig.
+const ui = readFileSync('src/features/attachments/CaseAttachments.tsx', 'utf8');
+const css = readFileSync('src/features/attachments/attachments.css', 'utf8');
+const app = readFileSync('src/App.tsx', 'utf8');
+const endpoint = readFileSync('public/api/case-attachments.php', 'utf8');
+const lib = readFileSync('public/api/case-attachments-lib.php', 'utf8');
+const casesCss = readFileSync('src/features/cases/cases.css', 'utf8');
+
+assert.match(ui, /label="Foto oder Dokument hochladen" visibleLabel="Hochladen"/);
+assert.match(ui, /<FormSheet open/);
+assert.match(ui, /accept="image\/jpeg,image\/png,image\/webp,application\/pdf/);
+assert.match(ui, /'Idempotency-Key': pendingKey\.current/);
+assert.match(ui, /body\.code === 'csrf_invalid'/);
+assert.match(ui, /loading="lazy"/);
+assert.match(ui, /Herunterladen/);
+// Kein sichtbarer Dateiname, nur Typ und Groesse.
+assert.match(ui, /attachmentTypeLabel\(attachment\.mimeType\)\} · \{formatSize\(attachment\.sizeBytes\)/);
+assert.doesNotMatch(ui, /\{attachment\.originalName\} ·/);
+assert.match(ui, /case 'image\/jpeg': return 'JPG'/);
+assert.match(ui, /attachments-cancel/);
+assert.match(css, /\.attachments-cancel \{ background: #fbe9e7/);
+assert.match(css, /justify-content: flex-end/);
+assert.match(css, /@media \(max-width: 640px\)/);
+assert.match(app, /renderAttachments=\{\(caseId, closed\)/);
+// Keine Direktlinks in den Storage, nur API mit Fallzugriff.
+assert.doesNotMatch(ui, /hogcare-storage|storage_key|storageKey/);
+assert.match(endpoint, /hogcare_require_csrf/);
+assert.match(endpoint, /Content-Security-Policy: default-src 'none'; sandbox/);
+assert.match(lib, /HOGCARE_STORAGE_PATH/);
+assert.match(lib, /hogcare-storage/);
+assert.match(lib, /'dokumente' : 'fotos'/);
+assert.match(lib, /random_bytes\(24\)/);
+assert.match(lib, /0600/);
+assert.match(lib, /hogcare_case_access/);
+// Copilot-Funde: Draft-Reset beim Verwerfen, Runtime-Pfadvalidierung,
+// Punktsegmente, PDF-Signatur am Anfang, Temp-Datei-Mover,
+// EXIF 1-8, Idempotenz-Recheck unter Sperre.
+assert.match(ui, /function resetDraft\(\)/);
+assert.match(ui, /onClose=\{\(\) => \{ setFormOpen\(false\); resetDraft\(\); \}\}/);
+assert.match(ui, /pendingKey\.current = null;/);
+assert.match(lib, /\$segment === '\.\.'/);
+assert.match(lib, /hogcare\.test\/hogcare-storage/);
+assert.match(lib, /hogcare\/hogcare-storage/);
+assert.doesNotMatch(lib, /hogcare_attachment_fallback_path/);
+assert.match(lib, /\$segment === '\.' \|\| \$segment === '\.\.'/);
+assert.match(lib, /preg_match\('\/\^%PDF-/);
+assert.match(lib, /hogcare_attachment_move_cleaned/);
+assert.match(lib, /IMG_FLIP_VERTICAL/);
+assert.match(lib, /hogcare_attachment_idempotent_existing/);
+assert.match(lib, /uq_attachment_tenant_idempotency/);
+console.log('case attachments ui tests ok');
+
+// Bilder an Meldung/Behandlung (Migration 048): Auswahl in den
+// Formularen, Miniaturen am Eintrag, Teilfehler ohne Duplikat.
+const alertsUi = readFileSync('src/features/alerts/CaseAlerts.tsx', 'utf8');
+const clinicalUi = readFileSync('src/features/cases/ClinicalCases.tsx', 'utf8');
+assert.match(ui, /export function ImagePicker/);
+assert.match(ui, /multiple/);
+assert.match(ui, /export async function uploadLinkedImages/);
+assert.match(ui, /onUploaded/);
+assert.match(ui, /export function LinkedAttachments/);
+assert.match(ui, /attachments-thumbs/);
+assert.match(ui, /Bild hinzufügen/);
+assert.match(alertsUi, /<ImagePicker images=\{images\}/);
+assert.match(alertsUi, /link: \{ alertId \}/);
+assert.match(alertsUi, /Die Meldung ist gespeichert, aber nicht alle/);
+assert.match(alertsUi, /Bilder erneut hochladen/);
+assert.match(alertsUi, /<LinkedAttachments/);
+assert.match(clinicalUi, /<ImagePicker images=\{images\}/);
+assert.match(clinicalUi, /link: \{ clinicalEntryId: entryId \}/);
+assert.match(clinicalUi, /Der Eintrag ist gespeichert, aber nicht alle/);
+assert.doesNotMatch(clinicalUi, /entryType === 'treatment' && <div/);
+assert.doesNotMatch(clinicalUi, /entryType !== 'treatment'/);
+assert.match(clinicalUi, /<LinkedAttachments/);
+assert.match(lib, /hogcare_attachment_link_target/);
+assert.match(lib, /hogcare_attachment_is_staff/);
+assert.match(lib, /MAX_PER_LINK/);
+
+// Copilot-Re-Review: Batch statt N+1, Melder-Upload-Ausnahme,
+// Storage wie FeWo im Document Root, relativ erlaubt.
+assert.match(ui, /export function loadLinkedAttachments/);
+assert.match(ui, /batch=\$\{batch\}/);
+assert.doesNotMatch(ui, /linkQuery/);
+assert.match(lib, /hogcare_attachments_linked_batch/);
+assert.match(lib, /hogcare_attachment_upload_access/);
+assert.match(lib, /pr-\\d\+/);
+assert.match(endpoint, /batchLinks/);
+
+// Beobachtung + alle klinischen Arten + Aufnahmefotos
+// (Migration 049): Picker in Verlauf/Aufnahme, Miniaturen an der
+// Beobachtung, Teilfehler ohne Duplikat, Kategorie Eingang.
+const historyUi = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
+const appUi = readFileSync('src/App.tsx', 'utf8');
+assert.match(ui, /historyEntryId/);
+assert.match(ui, /'beobachtung'/);
+assert.match(ui, /attachment\.originLabel/);
+assert.match(historyUi, /<ImagePicker images=\{images\}/);
+assert.match(historyUi, /link: \{ historyEntryId: entryId \}/);
+assert.match(historyUi, /link=\{\{ historyEntryId: entry\.id \}\}/);
+assert.match(historyUi, /Die Beobachtung ist gespeichert, aber nicht alle/);
+assert.match(historyUi, /Bilder erneut hochladen/);
+assert.match(appUi, /label="Fotos \(optional\)"/);
+assert.match(appUi, /uploadIntakePhotos/);
+assert.match(appUi, /link: \{\}/);
+assert.match(appUi, /Fotos erneut hochladen/);
+assert.match(endpoint, /historyEntryId/);
+assert.match(lib, /case_history_entries/);
+assert.doesNotMatch(lib, /entry_type.*!== 'treatment'/);
+
+// Kamera oder Datei an ALLEN Bildstellen (Nutzerfund 01.01.2027):
+// Ein reines Bild-Input oeffnet auf Android direkt die Fotos, die
+// Kamera ist unerreichbar. Gemeinsamer Picker (Meldung, klinische
+// Eintraege, Beobachtung, Aufnahme, nachtraeglich) und Anhaenge-Tab
+// bieten deshalb zwei Wege: Foto aufnehmen (capture, je ein Foto)
+// und Dateien auswaehlen (multiple, haengt an statt zu ersetzen).
+assert.equal((ui.match(/capture="environment"/g) ?? []).length, 2,
+  'Kamera-Input im Picker und im Anhaenge-Tab');
+// Kurze Labels, damit Foto/Datei mobil nebeneinander passen
+// (Nutzerfund 01.01.2027); volle Bezeichnung bleibt im aria-label.
+assert.equal((ui.match(/visibleLabel="Foto"/g) ?? []).length, 2);
+assert.equal((ui.match(/visibleLabel="Datei"/g) ?? []).length, 2);
+assert.doesNotMatch(ui, /visibleLabel="Foto aufnehmen"/);
+assert.doesNotMatch(ui, /visibleLabel="Dateien? auswählen"/);
+assert.match(css, /\.attachments-picker-actions \{[^}]*flex-wrap: nowrap/);
+assert.match(css,
+  /\.attachments-picker \.attachments-picker-actions button \{[^}]*flex: 1 1 0/);
+assert.match(ui, /icon="camera"/);
+assert.match(ui, /onChange\(\[\.\.\.images, \.\.\.pendingImages\(files\)\]\)/,
+  'Kamera- und Dateiauswahl haengen an die Auswahl an');
+assert.match(ui, /images\.length >= MAX_LINKED_IMAGES/);
+assert.match(css, /\.attachments-picker-actions/);
+assert.match(css, /\.attachments-file-input \{ display: none; \}/);
+assert.match(css,
+  /\.attachments-linked-actions button \{[^}]*flex: 1 1 0/,
+  'Bild hinzufuegen gleich breit wie andere Aktionen');
+// Button-Darstellungsmodus erreicht jeden Picker.
+for (const [name, source] of [['alerts', alertsUi], ['clinical', clinicalUi],
+  ['history', historyUi], ['intake', appUi]]) {
+  assert.match(source, /<ImagePicker[\s\S]{0,220}?buttonDisplayMode=/,
+    `Button-Modus am Picker: ${name}`);
+}
+assert.match(ui, /<ImagePicker[\s\S]{0,220}?buttonDisplayMode=\{buttonDisplayMode\}/,
+  'Button-Modus am Picker: nachtraeglich hinzufuegen');
+assert.match(ui, /von \{MAX_LINKED_IMAGES\} Bildern ausgewählt/);
+
+// Tagesliste Nur-Symbole (Nutzerfund 01.01.2027): „Bild
+// hinzufügen“ ist auch im Nur-Symbol-Modus volle Zeile wie die
+// Nachbar-Aktionen der Meldungskarte, nicht kompakt 48px.
+assert.doesNotMatch(css,
+  /\.attachments-linked-actions \.icon-button--icon/,
+  'Bild hinzufuegen auch nur Symbol volle Breite');
+// Hochladen und Abbrechen folgen beide demselben Button-Modus
+// (Nutzerfund 01.01.2027), in beiden Anhaenge-Formularen
+// (nachtraeglich hinzufuegen und Anhaenge-Tab) und im
+// Loesch-Bestaetigungsdialog.
+assert.equal((ui.match(
+  /<IconButton icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}/g)
+  ?? []).length, 3, 'Abbrechen folgt Button-Modus wie Hochladen');
+assert.doesNotMatch(ui, />Abbrechen<\/button>/,
+  'kein Abbrechen-Button ohne Button-Modus');
+// Desktop Meldungskarte (Nutzerfund 01.01.2027): „Bild
+// hinzufügen“ steht unter den Aktionen (Bearbeiten/…) und ist
+// dort normal breit statt eigene volle Zeile; mobil bleibt die
+// volle Zeile wie bei den Nachbar-Aktionen.
+assert.ok(
+  alertsUi.indexOf('<div className="alerts-actions">')
+    < alertsUi.indexOf('<LinkedAttachments'),
+  'Bilder-Block unter den Meldungs-Aktionen');
+assert.match(css,
+  /@media \(min-width: 641px\) \{\s*\.alerts-item \.attachments-linked-actions button,\s*\.clinical-entry \.attachments-linked-actions button \{[^}]*flex: none/,
+  'Desktop: Bild hinzufuegen normal breit');
+// Behandlung Desktop (Nutzerfund 01.01.2027): Bilder-Block unter
+// Korrigieren/Stornieren, Bildauswahl beim Anlegen im Formular.
+assert.ok(
+  clinicalUi.indexOf('>Korrigieren</button>')
+    < clinicalUi.indexOf('<LinkedAttachments'),
+  'Bilder-Block unter Korrigieren/Stornieren');
+assert.match(clinicalUi, /<ImagePicker images=\{images\}/,
+  'Bildauswahl beim Anlegen im Eintragsformular');
+// Aktenfoto im Kreis (Nutzerfund 01.01.2027): Fallliste-Karten
+// wie Tagesliste-Karten, Fallakte-Kopf; Batch statt N+1,
+// Initiale als ehrlicher Fallback ohne Foto.
+assert.match(ui, /export function CasePhoto/);
+assert.match(ui, /cover=\$\{cover\}/);
+assert.match(css, /\.case-photo \{[^}]*border-radius: 50%/);
+assert.match(css, /\.case-photo img \{[^}]*object-fit: cover/);
+const casesUi = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
+const tasksUi = readFileSync('src/features/tasks/TaskList.tsx', 'utf8');
+assert.match(casesUi, /<CasePhoto tenantId=\{tenant\.id\} caseId=\{item\.id\}/,
+  'Aktenfoto in Fallliste-Karte');
+assert.match(casesUi, /<CasePhoto tenantId=\{tenant\.id\} caseId=\{detail\.id\}/,
+  'Aktenfoto im Fallakte-Kopf');
+assert.match(tasksUi, /<CasePhoto tenantId=\{tenantId\} caseId=\{group\[0\]\.caseId\}/,
+  'Aktenfoto in Tagesliste-Karte');
+
+// Alle Anhaenge + Filter + Stern (Nutzerfund 01.01.2027):
+// Typ Foto/Dokument, Herkunft allgemein/Meldung/Behandlung/
+// Beobachtung, Kategorie; Stern macht Bild zum Aktenfoto.
+assert.match(ui, /export function filterAttachments/);
+assert.match(ui, /Anhänge nach Typ filtern/);
+assert.match(ui, /Anhänge nach Herkunft filtern/);
+assert.match(ui, /Anhänge nach Kategorie filtern/);
+assert.match(ui, /Allgemeiner Anhang/);
+assert.match(ui, /Behandlung \/ klinischer Eintrag/);
+assert.match(ui, /Keine Anhänge für diesen Filter/);
+assert.match(ui, /icon="star"/);
+assert.match(ui, /aria-pressed=\{attachment\.isCasePhoto\}/);
+assert.match(ui, /Als Aktenfoto markieren/);
+assert.match(ui, /action', 'setCover'/);
+assert.match(ui, /hogcare-cover-changed/);
+assert.match(css, /\.attachments-filters/);
+assert.match(css, /\.attachments-star--active/);
+// Stern immer nur Symbol, aktiv gelb gefuellt, kein sichtbarer
+// "Aktenfoto"-Text (Nutzerfund 01.01.2027); aria-label bleibt.
+assert.match(ui, /icon="star"[\s\S]*?mode="icon"/,
+  'Stern-Button immer Nur-Symbol');
+assert.doesNotMatch(ui, /visibleLabel=\{attachment\.isCasePhoto/,
+  'kein sichtbarer Aktenfoto-Text am Stern');
+assert.doesNotMatch(ui, /★ Aktenfoto/,
+  'kein Aktenfoto-Text-Badge');
+assert.match(css, /\.attachments-star--active \.icon-button-icon \{[^}]*fill: #facc15/,
+  'aktiver Stern gelb gefuellt');
+// Kein Stern-Badge in den Metadaten, der Stern auf dem Button
+// reicht; Ansehen/Herunterladen als Buttons statt Textlinks
+// (Nutzerfund 01.01.2027).
+assert.doesNotMatch(ui, /attachments-cover-badge/,
+  'kein Stern-Badge in den Metadaten');
+assert.doesNotMatch(css, /\.attachments-cover-badge/,
+  'kein Badge-CSS mehr');
+assert.match(ui, /function AttachmentActionLink/);
+assert.match(ui, /icon=\{attachment\.isImage \? 'observation' : 'open'\}/,
+  'Ansehen/Oeffnen mit Icon als Button');
+assert.match(ui, /<AttachmentActionLink icon="download"/,
+  'Herunterladen mit Icon als Button');
+assert.match(ui, /visibleLabel="Herunterladen" mode=\{buttonDisplayMode\}/,
+  'Herunterladen folgt der Button-Darstellung');
+assert.doesNotMatch(ui, /className="ghost attachments-download"/,
+  'keine blossen Textlinks mehr');
+assert.match(css, /\.attachments-action-link \{[^}]*border: 1px solid/,
+  'Button-Link mit Rahmen wie button.ghost');
+assert.match(css, /\.attachments-action-link:focus-visible/,
+  'sichtbarer Fokus am Button-Link');
+// Loeschen (Nutzerfund 01.01.2027): roter Muelleimer neben
+// Herunterladen, immer nur Symbol, nur mit canDelete, erst nach
+// Bestaetigung im Dialog (endgueltig, Abbrechen leicht rot).
+assert.match(ui, /icon="trash"[\s\S]*?mode="icon"[\s\S]*?attachments-delete/,
+  'roter Muelleimer immer Nur-Symbol');
+assert.match(ui, /attachment\.canDelete/);
+assert.match(ui, /Anhang löschen\?/);
+assert.match(ui, /endgültig gelöscht/);
+assert.match(ui, /action', 'delete'/);
+assert.match(ui, /Anhang endgültig löschen/);
+assert.match(css, /\.attachments-delete \{[^}]*color: #8f1d1d/,
+  'Muelleimer rot');
+assert.match(css, /\.attachments-delete-confirm \{[^}]*background: #8f1d1d/,
+  'Loeschen-Bestaetigung rot gefuellt');
+assert.match(lib, /hogcare_attachments_delete/);
+assert.match(endpoint, /'delete'/);
+assert.match(lib, /hogcare_attachments_set_cover/);
+assert.match(lib, /is_case_photo = 1/);
+assert.match(endpoint, /setCover/);
+const migration050 = readFileSync(
+  'database/migrations/050_attachment_case_photo.sql', 'utf8');
+assert.match(migration050, /is_case_photo/);
+assert.match(migration050, /chk_attachment_case_photo/);
+
+assert.match(ui, /case-photo-hedgehog">🦔/);
+assert.doesNotMatch(ui, /case-photo-initial/);
+
+assert.match(ui, /Fallakte \$\{label\} öffnen/);
+assert.match(casesUi, /onClick=\{\(\) => \{ setError\(''\); onOpenCase\(item\.id\); \}\}/);
+assert.match(tasksUi, /onOpenCase\(group\[0\]\.caseId\)/);
+assert.match(css, /\.case-photo-button/);
+
+// Aktennummer ist der Titel, Igelname steht darunter
+// (Nutzerfund 01.01.2027), in Fallliste und Fallakte-Kopf.
+assert.match(casesUi, /<strong>\{item\.caseNumber\}<\/strong>/);
+assert.match(casesUi, /cases-animal-name">\{item\.animalName\}/);
+assert.match(casesUi, /<strong>\{detail\.caseNumber\}<\/strong>/);
+assert.match(casesUi, /cases-animal-name">\{detail\.animalName\}/);
+assert.doesNotMatch(casesUi, /<strong>\{item\.animalName/);
+assert.match(casesCss, /\.cases-list li\{display:grid;grid-template-columns:auto minmax\(0,1fr\)/);
+assert.match(casesCss, /\.cases-list li>\.icon-button\{grid-column:1\/-1;width:100%\}/);
+assert.doesNotMatch(casesCss, /\.cases-list li>button\{width:100%\}/);
