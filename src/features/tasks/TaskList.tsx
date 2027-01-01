@@ -604,10 +604,23 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           {overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
       </section>
     : null;
+  // Hinweise im Aufgaben-Tab der Akte links neben dem
+  // Fortschritt in den freien Raum der Kopfzeile
+  // (Tablet/Desktop, Christians Vorgabe); mobil bleibt das
+  // Panel per CSS-Ordnung unter Liste und Fortschritt.
+  const hintsPanel = caseId && !loading && !error && currentTenant
+    ? <section className="tasks-panel tasks-hints-panel"
+        aria-label={isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}>
+        <h3>{isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}</h3>
+        {warnings.length === 0 ? <p>Keine offenen Warnungen.</p>
+          : <ul className="tasks-list">{warnings.map(renderTask)}</ul>}
+      </section>
+    : null;
   return <section className={caseId ? 'tasks-view tasks-view--case' : 'card tasks-view'}>
-    <div className="tasks-head">
+    <div className={caseId ? 'tasks-head tasks-head--case' : 'tasks-head'}>
       <h2 className="tasks-title">{caseId ? 'Aufgaben dieser Akte'
         : isTodaySelected ? 'Heute – Tagesliste und Aufgaben' : 'Tagesliste und Aufgaben'}</h2>
+      {hintsPanel}
       {progressPanel}
     </div>
     {!caseId && <div className="tasks-week" aria-label="Woche – Tag wählen">
@@ -646,7 +659,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           <div className="tasks-main">
           <p className="tasks-date">{date ? formatGermanWeekdayDate(date) : 'Heute'}
             {' · '}{open} offen{overdue > 0 ? ` · ${overdue} überfällig` : ''}</p>
-          {groups.length === 0 ? <p>{tasks.length === 0 ? `Für ${dayLabel} sind keine Aufgaben in dieser Auswahl vorhanden.` : caseId ? 'Keine Fallaufgaben – Hinweise stehen unten.' : 'Keine Fallaufgaben in dieser Auswahl – Termine stehen rechts, Meldungen unter der Datumsleiste.'}</p>
+          {groups.length === 0 ? <p>{tasks.length === 0 ? `Für ${dayLabel} sind keine Aufgaben in dieser Auswahl vorhanden.` : caseId ? 'Keine Fallaufgaben – Hinweise stehen oben.' : 'Keine Fallaufgaben in dieser Auswahl – Termine stehen rechts, Meldungen unter der Datumsleiste.'}</p>
             : groups.map(group => {
               const collapsed = collapsedCases.has(group[0].caseId);
               return <article key={group[0].caseId} className="tasks-case-card">
@@ -694,18 +707,13 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
               {!collapsed && <ul className="tasks-list">{group.map(renderTask)}</ul>}
             </article>; })}
           </div>
-          <aside className="tasks-aside">
-            {!caseId && <section className="tasks-panel" aria-label="Nächste Termine">
+          {!caseId && <aside className="tasks-aside">
+            <section className="tasks-panel" aria-label="Nächste Termine">
               <h3>Nächste Termine</h3>
               {appointments.length === 0 ? <p>{isTodaySelected ? 'Heute keine Termine.' : 'An diesem Tag keine Termine.'}</p>
                 : <ul className="tasks-list tasks-list--appointments">{appointments.map(renderTask)}</ul>}
-            </section>}
-            {caseId && <section className="tasks-panel" aria-label={isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}>
-              <h3>{isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}</h3>
-              {warnings.length === 0 ? <p>Keine offenen Warnungen.</p>
-                : <ul className="tasks-list">{warnings.map(renderTask)}</ul>}
-            </section>}
-          </aside>
+            </section>
+          </aside>}
         </div>}
   </section>;
 }

@@ -188,6 +188,21 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
 .tasks-progress-panel{flex:0 1 340px;min-width:260px;margin-left:auto}
 .tasks-progress-panel .tasks-percent{font-size:1.6em;margin:4px 0}
 .tasks-progress-panel p{margin:6px 0 0}
+/* Hinweise links neben dem Fortschritt (Tablet/Desktop,
+   nur Aufgaben-Tab der Akte): Titel links, Hinweise im
+   freien Raum daneben, Fortschritt rechts. Schmaler
+   (601-900px) rueckt der Titel in eine eigene Zeile,
+   Hinweise und Fortschritt bleiben nebeneinander. Mobil
+   bleibt die bisherige Reihenfolge mit Hinweisen unter
+   Liste und Fortschritt. */
+.tasks-head--case{display:grid;grid-template-columns:minmax(170px,1fr) minmax(260px,1.3fr) minmax(260px,340px);align-items:start}
+.tasks-hints-panel{min-width:0}
+.tasks-hints-panel p{margin:6px 0 0}
+.tasks-head--case .tasks-progress-panel{margin-left:0}
+@media(max-width:900px){
+  .tasks-head--case{grid-template-columns:minmax(0,1fr) minmax(260px,340px)}
+  .tasks-head--case .tasks-title{grid-column:1/-1}
+}
 @media(max-width:600px){
   .tasks-head{display:contents}
   .tasks-title{order:0}
@@ -197,4 +212,5 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
   .tasks-notice{order:4}
   .tasks-state,.tasks-layout{order:5}
   .tasks-progress-panel{order:6;flex:none;min-width:0;width:auto;margin:12px 0 0}
+  .tasks-hints-panel{order:7;margin:12px 0 0}
 }

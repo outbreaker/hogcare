@@ -162,7 +162,13 @@ try {
   assert.doesNotMatch(source, />Medikation gegeben<\/button>/);
   // Warnungen nicht doppelt: Hinweise-Panel nur im Aufgaben-Tab,
   // Tagesliste zaehlt sie nicht (Meldungen stehen darunter).
-  assert.match(source, /\{caseId && <section className="tasks-panel" aria-label=\{isTodaySelected \? 'Hinweise/);
+  assert.match(source, /const hintsPanel = caseId && !loading && !error && currentTenant/);
+  // Hinweise links neben dem Fortschritt in der Kopfzeile
+  // (Tablet/Desktop), mobil unter Liste und Fortschritt.
+  assert.match(source, /tasks-head--case[\s\S]*?\{hintsPanel\}\s*\{progressPanel\}/);
+  assert.doesNotMatch(source, /<aside className="tasks-aside">[\s\S]*?Hinweise für/);
+  assert.match(progressCss, /\.tasks-head--case\{display:grid;grid-template-columns:minmax\(170px,1fr\) minmax\(260px,1\.3fr\) minmax\(260px,340px\)/);
+  assert.match(progressCss, /@media\(max-width:600px\)\{[\s\S]*?\.tasks-hints-panel\{order:7/);
   assert.match(source, /countedTasks = caseId \? tasks : tasks\.filter\(task => task\.type !== 'warning'\)/);
   assert.match(source, /caseId \? 'Aufgaben dieser Akte'/);
   assert.match(source, /&caseId=\$\{caseId\}/);
