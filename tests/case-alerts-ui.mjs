@@ -119,6 +119,7 @@ try {
   // in allen drei Sheets (melden/bearbeiten/entscheiden).
   assert.equal((component.match(/form-sheet-cancel-action/g) ?? []).length, 3);
   assert.match(component, /busy=\{state\.saving \|\| uploadingImages\}\s*buttonDisplayMode=\{props\.buttonDisplayMode\}/);
+  assert.match(component, /busy=\{saving \|\| imagesBusy\} buttonDisplayMode=\{buttonDisplayMode\}/);
   assert.match(component, /busy=\{saving\} buttonDisplayMode=\{buttonDisplayMode\} onClose=\{onCancel\}/);
   assert.match(component, /dirty=\{category !== 'verschlechterung' \|\| note !== ''\s*\|\| decisionRequested \|\| images\.length > 0\}/);
   // #215: Anfrage-Checkbox Standard aus, Verschlechterung erzwungen,
@@ -224,7 +225,7 @@ try {
   assert.match(component, /viewerIsAdmin=\{props\.roles\.includes\('admin'\)\}/);
   assert.match(component, /export function CaseAlertHints/);
   assert.match(component, /icon="edit" label=\{`Meldung zu \$\{alert\.caseNumber\} bearbeiten`\}/);
-  assert.match(component, /disabled=\{saving \|\| stale\} label=\"Änderungen speichern\"/);
+  assert.match(component, /disabled=\{saving \|\| stale \|\| imagesBusy\} label=\"Änderungen speichern\"/);
   // Stale-Entwurf komplett read-only, auch die Entscheidungs-Checkbox.
   assert.match(component, /disabled=\{saving \|\| stale \|\| category === 'verschlechterung'\}/);
   // Abbrechen bleibt bei stale bedienbar (nur saving sperrt), sonst
