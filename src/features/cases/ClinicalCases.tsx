@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { berlinDateTimeInput, formatGermanDateTime } from '../../date-time';
 import FormSheet from '../../FormSheet';
-import type { ButtonDisplayMode } from '../../IconButton';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import {
   ImagePicker, LinkedAttachments, linkedImagesError, uploadLinkedImages,
   type PendingImage,
@@ -285,6 +285,7 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
           : entryKind === 'void' ? 'Eintrag stornieren' : 'Neuer Eintrag'}
         subtitle={correcting ? `Bezieht sich auf: ${CLINICAL_TYPE_LABELS[correcting.entryType]}${correcting.listLabel ? ` · ${correcting.listLabel}` : ''}${correcting.freeText ? ` · ${correcting.freeText}` : ''}` : 'Diagnose, Befund, Behandlung, Wundversorgung oder Kontrolle erfassen.'}
         dirty={snapshot() !== initialSnapshot || images.length > 0} busy={saving}
+        buttonDisplayMode={buttonDisplayMode}
         onClose={() => { setFormOpen(false); resetForm(); setFormError(''); }}>
       <form className="intake-form" onSubmit={saveEntry}>
         {formError && <p className="error wide" role="alert">{formError}</p>}
@@ -329,12 +330,12 @@ export function ClinicalSection({ tenantId, roles, csrfToken, onCsrfToken,
         </label>}
         </fieldset>
         <div className="form-sheet-actions wide">
-        <button type="submit" disabled={saving}>
-          {saving ? 'Speichert …' : createdEntryId !== null ? 'Bilder erneut hochladen' : entryKind === 'void' ? 'Storno speichern' : 'Eintrag speichern'}
-        </button>
-        <button type="button" className="ghost" disabled={saving} onClick={event => {
-          event.currentTarget.closest('.form-sheet')?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-        }}>Abbrechen</button>
+          <IconButton icon="save" type="submit" mode={buttonDisplayMode} disabled={saving}
+            label={saving ? 'Speichert …' : createdEntryId !== null ? 'Bilder erneut hochladen' : entryKind === 'void' ? 'Storno speichern' : 'Eintrag speichern'} />
+          <IconButton icon="close" label="Abbrechen" mode={buttonDisplayMode}
+            className="ghost form-sheet-cancel-action" disabled={saving} onClick={event => {
+              event.currentTarget.closest('.form-sheet')?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
         </div>
       </form></FormSheet>}
       {!canWrite && <p>{status !== 'aktiv'

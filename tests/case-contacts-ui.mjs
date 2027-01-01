@@ -70,7 +70,7 @@ assert.match(styles,/\.cases-contact-actions \.icon-button--icon\{width:48px;hei
 assert.doesNotMatch(styles,/\.cases-contact-form \.cases-contact-actions\{display:grid/);
 assert.match(styles,/\.cases-contact-form \.cases-contact-actions button\[type=submit\]:not\(\.icon-button--icon\)\{flex:1 1 auto\}/);
 // Aktionszeilen im Dialog rechtsbuendig.
-assert.match(styles,/\.cases-contact-dialog \.cases-contact-actions\{justify-content:flex-end\}/);
+assert.match(styles,/\.cases-contact-dialog \.cases-contact-actions\{justify-content:flex-end;margin-top:12px;padding:10px/);
 assert.match(styles,/\.cases-contact-create\{[^}]*width:100%[^}]*min-height:48px/);
 // Suchansicht mit Grid-Abstand, damit der Fokus-Ring des Suchfelds
 // die Kontaktkarte darunter nicht ueberlagert.

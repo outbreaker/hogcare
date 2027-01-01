@@ -987,10 +987,10 @@ for (const icon of ['previous', 'today', 'next', 'week', 'day', 'plus', 'reset',
 // Abbrechen leicht rot, Entfernen/Deaktivieren rot, Bestaetigen
 // bei destruktiven Aktionen dunkelrot, Primaer bleibt gruen.
 assert.doesNotMatch(calendar, />Entfernen<\/button>|>Selbst eintragen<\/button>|>Zuteilen<\/button>|>Deaktivieren<\/button>|>Abbrechen<\/button>|>Bestätigen<\/button>/);
-assert.match(calendar, /shifts-cancel-action/);
+assert.match(calendar, /form-sheet-cancel-action/); // Abbrechen einheitlich wie Fallaufnahme
 assert.match(calendar, /shifts-danger-action/);
 assert.match(calendar, /confirmation\.danger \? 'shifts-danger-confirm'/);
-assert.match(css, /\.shifts-cancel-action\{background:#fdecec/);
+assert.match(readFileSync('src/form-sheet.css','utf8'), /\.form-sheet-cancel-action\{background:#fdecec/);
 assert.match(css, /\.shifts-danger-confirm\{background:#8f1d1d/);
 assert.match(css, /\.shifts-cal-nav \.icon-button--icon\{flex:1 1 0;min-width:0;width:auto;max-width:48px/);
 // Mobil reine Icons in der Kalender-Leiste, auch im Text-Modus und

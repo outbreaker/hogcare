@@ -1256,7 +1256,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
             Übersicht dauerhaft mit Button oder Vorschau zu füllen. */}
         {labelOpen && <FormSheet open title="Boxenetikett – Druckvorschau"
           subtitle="Das Etikett enthält nur die Angaben unten und den QR-Code. Name und Warnung/Hinweise werden nicht gespeichert. Die Größe wirkt auf Vorschau und Druck; ein Drucker wird nicht erkannt."
-          dirty={false} onClose={() => setLabelOpen(false)}>
+          dirty={false} buttonDisplayMode={buttonDisplayMode}
+          onClose={() => setLabelOpen(false)}>
         <div className="cases-label-block">
         <div className="cases-label-fields">
           <label htmlFor="cases-label-name">Name des Igels
@@ -1373,7 +1374,7 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         <div id="fall-medikation"><MedicationSection key={`${tenant.id}-${detail.id}`} tenantId={tenant.id}
           caseId={detail.id} roles={roles} csrfToken={csrfToken} onCsrfToken={onCsrfToken}
           status={detail.status} isAssignedToMe={detail.isAssignedToMe}
-          assignment={detail.assignment}
+          assignment={detail.assignment} buttonDisplayMode={buttonDisplayMode}
           onOverviewChange={handleMedicationOverview} /></div>
         </div>
         <div role="tabpanel" id="fall-panel-behandlung"

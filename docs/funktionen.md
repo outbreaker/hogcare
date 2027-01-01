@@ -380,12 +380,18 @@ beschrieben, dann umgesetzt.
   Verlaufseinträgen. Keine
   Änderung an Daten oder Rechten; Labor erhält
   weiter keine Finder-Daten (serverseitiges DTO).
-- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–2):
+- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–3):
   Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot, Korrektur/Storno),
   Klinik („Neuer Eintrag“, Korrektur/Storno), Teams (anlegen,
-  umbenennen, Person hinzufügen) und Plätze (anlegen, bearbeiten)
+  umbenennen, Person hinzufügen), Plätze (anlegen, bearbeiten),
+  Medikation (anordnen/ändern/absetzen/Freigabe/Gabe), Fütterungsplan
+  und Auffälligkeit melden/bearbeiten/entscheiden
   öffnen auf PC/Tablet als Overlay und auf dem Smartphone als eigene
-  Formularseite.
+  Formularseite. Alle Aktionsleisten dieser Popup-Seiten sehen aus
+  wie bei „Fall aufnehmen“: Sticky-Leiste mit Rahmen und Schatten,
+  Primär-Button dunkelgrün als Pille links, Abbrechen leicht rot
+  rechts daneben (mobil nebeneinander), Aktionen folgen der
+  Button-Darstellung.
   Ausgangskontext, Filter und Scrollposition bleiben erhalten, Fehler
   erscheinen im Formular, ungespeicherte Eingaben werden nur nach
   Rückfrage verworfen. Inventar aller Erfassungsstellen und

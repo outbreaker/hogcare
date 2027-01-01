@@ -344,7 +344,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     </div>}
     {!closed && detail.canMarkRelease && sheet === 'release' &&
     <FormSheet open title="Auswilderung markieren" dirty={false} busy={busy}
-      onClose={() => { setSheet(null); setError(''); }}>
+      buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-master-form"
       onSubmit={event => {
         event.preventDefault();
@@ -359,7 +359,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       <p>Die Auswilderung wurde durchgeführt. Die Station schließt den Fall danach ab.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-sheet-actions">
-        <button type="submit" disabled={busy}>Auswilderung durchgeführt markieren</button>
+        <IconButton icon="check" type="submit" mode={buttonDisplayMode} disabled={busy}
+          label="Auswilderung durchgeführt markieren" />
         {cancelButton}
       </div>
     </form></FormSheet>}
@@ -373,7 +374,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       subtitle="Fallnummer, Station, Aufnahmezeit und Finder-Angaben bleiben unverändert."
       dirty={JSON.stringify([intakeReason, weightGrams, sex, ageClass,
         condition, notes, reason]) !== initialEdit}
-      busy={busy} onClose={() => { setSheet(null); setError(''); }}>
+      busy={busy} buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-master-form"
       onSubmit={event => {
         event.preventDefault();
@@ -435,7 +436,8 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-sheet-actions">
-        <button type="submit" disabled={busy || !reason.trim()}>Stammdaten speichern</button>
+        <IconButton icon="save" type="submit" mode={buttonDisplayMode}
+          disabled={busy || !reason.trim()} label="Stammdaten speichern" />
         {cancelButton}
       </div>
     </form></FormSheet>}
@@ -481,7 +483,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
             <FormSheet open title="Stammdaten wiederherstellen"
               subtitle={`Stand vor ${context}`}
               dirty={rollbackReason !== ''} busy={busy}
-              onClose={() => { setError(''); closeRollback(changeId); }}>
+              buttonDisplayMode={buttonDisplayMode} onClose={() => { setError(''); closeRollback(changeId); }}>
             <form id={`cases-rollback-form-${changeId}`}
               className="cases-master-form cases-rollback-form"
               aria-label={`Wiederherstellung: Stand vor ${context}`}
@@ -508,9 +510,10 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
                   placeholder="Warum wird der frühere Stand wiederhergestellt?" /></label>
               {error && <p className="error" role="alert">{error}</p>}
               <div className="cases-rollback-actions form-sheet-actions">
-                <button type="submit" disabled={busy || !rollbackReason.trim()}
-                  aria-label={`Wiederherstellung ausführen: Stand vor ${context}`}>
-                  Wiederherstellung ausführen</button>
+                <IconButton icon="retry" type="submit" mode={buttonDisplayMode}
+                  disabled={busy || !rollbackReason.trim()}
+                  label={`Wiederherstellung ausführen: Stand vor ${context}`}
+                  visibleLabel="Wiederherstellung ausführen" />
                 <IconButton icon="close" label={`Wiederherstellung abbrechen: Stand vor ${context}`}
                   visibleLabel="Abbrechen" mode={buttonDisplayMode}
                   className="ghost form-sheet-cancel-action" disabled={busy}
@@ -532,7 +535,7 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     {!closed && detail.canClose && sheet === 'close' &&
     <FormSheet open title="Fall abschließen"
       dirty={closureType !== '' || closureNote !== '' || closureConfirmed}
-      busy={busy} onClose={() => { setSheet(null); setError(''); }}>
+      busy={busy} buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-master-form cases-close-form"
       onSubmit={event => {
         event.preventDefault();
@@ -567,8 +570,9 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       </label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="form-sheet-actions">
-        <button type="submit" disabled={busy || !closureType || !closureConfirmed}>
-          Fall endgültig abschließen</button>
+        <IconButton icon="check" type="submit" mode={buttonDisplayMode}
+          disabled={busy || !closureType || !closureConfirmed}
+          label="Fall endgültig abschließen" />
         {cancelButton}
       </div>
     </form></FormSheet>}

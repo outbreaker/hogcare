@@ -2007,7 +2007,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                   ? `Serie anlegen (${formDates.length} Termine)`
                   : form.dates.length > 1 ? `${form.dates.length} Schichten anlegen` : 'Schicht anlegen')
                 : 'Änderungen speichern'} />
-          <IconButton icon="close" className="ghost shifts-cancel-action"
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
             mode={buttonDisplayMode} label="Abbrechen" disabled={saving}
             onClick={event => {
               event.currentTarget.closest('.form-sheet')
@@ -2309,7 +2309,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
                     ? `Template-Fenster anlegen (${demandForm.weekdays.length} Wochentage)`
                     : 'Template-Fenster anlegen'
                 : 'Bedarf für diesen Tag speichern'} />
-          <IconButton icon="close" className="ghost shifts-cancel-action"
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
             mode={buttonDisplayMode} label="Abbrechen" disabled={saving}
             onClick={event => {
               event.currentTarget.closest('.form-sheet')
@@ -2346,7 +2346,7 @@ export default function ShiftCalendar({ tenantId, csrfToken, buttonDisplayMode }
             className={confirmation.danger ? 'shifts-danger-confirm' : undefined}
             label={saving ? 'Wird gespeichert …' : 'Bestätigen'}
             disabled={saving} onClick={() => void confirmation.action(confirmationScope)} />
-          <IconButton icon="close" className="ghost shifts-cancel-action"
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
             mode={buttonDisplayMode} label="Abbrechen" autoFocus
             disabled={saving} onClick={closeConfirmation} />
         </div>

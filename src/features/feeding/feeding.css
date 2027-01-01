@@ -18,6 +18,5 @@
 @media(max-width:600px){
   .feeding-overview-list li{align-items:flex-start;flex-direction:column}
   .feeding-overview-list li button{width:100%}
-  .feeding-actions button{flex:1 1 auto}
 }
 @media print{.feeding-form,.feeding-actions{display:none}}

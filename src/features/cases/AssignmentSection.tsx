@@ -273,7 +273,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     setDeclineReason(''); setError(''); setNotice(''); setSheet('decline');
   }
   const cancelButton = <IconButton icon="close" label="Abbrechen"
-    className="ghost cases-assignment-cancel" mode={buttonDisplayMode}
+    className="ghost form-sheet-cancel-action" mode={buttonDisplayMode}
     disabled={busy} onClick={event => {
       event.currentTarget.closest('.form-sheet')
         ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
@@ -476,7 +476,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     <FormSheet open title={assignment ? 'Zuweisung ändern' : 'Fall zuweisen'}
       subtitle="Zuerst Zieltyp wählen, dann Ziel. Die Zuweisung gilt sofort."
       dirty={stateKey !== initialAssign}
-      busy={busy} onClose={() => { setSheet(null); setError(''); }}>
+      busy={busy} buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-assignment-form"
       onSubmit={event => {
         event.preventDefault();
@@ -735,7 +735,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
     <FormSheet open title="Zuweisung ablehnen"
       subtitle="Die Ablehnung geht an die zuweisende Gruppe zurück."
       dirty={declineReason !== ''} busy={busy}
-      onClose={() => { setSheet(null); setError(''); }}>
+      buttonDisplayMode={buttonDisplayMode} onClose={() => { setSheet(null); setError(''); }}>
     <form className="cases-assignment-form"
       onSubmit={event => {
         event.preventDefault();
@@ -752,7 +752,7 @@ export function AssignmentSection({ tenantId, caseId, stationId, status, assignm
           onChange={event => setDeclineReason(event.target.value)} /></label>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="cases-assignment-actions form-sheet-actions">
-        <IconButton icon="check" type="submit" label="Ablehnen" className="ghost"
+        <IconButton icon="check" type="submit" label="Ablehnen"
           mode={buttonDisplayMode} disabled={busy} />
         {cancelButton}
       </div>

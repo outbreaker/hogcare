@@ -3069,6 +3069,7 @@ export default function App() {
       {activeView === 'uebersicht' && <CaregiverHome key={tenant.id}
         tenantId={tenant.id} roles={tenant.roles} onOpenCase={openCaseQuick} />}
       <CaseSearch open={caseSearchOpen} tenantId={tenant.id}
+        buttonDisplayMode={buttonDisplayMode}
         csrfToken={csrfToken} onCsrfToken={setCsrfToken}
         canFinder={can(tenant, 'finder.view')
           || tenant.roles.includes('innenpaeppler')
@@ -3139,7 +3140,8 @@ export default function App() {
                       die Aktionsleiste darüber kommt aus CasesView. */}
                   <FeedingPlan key={`feeding-${tenant.id}-${caseId}`}
                     tenantId={tenant.id} caseId={caseId} closed={closed}
-                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken} />
+                    roles={tenant.roles} csrfToken={csrfToken} onCsrfToken={setCsrfToken}
+                    buttonDisplayMode={buttonDisplayMode} />
                   <WeightCurveOverview key={`weights-${tenant.id}-${caseId}`}
                     tenantId={tenant.id} caseId={caseId}
                     intakeWeight={intakeWeight} />
