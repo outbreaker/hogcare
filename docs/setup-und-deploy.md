@@ -66,33 +66,35 @@ Die Bedingung sorgt dafür, dass ohne gesetztes dev-Secret weiterhin ein leerer 
 
 ### Anhänge-Storage (#29)
 
-Fotos/Dokumente liegen wie bei FeWoDashboard in einem Hauptordner im
-Root des Webspace außerhalb des Webroots, darunter
+Fotos/Dokumente liegen wie bei FeWoDashboard im Hauptordner
+`hogcare-storage` im Document Root (Vorschau
+`hogcare.test/hogcare-storage`, Produktion
+`hogcare/hogcare-storage`), darunter
 `<Stationsname>-<Stations-ID>/<Aktennummer>/fotos|dokumente/` mit
-zufälligen Dateinamen (0600). Ohne Konfiguration leitet die API
-`hogcare-storage` neben dem Document Root ab (Produktion: Parent
-des App-Ordners; Vorschau `pr-<nr>`: Parent des Document Roots,
-nie im gemeinsamen Preview-Document-Root); der Ordner wird beim
-ersten Upload angelegt und
-muss für PHP schreibbar sein. Optional kann der Owner je Environment
-das Secret `HOGCARE_STORAGE_PATH` (absoluter Pfad ohne `..`) setzen
-und in beiden Workflows im Runtime-Config-Schritt durchreichen
+zufälligen Dateinamen (0600). Der Hauptordner wird beim ersten
+Upload angelegt, muss für PHP schreibbar sein und bekommt eine
+`.htaccess`-Guard-Datei (`Require all denied`) plus `index.html`;
+nach dem ersten Upload prüfen, dass eine Direkt-URL auf
+`/hogcare-storage/` mit 403/404 verweigert wird (Apache muss
+`.htaccess` auswerten). Ohne Konfiguration leitet die API genau
+diesen Default je Umgebung ab (Vorschau `pr-<nr>`: Document Root
+ist der Parent; Produktion: App-Ordner ist der Document Root).
+Optional kann der Owner je Environment das Secret
+`HOGCARE_STORAGE_PATH` setzen und in beiden Workflows im
+Runtime-Config-Schritt durchreichen
 (`HOGCARE_STORAGE_PATH: ${{ secrets.HOGCARE_STORAGE_PATH }}`);
 `scripts/create-runtime-config.php` validiert und übernimmt es
 fail-closed. Workflow-Dateien kann `robodev2026` nicht schreiben.
-Der Wert muss der absolute Server-Pfad sein (Format z. B.
-`/home/<konto>/hogcare-storage`), kein FTP-relativer Pfad:
-`hogcare.test/hogcare-storage` ist falsch (relativ und innerhalb
-des Document Roots, also öffentlich erreichbar) und wird
-abgelehnt. Ohne Secret gilt der abgeleitete Default neben dem
-Document Root; das ist der empfohlene Zustand, solange der
-absolute Server-Pfad nicht bekannt ist.
-Vorschau-Uploads vor dem Storage-Fix `a357df6` liegen noch im
-Alt-Ordner `<Document Root>/hogcare-storage` (z. B.
-`hogcare.test/hogcare-storage`); die Auslieferung liest dort nur
-als Fallback, neue Uploads gehen in den neuen Hauptordner. Der
-Owner sollte den Inhalt des Alt-Ordners in den Hauptordner neben
-dem Document Root verschieben und den Alt-Ordner danach löschen.
+Relativ ist erlaubt und wird gegen den Webspace-Root (Parent des
+Document Roots) aufgelöst: `hogcare.test/hogcare-storage` (dev)
+bzw. `hogcare/hogcare-storage` (prod) sind die korrekten Werte
+und entsprechen dem Default; ein absoluter Server-Pfad geht
+ebenfalls. Punktsegmente sind verboten, und im Document Root ist
+nur exakt `hogcare-storage` erlaubt. Uploads aus der kurzen
+Phase mit Default neben dem Document Root (zwischen `a357df6`
+und der FeWo-Umstellung) liefert die API per Lese-Fallback aus
+dem Geschwisterordner aus; neue Uploads gehen in den
+Document-Root-Hauptordner.
 Backup/Restore muss den Hauptordner zusammen mit der DB sichern;
 Preview-Dateien sind Testdaten und werden beim PR-Cleanup nicht
 automatisch gelöscht.

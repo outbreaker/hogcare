@@ -77,25 +77,34 @@ if ($mailFrom !== '') {
     $config['HOGCARE_PUBLIC_URL'] = $publicUrl;
 }
 
-// Optional: Hauptordner fuer Anhaenge (#29) im Root des Webspace,
-// ausserhalb des Webroots (FeWoDashboard-Muster APP_STORAGE_PATH).
-// Ohne Wert leitet die API hogcare-storage neben dem Document
-// Root ab (Vorschau pr-<nr>: neben, nie in, dem gemeinsamen
-// Preview-Document-Root); gesetzt muss es ein absoluter Pfad
-// ohne .. sein, sonst
-// fail-closed statt stiller Ablage an unerwarteter Stelle. Der
-// Workflow muss das Secret erst durchreichen (Owner), bis dahin
-// gilt der abgeleitete Default je Umgebung.
+// Optional: Hauptordner fuer Anhaenge (#29) wie bei FeWoDashboard
+// im Document Root (Vorschau hogcare.test/hogcare-storage,
+// Produktion hogcare/hogcare-storage), per .htaccess-Guard
+// geschuetzt. Ohne Wert leitet die API hogcare-storage im
+// Document Root ab. Gesetzt darf der Wert relativ zum
+// Webspace-Root (Parent des Document Roots) oder absolut sein;
+// Punktsegmente/Backslashes/Steuerzeichen brechen fail-closed ab,
+// statt still an unerwarteter Stelle abzulegen. Die Runtime
+// prueft zusaetzlich, dass im Document Root nur exakt
+// hogcare-storage erlaubt ist. Der Workflow muss das Secret erst
+// durchreichen (Owner), bis dahin gilt der Default.
 $storageRaw = getenv('HOGCARE_STORAGE_PATH');
 if ($storageRaw !== false && $storageRaw !== '') {
-    $storagePath = trim($storageRaw);
-    if ($storagePath === '' || !str_starts_with($storagePath, '/')
-        || preg_match('/[\x00-\x1F\x7F]/', $storageRaw) === 1
-        || in_array('..', explode('/', $storagePath), true)) {
-        fwrite(STDERR, "HOGCARE_STORAGE_PATH ungueltig (absoluter Pfad ohne .. erforderlich).\n");
+    $storagePath = rtrim(trim($storageRaw), '/');
+    $segments = explode('/', trim($storagePath, '/'));
+    $segmentsOk = $segments !== [] && array_filter(
+        $segments,
+        static fn(string $segment): bool =>
+            $segment === '' || $segment === '.' || $segment === '..',
+    ) === [];
+    if ($storagePath === '' || !$segmentsOk
+        || str_contains($storagePath, '\\')
+        || preg_match('/^[A-Za-z]:\//', $storagePath) === 1
+        || preg_match('/[\x00-\x1F\x7F]/', $storageRaw) === 1) {
+        fwrite(STDERR, "HOGCARE_STORAGE_PATH ungueltig (relativ zum Webspace-Root oder absolut, ohne Punktsegmente erforderlich).\n");
         exit(1);
     }
-    $config['HOGCARE_STORAGE_PATH'] = rtrim($storagePath, '/');
+    $config['HOGCARE_STORAGE_PATH'] = $storagePath;
 }
 
 $configFile = rtrim($targetDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'hogcare-config.php';

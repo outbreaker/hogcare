@@ -408,10 +408,11 @@ beschrieben, dann umgesetzt.
   Herunterladen. Erlaubt sind JPG/PNG/WebP/PDF bis 10 MB (Inhalt wird
   geprüft, SVG/ausführbare Dateien abgelehnt), Bilder werden ohne
   Metadaten (EXIF/GPS) gespeichert. Storage wie bei FeWoDashboard:
-  Hauptordner im Root des Webspace außerhalb des Webroots
-  (`HOGCARE_STORAGE_PATH` per Runtime-Konfiguration, sonst
-  `hogcare-storage` neben dem Document Root -- Vorschau nie im
-  gemeinsamen Preview-Document-Root), darunter `<Stationsname>-<Stations-ID>/<Aktennummer>/
+  Hauptordner `hogcare-storage` im Document Root (Vorschau
+  `hogcare.test/hogcare-storage`, Produktion
+  `hogcare/hogcare-storage`, per `.htaccess`-Guard geschützt;
+  `HOGCARE_STORAGE_PATH` per Runtime-Konfiguration relativ zum
+  Webspace-Root oder absolut, sonst dieser Default), darunter `<Stationsname>-<Stations-ID>/<Aktennummer>/
   fotos|dokumente/` mit zufälligen Dateinamen und 0600. Auslieferung
   nur über den rechtegeprüften Endpunkt (Fallzugriff wie Akte, Labor
   allein nie, fremd/nicht zugeordnet 404), keine Direktlinks.

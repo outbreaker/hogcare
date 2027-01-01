@@ -85,52 +85,61 @@ $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nG
 assertTrue(hogcare_attachment_segment('../../etc/passwd', 'x') === 'etc-passwd', 'segment traversal');
 assertTrue(hogcare_attachment_segment('Demo-Station Süd', 'x') === 'Demo-Station-Sued', 'segment umlaut');
 assertTrue(hogcare_attachment_storage_root() === $storage, 'storage root aus env');
-// Runtime-Validierung: relativ, ..-Segment, Steuerzeichen und
-// Windows-Pfade (auf Linux relativ) fallen raus.
-foreach (['../public', 'relativ/storage', 'hogcare.test/hogcare-storage', '/tmp/../public', "/tmp/sto\x01rage",
+// Runtime-Validierung: Punktsegmente, Steuerzeichen, Windows-
+// Pfade und andere Ordner im Document Root fallen raus; relativ
+// zum Webspace-Root ist erlaubt (FeWo-Muster).
+foreach (['../public', './storage', 'hogcare.test/pr-250/storage',
+          '/tmp/../public', "/tmp/sto\x01rage",
           'C:/uploads', 'C:\\uploads', '\\\\server\\share', '\\tmp\\storage'] as $badPath) {
     putenv('HOGCARE_STORAGE_PATH=' . $badPath);
     try {
-        hogcare_attachment_storage_root();
+        hogcare_attachment_storage_root('/srv/www/hogcare.test/pr-250');
         assertTrue(false, 'storage pfad abgelehnt: ' . $badPath);
     } catch (HogcareAttachmentException $e) { assertTrue($e->status === 500, 'storage pfad 500'); }
 }
-putenv('HOGCARE_STORAGE_PATH=' . $storage);
-// Fallback ohne Konfiguration: neben dem Document Root, Vorschau
-// (pr-<nr>) nie im gemeinsamen Preview-Document-Root (Copilot).
+// Relativ erlaubt: Vorschau hogcare.test/hogcare-storage,
+// Produktion hogcare/hogcare-storage, jeweils im Document Root.
+putenv('HOGCARE_STORAGE_PATH=hogcare.test/hogcare-storage');
+assertTrue(hogcare_attachment_storage_root('/srv/www/hogcare.test/pr-250')
+    === '/srv/www/hogcare.test/hogcare-storage', 'storage relativ vorschau');
+putenv('HOGCARE_STORAGE_PATH=hogcare/hogcare-storage');
+assertTrue(hogcare_attachment_storage_root('/srv/www/hogcare')
+    === '/srv/www/hogcare/hogcare-storage', 'storage relativ produktion');
+// Absolut in den geschuetzten Hauptordner ebenfalls erlaubt,
+// anderer Ordner im Document Root nicht.
+putenv('HOGCARE_STORAGE_PATH=/srv/www/hogcare.test/hogcare-storage');
+assertTrue(hogcare_attachment_storage_root('/srv/www/hogcare.test/pr-250')
+    === '/srv/www/hogcare.test/hogcare-storage', 'storage absolut docroot');
+putenv('HOGCARE_STORAGE_PATH=/srv/www/hogcare.test/anderer-ordner');
+try {
+    hogcare_attachment_storage_root('/srv/www/hogcare.test/pr-250');
+    assertTrue(false, 'storage anderer docroot ordner abgelehnt');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 500, 'storage anderer docroot ordner 500');
+}
+// Default ohne Konfiguration: hogcare-storage im Document Root
+// wie FeWoDashboard (Vorschau und Produktion getrennt).
 putenv('HOGCARE_STORAGE_PATH=');
 assertTrue(hogcare_attachment_storage_root('/srv/www/hogcare')
-    === '/srv/www/hogcare-storage', 'storage fallback prod');
-assertTrue(hogcare_attachment_storage_root('/srv/www/test/pr-250')
-    === '/srv/www/hogcare-storage', 'storage fallback vorschau ausserhalb docroot');
-// Konfigurierter Pfad im Preview-Document-Root wird abgelehnt.
-putenv('HOGCARE_STORAGE_PATH=/srv/www/test/hogcare-storage');
-try {
-    hogcare_attachment_storage_root('/srv/www/test/pr-250');
-    assertTrue(false, 'storage im preview docroot abgelehnt');
-} catch (HogcareAttachmentException $e) {
-    assertTrue($e->status === 500, 'storage im preview docroot 500');
-}
+    === '/srv/www/hogcare/hogcare-storage', 'storage fallback prod');
+assertTrue(hogcare_attachment_storage_root('/srv/www/hogcare.test/pr-250')
+    === '/srv/www/hogcare.test/hogcare-storage', 'storage fallback vorschau');
 putenv('HOGCARE_STORAGE_PATH=' . $storage);
-// Lese-Fallback Alt-Vorschau-Storage (vor a357df6 lag der Default
-// in <Document Root>/hogcare-storage, z. B.
-// hogcare.test/hogcare-storage): bestehende Datei wird gefunden,
-// Produktion und fehlende Datei nicht.
+// Lese-Fallback anderer Default (zwischen a357df6 und FeWo-
+// Umstellung lag er neben dem Document Root): bestehende Datei
+// wird gefunden, fehlende nicht.
 $legacyBase = sys_get_temp_dir() . '/hogcare-legacy-' . bin2hex(random_bytes(4));
 $legacyKey = 'Demo-Station-1/2026-DEMO-0001/fotos/' . str_repeat('a', 48) . '.jpg';
-$legacyFile = $legacyBase . '/hogcare.test/hogcare-storage/' . $legacyKey;
+$legacyFile = $legacyBase . '/hogcare-storage/' . $legacyKey;
 mkdir(dirname($legacyFile), 0700, true);
 file_put_contents($legacyFile, 'legacy-foto');
-assertTrue(hogcare_attachment_legacy_preview_path(
+assertTrue(hogcare_attachment_fallback_path(
     $legacyKey, $legacyBase . '/hogcare.test/pr-250') === $legacyFile,
-    'legacy vorschau datei gefunden');
-assertTrue(hogcare_attachment_legacy_preview_path(
-    $legacyKey, $legacyBase . '/hogcare') === null,
-    'legacy nur vorschau layout');
-assertTrue(hogcare_attachment_legacy_preview_path(
+    'fallback geschwisterordner datei gefunden');
+assertTrue(hogcare_attachment_fallback_path(
     'Demo-Station-1/2026-DEMO-0001/fotos/' . str_repeat('b', 48) . '.jpg',
     $legacyBase . '/hogcare.test/pr-250') === null,
-    'legacy fehlende datei null');
+    'fallback fehlende datei null');
 
 // Upload Foto durch Station: Ablage Hauptordner/Station-ID/Akte/fotos.
 $created = hogcare_attachments_create($db, 1, $station, 1, 'eingang', 'Demo-Foto',
@@ -167,10 +176,11 @@ assertTrue(str_contains($pdfKey, '/dokumente/'), 'pdf in dokumente');
 assertTrue(count(hogcare_attachments_list($db, 1, $vet, 1)['attachments']) === 2, 'tierarzt liest liste');
 $found = hogcare_attachments_find($db, 1, $assigned, 1, (int)$pdf['attachment']['id']);
 assertTrue(is_file($found['path']), 'download pfad nach rechtepruefung');
-// Auslieferung faellt auf Alt-Vorschau-Storage zurueck, wenn die
-// Datei nur dort liegt (Upload vor a357df6), statt 404.
+// Auslieferung faellt auf den anderen Default-Storage zurueck,
+// wenn die Datei nur dort liegt (Upload zwischen a357df6 und
+// FeWo-Umstellung), statt 404.
 $legacyPhotoKey = (string)$db->query('SELECT storage_key FROM case_attachments WHERE id = ' . (int)$created['attachment']['id'])->fetchColumn();
-$legacyPhotoFile = $legacyBase . '/hogcare.test/hogcare-storage/' . $legacyPhotoKey;
+$legacyPhotoFile = $legacyBase . '/hogcare-storage/' . $legacyPhotoKey;
 mkdir(dirname($legacyPhotoFile), 0700, true);
 copy(hogcare_attachment_file_path($legacyPhotoKey), $legacyPhotoFile);
 unlink(hogcare_attachment_file_path($legacyPhotoKey));

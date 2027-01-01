@@ -5,14 +5,15 @@ require_once __DIR__ . '/case-assignments-lib.php';
 /**
  * Bilder und Dokumente in der Fallakte (Issue #29).
  *
- * Storage wie bei FeWoDashboard: Hauptordner im Root des Webspace,
- * ausserhalb des oeffentlich ausgelieferten Webroots. Pfad ueber
- * HOGCARE_STORAGE_PATH (Runtime-Konfiguration/Secrets je Umgebung),
- * sonst hogcare-storage neben dem Document Root: Produktion liegt
- * im Document Root (Parent = Webspace-Root), Vorschau in
- * <Document Root>/pr-<nr> (Parent waere der gemeinsame, oeffentlich
- * ausgelieferte Document Root -- dort darf nichts landen, daher
- * eine Ebene hoeher neben dem Document Root).
+ * Storage wie bei FeWoDashboard: Hauptordner hogcare-storage im
+ * Document Root (Vorschau hogcare.test/hogcare-storage, Produktion
+ * hogcare/hogcare-storage), per .htaccess-Guard (Require all
+ * denied) vor Direktzugriff geschuetzt. Pfad ueber
+ * HOGCARE_STORAGE_PATH (Runtime-Konfiguration/Secrets je Umgebung;
+ * relativ zum Webspace-Root, also Parent des Document Roots, oder
+ * absolut), sonst hogcare-storage im Document Root: Produktion
+ * liegt im Document Root, Vorschau in <Document Root>/pr-<nr>,
+ * deren Document Root der Parent ist.
  * Ablage: <Hauptordner>/<Stationsname>-<Stations-ID>/<Aktennummer>/
  * fotos|dokumente/<zufall>.<ext>. Stationsname/Aktennummer kommen
  * aus der DB (nie vom Client) und werden sanitisiert; die Stations-ID
@@ -74,40 +75,47 @@ function hogcare_attachment_storage_root(?string $appRoot = null): string {
     $configured = hogcare_env('HOGCARE_STORAGE_PATH');
     $appRoot ??= dirname(__DIR__);
     // Vorschau-Layout <Document Root>/pr-<nr>: der Document Root
-    // ist der Parent und wird oeffentlich ausgeliefert.
+    // ist der Parent (hogcare.test), Produktion liegt direkt im
+    // Document Root (hogcare).
     $isPreview = (bool)preg_match('/^pr-\d+$/', basename($appRoot));
     $documentRoot = $isPreview ? dirname($appRoot) : $appRoot;
     if ($configured !== null && trim($configured) !== '') {
         $root = rtrim(trim($configured), "/\\");
         // Auch an der Runtime-Grenze validieren, nicht nur in der
-        // generierten Konfiguration: ein direkt gesetzter relativer
-        // Wert wie ../public wuerde sonst lexikalisch am Webroot-
-        // Check vorbeilaufen und im Webroot landen.
-        // Nur POSIX-absolut wie in create-runtime-config.php: die
-        // App laeuft auf Linux, ein Windows-Pfad wie C:/uploads
-        // oder \\server\\share waere dort relativ zum
-        // Arbeitsverzeichnis und wuerde die Garantie ausserhalb
-        // des Webroots brechen. Backslashes fallen deshalb ganz
-        // raus statt normalisiert zu werden.
-        $normalized = $root;
-        if (!str_starts_with($normalized, '/')
-            || str_contains($root, '\\')
+        // generierten Konfiguration. Relativ ist erlaubt und wird
+        // gegen den Webspace-Root (Parent des Document Roots)
+        // aufgeloest: hogcare.test/hogcare-storage (Vorschau) und
+        // hogcare/hogcare-storage (Produktion) zeigen damit in den
+        // jeweiligen Document Root wie bei FeWoDashboard.
+        // Backslashes/Windows-Pfade fallen raus (auf Linux relativ
+        // zum Arbeitsverzeichnis), Punktsegmente ebenfalls.
+        if ($root === '' || str_contains($root, '\\')
             || preg_match('/[\x00-\x1F\x7F]/', $root)
-            || in_array('..', explode('/', $normalized), true)) {
+            || preg_match('#^[A-Za-z]:/#', $root)) {
             throw new HogcareAttachmentException(
                 'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
         }
+        foreach (explode('/', trim($root, '/')) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                throw new HogcareAttachmentException(
+                    'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
+            }
+        }
+        if (!str_starts_with($root, '/')) {
+            $root = dirname($documentRoot) . DIRECTORY_SEPARATOR
+                . str_replace('/', DIRECTORY_SEPARATOR, $root);
+        }
     } else {
-        // Neben dem Document Root, nie darin: Produktion Parent des
-        // App-Ordners, Vorschau Parent des Document Roots.
-        $root = dirname($documentRoot) . DIRECTORY_SEPARATOR . 'hogcare-storage';
+        // Wie FeWoDashboard: hogcare-storage im Document Root,
+        // per .htaccess-Guard vor Direktzugriff geschuetzt.
+        $root = $documentRoot . DIRECTORY_SEPARATOR . 'hogcare-storage';
     }
-    // Fail-closed: Storage darf nie im App-/Webroot-Ordner liegen,
-    // sonst waeren Dateien direkt per URL erreichbar. Existiert der
-    // Ordner schon, zaehlt der aufgeloeste Pfad (Symlinks).
-    // Existierenden Vorfahren aufloesen, damit auch ein Symlink
-    // im Pfad nicht in den Webroot zeigen kann, wenn der
-    // Storage-Ordner selbst noch nicht existiert.
+    // Fail-closed: Im Document Root ist nur exakt der geschuetzte
+    // Hauptordner hogcare-storage erlaubt, kein anderer Ordner
+    // (sonst waeren Dateien direkt per URL erreichbar). Existiert
+    // der Ordner schon, zaehlt der aufgeloeste Pfad (Symlinks);
+    // existierende Vorfahren aufloesen, damit auch ein Symlink im
+    // Pfad nicht unbemerkt in den Webroot zeigen kann.
     $ancestor = $root;
     $rest = [];
     while (!file_exists($ancestor) && dirname($ancestor) !== $ancestor) {
@@ -122,8 +130,10 @@ function hogcare_attachment_storage_root(?string $appRoot = null): string {
     $normalizedRoot = str_replace('\\', '/', $resolvedRoot);
     $realApp = realpath($documentRoot);
     $normalizedApp = str_replace('\\', '/', $realApp !== false ? $realApp : $documentRoot);
-    if ($normalizedRoot === $normalizedApp
-        || str_starts_with($normalizedRoot . '/', $normalizedApp . '/')) {
+    $insideDocumentRoot = $normalizedRoot === $normalizedApp
+        || str_starts_with($normalizedRoot . '/', $normalizedApp . '/');
+    if ($insideDocumentRoot
+        && $normalizedRoot !== $normalizedApp . '/hogcare-storage') {
         throw new HogcareAttachmentException(
             'Dateispeicher ist nicht verfügbar. Bitte den Betreiber kontaktieren.', 500);
     }
@@ -162,26 +172,30 @@ function hogcare_attachment_file_path(string $storageKey): string {
 }
 
 /**
- * Lese-Fallback fuer Vorschau-Uploads vor a357df6: Der Default lag
- * damals in <Document Root>/hogcare-storage (z. B.
- * hogcare.test/hogcare-storage), seitdem neben dem Document Root.
- * Ohne Fallback waeren bereits hochgeladene Fotos in der Vorschau
- * defekt (404), obwohl DB-Zeile und Datei existieren. Nur Lesen,
- * nur Vorschau-Layout pr-<nr>, gleicher validierter Key; neue
- * Uploads gehen immer in den aktuellen Storage-Root. Der Owner
- * sollte den Alt-Ordner in den neuen Hauptordner verschieben und
- * danach loeschen (docs/setup-und-deploy.md).
+ * Lese-Fallback fuer Dateien aus dem jeweils anderen Default:
+ * Vorschau-Uploads vor a357df6 liegen in
+ * <Document Root>/hogcare-storage (hogcare.test/hogcare-storage,
+ * jetzt wieder Default), Uploads zwischen a357df6 und der
+ * FeWo-Umstellung daneben (<Webspace-Root>/hogcare-storage).
+ * Ohne Fallback waeren bereits hochgeladene Fotos defekt (404),
+ * obwohl DB-Zeile und Datei existieren. Nur Lesen, gleicher
+ * validierter Key; neue Uploads gehen immer in den aktuellen
+ * Storage-Root.
  */
-function hogcare_attachment_legacy_preview_path(
+function hogcare_attachment_fallback_path(
     string $storageKey, ?string $appRoot = null
 ): ?string {
     hogcare_attachment_validate_key($storageKey);
     $appRoot ??= dirname(__DIR__);
-    if (!preg_match('/^pr-\d+$/', basename($appRoot))) return null;
-    $path = dirname($appRoot) . DIRECTORY_SEPARATOR . 'hogcare-storage'
-        . DIRECTORY_SEPARATOR
+    $isPreview = (bool)preg_match('/^pr-\d+$/', basename($appRoot));
+    $documentRoot = $isPreview ? dirname($appRoot) : $appRoot;
+    $suffix = DIRECTORY_SEPARATOR
         . str_replace('/', DIRECTORY_SEPARATOR, $storageKey);
-    return is_file($path) ? $path : null;
+    foreach ([$documentRoot, dirname($documentRoot)] as $base) {
+        $path = $base . DIRECTORY_SEPARATOR . 'hogcare-storage' . $suffix;
+        if (is_file($path)) return $path;
+    }
+    return null;
 }
 
 /**
@@ -1064,10 +1078,10 @@ function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int
     }
     $path = hogcare_attachment_file_path((string)$row['storage_key']);
     if (!is_file($path)) {
-        // Alt-Vorschau-Storage (vor a357df6) nur lesend als
-        // Fallback, damit bestehende Foto-Vorschauen wieder
+        // Anderer Default-Storage (vor/nach a357df6) nur lesend
+        // als Fallback, damit bestehende Foto-Vorschauen wieder
         // ausgeliefert werden statt 404.
-        $legacy = hogcare_attachment_legacy_preview_path(
+        $legacy = hogcare_attachment_fallback_path(
             (string)$row['storage_key'], $appRoot);
         if ($legacy === null) {
             throw new HogcareAttachmentException('Anhangdatei wurde nicht gefunden.', 404);
