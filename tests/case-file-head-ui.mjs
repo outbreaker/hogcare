@@ -215,7 +215,7 @@ assert.match(view, /cases-contact-overlay/);
 assert.match(view, /aria-controls="cases-entry-menu-items"/);
 assert.match(view, /entryMenuButtonRef\.current\?\.focus\(\)/);
 assert.match(view, /document\.addEventListener\('pointerdown', onPointerDown\)/);
-assert.match(view, /if \(select && !select\.disabled\)/);
+assert.doesNotMatch(view, /history-period-filter/);
 assert.doesNotMatch(view, /actions\.push\('gewicht'/);
 console.log('case file head ui tests ok');
 
