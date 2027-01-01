@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 // Box-Reservierung über die bestehende Zuweisung und Erfolgsseite
 // mit Etikett/Fall öffnen. Designreferenz aus dem Ticket:
 // Kartenlayout, rechte Spalte Zustand/Box, Sticky-Aktion unten.
-// Foto bleibt #29 und darf nicht als Attrappe erscheinen.
+// Fotos direkt bei der Aufnahme (#29, Kategorie Eingang).
 const app = readFileSync('src/App.tsx', 'utf8');
 const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
 const navigation = readFileSync(
@@ -89,7 +89,8 @@ assert.match(css, /\.intake-group input,\.intake-group select,\.intake-group tex
 // Mobilreihenfolge bleibt die DOM-Reihenfolge 1 bis 5.
 assert.match(css, /@media\(min-width:1361px\)\{[\s\S]*?\.intake-section-box\{grid-column:2;grid-row:2\/span 2;position:sticky;top:16px\}/);
 assert.match(css, /\.intake-section-igel \.intake-condition\{grid-column:3;grid-row:2\/span 4;align-self:start;align-content:start\}/);
-assert.doesNotMatch(intake, /Foto hochladen|Foto aufnehmen/);
+assert.match(intake, /label="Fotos \(optional\)"/);
+assert.match(intake, /uploadIntakePhotos/);
 
 // Box nur über bestehende Zuweisungs-/Kapazitätslogik: Kandidaten
 // laden, freie Stationsplätze der gewählten Station filtern, nach
@@ -202,8 +203,9 @@ assert.doesNotMatch(mobileCancel[1], /nowrap|overflow:hidden|text-overflow/);
 // neu geladen (placesReload), Retry-Buttons rechtsbündig.
 assert.match(intake,
   /setAssignmentError\(error instanceof Error[\s\S]*?setPlacesReload\(value => value \+ 1\);/);
-assert.equal((success.match(/className="intake-retry-actions"/g) ?? []).length, 2,
-  'beide Retry-Buttons im rechtsbündigen Wrapper');
+assert.equal((success.match(/className="intake-retry-actions"/g) ?? []).length, 3,
+  'alle Retry-Buttons im rechtsbündigen Wrapper');
+assert.match(success, /Fotos erneut hochladen/);
 assert.match(css,
   /\.intake-retry-actions\{display:flex;[^}]*justify-content:flex-end/);
 // Vorgemerktes Etikett verfällt bei Ladefehler/Tabwechsel/Zeitablauf
