@@ -486,6 +486,193 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
   </div>;
 }
 
+/**
+ * Bilder einer Meldung im Bearbeiten-Formular (Nutzerfund
+ * 01.01.2027): Hinzufügen/Entfernen gehört unter „Bearbeiten“,
+ * nicht als eigener Button auf die Meldungskarte (dort bleiben
+ * nur die Miniaturen). Änderungen wirken sofort (wie bisher an
+ * der Karte), Fehler stehen im Formular; Rechte prüft der
+ * Server (Upload nur Melder, Löschen Uploader/Admin/
+ * Stationsleitung, canDelete je Bild aus der Liste).
+ */
+export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
+  csrfToken, onCsrfToken, buttonDisplayMode, disabled = false }: {
+  tenantId: number; caseId: number; link: AttachmentLink;
+  canAdd: boolean; label: string; csrfToken: string;
+  onCsrfToken: (token: string) => void;
+  buttonDisplayMode?: ButtonDisplayMode; disabled?: boolean;
+}) {
+  const [attachments, setAttachments] = useState<CaseAttachment[]>([]);
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  const load = useCallback(async () => {
+    const query = new URLSearchParams({
+      tenantId: String(tenantId), caseId: String(caseId),
+    });
+    if (link.alertId) query.set('alertId', String(link.alertId));
+    if (link.clinicalEntryId) {
+      query.set('clinicalEntryId', String(link.clinicalEntryId));
+    }
+    if (link.historyEntryId) {
+      query.set('historyEntryId', String(link.historyEntryId));
+    }
+    const response = await fetch(`api/case-attachments.php?${query}`);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(body.error || 'Bilder konnten nicht geladen werden.');
+    }
+    if (alive.current) setAttachments(body.attachments ?? []);
+  }, [tenantId, caseId, link.alertId, link.clinicalEntryId,
+    link.historyEntryId]);
+  useEffect(() => {
+    load().catch(loadError => {
+      if (alive.current) {
+        setError(loadError instanceof Error
+          ? loadError.message : 'Bilder konnten nicht geladen werden.');
+      }
+    });
+  }, [load]);
+
+  async function upload() {
+    if (busy || images.length === 0) return;
+    const invalid = linkedImagesError(images);
+    if (invalid) { setError(invalid); return; }
+    setBusy(true); setError('');
+    try {
+      await uploadLinkedImages({
+        tenantId, caseId, link, images, csrfToken, onCsrfToken,
+        onUploaded: uploaded => setImages(previous =>
+          previous.filter(item => item.key !== uploaded.key)),
+      });
+      if (!alive.current) return;
+      setImages([]);
+      await load();
+    } catch (uploadError) {
+      if (alive.current) {
+        setError(uploadError instanceof Error
+          ? uploadError.message : 'Bilder konnten nicht hochgeladen werden.');
+      }
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  async function remove(attachment: CaseAttachment) {
+    if (busy) return;
+    setBusy(true); setError('');
+    const send = (token: string) => {
+      const data = new FormData();
+      data.set('tenantId', String(tenantId));
+      data.set('caseId', String(caseId));
+      data.set('action', 'delete');
+      data.set('attachmentId', String(attachment.id));
+      return fetch('api/case-attachments.php', {
+        method: 'POST',
+        headers: { 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+        body: data,
+      });
+    };
+    try {
+      let response = await send(csrfToken);
+      let body = await response.json().catch(() => ({}));
+      if (response.status === 403 && body.code === 'csrf_invalid') {
+        const fresh = await fetch('api/me.php')
+          .then(r => r.json()).catch(() => null);
+        if (fresh?.csrfToken && alive.current) {
+          onCsrfToken(fresh.csrfToken);
+          response = await send(fresh.csrfToken);
+          body = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) {
+        throw new Error(body.error || 'Bild konnte nicht entfernt werden.');
+      }
+      if (!alive.current) return;
+      setConfirmId(null);
+      window.dispatchEvent(new CustomEvent('hogcare-cover-changed',
+        { detail: { tenantId, caseId } }));
+      await load();
+    } catch (removeError) {
+      if (alive.current) {
+        setError(removeError instanceof Error
+          ? removeError.message : 'Bild konnte nicht entfernt werden.');
+      }
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  const locked = disabled || busy;
+  const confirmTarget = attachments.find(item => item.id === confirmId
+    && item.canDelete) ?? null;
+  return <div className="attachments-editor" role="group"
+    aria-label={`Bilder: ${label}`}>
+    <span className="attachments-picker-label">Bilder</span>
+    {error && <p className="error" role="alert">{error}</p>}
+    {attachments.length > 0 && <ul className="attachments-thumbs">
+      {attachments.map(attachment => <li key={attachment.id}
+        className="attachments-editor-item">
+        <span className="attachments-editor-thumb">
+          <a href={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+              + `&attachmentId=${attachment.id}&inline=1`}
+            target="_blank" rel="noreferrer"
+            aria-label={`Bild groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}>
+            <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+                + `&attachmentId=${attachment.id}&inline=1`}
+              alt={attachment.description
+                || `${attachmentTypeLabel(attachment.mimeType)}-Bild`}
+              loading="lazy" /></a>
+          {/* Entfernen als X oben rechts auf dem Bild statt Button
+              darunter (Nutzerfund 01.01.2027). Die Rueckfrage
+              steht als lesbare Zeile unter der Bilderliste, nicht
+              als Overlay auf dem Bild (Nutzerfund 01.01.2027:
+              schwer lesbar, Text lief ueber den Bildrand). */}
+          {attachment.canDelete && <IconButton icon="close" mode="icon"
+            label={`Bild entfernen: ${label}`}
+            className="attachments-editor-remove" disabled={locked}
+            onClick={() => setConfirmId(attachment.id)} />}
+        </span>
+      </li>)}
+    </ul>}
+    {confirmTarget && <div className="attachments-editor-confirm-bar"
+      role="alertdialog" aria-label="Bild wirklich entfernen?">
+      <p><strong>Bild wirklich entfernen?</strong>{' '}
+        Das Bild wird endgültig gelöscht.</p>
+      <div className="attachments-editor-confirm-actions">
+        <IconButton icon="trash" alwaysText
+          label="Bild wirklich entfernen"
+          visibleLabel="Wirklich entfernen"
+          mode={buttonDisplayMode} className="ghost"
+          disabled={locked}
+          onClick={() => void remove(confirmTarget)} />
+        <IconButton icon="close" alwaysText
+          label="Entfernen abbrechen"
+          visibleLabel="Abbrechen" mode={buttonDisplayMode}
+          className="ghost form-sheet-cancel-action" autoFocus
+          disabled={locked} onClick={() => setConfirmId(null)} />
+      </div>
+    </div>}
+    {canAdd && <>
+      <ImagePicker images={images} disabled={locked} onChange={setImages}
+        label="Bild hinzufügen" buttonDisplayMode={buttonDisplayMode} />
+      {images.length > 0 && <div className="attachments-linked-actions">
+        <IconButton icon="upload" label={`Bilder hinzufügen: ${label}`}
+          visibleLabel="Bilder hochladen" mode={buttonDisplayMode}
+          disabled={locked} onClick={() => void upload()} />
+      </div>}
+    </>}
+    <p className="muted">Bildänderungen werden sofort übernommen,
+      unabhängig vom Speichern der Meldung.</p>
+  </div>;
+}
+
 // Ansehen/Herunterladen sind echte Links (neuer Tab bzw.
 // Download), sehen aber aus wie die uebrigen Buttons und folgen
 // der persoenlichen Button-Darstellung (Nutzerfund 01.01.2027:

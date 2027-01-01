@@ -52,3 +52,4 @@
   .alerts-card-actions .attachments-thumbs{order:-1;flex:1 1 100%}
   .alerts-card-actions .attachments-linked>.error{order:-2;flex:1 1 100%}
 }
+.alerts-status--read{background:#eef0ea;border-color:#8a948a;color:#44503f}

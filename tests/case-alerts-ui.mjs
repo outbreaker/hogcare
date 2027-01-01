@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime, alertStatusLabel, sortCaseAlerts, filterCaseAlerts, canEditAlert, alertsOverviewRelevant } =
+  const { default: CaseAlerts, AlertsOverview, ALERT_CATEGORIES, ALERT_DECISIONS, formatAlertTime, alertStatusLabel, sortCaseAlerts, filterCaseAlerts, canEditAlert, alertsOverviewRelevant, canMarkAlertRead } =
     await server.ssrLoadModule('/src/features/alerts/CaseAlerts.tsx');
   assert.deepEqual(ALERT_CATEGORIES.map(([value]) => value),
     ['verschlechterung', 'futterverweigerung', 'verletzt', 'rueckkehrbedarf', 'sonstige']);
@@ -30,10 +30,10 @@ try {
   // Filter: Zurückgezogene standardmäßig ausgeblendet, offene
   // Entscheidungen allein anzeigbar (beide zusammen: nur offene).
   const mixed = [
-    { id: 1, status: 'dokumentiert', decisionNeeded: false },
-    { id: 2, status: 'zurueckgezogen', decisionNeeded: false },
-    { id: 3, status: 'offen', decisionNeeded: true },
-    { id: 4, status: 'entschieden', decisionNeeded: false },
+    { id: 1, status: 'dokumentiert', decisionNeeded: false, read: true },
+    { id: 2, status: 'zurueckgezogen', decisionNeeded: false, read: false },
+    { id: 3, status: 'offen', decisionNeeded: true, read: false },
+    { id: 4, status: 'entschieden', decisionNeeded: false, read: false },
   ];
   assert.deepEqual(filterCaseAlerts(mixed,
     { showWithdrawn: false, onlyOpenDecisions: false }).map(a => a.id),
@@ -43,6 +43,19 @@ try {
     [1, 2, 3, 4]);
   assert.deepEqual(filterCaseAlerts(mixed,
     { showWithdrawn: true, onlyOpenDecisions: true }).map(a => a.id), [3]);
+  // Gelesen (#255): Übersicht blendet aus, Filter zeigt wieder,
+  // Fallakte (ohne showRead) bleibt vollständig.
+  assert.deepEqual(filterCaseAlerts(mixed,
+    { showWithdrawn: false, onlyOpenDecisions: false, showRead: false })
+    .map(a => a.id), [3, 4]);
+  assert.deepEqual(filterCaseAlerts(mixed,
+    { showWithdrawn: false, onlyOpenDecisions: false, showRead: true })
+    .map(a => a.id), [1, 3, 4]);
+  assert.equal(canMarkAlertRead({ status: 'dokumentiert', decisionNeeded: false }), true);
+  assert.equal(canMarkAlertRead({ status: 'offen', decisionNeeded: true }), false,
+    'offene Entscheidung kein Gelesen-Button');
+  assert.equal(canMarkAlertRead({ status: 'entschieden', decisionNeeded: false }), false);
+  assert.equal(canMarkAlertRead({ status: 'zurueckgezogen', decisionNeeded: false }), false);
 
   // Bearbeiten nur eigene offene/dokumentierte Meldung bei
   // aktivem Fall (#215).
@@ -145,6 +158,19 @@ try {
   assert.match(component, /alerts-status alerts-status--\$\{alert\.status\}/);
   assert.match(component, /Nur offene Entscheidungen \(\{openDecisionCount\}\)/);
   assert.match(component, /Zurückgezogene anzeigen \(\{withdrawnCount\}\)/);
+  assert.match(component, /Gelesene anzeigen \(\{readCount\}\)/);
+  assert.match(component, /visibleLabel="Gelesen markieren" alwaysText/);
+  assert.match(component, /visibleLabel="Ungelesen markieren" alwaysText/);
+  assert.match(component, /action: 'markRead', alertId: alert\.id, expectedVersion: alert\.version/);
+  assert.match(component, /action: 'markUnread', alertId: alert\.id/);
+  assert.match(component, /enableRead && canMarkAlertRead\(alert\) && !alert\.read/);
+  assert.match(component, /ownOnly=\{!staff\} enableRead/);
+  assert.match(component, /visibleLabel="Für alle gelesen" alwaysText/);
+  assert.match(component, /action: 'markReadForAll', alertId: alert\.id, expectedVersion: alert\.version/);
+  assert.match(component, /canMarkReadForAll && canMarkAlertRead\(alert\) && !alert\.readForAll/);
+  assert.match(component, /canMarkReadForAll=\{state\.canMarkReadForAll\}/);
+  assert.match(component, /const unreadRelevant = filterCaseAlerts\(relevant,/);
+  assert.match(alertsCss, /\.alerts-status--read\{/);
   assert.match(component, /const \[showWithdrawn, setShowWithdrawn\] = useState\(false\);/);
   assert.match(component, /Keine Meldungen für diese Auswahl\./);
   for (const status of ['dokumentiert', 'offen', 'entschieden', 'zurueckgezogen']) {

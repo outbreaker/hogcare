@@ -303,3 +303,24 @@ assert.doesNotMatch(casesUi, /<strong>\{item\.animalName/);
 assert.match(casesCss, /\.cases-list li\{display:grid;grid-template-columns:auto minmax\(0,1fr\)/);
 assert.match(casesCss, /\.cases-list li>\.icon-button\{grid-column:1\/-1;width:100%\}/);
 assert.doesNotMatch(casesCss, /\.cases-list li>button\{width:100%\}/);
+
+// Bild hinzufügen/entfernen gehört unter Bearbeiten der
+// Auffälligkeit (Nutzerfund 01.01.2027): Karte nur Miniaturen.
+assert.match(ui, /export function LinkedImagesEditor/);
+assert.match(ui, /Wirklich entfernen/);
+// Entfernen als X oben rechts auf dem Bild statt Button darunter
+// (Nutzerfund 01.01.2027): Symbol-Button mit aria-label. Die
+// Rueckfrage steht als lesbare Zeile unter der Bilderliste, nicht
+// als Overlay auf dem Bild (Nutzerfund 01.01.2027: schwer lesbar).
+assert.match(ui, /icon="close" mode="icon"[\s\S]*?label=\{`Bild entfernen:/);
+assert.match(ui, /className="attachments-editor-remove"/);
+assert.doesNotMatch(ui, /visibleLabel="Entfernen" mode=\{buttonDisplayMode\}/);
+assert.match(css, /\.attachments-editor-thumb \{ position: relative/);
+assert.match(css, /\.attachments-editor-thumb \.attachments-editor-remove \{[\s\S]*?position: absolute; top: 4px; right: 4px;/);
+assert.doesNotMatch(css, /\.attachments-editor-confirm \{/);
+assert.match(ui, /attachments-editor-confirm-bar[\s\S]*?Bild wirklich entfernen\?/);
+assert.match(ui, /attachments-editor-confirm-bar[\s\S]*?visibleLabel="Wirklich entfernen"[\s\S]*?visibleLabel="Abbrechen"/);
+assert.match(ui, /attachment\.canDelete/);
+assert.match(alertsUi, /<LinkedImagesEditor/);
+assert.match(alertsUi, /canAdd=\{false\}/);
+assert.match(alertsUi, /<LinkedAttachments[\s\S]*?canAdd=\{false\}/);

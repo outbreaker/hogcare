@@ -476,8 +476,11 @@ beschrieben, dann umgesetzt.
   auch Korrektur) und an eine Beobachtung (Verlaufseintrag im
   Pflege-Tab, auch Korrektur) anhängen (Migration 048/049); sie
   erscheinen als Miniaturen an Meldung/Eintrag/Beobachtung und im
-  Anhänge-Tab, lassen sich dort vom Melder bzw. Autor auch
-  nachträglich ergänzen (Meldung offen/dokumentiert, Eintrag/
+  Anhänge-Tab, lassen sich vom Melder bzw. Autor auch
+  nachträglich ergänzen (Meldung: unter „Bearbeiten“ der
+  Auffälligkeit, dort auch entfernen; auf der Meldungskarte
+  stehen nur die Miniaturen, kein „Bild hinzufügen“;
+  Meldung offen/dokumentiert, Eintrag/
   Beobachtung aktuell und nicht storniert) und sind nur Bilder
   (JPG/PNG/WebP, max. 10 je Auswahl à 10 MB, max. 20 je Meldung/
   Eintrag/Beobachtung). Meldungsbilder sehen nur Station und Melder
@@ -673,6 +676,21 @@ beschrieben, dann umgesetzt.
   Entscheidungs-Anfragefeld über den API-Default
   entscheidungsbedürftig, nichts wird still geschlossen oder
   dokumentiert.
+  Dokumentierte Meldungen ohne Entscheidungsbedarf lassen sich
+  in der Tagesliste-Übersicht pro Benutzer als gelesen markieren
+  (Migration 054, auf allen Geräten gleich); sie sind dann
+  standardmäßig ausgeblendet und über die Filter-Checkbox
+  „Gelesene anzeigen“ mit Gelesen-Badge wieder einblend- und
+  ungelesen setzbar. Stationsleitung und Admin können eine
+  solche Meldung zusätzlich „Für alle gelesen“ markieren
+  (Migration 055, mit wer/wann); sie ist dann für jeden Benutzer
+  ausgeblendet, der persönliche Stand bleibt daneben bestehen,
+  und Bearbeiten macht sie wieder für alle ungelesen. Bei
+  offener Entscheidung gibt es keinen Gelesen-Button, auch
+  nicht für alle – Entscheidungs-Hinweise bleiben sichtbar. Wird eine gelesene Meldung bearbeitet,
+  erscheint sie wieder als ungelesen; die Überschrift zählt nur
+  die nicht ausgeblendeten Einträge. In der Fallakte bleibt die
+  Meldungsliste vollständig.
   Zuweisungswechsel sind atomar, Plätze werden nie überbucht.
   Melder sehen ihre Meldung mit Rückmeldung auch nach Übergabe.
   Reines Labor hat keinen Zugriff auf Meldungen (Zusatzrollen
@@ -1412,7 +1430,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 |---|---|---|---|---|---|---|---|---|---|
 | `audit.php` | GET | – | audit.view | – | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/audit-read.php` |
 | `branding.php` | GET, POST | – | branding.manage | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/branding-admin.php` |
-| `case-alerts.php` | GET, POST | create, decide, edit, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
+| `case-alerts.php` | GET, POST | create, decide, edit, markRead, markReadForAll, markUnread, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
 | `case-assignments.php` | GET, POST | assign, close, createVeterinarian, decline, markRelease, reopen, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
 | `case-attachments.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 413, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-attachments.php` |
 | `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
@@ -1444,3 +1462,5 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
 | `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, places.view_all, places.view_own, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
 
+
+<!-- preview retry 256 -->
