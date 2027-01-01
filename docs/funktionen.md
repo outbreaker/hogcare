@@ -1420,3 +1420,5 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.create, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
 | `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, places.view_all, places.view_own, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
 
+
+<!-- preview retry 256 -->
