@@ -287,3 +287,12 @@ assert.doesNotMatch(casesUi, /<strong>\{item\.animalName/);
 assert.match(casesCss, /\.cases-list li\{display:grid;grid-template-columns:auto minmax\(0,1fr\)/);
 assert.match(casesCss, /\.cases-list li>\.icon-button\{grid-column:1\/-1;width:100%\}/);
 assert.doesNotMatch(casesCss, /\.cases-list li>button\{width:100%\}/);
+
+// Bild hinzufügen/entfernen gehört unter Bearbeiten der
+// Auffälligkeit (Nutzerfund 01.01.2027): Karte nur Miniaturen.
+assert.match(ui, /export function LinkedImagesEditor/);
+assert.match(ui, /Wirklich entfernen/);
+assert.match(ui, /attachment\.canDelete/);
+assert.match(alertsUi, /<LinkedImagesEditor/);
+assert.match(alertsUi, /canAdd=\{false\}/);
+assert.match(alertsUi, /<LinkedAttachments[\s\S]*?canAdd=\{false\}/);

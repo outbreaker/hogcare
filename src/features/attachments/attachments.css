@@ -175,3 +175,9 @@
 .case-photo-button:focus-visible {
   outline: 3px solid var(--focus, #7aa33a); outline-offset: 2px;
 }
+/* Bilder-Editor im Bearbeiten-Formular der Meldung: Miniaturen
+   mit Entfernen darunter, Hinzufügen darunter (Nutzerfund
+   01.01.2027). */
+.attachments-editor { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.attachments-editor-item { display: flex; flex-direction: column; gap: 0.3rem; align-items: flex-start; }
+.attachments-editor-confirm { display: flex; flex-wrap: wrap; gap: 0.3rem; }

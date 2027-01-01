@@ -441,8 +441,11 @@ beschrieben, dann umgesetzt.
   auch Korrektur) und an eine Beobachtung (Verlaufseintrag im
   Pflege-Tab, auch Korrektur) anhängen (Migration 048/049); sie
   erscheinen als Miniaturen an Meldung/Eintrag/Beobachtung und im
-  Anhänge-Tab, lassen sich dort vom Melder bzw. Autor auch
-  nachträglich ergänzen (Meldung offen/dokumentiert, Eintrag/
+  Anhänge-Tab, lassen sich vom Melder bzw. Autor auch
+  nachträglich ergänzen (Meldung: unter „Bearbeiten“ der
+  Auffälligkeit, dort auch entfernen; auf der Meldungskarte
+  stehen nur die Miniaturen, kein „Bild hinzufügen“;
+  Meldung offen/dokumentiert, Eintrag/
   Beobachtung aktuell und nicht storniert) und sind nur Bilder
   (JPG/PNG/WebP, max. 10 je Auswahl à 10 MB, max. 20 je Meldung/
   Eintrag/Beobachtung). Meldungsbilder sehen nur Station und Melder

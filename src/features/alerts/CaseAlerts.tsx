@@ -5,7 +5,8 @@ import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import { ALERT_REPORT_OPEN_EVENT } from '../cases/case-navigation.js';
 import {
-  ImagePicker, LinkedAttachments, linkedImagesError, uploadLinkedImages,
+  ImagePicker, LinkedAttachments, LinkedImagesEditor, linkedImagesError,
+  uploadLinkedImages,
   type PendingImage,
 } from '../attachments/CaseAttachments';
 
@@ -424,8 +425,11 @@ function DecisionForm({ alert, stale, staleReason, tenantId, saving, error, onSu
 }
 
 
-function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel, buttonDisplayMode }: {
+function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel, buttonDisplayMode, tenantId, csrfToken, onCsrfToken, viewerMembershipId }: {
   alert: CaseAlert; stale: boolean; staleReason: StaleReason; saving: boolean; error: string;
+  tenantId: number; csrfToken: string;
+  onCsrfToken: (token: string) => void;
+  viewerMembershipId: number | null;
   buttonDisplayMode?: ButtonDisplayMode;
   onSubmit: (payload: Record<string, unknown>) => Promise<unknown>;
   onCancel: () => void;
@@ -479,6 +483,18 @@ function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel
     {!decisionNeeded && <p>Ohne Anfrage wird die Meldung nur
       dokumentiert („Keine Entscheidung nötig“) und löst keine
       Hervorhebung in der Fallliste aus.</p>}
+    {/* Bilder unter Bearbeiten (Nutzerfund 01.01.2027), nicht
+        auf der Karte; Upload nur Melder wie bisher, Entfernen
+        nach canDelete des Servers. */}
+    <LinkedImagesEditor tenantId={tenantId} caseId={alert.caseId}
+      link={{ alertId: alert.id }}
+      canAdd={alert.reporterMembershipId === viewerMembershipId
+        && alert.caseStatus === 'aktiv'
+        && (alert.status === 'offen' || alert.status === 'dokumentiert')}
+      label={`Auffälligkeit ${alert.categoryLabel} zu ${alert.caseNumber}`}
+      csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+      buttonDisplayMode={buttonDisplayMode}
+      disabled={saving || stale} />
     <div className="alerts-actions form-sheet-actions">
       <IconButton type="submit" icon="save" mode={buttonDisplayMode} disabled={saving || stale} label="Änderungen speichern" />
       <IconButton icon="close" className="ghost form-sheet-cancel-action"
@@ -667,9 +683,7 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
       </div>
       <LinkedAttachments tenantId={tenantId} caseId={alert.caseId}
         link={{ alertId: alert.id }}
-        canAdd={alert.reporterMembershipId === viewerMembershipId
-          && alert.caseStatus === 'aktiv'
-          && (alert.status === 'offen' || alert.status === 'dokumentiert')}
+        canAdd={false}
         label={`Auffälligkeit ${alert.categoryLabel} zu ${alert.caseNumber}`}
         csrfToken={csrfToken} onCsrfToken={onCsrfToken}
         buttonDisplayMode={buttonDisplayMode} />
@@ -680,6 +694,9 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
       alert={currentEditing ?? editingAlert} stale={editingStale} staleReason={editingStaleReason}
       saving={saving} error={formError}
       buttonDisplayMode={buttonDisplayMode}
+      tenantId={tenantId} csrfToken={csrfToken}
+      onCsrfToken={onCsrfToken}
+      viewerMembershipId={viewerMembershipId}
       onSubmit={payload => post(payload, true)}
       onCancel={() => { setEditingAlert(null); setFormError(''); }} />}
   {decidingAlert &&
@@ -743,7 +760,7 @@ export default function CaseAlerts(props: Props & { caseId: number; closed: bool
           + 'Bilder konnten hochgeladen werden. '
           + (uploadError instanceof Error ? uploadError.message : '')
           + ' Bitte erneut hochladen oder das Formular schließen; '
-          + 'die Bilder lassen sich auch an der Meldung ergänzen.');
+          + 'die Bilder lassen sich auch unter „Bearbeiten“ an der Meldung ergänzen.');
         return;
       } finally {
         setUploadingImages(false);
