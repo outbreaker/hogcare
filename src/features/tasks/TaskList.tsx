@@ -622,10 +622,15 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           onChanged={() => setAttempt(value => value + 1)} />
       </section>
     : null;
-  return <section className={caseId ? 'tasks-view tasks-view--case' : 'card tasks-view'}>
+  // Im Aufgaben-Tab der Akte kein sichtbarer Titel
+  // "Aufgaben dieser Akte" (Christians Vorgabe): der Tab
+  // sagt es schon, der Raum geht an die Hinweise. Als
+  // aria-label bleibt die Bezeichnung fuer Screenreader.
+  return <section className={caseId ? 'tasks-view tasks-view--case' : 'card tasks-view'}
+    aria-label={caseId ? 'Aufgaben dieser Akte' : undefined}>
     <div className={caseId ? 'tasks-head tasks-head--case' : 'tasks-head'}>
-      <h2 className="tasks-title">{caseId ? 'Aufgaben dieser Akte'
-        : isTodaySelected ? 'Heute – Tagesliste und Aufgaben' : 'Tagesliste und Aufgaben'}</h2>
+      {!caseId && <h2 className="tasks-title">{isTodaySelected
+        ? 'Heute – Tagesliste und Aufgaben' : 'Tagesliste und Aufgaben'}</h2>}
       {hintsPanel}
       {progressPanel}
     </div>
