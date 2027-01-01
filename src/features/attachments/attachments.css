@@ -185,3 +185,32 @@
 .case-photo-button:focus-visible {
   outline: 3px solid var(--focus, #7aa33a); outline-offset: 2px;
 }
+/* Bilder-Editor im Bearbeiten-Formular der Meldung: Entfernen
+   als X oben rechts auf dem Bild statt Button darunter,
+   Rueckfrage als lesbare Zeile unter der Bilderliste
+   (.attachments-editor-confirm-bar, Nutzerfund 01.01.2027). */
+.attachments-editor { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.attachments-editor-item { display: flex; align-items: flex-start; }
+.attachments-editor-thumb { position: relative; display: block; }
+.attachments-editor-thumb .attachments-editor-remove {
+  position: absolute; top: 4px; right: 4px;
+  width: 40px; height: 40px; min-width: 40px; min-height: 40px;
+  padding: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92); color: #8f1d1d;
+  border: 1px solid rgba(143, 29, 29, 0.55);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  display: grid; place-items: center; cursor: pointer;
+}
+.attachments-editor-thumb .attachments-editor-remove:hover:not(:disabled) { background: #fdecec; }
+.attachments-editor-thumb .attachments-editor-remove:focus-visible {
+  outline: 3px solid var(--focus, #7aa33a); outline-offset: 2px;
+}
+.attachments-editor-confirm-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+  border: 1px solid rgba(143, 29, 29, 0.45); border-radius: 12px;
+  background: #fdf3f3; padding: 0.65rem 0.8rem; min-width: 0;
+}
+.attachments-editor-confirm-bar p { margin: 0; overflow-wrap: normal; }
+.attachments-editor-confirm-actions {
+  display: flex; flex-wrap: wrap; gap: 0.5rem; margin-left: auto;
+}

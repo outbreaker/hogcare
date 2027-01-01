@@ -303,3 +303,50 @@ assert.doesNotMatch(casesUi, /<strong>\{item\.animalName/);
 assert.match(casesCss, /\.cases-list li\{display:grid;grid-template-columns:auto minmax\(0,1fr\)/);
 assert.match(casesCss, /\.cases-list li>\.icon-button\{grid-column:1\/-1;width:100%\}/);
 assert.doesNotMatch(casesCss, /\.cases-list li>button\{width:100%\}/);
+
+// Bild hinzufügen/entfernen gehört unter Bearbeiten der
+// Auffälligkeit (Nutzerfund 01.01.2027): Karte nur Miniaturen.
+assert.match(ui, /export function LinkedImagesEditor/);
+assert.match(ui, /Wirklich entfernen/);
+// Entfernen als X oben rechts auf dem Bild statt Button darunter
+// (Nutzerfund 01.01.2027): Symbol-Button mit aria-label. Die
+// Rueckfrage steht als lesbare Zeile unter der Bilderliste, nicht
+// als Overlay auf dem Bild (Nutzerfund 01.01.2027: schwer lesbar).
+assert.match(ui, /icon="close" mode="icon"[\s\S]*?label=\{`Bild entfernen:/);
+assert.match(ui, /className="attachments-editor-remove"/);
+assert.doesNotMatch(ui, /visibleLabel="Entfernen" mode=\{buttonDisplayMode\}/);
+assert.match(css, /\.attachments-editor-thumb \{ position: relative/);
+assert.match(css, /\.attachments-editor-thumb \.attachments-editor-remove \{[\s\S]*?position: absolute; top: 4px; right: 4px;/);
+assert.doesNotMatch(css, /\.attachments-editor-confirm \{/);
+assert.match(ui, /attachments-editor-confirm-bar[\s\S]*?Bild wirklich entfernen\?/);
+assert.match(ui, /attachments-editor-confirm-bar[\s\S]*?visibleLabel="Wirklich entfernen"[\s\S]*?visibleLabel="Abbrechen"/);
+assert.match(ui, /attachment\.canDelete/);
+assert.match(alertsUi, /<LinkedImagesEditor/);
+assert.match(alertsUi, /canAdd=\{false\}/);
+assert.match(alertsUi, /<LinkedAttachments[\s\S]*?canAdd=\{false\}/);
+
+// Nach Bild loeschen/hinzufuegen im Bearbeiten muss die
+// Uebersichtskarte ohne Seiten-Reload aktualisieren
+// (Nutzerfund 01.01.2027: erst Reload raeumte das Bild weg).
+assert.match(ui, /hogcare-linked-attachments-changed/);
+assert.match(ui, /addEventListener\('hogcare-linked-attachments-changed'/);
+assert.match(ui, /notifyLinkedAttachmentsChanged\(tenantId, link\)/);
+
+// Bild-Bearbeiten-Fix: ausgewaehlte, nicht hochgeladene Bilder
+// sind Entwurf des Bearbeiten-Formulars (Dirty-Rueckfrage),
+// laufende Bildoperationen sperren Speichern/Schliessen, ein
+// fehlgeschlagener Reload nach erfolgreichem Upload/Entfernen
+// darf den Erfolg nicht als Fehler ausgeben, Teilfehler zeigen
+// hochgeladene Bilder sofort statt erst nach Reload.
+assert.match(ui, /onStateChange\?: \(state: \{ busy: boolean; dirty: boolean \}\)/);
+assert.match(ui, /onStateChange\?\.\(\{ busy, dirty: images\.length > 0 \}\)/);
+assert.match(alertsUi, /onStateChange=\{onImagesStateChange\}/);
+assert.match(alertsUi, /decisionRequested !== alert\.decisionRequested \|\| imagesDirty/);
+assert.match(alertsUi, /busy=\{saving \|\| imagesBusy\}/);
+assert.match(alertsUi, /disabled=\{saving \|\| stale \|\| imagesBusy\} label="Änderungen speichern"/);
+assert.match(ui, /refreshAfterChange\('Bilder wurden hochgeladen\.'\)/);
+assert.match(ui, /refreshAfterChange\('Bild wurde entfernt\.'\)/);
+assert.match(ui, /Die Bilderliste konnte nicht /);
+assert.match(ui, /previous\.filter\(item => item\.id !== attachment\.id\)/);
+assert.match(ui, /if \(uploadedCount > 0\) \{\s*notifyLinkedAttachmentsChanged\(tenantId, link, origin\);/);
+assert.match(ui, /detail\?\.origin === origin/);

@@ -233,12 +233,32 @@ type LinkedWaiter = {
 };
 const linkedQueues = new Map<number, Map<string, LinkedWaiter[]>>();
 
+function linkedKey(link: AttachmentLink): string {
+  return link.alertId ? `alert:${link.alertId}`
+    : link.clinicalEntryId ? `clinical:${link.clinicalEntryId}`
+    : `history:${link.historyEntryId}`;
+}
+
+/**
+ * Bildaenderung an einer Verknuepfung melden, damit alle
+ * Anzeigen derselben Meldung/des Eintrags (Uebersichtskarte,
+ * Fallakte) ohne Seiten-Reload neu laden (Nutzerfund
+ * 01.01.2027: geloeschtes Bild blieb auf der Karte sichtbar,
+ * erst Reload raeumte es weg). Gleiches Muster wie
+ * hogcare-cover-changed beim Aktenfoto.
+ */
+function notifyLinkedAttachmentsChanged(
+  tenantId: number, link: AttachmentLink, origin?: string,
+) {
+  window.dispatchEvent(new CustomEvent(
+    'hogcare-linked-attachments-changed',
+    { detail: { tenantId, key: linkedKey(link), origin } }));
+}
+
 export function loadLinkedAttachments(
   tenantId: number, link: AttachmentLink,
 ): Promise<CaseAttachment[]> {
-  const key = link.alertId ? `alert:${link.alertId}`
-    : link.clinicalEntryId ? `clinical:${link.clinicalEntryId}`
-    : `history:${link.historyEntryId}`;
+  const key = linkedKey(link);
   return new Promise((resolve, reject) => {
     let queue = linkedQueues.get(tenantId);
     if (!queue) {
@@ -410,6 +430,23 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
 
   useEffect(() => { void load(); }, [load, reloadCounter]);
 
+  // Aenderungen aus dem Bearbeiten-Formular (Hinzufuegen/
+  // Entfernen) sofort uebernehmen statt erst nach Reload;
+  // Fehler beim Neuladen zeigt load() wie beim Erstladen.
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.tenantId !== tenantId
+        || detail?.key !== linkedKey(link)) return;
+      void load();
+    };
+    window.addEventListener('hogcare-linked-attachments-changed',
+      onChanged);
+    return () => window.removeEventListener(
+      'hogcare-linked-attachments-changed', onChanged);
+  }, [tenantId, link.alertId, link.clinicalEntryId,
+    link.historyEntryId, load]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving || images.length === 0) return;
@@ -417,17 +454,28 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
     if (invalid) { setFormError(invalid); return; }
     setSaving(true);
     setFormError('');
+    let uploadedCount = 0;
     try {
       await uploadLinkedImages({
         tenantId, caseId, link, images, csrfToken, onCsrfToken,
-        onUploaded: uploaded => setImages(previous =>
-          previous.filter(item => item.key !== uploaded.key)),
+        onUploaded: uploaded => {
+          uploadedCount += 1;
+          setImages(previous =>
+            previous.filter(item => item.key !== uploaded.key));
+        },
       });
       if (!alive.current) return;
       setImages([]);
       setFormOpen(false);
-      await load();
+      // Eigene Anzeige laedt ueber den Listener neu, andere
+      // Anzeigen derselben Verknuepfung gleich mit.
+      notifyLinkedAttachmentsChanged(tenantId, link);
     } catch (saveError) {
+      // Teilfehler: Bereits hochgeladene Bilder sofort anzeigen,
+      // nur der Rest bleibt fuer den Retry ausgewaehlt.
+      if (uploadedCount > 0) {
+        notifyLinkedAttachmentsChanged(tenantId, link);
+      }
       if (alive.current) {
         setFormError(saveError instanceof Error
           ? saveError.message : 'Bilder konnten nicht hochgeladen werden.');
@@ -483,6 +531,265 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
         </div>
       </form>
     </FormSheet>}
+  </div>;
+}
+
+/**
+ * Bilder einer Meldung im Bearbeiten-Formular (Nutzerfund
+ * 01.01.2027): Hinzufügen/Entfernen gehört unter „Bearbeiten“,
+ * nicht als eigener Button auf die Meldungskarte (dort bleiben
+ * nur die Miniaturen). Änderungen wirken sofort (wie bisher an
+ * der Karte), Fehler stehen im Formular; Rechte prüft der
+ * Server (Upload nur Melder, Löschen Uploader/Admin/
+ * Stationsleitung, canDelete je Bild aus der Liste).
+ */
+export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
+  csrfToken, onCsrfToken, buttonDisplayMode, disabled = false,
+  onStateChange }: {
+  tenantId: number; caseId: number; link: AttachmentLink;
+  canAdd: boolean; label: string; csrfToken: string;
+  onCsrfToken: (token: string) => void;
+  buttonDisplayMode?: ButtonDisplayMode; disabled?: boolean;
+  // Ausgewaehlte, noch nicht hochgeladene Bilder sind ein Entwurf
+  // des Bearbeiten-Formulars (Dirty-Rueckfrage), laufende
+  // Bildoperationen sperren Speichern/Schliessen des Formulars.
+  onStateChange?: (state: { busy: boolean; dirty: boolean }) => void;
+}) {
+  const [attachments, setAttachments] = useState<CaseAttachment[]>([]);
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
+  const alive = useRef(true);
+  const request = useRef(0);
+  // Eigene Aenderungen nicht doppelt laden: Der Editor laedt nach
+  // Upload/Entfernen selbst, andere Anzeigen ueber das Event.
+  const origin = useRef(
+    `editor-${Math.random().toString(36).slice(2)}`).current;
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  useEffect(() => {
+    onStateChange?.({ busy, dirty: images.length > 0 });
+  }, [busy, images.length, onStateChange]);
+  useEffect(() => () => {
+    onStateChange?.({ busy: false, dirty: false });
+  }, [onStateChange]);
+  const load = useCallback(async () => {
+    const current = ++request.current;
+    const query = new URLSearchParams({
+      tenantId: String(tenantId), caseId: String(caseId),
+    });
+    if (link.alertId) query.set('alertId', String(link.alertId));
+    if (link.clinicalEntryId) {
+      query.set('clinicalEntryId', String(link.clinicalEntryId));
+    }
+    if (link.historyEntryId) {
+      query.set('historyEntryId', String(link.historyEntryId));
+    }
+    const response = await fetch(`api/case-attachments.php?${query}`);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(body.error || 'Bilder konnten nicht geladen werden.');
+    }
+    if (alive.current && current === request.current) {
+      setAttachments(body.attachments ?? []);
+      setError('');
+    }
+  }, [tenantId, caseId, link.alertId, link.clinicalEntryId,
+    link.historyEntryId]);
+  useEffect(() => {
+    load().catch(loadError => {
+      if (alive.current) {
+        setError(loadError instanceof Error
+          ? loadError.message : 'Bilder konnten nicht geladen werden.');
+      }
+    });
+  }, [load]);
+  // Aenderungen aus anderen Anzeigen (Anhaenge-Tab, Karte)
+  // uebernehmen; eigene Events ignorieren (siehe origin).
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.tenantId !== tenantId
+        || detail?.key !== linkedKey(link)
+        || detail?.origin === origin) return;
+      load().catch(loadError => {
+        if (alive.current) {
+          setError(loadError instanceof Error
+            ? loadError.message : 'Bilder konnten nicht geladen werden.');
+        }
+      });
+    };
+    window.addEventListener('hogcare-linked-attachments-changed',
+      onChanged);
+    return () => window.removeEventListener(
+      'hogcare-linked-attachments-changed', onChanged);
+  }, [tenantId, link.alertId, link.clinicalEntryId,
+    link.historyEntryId, load, origin]);
+  // Nach erfolgreicher Serveraenderung darf ein fehlgeschlagener
+  // Reload den Erfolg nicht als Upload-/Loeschfehler ausgeben.
+  async function refreshAfterChange(success: string) {
+    try {
+      await load();
+    } catch {
+      if (alive.current) {
+        setError(`${success} Die Bilderliste konnte nicht `
+          + 'aktualisiert werden; bitte erneut öffnen.');
+      }
+    }
+  }
+
+  async function upload() {
+    if (busy || images.length === 0) return;
+    const invalid = linkedImagesError(images);
+    if (invalid) { setError(invalid); return; }
+    setBusy(true); setError('');
+    let uploadedCount = 0;
+    try {
+      await uploadLinkedImages({
+        tenantId, caseId, link, images, csrfToken, onCsrfToken,
+        onUploaded: uploaded => {
+          uploadedCount += 1;
+          setImages(previous =>
+            previous.filter(item => item.key !== uploaded.key));
+        },
+      });
+      // Auch nach Unmount melden, sonst bleibt die Karte stale.
+      notifyLinkedAttachmentsChanged(tenantId, link, origin);
+      if (!alive.current) return;
+      setImages([]);
+      await refreshAfterChange('Bilder wurden hochgeladen.');
+    } catch (uploadError) {
+      // Teilfehler: Hochgeladene Bilder sofort auf Karte und im
+      // Editor zeigen, nur der Rest bleibt fuer den Retry.
+      if (uploadedCount > 0) {
+        notifyLinkedAttachmentsChanged(tenantId, link, origin);
+        if (alive.current) {
+          await load().catch(() => undefined);
+        }
+      }
+      if (alive.current) {
+        setError(uploadError instanceof Error
+          ? uploadError.message : 'Bilder konnten nicht hochgeladen werden.');
+      }
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  async function remove(attachment: CaseAttachment) {
+    if (busy) return;
+    setBusy(true); setError('');
+    const send = (token: string) => {
+      const data = new FormData();
+      data.set('tenantId', String(tenantId));
+      data.set('caseId', String(caseId));
+      data.set('action', 'delete');
+      data.set('attachmentId', String(attachment.id));
+      return fetch('api/case-attachments.php', {
+        method: 'POST',
+        headers: { 'X-HogCare-Request': '1', 'X-CSRF-Token': token },
+        body: data,
+      });
+    };
+    try {
+      let response = await send(csrfToken);
+      let body = await response.json().catch(() => ({}));
+      if (response.status === 403 && body.code === 'csrf_invalid') {
+        const fresh = await fetch('api/me.php')
+          .then(r => r.json()).catch(() => null);
+        if (fresh?.csrfToken && alive.current) {
+          onCsrfToken(fresh.csrfToken);
+          response = await send(fresh.csrfToken);
+          body = await response.json().catch(() => ({}));
+        }
+      }
+      if (!response.ok) {
+        throw new Error(body.error || 'Bild konnte nicht entfernt werden.');
+      }
+      window.dispatchEvent(new CustomEvent('hogcare-cover-changed',
+        { detail: { tenantId, caseId } }));
+      notifyLinkedAttachmentsChanged(tenantId, link, origin);
+      if (!alive.current) return;
+      setConfirmId(null);
+      // Geloeschtes Bild sofort aus dem Editor nehmen, auch wenn
+      // der anschliessende Reload scheitert.
+      setAttachments(previous =>
+        previous.filter(item => item.id !== attachment.id));
+      await refreshAfterChange('Bild wurde entfernt.');
+    } catch (removeError) {
+      if (alive.current) {
+        setError(removeError instanceof Error
+          ? removeError.message : 'Bild konnte nicht entfernt werden.');
+      }
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  const locked = disabled || busy;
+  const confirmTarget = attachments.find(item => item.id === confirmId
+    && item.canDelete) ?? null;
+  return <div className="attachments-editor" role="group"
+    aria-label={`Bilder: ${label}`}>
+    <span className="attachments-picker-label">Bilder</span>
+    {error && <p className="error" role="alert">{error}</p>}
+    {attachments.length > 0 && <ul className="attachments-thumbs">
+      {attachments.map(attachment => <li key={attachment.id}
+        className="attachments-editor-item">
+        <span className="attachments-editor-thumb">
+          <a href={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+              + `&attachmentId=${attachment.id}&inline=1`}
+            target="_blank" rel="noreferrer"
+            aria-label={`Bild groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}>
+            <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+                + `&attachmentId=${attachment.id}&inline=1`}
+              alt={attachment.description
+                || `${attachmentTypeLabel(attachment.mimeType)}-Bild`}
+              loading="lazy" /></a>
+          {/* Entfernen als X oben rechts auf dem Bild statt Button
+              darunter (Nutzerfund 01.01.2027). Die Rueckfrage
+              steht als lesbare Zeile unter der Bilderliste, nicht
+              als Overlay auf dem Bild (Nutzerfund 01.01.2027:
+              schwer lesbar, Text lief ueber den Bildrand). */}
+          {attachment.canDelete && <IconButton icon="close" mode="icon"
+            label={`Bild entfernen: ${label}`}
+            className="attachments-editor-remove" disabled={locked}
+            onClick={() => setConfirmId(attachment.id)} />}
+        </span>
+      </li>)}
+    </ul>}
+    {confirmTarget && <div className="attachments-editor-confirm-bar"
+      role="alertdialog" aria-label="Bild wirklich entfernen?">
+      <p><strong>Bild wirklich entfernen?</strong>{' '}
+        Das Bild wird endgültig gelöscht.</p>
+      <div className="attachments-editor-confirm-actions">
+        <IconButton icon="trash" alwaysText
+          label="Bild wirklich entfernen"
+          visibleLabel="Wirklich entfernen"
+          mode={buttonDisplayMode} className="ghost"
+          disabled={locked}
+          onClick={() => void remove(confirmTarget)} />
+        <IconButton icon="close" alwaysText
+          label="Entfernen abbrechen"
+          visibleLabel="Abbrechen" mode={buttonDisplayMode}
+          className="ghost form-sheet-cancel-action" autoFocus
+          disabled={locked} onClick={() => setConfirmId(null)} />
+      </div>
+    </div>}
+    {canAdd && <>
+      <ImagePicker images={images} disabled={locked} onChange={setImages}
+        label="Bild hinzufügen" buttonDisplayMode={buttonDisplayMode} />
+      {images.length > 0 && <div className="attachments-linked-actions">
+        <IconButton icon="upload" label={`Bilder hinzufügen: ${label}`}
+          visibleLabel="Bilder hochladen" mode={buttonDisplayMode}
+          disabled={locked} onClick={() => void upload()} />
+      </div>}
+    </>}
+    <p className="muted">Bildänderungen werden sofort übernommen,
+      unabhängig vom Speichern der Meldung.</p>
   </div>;
 }
 
@@ -724,6 +1031,15 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
       setNotice('Anhang gelöscht.');
       window.dispatchEvent(new CustomEvent('hogcare-cover-changed',
         { detail: { tenantId, caseId } }));
+      // Verknuepftes Bild auch von Meldung/Eintrag-Karte nehmen.
+      if (deleteCandidate.alertId || deleteCandidate.clinicalEntryId
+        || deleteCandidate.historyEntryId) {
+        notifyLinkedAttachmentsChanged(tenantId, {
+          alertId: deleteCandidate.alertId ?? undefined,
+          clinicalEntryId: deleteCandidate.clinicalEntryId ?? undefined,
+          historyEntryId: deleteCandidate.historyEntryId ?? undefined,
+        });
+      }
       await load();
     } catch (deleteFailure) {
       if (alive.current) {
