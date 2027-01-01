@@ -70,6 +70,12 @@ try {
   assert.doesNotMatch(view, /finderName|findLocation|finderContact|contactPerson/);
   const css = readFileSync(new URL('../src/features/lab/lab.css', import.meta.url), 'utf8');
   assert.match(css, /\.lab-create-form\{max-width:none/);
+  // Scheibe 5 (#176): kein Inline-Formular mehr, Etikett-Druckmodus
+  // zeigt nur die Etiketten aus dem FormSheet-Overlay.
+  assert.doesNotMatch(view, /lab-inline-form|Vorschau schließen/);
+  assert.match(view, /lab-printing-labels/);
+  assert.match(css, /body\.lab-printing-labels \.lab-label-block>\*:not\(\.lab-label-preview\)\{display:none!important\}/);
+  assert.match(css, /body\.lab-printing-labels \.form-sheet-overlay\{display:block!important/);
   assert.match(css, /@media\(max-width:640px\)[\s\S]*\.lab-sample-fields\{grid-template-columns:1fr\}/);
   // Keine Wortbrüche mitten in Metadaten/Etikett (globales overflow-wrap:anywhere).
   assert.match(css, /\.lab-sample-meta dt\{[^}]*overflow-wrap:normal/);

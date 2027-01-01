@@ -4,6 +4,8 @@ import { buildSampleQrUrl } from './sample-label-url.js';
 import './lab.css';
 import { formatGermanDateTimeMedium } from '../../date-time';
 import { createLabelQr, isLabelSize, LABEL_SIZES, type LabelSize } from '../../label-print.js';
+import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 
 /**
  * Labor/Proben (Issues #19, #30), Strang C.
@@ -169,7 +171,18 @@ function newIdempotencyKey(): string {
 const formatDateTime = (value: string | null) =>
   formatGermanDateTimeMedium(value, value ?? '–');
 
-export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampleId, onTargetOpened, focusSampleId = null, onFocusOpened }: {
+// Abbrechen laeuft ueber den Schliessen-Button des FormSheets,
+// damit Dirty-Rueckfrage und Busy-Sperre greifen (Scheibe 3/4).
+function SheetCancel({ mode, disabled }: { mode?: ButtonDisplayMode; disabled?: boolean }) {
+  return <IconButton icon="close" label="Abbrechen" mode={mode} disabled={disabled}
+    className="ghost form-sheet-cancel-action"
+    onClick={event => {
+      event.currentTarget.closest('.form-sheet')
+        ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+    }} />;
+}
+
+export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampleId, onTargetOpened, focusSampleId = null, onFocusOpened, buttonDisplayMode }: {
   tenantId: number;
   csrfToken: string;
   canManage: boolean;
@@ -178,6 +191,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   onTargetOpened: () => void;
   focusSampleId?: number | null;
   onFocusOpened?: () => void;
+  buttonDisplayMode?: ButtonDisplayMode;
 }) {
   const canCreate = canManage || canSubmit;
   const [data, setData] = useState<LabResponse | null>(null);
@@ -193,12 +207,16 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const [targetKind, setTargetKind] = useState('labor');
   const [sampleType, setSampleType] = useState('kot');
   const [collectedAt, setCollectedAt] = useState('');
-  const [findingFor, setFindingFor] = useState<number | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createSnapshot, setCreateSnapshot] = useState('');
+  const [formError, setFormError] = useState('');
+  const [receiveFor, setReceiveFor] = useState<LabSample | null>(null);
+  const [findingFor, setFindingFor] = useState<LabSample | null>(null);
   const [finding, setFinding] = useState('');
   const [recommendation, setRecommendation] = useState('');
-  const [rejectFor, setRejectFor] = useState<number | null>(null);
+  const [rejectFor, setRejectFor] = useState<LabSample | null>(null);
   const [rejectReason, setRejectReason] = useState('');
-  const [cancelFor, setCancelFor] = useState<number | null>(null);
+  const [cancelFor, setCancelFor] = useState<LabSample | null>(null);
   const [labelFor, setLabelFor] = useState<number | null>(null);
   const [label, setLabel] = useState<SampleLabel | null>(null);
   const [labelQr, setLabelQr] = useState('');
@@ -207,6 +225,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const [labelCopies, setLabelCopies] = useState('1');
   const [labelSize, setLabelSize] = useState<LabelSize>('gross');
   const [labelQrAttempt, setLabelQrAttempt] = useState(0);
+  const [labelSnapshot, setLabelSnapshot] = useState('');
   const [selectedSampleId, setSelectedSampleId] = useState<number | null>(null);
   const [caseFile, setCaseFile] = useState<LabCaseFile | null>(null);
   const [caseFileFor, setCaseFileFor] = useState<number | null>(null);
@@ -227,6 +246,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const labelSeqRef = useRef(0);
   const caseFileSeqRef = useRef(0);
   const caseFileForRef = useRef<number | null>(null);
+  const samplesCountRef = useRef(0);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
 
   async function fetchPage(cursor: string | null): Promise<LabResponse> {
@@ -248,9 +268,25 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     setLoading(true);
     setError('');
     try {
-      const page = await fetchPage(null);
-      if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
-      setData(page);
+      // Vorher geladene Tiefe (Weitere Proben laden) wiederherstellen,
+      // damit Auswahl/Scroll nach einer Aktion nicht auf Seite 1 springen.
+      const target = samplesCountRef.current;
+      const fresh = new Map<number, LabSample>();
+      const seenCursors = new Set<string>();
+      let cursor: string | null = null;
+      let page: LabResponse;
+      do {
+        page = await fetchPage(cursor);
+        if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
+        for (const sample of page.samples) fresh.set(sample.id, sample);
+        cursor = page.nextCursor;
+        if (cursor) {
+          if (seenCursors.has(cursor)) throw new Error('Proben konnten nicht geladen werden.');
+          seenCursors.add(cursor);
+        }
+      } while (cursor && fresh.size < target);
+      const samples = [...fresh.values()];
+      setData({ ...page, samples, hasMore: cursor !== null, nextCursor: cursor });
     } catch (loadError) {
       if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
       // Fail-closed: keine veralteten Befunde stehen lassen, wenn
@@ -292,13 +328,14 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
       const samples = [...fresh.values()];
       setData({ ...page, samples, hasMore: cursor !== null, nextCursor: cursor });
       // Offene Formulare zu inzwischen unsichtbaren Proben schliessen.
-      if (findingFor !== null && !fresh.has(findingFor)) { setFindingFor(null); setFinding(''); setRecommendation(''); }
-      if (rejectFor !== null && !fresh.has(rejectFor)) { setRejectFor(null); setRejectReason(''); }
-      if (cancelFor !== null && !fresh.has(cancelFor)) setCancelFor(null);
+      if (findingFor !== null && !fresh.has(findingFor.id)) { setFindingFor(null); setFinding(''); setRecommendation(''); }
+      if (rejectFor !== null && !fresh.has(rejectFor.id)) { setRejectFor(null); setRejectReason(''); }
+      if (cancelFor !== null && !fresh.has(cancelFor.id)) setCancelFor(null);
+      if (receiveFor !== null && !fresh.has(receiveFor.id)) setReceiveFor(null);
     } catch (loadError) {
       if (generation !== generationRef.current || seq !== loadSeqRef.current) return;
       setData(null);
-      setFindingFor(null); setRejectFor(null); setCancelFor(null);
+      setFindingFor(null); setRejectFor(null); setCancelFor(null); setReceiveFor(null);
       setError(loadError instanceof Error ? loadError.message : 'Proben konnten nicht geladen werden.');
     } finally {
       if (generation === generationRef.current && seq === loadSeqRef.current) setLoading(false);
@@ -340,6 +377,8 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     setLabelError('');
     setLabelCopies('1');
     setLabelSize('gross');
+    setLabelSnapshot(JSON.stringify(['gross', '1']));
+    setFormError('');
     try {
       const params = new URLSearchParams({
         tenantId: String(tenantId), sampleId: String(sampleId), label: '1',
@@ -413,7 +452,8 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
     setData(null);
     setCases([]); setCaseId(''); setCaseSearch('');
     setTargetKind(canManage ? 'labor' : 'station');
-    setFindingFor(null); setRejectFor(null); setCancelFor(null); setSelectedSampleId(null);
+    setFindingFor(null); setRejectFor(null); setCancelFor(null); setReceiveFor(null); setSelectedSampleId(null);
+    setCreateOpen(false); setCreateSnapshot(''); setFormError(''); setLabelSnapshot('');
     caseFileSeqRef.current += 1; caseFileForRef.current = null;
     setCaseFile(null); setCaseFileFor(null); setCaseFileLoading(false); setCaseFileError('');
     labelSeqRef.current += 1;
@@ -450,17 +490,25 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
 
   useEffect(() => {
     if (linkedSampleId === null) return;
-    void showLabel(linkedSampleId);
+    // Kein zweites Sheet über einem offenen Formular stapeln
+    // (zwei History-Einträge/Fokus-Fallen); Entwurf bleibt Vorrang.
+    if (!createOpen && !receiveFor && !findingFor && !rejectFor && !cancelFor
+      && labelFor === null) {
+      void showLabel(linkedSampleId);
+    }
     onTargetOpened();
+    // Nur auf den Deep-Link reagieren, nicht auf Sheet-Wechsel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedSampleId, onTargetOpened]);
 
-  async function post(payload: Record<string, unknown>, success: string): Promise<Record<string, any> | null> {
+  async function post(payload: Record<string, unknown>, success: string, inForm = false): Promise<Record<string, any> | null> {
     if (savingTokenRef.current !== 0) return null;
     const saveToken = ++saveSeqRef.current;
     savingTokenRef.current = saveToken;
     const generation = generationRef.current;
     setSaving(true);
     setError('');
+    setFormError('');
     setNotice('');
     try {
       const response = await fetch('api/lab.php', {
@@ -474,19 +522,31 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
       });
       const body = await response.json().catch(() => ({}));
       if (generation !== generationRef.current) return null;
-      if (!response.ok) throw new Error(body.error || 'Die Änderung konnte nicht gespeichert werden.');
+      if (!response.ok) {
+        const failure = new Error(body.error || 'Die Änderung konnte nicht gespeichert werden.') as Error & { status?: number };
+        failure.status = response.status;
+        throw failure;
+      }
       setNotice(success);
       setFindingFor(null);
       setRejectFor(null);
       setCancelFor(null);
+      setReceiveFor(null);
       setFinding('');
       setRecommendation('');
       setRejectReason('');
       await load(generation);
       return generation === generationRef.current ? body : null;
     } catch (postError) {
-if (generation !== generationRef.current) return null;
-      setError(postError instanceof Error ? postError.message : 'Die Änderung konnte nicht gespeichert werden.');
+      if (generation !== generationRef.current) return null;
+      // Fehler im Formular (Scheibe 5), Entwurf bleibt offen stehen;
+      // nur Aktionen ohne Formular melden auf der Seite.
+      const message = postError instanceof Error ? postError.message : 'Die Änderung konnte nicht gespeichert werden.';
+      if (inForm) setFormError(message); else setError(message);
+      // Statuskonflikt (409): Liste dahinter frisch laden, damit nach
+      // dem Schließen kein veralteter Stand erneut in den 409 läuft.
+      // Das Sheet selbst bleibt mit Entwurf offen (Snapshot oben).
+      if ((postError as { status?: number }).status === 409) void load(generation);
       return null;
     } finally {
       // Nur den eigenen Token loesen: Nach Tenantwechsel darf ein
@@ -505,7 +565,7 @@ if (generation !== generationRef.current) return null;
       sampleType,
       collectedAt: collectedAt || null,
       idempotencyKey: createKey.current,
-    }, 'Probe angelegt.');
+    }, 'Probe angelegt.', true);
     if (result) {
       const labelCode = result.sample?.labelCode;
       if (typeof labelCode === 'string' && labelCode) {
@@ -514,9 +574,11 @@ if (generation !== generationRef.current) return null;
       renewCreateKey();
       setCaseId('');
       setCollectedAt('');
+      setCreateOpen(false);
     }
   }
 
+  samplesCountRef.current = data?.samples.length ?? 0;
   const { open: openSamples, other: otherSamples } = splitLabSamples(data?.samples ?? []);
   const selectedSample = (data?.samples ?? []).find(sample => sample.id === selectedSampleId)
     ?? openSamples[0] ?? otherSamples[0] ?? null;
@@ -560,6 +622,29 @@ if (generation !== generationRef.current) return null;
     </button>
   );
 
+  const printLabel = () => {
+    // Wie printWithMode (Boxenetikett): kein Timeout, Safari/iOS
+    // druckt asynchron; Cleanup über afterprint + Media-Wechsel.
+    document.body.classList.add('lab-printing-labels');
+    const media = window.matchMedia('print');
+    const cleanup = () => {
+      document.body.classList.remove('lab-printing-labels');
+      media.removeEventListener('change', onMediaChange);
+    };
+    const onMediaChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) cleanup();
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    media.addEventListener('change', onMediaChange);
+    window.print();
+  };
+  // Sheet-Proben sind Snapshots vom Öffnen: Ein Reload dahinter
+  // (z. B. nach 409) darf Entwurf und Formular nicht still schließen.
+  const receiveSample = receiveFor;
+  const findingSample = findingFor;
+  const rejectSample = rejectFor;
+  const cancelSample = cancelFor;
+
   if (loading && !data) return <section className="card"><p>Proben werden geladen …</p></section>;
 
   return (
@@ -573,24 +658,51 @@ if (generation !== generationRef.current) return null;
       {notice && <p className="ok" role="status">{notice}</p>}
 
       {canCreate && (
-        <form className="card lab-create-form" onSubmit={create}>
-          <h3>Probe anlegen</h3>
+        <div className="lab-create-actions">
+          <IconButton icon="sample" label="Probe anlegen" alwaysText mode={buttonDisplayMode}
+            disabled={saving} onClick={() => {
+              setFormError('');
+              setCreateSnapshot(JSON.stringify(
+                [caseId, targetKind, sampleType, collectedAt]));
+              setCreateOpen(true);
+            }} />
+        </div>
+      )}
+      {canCreate && createOpen && (
+        <FormSheet open title="Probe anlegen"
+          subtitle="Nach dem Speichern geht es zurück in dieselbe Probenliste."
+          dirty={createSnapshot !== '' && createSnapshot !== JSON.stringify(
+            [caseId, targetKind, sampleType, collectedAt])}
+          busy={saving} buttonDisplayMode={buttonDisplayMode}
+          onClose={() => {
+            setCreateOpen(false);
+            setCaseId(''); setCollectedAt('');
+            setTargetKind(canManage ? 'labor' : 'station'); setSampleType('kot');
+            renewCreateKey();
+          }}>
+        <form className="lab-create-form" onSubmit={create}>
+          {formError && <p className="error" role="alert">{formError}</p>}
           <fieldset className="lab-form-group">
             <legend>Fall auswählen</legend>
             <div className="lab-case-search">
           <label>
             Fall suchen (Fallnummer, Person oder Platz)
-            <input value={caseSearch} placeholder="Suche eingeben und „Fälle suchen“ wählen"
-              onChange={event => setCaseSearch(event.target.value)} />
+            <input value={caseSearch} disabled={saving} placeholder="Suche eingeben und „Fälle suchen“ wählen"
+              onKeyDown={event => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                setCaseId(''); renewCreateKey();
+                void loadCases(generationRef.current, caseSearch);
+              }}
+              onChange={event => { setCaseSearch(event.target.value); setCaseId(''); renewCreateKey(); }} />
           </label>
-          <button type="button" className="ghost" disabled={casesLoading}
-            onClick={() => { setCaseId(''); renewCreateKey(); void loadCases(generationRef.current, caseSearch); }}>
-            Fälle suchen
-          </button>
+          <IconButton icon="search" label="Fälle suchen" className="ghost"
+            mode={buttonDisplayMode} disabled={casesLoading || saving}
+            onClick={() => { setCaseId(''); renewCreateKey(); void loadCases(generationRef.current, caseSearch); }} />
             </div>
           <label>
             Fall
-            <select required value={caseId} disabled={casesLoading || cases.length === 0}
+            <select required value={caseId} disabled={saving || casesLoading || cases.length === 0}
               onChange={event => { setCaseId(event.target.value); renewCreateKey(); }}>
               <option value="">
                 {casesLoading ? 'Fälle werden geladen …'
@@ -623,7 +735,7 @@ if (generation !== generationRef.current) return null;
             <div className="lab-sample-fields">
           <label>
             Ziel
-            <select value={targetKind} disabled={!canManage}
+            <select value={targetKind} disabled={!canManage || saving}
               onChange={event => { setTargetKind(event.target.value); renewCreateKey(); }}>
               {(data?.targets ?? []).filter(target => canManage || target.key === 'station').map(target => (
                 <option key={target.key} value={target.key}>{target.label}</option>
@@ -632,7 +744,7 @@ if (generation !== generationRef.current) return null;
           </label>
           <label>
             Probenart
-            <select value={sampleType} onChange={event => { setSampleType(event.target.value); renewCreateKey(); }}>
+            <select value={sampleType} disabled={saving} onChange={event => { setSampleType(event.target.value); renewCreateKey(); }}>
               {(data?.sampleTypes ?? []).map(type => (
                 <option key={type.key} value={type.key}>{type.label}</option>
               ))}
@@ -640,15 +752,19 @@ if (generation !== generationRef.current) return null;
           </label>
           <label>
             Entnommen am (optional)
-            <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" value={collectedAt}
+            <input type="datetime-local" lang="de-DE" title="Format TT.MM.JJJJ und HH:MM" value={collectedAt} disabled={saving}
               onChange={event => { setCollectedAt(event.target.value); renewCreateKey(); }} />
           </label>
             </div>
           </fieldset>
-          <div className="lab-form-actions">
-            <button type="submit" disabled={saving || casesLoading || !caseId}>Probe anlegen</button>
+          <div className="form-sheet-actions">
+            <IconButton type="submit" icon="sample" alwaysText mode={buttonDisplayMode}
+              disabled={saving || casesLoading || !caseId}
+              label={saving ? 'Speichern läuft …' : 'Probe anlegen'} />
+            <SheetCancel mode={buttonDisplayMode} disabled={saving} />
           </div>
         </form>
+        </FormSheet>
       )}
 
       <div className="lab-split">
@@ -692,10 +808,9 @@ if (generation !== generationRef.current) return null;
               : caseFileError
                 ? <div>
                     <p className="error" role="alert">{caseFileError}</p>
-                    <button type="button" className="ghost"
-                      onClick={() => void loadCaseFile(sample.id)}>
-                      Fallakte erneut laden
-                    </button>
+                    <IconButton icon="retry" label="Fallakte erneut laden" className="ghost"
+                      mode={buttonDisplayMode}
+                      onClick={() => void loadCaseFile(sample.id)} />
                   </div>
                 : caseFile && <>
                     <dl className="lab-sample-meta">
@@ -761,81 +876,32 @@ if (generation !== generationRef.current) return null;
 
             <div className="place-actions lab-sample-actions">
               {sample.canReceive && (
-                <button type="button" disabled={saving}
-                  onClick={() => void post({ action: 'receive', sampleId: sample.id }, 'Probe angenommen.')}>
-                  Annahme bestätigen
-                </button>
+                <IconButton icon="check" label="Annahme bestätigen" mode={buttonDisplayMode}
+                  disabled={saving}
+                  onClick={() => { setFormError(''); setReceiveFor(sample); }} />
               )}
               {sample.canFinding && (
-                <button type="button" className="ghost" disabled={saving}
-                  onClick={() => { setFindingFor(sample.id); setRejectFor(null); setFinding(''); setRecommendation(''); }}>
-                  Befund eintragen
-                </button>
+                <IconButton icon="edit" label="Befund eintragen" className="ghost"
+                  mode={buttonDisplayMode} disabled={saving}
+                  onClick={() => { setFormError(''); setFindingFor(sample); setFinding(''); setRecommendation(''); }} />
               )}
               {sample.canReject && (
-                <button type="button" className="ghost" disabled={saving}
-                  onClick={() => { setRejectFor(sample.id); setFindingFor(null); setRejectReason(''); }}>
-                  Probe ablehnen
-                </button>
+                <IconButton icon="close" label="Probe ablehnen" className="ghost"
+                  mode={buttonDisplayMode} disabled={saving}
+                  onClick={() => { setFormError(''); setRejectFor(sample); setRejectReason(''); }} />
               )}
-              {sample.canCancel && cancelFor !== sample.id && (
-                <button type="button" className="ghost" disabled={saving}
-                  onClick={() => setCancelFor(sample.id)}>
-                  Stornieren
-                </button>
+              {sample.canCancel && (
+                <IconButton icon="void" label="Stornieren" className="ghost"
+                  mode={buttonDisplayMode} disabled={saving}
+                  onClick={() => { setFormError(''); setCancelFor(sample); }} />
               )}
               {!['abgelehnt', 'storniert'].includes(sample.status) && (
-                <button type="button" className="ghost" onClick={() => void showLabel(sample.id)}>
-                  Etikett drucken
-                </button>
+                <IconButton icon="label" label="Etikett drucken" className="ghost"
+                  mode={buttonDisplayMode} disabled={saving}
+                  onClick={() => void showLabel(sample.id)} />
               )}
             </div>
 
-            {cancelFor === sample.id && (
-              <div className="confirm-actions">
-                <p>Probe {sample.labelCode} wirklich stornieren?</p>
-                <button type="button" disabled={saving}
-                  onClick={() => void post({ action: 'cancel', sampleId: sample.id }, 'Probe storniert.')}>
-                  Ja, stornieren
-                </button>
-                <button type="button" className="ghost" onClick={() => setCancelFor(null)}>Abbrechen</button>
-              </div>
-            )}
-
-            {findingFor === sample.id && (
-              <form className="form-grid lab-inline-form" onSubmit={event => {
-                event.preventDefault();
-                void post({ action: 'finding', sampleId: sample.id, finding, recommendation },
-                  'Befund gespeichert.');
-              }}>
-                <label>
-                  Befund
-                  <textarea required maxLength={4000} value={finding}
-                    onChange={event => setFinding(event.target.value)} />
-                </label>
-                <label>
-                  Empfehlung (optional, ohne Medikamenten- oder Dosierungsangaben)
-                  <textarea maxLength={2000} value={recommendation}
-                    onChange={event => setRecommendation(event.target.value)} />
-                </label>
-                <button type="submit" disabled={saving}>Befund speichern</button>
-              </form>
-            )}
-
-            {rejectFor === sample.id && (
-              <form className="form-grid lab-inline-form" onSubmit={event => {
-                event.preventDefault();
-                void post({ action: 'reject', sampleId: sample.id, reason: rejectReason },
-                  'Probe abgelehnt. Die Station sieht den Grund.');
-              }}>
-                <label>
-                  Ablehnungsgrund (z. B. Probe ungenügend oder ausgelaufen)
-                  <textarea required maxLength={1000} value={rejectReason}
-                    onChange={event => setRejectReason(event.target.value)} />
-                </label>
-                <button type="submit" disabled={saving}>Ablehnung speichern</button>
-              </form>
-            )}
           </article>
         ); })()}
         {!selectedSample && <div className="card empty"><p>Keine Probe ausgewählt.</p></div>}
@@ -843,31 +909,121 @@ if (generation !== generationRef.current) return null;
       </div>
       {data?.hasMore && (
         <p>
-          <button type="button" className="ghost" disabled={loading || saving}
-            onClick={() => void loadMore()}>
-            Weitere Proben laden
-          </button>{' '}
+          <IconButton icon="expand-all" label="Weitere Proben laden" className="ghost"
+            mode={buttonDisplayMode} disabled={loading || saving}
+            onClick={() => void loadMore()} />{' '}
           <span className="muted">
             Es gibt weitere (ältere) Proben; offene Proben stehen immer oben.
           </span>
         </p>
       )}
+      {receiveSample && (
+        <FormSheet open title="Annahme bestätigen"
+          subtitle={`Probe ${receiveSample.labelCode} · Fall ${receiveSample.caseNumber} · ${receiveSample.sampleTypeLabel}`}
+          dirty={false} busy={saving} buttonDisplayMode={buttonDisplayMode}
+          onClose={() => setReceiveFor(null)}>
+          <form className="lab-sheet-form" onSubmit={event => {
+            event.preventDefault();
+            void post({ action: 'receive', sampleId: receiveSample.id }, 'Probe angenommen.', true);
+          }}>
+            {formError && <p className="error" role="alert">{formError}</p>}
+            <p>Die Probe wird als angenommen markiert. Danach kann der Befund eingetragen werden.</p>
+            <div className="form-sheet-actions">
+              <IconButton type="submit" icon="check" mode={buttonDisplayMode} alwaysText
+                disabled={saving}
+                label={saving ? 'Speichern läuft …' : 'Annahme bestätigen'} />
+              <SheetCancel mode={buttonDisplayMode} disabled={saving} />
+            </div>
+          </form>
+        </FormSheet>
+      )}
+      {findingSample && (
+        <FormSheet open title="Befund eintragen"
+          subtitle={`Probe ${findingSample.labelCode} · Fall ${findingSample.caseNumber} · ${findingSample.sampleTypeLabel}`}
+          dirty={finding !== '' || recommendation !== ''} busy={saving}
+          buttonDisplayMode={buttonDisplayMode}
+          onClose={() => { setFindingFor(null); setFinding(''); setRecommendation(''); }}>
+          <form className="lab-sheet-form" onSubmit={event => {
+            event.preventDefault();
+            void post({ action: 'finding', sampleId: findingSample.id, finding, recommendation },
+              'Befund gespeichert.', true);
+          }}>
+            {formError && <p className="error" role="alert">{formError}</p>}
+            <label>
+              Befund
+              <textarea required maxLength={4000} value={finding} disabled={saving}
+                onChange={event => setFinding(event.target.value)} />
+            </label>
+            <label>
+              Empfehlung (optional, ohne Medikamenten- oder Dosierungsangaben)
+              <textarea maxLength={2000} value={recommendation} disabled={saving}
+                onChange={event => setRecommendation(event.target.value)} />
+            </label>
+            <div className="form-sheet-actions">
+              <IconButton type="submit" icon="save" alwaysText mode={buttonDisplayMode}
+                disabled={saving}
+                label={saving ? 'Speichern läuft …' : 'Befund speichern'} />
+              <SheetCancel mode={buttonDisplayMode} disabled={saving} />
+            </div>
+          </form>
+        </FormSheet>
+      )}
+      {rejectSample && (
+        <FormSheet open title="Probe ablehnen"
+          subtitle={`Probe ${rejectSample.labelCode} · Fall ${rejectSample.caseNumber} · ${rejectSample.sampleTypeLabel}`}
+          dirty={rejectReason !== ''} busy={saving}
+          buttonDisplayMode={buttonDisplayMode}
+          onClose={() => { setRejectFor(null); setRejectReason(''); }}>
+          <form className="lab-sheet-form" onSubmit={event => {
+            event.preventDefault();
+            void post({ action: 'reject', sampleId: rejectSample.id, reason: rejectReason },
+              'Probe abgelehnt. Die Station sieht den Grund.', true);
+          }}>
+            {formError && <p className="error" role="alert">{formError}</p>}
+            <label>
+              Ablehnungsgrund (z. B. Probe ungenügend oder ausgelaufen)
+              <textarea required maxLength={1000} value={rejectReason} disabled={saving}
+                onChange={event => setRejectReason(event.target.value)} />
+            </label>
+            <div className="form-sheet-actions">
+              <IconButton type="submit" icon="close" mode={buttonDisplayMode} alwaysText
+                disabled={saving}
+                label={saving ? 'Speichern läuft …' : 'Ablehnung speichern'} />
+              <SheetCancel mode={buttonDisplayMode} disabled={saving} />
+            </div>
+          </form>
+        </FormSheet>
+      )}
+      {cancelSample && (
+        <FormSheet open title="Probe stornieren"
+          subtitle={`Probe ${cancelSample.labelCode} · Fall ${cancelSample.caseNumber} · ${cancelSample.sampleTypeLabel}`}
+          dirty={false} busy={saving} buttonDisplayMode={buttonDisplayMode}
+          onClose={() => setCancelFor(null)}>
+          <form className="lab-sheet-form" onSubmit={event => {
+            event.preventDefault();
+            void post({ action: 'cancel', sampleId: cancelSample.id }, 'Probe storniert.', true);
+          }}>
+            {formError && <p className="error" role="alert">{formError}</p>}
+            <p>Probe {cancelSample.labelCode} wirklich stornieren?</p>
+            <div className="form-sheet-actions">
+              <IconButton type="submit" icon="void" mode={buttonDisplayMode} alwaysText
+                disabled={saving}
+                label={saving ? 'Speichern läuft …' : 'Ja, stornieren'} />
+              <SheetCancel mode={buttonDisplayMode} disabled={saving} />
+            </div>
+          </form>
+        </FormSheet>
+      )}
       {labelFor !== null && (
-        <section className="lab-label-section" aria-live="polite">
-          <div className="lab-label-heading">
-            <h2>Probenetikett – Druckvorschau</h2>
-            <button type="button" className="ghost"
-              onClick={() => {
-                labelSeqRef.current += 1;
-                setLabelFor(null); setLabel(null); setLabelQrError('');
-              }}>
-              Vorschau schließen
-            </button>
-          </div>
-          <p className="muted">
-            Das Etikett enthält nur Proben- und Fallangaben. Der QR-Code verweist auf die Probe;
-            Finder-, Kontakt- und Befunddaten werden nicht eingebettet. Die Größe wirkt auf Vorschau und Druck; ein Drucker wird nicht erkannt.
-          </p>
+        <FormSheet open title="Probenetikett – Druckvorschau"
+          subtitle="Das Etikett enthält nur Proben- und Fallangaben. Der QR-Code verweist auf die Probe; Finder-, Kontakt- und Befunddaten werden nicht eingebettet. Die Größe wirkt auf Vorschau und Druck; ein Drucker wird nicht erkannt."
+          dirty={labelSnapshot !== '' && labelSnapshot !== JSON.stringify([labelSize, labelCopies])}
+          buttonDisplayMode={buttonDisplayMode}
+          onClose={() => {
+            labelSeqRef.current += 1;
+            setLabelFor(null); setLabel(null); setLabelQrError('');
+          }}>
+        <div className="lab-label-block" aria-live="polite">
           {labelError && <p className="error" role="alert">{labelError}</p>}
           {!label && !labelError && <p role="status">Etikett wird berechtigt geladen …</p>}
           {label && <>
@@ -908,18 +1064,21 @@ if (generation !== generationRef.current) return null;
                 </article>
               ))}
             </div>
-            <div className="lab-label-actions">
-              {labelQrError && <button type="button" className="ghost"
-                onClick={() => setLabelQrAttempt(attempt => attempt + 1)}>
-                QR-Code erneut erstellen</button>}
-              <button type="button" disabled={!labelQr}
-                onClick={() => window.print()}>Drucken</button>
-              {!labelQr && <span className="muted" role="status">
-                {labelQrError ? 'Druck erst nach erfolgreicher QR-Erstellung.'
-                  : 'Druck wird nach der QR-Erstellung freigegeben.'}</span>}
-            </div>
+            {!labelQr && <p className="muted" role="status">
+              {labelQrError ? 'Druck erst nach erfolgreicher QR-Erstellung.'
+                : 'Druck wird nach der QR-Erstellung freigegeben.'}</p>}
           </>}
-        </section>
+          <div className="form-sheet-actions">
+            {labelQrError && <IconButton icon="retry" label="QR-Code erneut erstellen"
+              mode={buttonDisplayMode} className="ghost"
+              onClick={() => setLabelQrAttempt(attempt => attempt + 1)} />}
+            <IconButton icon="print" label="Etiketten drucken" alwaysText
+              mode={buttonDisplayMode} disabled={!labelQr}
+              onClick={printLabel} />
+            <SheetCancel mode={buttonDisplayMode} />
+          </div>
+        </div>
+        </FormSheet>
       )}
     </section>
   );

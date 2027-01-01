@@ -112,7 +112,8 @@ beschrieben, dann umgesetzt.
   (weitere sichtbare Proben darunter), rechts Akte der gewählten Probe
   mit Fallakte (Fallbasis, wirksame Pflegeaktivitäten der
   Innen-/Außenpflege und Diagnose-/Befundeinträge, neueste zuerst),
-  Laborverlauf und Befundformular; mobil gestapelt, Auswahl führt
+  Laborverlauf; Probe anlegen, Annahme, Befund, Ablehnung, Storno und
+  Etikett öffnen als FormSheet (Scheibe 5, #176); mobil gestapelt, Auswahl führt
   zur Akte. Die Fallakte ist nur über eine für die Rolle sichtbare
   Probe erreichbar (Labor: ausstehend oder 14-Tage-Lesefenster) und
   ein finderfreies Whitelist-DTO ohne Finder-/Kontakt-/Überbringer-,
@@ -413,14 +414,15 @@ beschrieben, dann umgesetzt.
   Verlaufseinträgen. Keine
   Änderung an Daten oder Rechten; Labor erhält
   weiter keine Finder-Daten (serverseitiges DTO).
-- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–4):
+- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–5):
   Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot, Korrektur/Storno),
   Klinik („Neuer Eintrag“, Korrektur/Storno), Teams (anlegen,
   umbenennen, Person hinzufügen), Plätze (anlegen, bearbeiten),
   Medikation (anordnen/ändern/absetzen/Freigabe/Gabe), Fütterungsplan,
-  Auffälligkeit melden/bearbeiten/entscheiden, Boxenetikett und
+  Auffälligkeit melden/bearbeiten/entscheiden, Boxenetikett,
   Wiegen aus der Tagesliste (Gewicht in Gramm; Abhaken ohne Eingabe
-  bleibt Schnellaktion)
+  bleibt Schnellaktion) und Labor (Probe anlegen, Annahme, Befund,
+  Ablehnung, Storno, Probenetikett)
   öffnen auf PC/Tablet als Overlay und auf dem Smartphone als eigene
   Formularseite. Alle Aktionsleisten dieser Popup-Seiten sehen aus
   wie bei „Fall aufnehmen“: Sticky-Leiste mit Rahmen und Schatten,
