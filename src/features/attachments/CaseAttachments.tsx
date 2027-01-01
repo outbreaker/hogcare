@@ -233,12 +233,32 @@ type LinkedWaiter = {
 };
 const linkedQueues = new Map<number, Map<string, LinkedWaiter[]>>();
 
+function linkedKey(link: AttachmentLink): string {
+  return link.alertId ? `alert:${link.alertId}`
+    : link.clinicalEntryId ? `clinical:${link.clinicalEntryId}`
+    : `history:${link.historyEntryId}`;
+}
+
+/**
+ * Bildaenderung an einer Verknuepfung melden, damit alle
+ * Anzeigen derselben Meldung/des Eintrags (Uebersichtskarte,
+ * Fallakte) ohne Seiten-Reload neu laden (Nutzerfund
+ * 01.01.2027: geloeschtes Bild blieb auf der Karte sichtbar,
+ * erst Reload raeumte es weg). Gleiches Muster wie
+ * hogcare-cover-changed beim Aktenfoto.
+ */
+function notifyLinkedAttachmentsChanged(
+  tenantId: number, link: AttachmentLink,
+) {
+  window.dispatchEvent(new CustomEvent(
+    'hogcare-linked-attachments-changed',
+    { detail: { tenantId, key: linkedKey(link) } }));
+}
+
 export function loadLinkedAttachments(
   tenantId: number, link: AttachmentLink,
 ): Promise<CaseAttachment[]> {
-  const key = link.alertId ? `alert:${link.alertId}`
-    : link.clinicalEntryId ? `clinical:${link.clinicalEntryId}`
-    : `history:${link.historyEntryId}`;
+  const key = linkedKey(link);
   return new Promise((resolve, reject) => {
     let queue = linkedQueues.get(tenantId);
     if (!queue) {
@@ -410,6 +430,23 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
 
   useEffect(() => { void load(); }, [load, reloadCounter]);
 
+  // Aenderungen aus dem Bearbeiten-Formular (Hinzufuegen/
+  // Entfernen) sofort uebernehmen statt erst nach Reload;
+  // Fehler beim Neuladen zeigt load() wie beim Erstladen.
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.tenantId !== tenantId
+        || detail?.key !== linkedKey(link)) return;
+      void load();
+    };
+    window.addEventListener('hogcare-linked-attachments-changed',
+      onChanged);
+    return () => window.removeEventListener(
+      'hogcare-linked-attachments-changed', onChanged);
+  }, [tenantId, link.alertId, link.clinicalEntryId,
+    link.historyEntryId, load]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving || images.length === 0) return;
@@ -426,7 +463,9 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
       if (!alive.current) return;
       setImages([]);
       setFormOpen(false);
-      await load();
+      // Eigene Anzeige laedt ueber den Listener neu, andere
+      // Anzeigen derselben Verknuepfung gleich mit.
+      notifyLinkedAttachmentsChanged(tenantId, link);
     } catch (saveError) {
       if (alive.current) {
         setFormError(saveError instanceof Error
@@ -553,6 +592,7 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
       });
       if (!alive.current) return;
       setImages([]);
+      notifyLinkedAttachmentsChanged(tenantId, link);
       await load();
     } catch (uploadError) {
       if (alive.current) {
@@ -598,6 +638,7 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
       setConfirmId(null);
       window.dispatchEvent(new CustomEvent('hogcare-cover-changed',
         { detail: { tenantId, caseId } }));
+      notifyLinkedAttachmentsChanged(tenantId, link);
       await load();
     } catch (removeError) {
       if (alive.current) {
@@ -911,6 +952,15 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
       setNotice('Anhang gelöscht.');
       window.dispatchEvent(new CustomEvent('hogcare-cover-changed',
         { detail: { tenantId, caseId } }));
+      // Verknuepftes Bild auch von Meldung/Eintrag-Karte nehmen.
+      if (deleteCandidate.alertId || deleteCandidate.clinicalEntryId
+        || deleteCandidate.historyEntryId) {
+        notifyLinkedAttachmentsChanged(tenantId, {
+          alertId: deleteCandidate.alertId ?? undefined,
+          clinicalEntryId: deleteCandidate.clinicalEntryId ?? undefined,
+          historyEntryId: deleteCandidate.historyEntryId ?? undefined,
+        });
+      }
       await load();
     } catch (deleteFailure) {
       if (alive.current) {

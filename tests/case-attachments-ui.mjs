@@ -324,3 +324,10 @@ assert.match(ui, /attachment\.canDelete/);
 assert.match(alertsUi, /<LinkedImagesEditor/);
 assert.match(alertsUi, /canAdd=\{false\}/);
 assert.match(alertsUi, /<LinkedAttachments[\s\S]*?canAdd=\{false\}/);
+
+// Nach Bild loeschen/hinzufuegen im Bearbeiten muss die
+// Uebersichtskarte ohne Seiten-Reload aktualisieren
+// (Nutzerfund 01.01.2027: erst Reload raeumte das Bild weg).
+assert.match(ui, /hogcare-linked-attachments-changed/);
+assert.match(ui, /addEventListener\('hogcare-linked-attachments-changed'/);
+assert.match(ui, /notifyLinkedAttachmentsChanged\(tenantId, link\)/);
