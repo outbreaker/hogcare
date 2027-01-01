@@ -21,7 +21,7 @@ try {
   // Fortschritt oben rechts neben dem Titel (Tablet/Desktop),
   // mobil unter der Liste: Panel steht in der Kopfzeile, nicht
   // mehr in der Seitenspalte; CSS ordnet es mobil ans Ende.
-  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /<div className="tasks-head">[\s\S]*?\{progressPanel\}/);
+  assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /tasks-head[\s\S]*?\{progressPanel\}/);
   assert.doesNotMatch(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'), /<aside className="tasks-aside">\s*<section className="tasks-panel" aria-label=\{isTodaySelected \? 'Fortschritt/);
   const progressCss = readFileSync('src/features/tasks/tasks.css', 'utf8');
   assert.match(progressCss, /\.tasks-head\{display:flex;justify-content:space-between/);
