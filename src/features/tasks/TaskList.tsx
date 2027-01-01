@@ -330,13 +330,13 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
 
   useEffect(() => { setSelectedDate(''); }, [tenantId, caseId]);
 
-  async function complete(task: Task, weightGrams?: number, quiet = false): Promise<{ ok: boolean; error?: string; conflict?: boolean }> {
+  async function complete(task: Task, weightGrams?: number, quiet = false): Promise<{ ok: boolean; error?: string; conflict?: boolean; notAttempted?: boolean }> {
     const key = `${task.type}:${task.caseId}:${task.orderId ?? ''}:${task.versionId ?? ''}`;
     const attemptKey = taskCompletionKey(tenantId, task);
     // Waehrend eines Tag-/Scope-Wechsels keine Aktion auf der
     // alten Liste (Anzeige zeigt dann ohnehin den Ladezustand).
-    if (loading) return { ok: false };
-    if (completedKeysRef.current.has(attemptKey)) return { ok: false };
+    if (loading) return { ok: false, notAttempted: true, error: 'Die Tagesliste wird gerade geladen. Bitte kurz warten und erneut speichern.' };
+    if (completedKeysRef.current.has(attemptKey)) return { ok: false, notAttempted: true, error: 'Diese Aufgabe ist bereits erledigt. Bitte schließen und den aktuellen Stand prüfen.' };
     const completionAttempt = pendingCompletionAttempt(
       pendingCompletions.current, attemptKey, berlinDateTimeInput());
     setSaving(key);
@@ -345,7 +345,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
     let endpoint = 'api/case-history.php';
     let payload: Record<string, unknown>;
     if (task.type === 'medication') {
-      if (!task.orderId || !task.versionId) { setSaving(''); return { ok: false }; }
+      if (!task.orderId || !task.versionId) { setSaving(''); return { ok: false, notAttempted: true, error: 'Diese Aufgabe kann nicht abgehakt werden.' }; }
       endpoint = 'api/medication.php';
       payload = {
         tenantId, caseId: task.caseId, action: 'event',
@@ -374,7 +374,7 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
           payload.amountValue = task.feeding.amountValue.replace('.', ',');
           payload.amountUnit = task.feeding.amountUnit;
         }
-      } else { setSaving(''); return { ok: false }; }
+      } else { setSaving(''); return { ok: false, notAttempted: true, error: 'Diese Aufgabe kann nicht abgehakt werden.' }; }
     }
     try {
       const bodyText = JSON.stringify(payload);
@@ -758,7 +758,9 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
         setWeighError('');
         const result = await complete(weighTask, grams, true);
         if (result.ok) { setWeighTask(null); setWeightInput(''); setWeighLocked(false); }
-        else {
+        else if (result.notAttempted) {
+          setWeighError(result.error || 'Das Gewicht wurde noch nicht gespeichert.');
+        } else {
           setWeighLocked(true);
           if (result.conflict) setWeighConflict(true);
           setWeighError((result.error || 'Das Gewicht konnte nicht gespeichert werden.')

@@ -51,6 +51,7 @@ try {
   assert.match(source, /weighLocked/);
   assert.match(source, /fieldset disabled=\{saving !== '' \|\| weighLocked \|\| stale\}/);
   assert.match(source, /Unverändert erneut versuchen/);
+  assert.match(source, /result\.notAttempted/);
   assert.match(source, /api\/medication\.php/);
   assert.match(source, /csrf_invalid/);
   assert.match(source, /api\/me\.php/);
@@ -154,7 +155,7 @@ try {
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
     /const requestKey = `\$\{tenantId\}:\$\{scope\}:\$\{selectedDate\}:\$\{caseId \?\? ''\}`;[\s\S]*?if \(loadedRequestRef\.current !== requestKey\) setLoading\(true\);/);
   assert.match(readFileSync('src/features/tasks/TaskList.tsx', 'utf8'),
-    /if \(loading\) return \{ ok: false \};/);
+    /if \(loading\) return \{ ok: false, notAttempted: true/);
   // Wochenleiste: Tage sind Buttons, gewaehlter Tag laedt per date=,
   // heute bleibt markiert; Fallkarten-Titel + Oeffnen-Icon klickbar.
   assert.match(source, /className=\{'tasks-day'/);
