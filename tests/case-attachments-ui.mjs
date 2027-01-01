@@ -93,7 +93,7 @@ const historyUi = readFileSync('src/features/history/HistoryView.tsx', 'utf8');
 const appUi = readFileSync('src/App.tsx', 'utf8');
 assert.match(ui, /historyEntryId/);
 assert.match(ui, /'beobachtung'/);
-assert.match(ui, /An Beobachtung angehängt/);
+assert.match(ui, /attachment\.originLabel/);
 assert.match(historyUi, /<ImagePicker images=\{images\}/);
 assert.match(historyUi, /link: \{ historyEntryId: entryId \}/);
 assert.match(historyUi, /link=\{\{ historyEntryId: entry\.id \}\}/);
