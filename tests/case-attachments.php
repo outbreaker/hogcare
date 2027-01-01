@@ -245,10 +245,23 @@ assertTrue(count(hogcare_attachments_list($db, 1, $station, 1,
 assertTrue(count(hogcare_attachments_list($db, 1, $assigned, 1,
     ['alertId' => 1])['attachments']) === 1, 'melder liest meldungsbild');
 $db->exec('DELETE FROM case_assignments WHERE id = 1');
-assertTrue(count(hogcare_attachments_list($db, 1, $assigned, 1,
-    ['alertId' => 1])['attachments']) === 1, 'melder liest nach uebergabe');
+$reporterList = hogcare_attachments_list($db, 1, $assigned, 1,
+    ['alertId' => 1])['attachments'];
+assertTrue(count($reporterList) === 1
+    && (int)$reporterList[0]['id'] === (int)$alertImage['attachment']['id']
+    && $reporterList[0]['alertId'] === 1,
+    'melder liest nach uebergabe nur eigene meldungsbilder');
 assertTrue(is_file(hogcare_attachments_find($db, 1, $assigned, 1,
     (int)$alertImage['attachment']['id'])['path']), 'melder download nach uebergabe');
+// Unverknuepfter Anhang derselben Akte bleibt fuer den Melder
+// ohne Fallzugriff unsichtbar (Liste oben) und nicht ladbar.
+try {
+    hogcare_attachments_find($db, 1, $assigned, 1,
+        (int)$defaultMoved['attachment']['id']);
+    assertTrue(false, 'melder unverknuepft download verboten');
+} catch (DomainException $e) {
+    assertTrue(true, 'melder unverknuepft download 404');
+}
 foreach ([$unassigned, $lab] as $member) {
     try {
         hogcare_attachments_list($db, 1, $member, 1, ['alertId' => 1]);

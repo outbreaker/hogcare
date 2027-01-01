@@ -508,11 +508,18 @@ function hogcare_attachments_list(
     }
     $where = 'a.tenant_id = ? AND a.case_id = ?';
     $params = [$tenantId, $caseId];
-    if (!hogcare_attachment_is_staff($membership['roles'])) {
+    if ($reporterRead) {
+        // Melder ohne Fallzugriff (nach Uebergabe): nur Bilder der
+        // eigenen Meldung, nie unverknuepfte Anhaenge der Akte.
+        $where .= ' AND a.alert_id = ?';
+        $params[] = $alertId;
+    } elseif (!hogcare_attachment_is_staff($membership['roles'])) {
         $where .= ' AND (a.alert_id IS NULL OR al.reporter_membership_id = ?)';
         $params[] = (int)$membership['id'];
     }
-    if ($alertId !== null) { $where .= ' AND a.alert_id = ?'; $params[] = $alertId; }
+    if ($alertId !== null && !$reporterRead) {
+        $where .= ' AND a.alert_id = ?'; $params[] = $alertId;
+    }
     if ($clinicalEntryId !== null) {
         $where .= ' AND a.clinical_entry_id = ?'; $params[] = $clinicalEntryId;
     }
