@@ -173,3 +173,18 @@ assert.ok(
   'Bilder-Block unter Korrigieren/Stornieren');
 assert.match(clinicalUi, /<ImagePicker images=\{images\}/,
   'Bildauswahl beim Anlegen im Eintragsformular');
+// Aktenfoto im Kreis (Nutzerfund 01.01.2027): Fallliste-Karten
+// wie Tagesliste-Karten, Fallakte-Kopf; Batch statt N+1,
+// Initiale als ehrlicher Fallback ohne Foto.
+assert.match(ui, /export function CasePhoto/);
+assert.match(ui, /cover=\$\{cover\}/);
+assert.match(css, /\.case-photo \{[^}]*border-radius: 50%/);
+assert.match(css, /\.case-photo img \{[^}]*object-fit: cover/);
+const casesUi = readFileSync('src/features/cases/CasesView.tsx', 'utf8');
+const tasksUi = readFileSync('src/features/tasks/TaskList.tsx', 'utf8');
+assert.match(casesUi, /<CasePhoto tenantId=\{tenant\.id\} caseId=\{item\.id\}/,
+  'Aktenfoto in Fallliste-Karte');
+assert.match(casesUi, /<CasePhoto tenantId=\{tenant\.id\} caseId=\{detail\.id\}/,
+  'Aktenfoto im Fallakte-Kopf');
+assert.match(tasksUi, /<CasePhoto tenantId=\{tenantId\} caseId=\{group\[0\]\.caseId\}/,
+  'Aktenfoto in Tagesliste-Karte');

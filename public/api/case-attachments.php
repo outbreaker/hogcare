@@ -6,7 +6,8 @@ require_once __DIR__ . '/case-attachments-lib.php';
 /**
  * Anhaenge der Fallakte (Issue #29): GET Liste, Batch verknuepfter
  * Bilder (batch=alert:<id>,clinical:<id>,history:<id>, eine Abfrage je Liste
- * statt N+1) oder Datei (attachmentId, inline=1 nur Vorschau),
+ * statt N+1), Aktenfoto-Batch fuer Listen-Karten
+ * (cover=<caseId>,<caseId>) oder Datei (attachmentId, inline=1),
  * POST Multipart-Upload.
  * Fallzugriff nur ueber hogcare_case_access; Labor allein nie,
  * Paeppler nur zugeordnete Faelle, fremd/cross-tenant 404.
@@ -56,8 +57,23 @@ if ($method === 'GET') {
             hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
         }
     }
+    // Aktenfoto-Batch: cover=<caseId>,<caseId>, kein caseId.
+    $coverCaseIds = null;
+    if (isset($_GET['cover'])) {
+        $coverCaseIds = [];
+        foreach (explode(',', (string)$_GET['cover']) as $part) {
+            if (!preg_match('/^[1-9][0-9]*$/', trim($part))) {
+                hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
+            }
+            $coverCaseIds[] = (int)trim($part);
+        }
+        if ($coverCaseIds === [] || count($coverCaseIds) > 200) {
+            hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
+        }
+    }
     if (!is_int($tenantId) || $tenantId < 1
-        || ($batchLinks === null && (!is_int($caseId) || $caseId < 1))
+        || ($batchLinks === null && $coverCaseIds === null
+            && (!is_int($caseId) || $caseId < 1))
         || (isset($_GET['attachmentId']) && ($attachmentId === null || $attachmentId < 1))) {
         hogcare_respond(['error' => 'Bitte prüfen Sie die Eingaben.'], 400);
     }
@@ -107,6 +123,10 @@ try {
     if ($method === 'GET' && $batchLinks !== null) {
         hogcare_respond(hogcare_attachments_linked_batch(
             $db, $tenantId, $membership, $batchLinks));
+    }
+    if ($method === 'GET' && $coverCaseIds !== null) {
+        hogcare_respond(hogcare_attachments_cover_batch(
+            $db, $tenantId, $membership, $coverCaseIds));
     }
     if ($method === 'GET' && $attachmentId === null) {
         hogcare_respond(hogcare_attachments_list($db, $tenantId, $membership, $caseId, $link));

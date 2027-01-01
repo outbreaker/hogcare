@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import './tasks.css';
 import IconButton, { ButtonIcon, type ButtonDisplayMode, type IconName } from '../../IconButton';
+import { CasePhoto } from '../attachments/CaseAttachments';
 import {
   berlinDateTimeInput, formatGermanDateTime, formatGermanNumber,
   formatGermanNumberString, formatGermanTime, formatGermanWeekdayDate,
@@ -625,6 +626,9 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
               const collapsed = collapsedCases.has(group[0].caseId);
               return <article key={group[0].caseId} className="tasks-case-card">
               <header>
+                <CasePhoto tenantId={tenantId} caseId={group[0].caseId}
+                  className="tasks-case-photo"
+                  label={group[0].animalName || group[0].caseNumber} />
                 <h3>{onOpenCase && !caseId
                   ? <button type="button" className="tasks-case-title"
                       aria-label={`Fallakte ${group[0].animalName || group[0].caseNumber} öffnen`}

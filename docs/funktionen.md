@@ -448,8 +448,12 @@ beschrieben, dann umgesetzt.
   Bilder-Block unter den Aktionen (Bearbeiten/Entscheiden/
   Zurückziehen bzw. Korrigieren/Stornieren, beim Anlegen im
   Eintragsformular) und der Button ist auf dem Desktop normal
-  breit und rechtsbündig statt eigene volle Zeile. „Hochladen“ und „Abbrechen“ in den
-  Anhänge-Formularen
+  breit und rechtsbündig statt eigene volle Zeile. Fallliste- und
+  Tagesliste-Karten sowie der Fallakte-Kopf zeigen das Aktenfoto
+  (ältestes Eingangsbild, sonst ältestes unverknüpftes Bild) als
+  Kreis, ohne Foto die Initiale; geladen per Batch nur für Fälle
+  mit Fallzugriff (Labor allein nie). „Hochladen“ und „Abbrechen“
+  in den Anhänge-Formularen
   folgen beide derselben persönlichen Button-Darstellung,
   Abbrechen leicht rot.
 - Ein Fall ist aktiv oder abgeschlossen; die Abschlussart ist beim

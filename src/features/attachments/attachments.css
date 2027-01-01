@@ -110,3 +110,14 @@
 @media (max-width: 640px) {
   .attachments-thumbs img { width: 80px; height: 80px; }
 }
+/* Aktenfoto im Kreis (Fallliste-/Tagesliste-Karten, Fallakte-
+   Kopf): Foto fuellt den Kreis, sonst Initiale auf Salbei. */
+.case-photo {
+  flex: none; width: 52px; height: 52px; border-radius: 50%;
+  overflow: hidden; display: grid; place-items: center;
+  background: var(--sage, #ced6ce); color: var(--dark, #22301f);
+}
+.case-photo img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.case-photo-initial { font-size: 1.4rem; font-weight: 800; }

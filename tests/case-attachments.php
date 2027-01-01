@@ -441,6 +441,21 @@ $batchVet = hogcare_attachments_linked_batch($db, 1, $vet,
 assertTrue(count($batchVet['history:3']) === 1, 'batch tierarzt beobachtung');
 $db->exec("INSERT INTO case_assignments VALUES (1,1,1,2,'innen',NULL)");
 
+// Aktenfoto-Batch fuer Listen-Karten: Eingangsbild der Akte,
+// fremde Faelle/Labor leer statt Existenzverrat, verknuepfte
+// Bilder und PDF nie Aktenfoto.
+$covers = hogcare_attachments_cover_batch($db, 1, $station, [1, 2, 999])['covers'];
+assertTrue($covers[1]['id'] === $created['attachment']['id']
+    && $covers[1]['category'] === 'eingang'
+    && $covers[2] === null && $covers[999] === null, 'cover station eingang');
+$coversLab = hogcare_attachments_cover_batch($db, 1, $lab, [1])['covers'];
+assertTrue($coversLab[1] === null, 'cover labor leer');
+$coversUnassigned = hogcare_attachments_cover_batch($db, 1, $unassigned, [1])['covers'];
+assertTrue($coversUnassigned[1] === null, 'cover fremd leer');
+$coversVet = hogcare_attachments_cover_batch($db, 1, $vet, [1])['covers'];
+assertTrue($coversVet[1]['id'] === $created['attachment']['id'],
+    'cover tierarzt mit fallzugriff');
+
 // Audit ohne Dateiname/Freitext.
 $audit = (string)$db->query('SELECT metadata FROM audit_events LIMIT 1')->fetchColumn();
 assertTrue(!str_contains($audit, 'eingang.png') && !str_contains($audit, 'Demo-Foto'), 'audit ohne pii');

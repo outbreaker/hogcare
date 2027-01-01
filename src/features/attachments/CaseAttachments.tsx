@@ -245,6 +245,82 @@ export function loadLinkedAttachments(
   });
 }
 
+// Aktenfoto (Igel-Foto im Kreis) fuer Fallliste-/Tagesliste-
+// Karten und den Fallakte-Kopf: aeltestes Eingangsbild der Akte,
+// sonst aeltestes unverknuepftes Bild, sonst Initiale. Karten
+// einer Liste sammeln ihre Fall-IDs in einem Batch-Request
+// (cover=...) statt N+1; Auslieferung rechtegeprueft wie oben.
+type CoverWaiter = {
+  resolve: (cover: CaseAttachment | null) => void;
+  reject: (error: Error) => void;
+};
+const coverQueues = new Map<number, Map<number, CoverWaiter[]>>();
+
+export function loadCaseCover(
+  tenantId: number, caseId: number,
+): Promise<CaseAttachment | null> {
+  return new Promise((resolve, reject) => {
+    let queue = coverQueues.get(tenantId);
+    if (!queue) {
+      queue = new Map();
+      coverQueues.set(tenantId, queue);
+      const scheduled = queue;
+      setTimeout(() => {
+        coverQueues.delete(tenantId);
+        const entries = [...scheduled.entries()];
+        for (let start = 0; start < entries.length; start += 200) {
+          const chunk = entries.slice(start, start + 200);
+          const cover = chunk.map(([id]) => id).join(',');
+          fetch(`api/case-attachments.php?tenantId=${tenantId}&cover=${cover}`)
+            .then(async response => {
+              const body = await response.json().catch(() => ({}));
+              if (!response.ok) {
+                throw new Error(body.error || 'Aktenfoto konnte nicht geladen werden.');
+              }
+              for (const [id, waiters] of chunk) {
+                const found = body.covers?.[String(id)] ?? null;
+                waiters.forEach(waiter => waiter.resolve(found));
+              }
+            })
+            .catch((error: unknown) => {
+              const failure = error instanceof Error
+                ? error : new Error('Aktenfoto konnte nicht geladen werden.');
+              chunk.forEach(([, waiters]) =>
+                waiters.forEach(waiter => waiter.reject(failure)));
+            });
+        }
+      }, 0);
+    }
+    const waiters = queue.get(caseId) ?? [];
+    waiters.push({ resolve, reject });
+    queue.set(caseId, waiters);
+  });
+}
+
+export function CasePhoto({ tenantId, caseId, label, className }: {
+  tenantId: number; caseId: number; label: string; className?: string;
+}) {
+  const [cover, setCover] = useState<CaseAttachment | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setCover(null); setFailed(false);
+    loadCaseCover(tenantId, caseId)
+      .then(found => { if (alive) setCover(found); })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [tenantId, caseId]);
+  const initial = (label.trim() || 'Igel').charAt(0).toUpperCase();
+  return <span className={`case-photo${className ? ` ${className}` : ''}`}
+    aria-hidden="true">
+    {cover && !failed
+      ? <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+            + `&attachmentId=${cover.id}&inline=1`}
+          alt="" loading="lazy" onError={() => setFailed(true)} />
+      : <span className="case-photo-initial">{initial}</span>}
+  </span>;
+}
+
 /** Miniaturen + optional „Bild hinzufügen“ an Meldung/Eintrag. */
 export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
   csrfToken, onCsrfToken, buttonDisplayMode, reloadCounter = 0 }: {

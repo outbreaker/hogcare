@@ -581,6 +581,60 @@ function hogcare_attachments_linked_batch(
     return ['linked' => $result];
 }
 
+/**
+ * Aktenfoto je Fall fuer Listen-Karten (Fallliste/Tagesliste):
+ * aeltestes unverknuepftes Eingangsbild, sonst aeltestes
+ * unverknuepftes Bild. Verknuepfte Meldungs-/Eintragsbilder
+ * nie (eigene Sichtbarkeit), PDF nie. Nur mit Fallzugriff
+ * (Labor allein nie, Paeppler nur zugeordnet); fremde Faelle
+ * liefern null statt Existenzverrat. Eine Abfrage je Liste.
+ */
+function hogcare_attachments_cover_batch(
+    PDO $db, int $tenantId, array $membership, array $caseIds
+): array {
+    $ids = [];
+    foreach ($caseIds as $caseId) {
+        if (!is_int($caseId) || $caseId < 1) {
+            throw new HogcareAttachmentException('Bitte prüfen Sie die Eingaben.', 400);
+        }
+        $ids[$caseId] = true;
+    }
+    if ($ids === [] || count($ids) > 200) {
+        throw new HogcareAttachmentException('Bitte prüfen Sie die Eingaben.', 400);
+    }
+    $result = [];
+    $allowed = [];
+    foreach (array_keys($ids) as $caseId) {
+        $result[$caseId] = null;
+        if (hogcare_case_access($db, $tenantId, (int)$membership['id'],
+                $membership['roles'], $caseId) !== null) {
+            $allowed[] = $caseId;
+        }
+    }
+    if ($allowed === []) return ['covers' => $result];
+    $stmt = $db->prepare(
+        'SELECT a.*, u.display_name AS uploaded_by_name
+         FROM case_attachments a
+         JOIN tenant_memberships m ON m.tenant_id = a.tenant_id AND m.id = a.uploaded_by_membership_id
+         JOIN users u ON u.id = m.user_id
+         WHERE a.tenant_id = ? AND a.case_id IN ('
+        . implode(',', array_fill(0, count($allowed), '?')) . ')
+           AND a.alert_id IS NULL AND a.clinical_entry_id IS NULL
+           AND a.history_entry_id IS NULL
+           AND a.mime_type LIKE \'image/%\'
+         ORDER BY a.case_id ASC, (a.category = \'eingang\') DESC,
+                  a.created_at ASC, a.id ASC'
+    );
+    $stmt->execute([$tenantId, ...$allowed]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $caseId = (int)$row['case_id'];
+        if ($result[$caseId] === null) {
+            $result[$caseId] = hogcare_attachment_dto($row);
+        }
+    }
+    return ['covers' => $result];
+}
+
 function hogcare_attachments_list(
     PDO $db, int $tenantId, array $membership, int $caseId, array $link = []
 ): array {

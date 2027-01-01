@@ -9,6 +9,7 @@ import {
   type CaseReturnView, type CaseTabKey,
 } from './case-navigation.js';
 import { ClinicalSection } from './ClinicalCases';
+import { CasePhoto } from '../attachments/CaseAttachments';
 import {
   MedicationSection, MedicationOverviewSummary,
   type MedicationOverviewState,
@@ -895,6 +896,8 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
       : <>
           <ul className="rows cases-list">
             {cases.map(item => <li key={item.id}>
+              <CasePhoto tenantId={tenant.id} caseId={item.id}
+                label={item.animalName || item.caseNumber} />
               <div><strong>{item.caseNumber}{item.animalName ? ` · ${item.animalName}` : ''}</strong>
                 <span>{item.stationName} · {formatDate(item.intakeAt)}
                   {item.placeName ? ` · ${item.placeName}` : ''}
@@ -976,11 +979,11 @@ export default function CasesView({ tenant, roles, csrfToken, onCsrfToken, butto
         : !detail ? <p role="status">Fallakte wird geprüft …</p> : <>
         <div className="cases-file-head">
           <div className="cases-file-title">
-            {/* Designreferenz #162: Foto-Platz im Kartenkopf.
-                Echte Fotos bleiben #29, daher ehrlich nur die
-                Initiale statt eines Fake-Fotos. */}
-            <span className="cases-file-avatar" aria-hidden="true">
-              {(detail.animalName?.trim() || 'Igel').charAt(0).toUpperCase()}</span>
+            {/* Aktenfoto im Kreis (#162/#29): Eingangsbild der
+                Akte, sonst Initiale statt eines Fake-Fotos. */}
+            <CasePhoto tenantId={tenant.id} caseId={detail.id}
+              className="cases-file-avatar"
+              label={detail.animalName?.trim() || 'Igel'} />
             <strong>{detail.caseNumber}{detail.animalName ? ` · ${detail.animalName}` : ''}</strong>
             <span>{detail.stationName ?? 'Station unbekannt'} · Aufnahme {formatDate(detail.intakeAt)}</span>
           </div>

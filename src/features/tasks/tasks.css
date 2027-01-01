@@ -88,7 +88,8 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
    als Icons rechts oben auf Titelhoehe, Meta-Zeile darunter
    ueber die volle Breite - lange Meta-Zeilen druecken die
    Aktionen nicht mehr unter den Titel. */
-.tasks-case-card header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title actions" "meta meta";column-gap:8px;row-gap:4px;align-items:center}
+.tasks-case-card header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"photo title actions" "photo meta meta";column-gap:10px;row-gap:4px;align-items:center}
+.tasks-case-photo{grid-area:photo}
 .tasks-case-card header h3{grid-area:title;min-width:0;overflow-wrap:anywhere}
 .tasks-case-meta{grid-area:meta;min-width:0;overflow-wrap:anywhere}
 .tasks-case-actions{grid-area:actions;display:flex;gap:8px;justify-content:flex-end;align-items:center}
@@ -151,7 +152,8 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
    Zeile aus statt zu ueberlagern. Filter zweispaltig, damit
    "Aussenpflege" ohne Ueberlauf in seine Zelle passt. */
 @media(max-width:600px){
-  .tasks-case-card header{grid-template-columns:minmax(11rem,1fr) minmax(0,auto)}
+  .tasks-case-card header{grid-template-columns:auto minmax(0,1fr) minmax(0,auto)}
+  .tasks-case-photo{width:44px;height:44px}
   .tasks-case-card header h3{min-width:0}
   .tasks-case-title{max-width:100%;white-space:normal}
   .tasks-case-actions{flex-wrap:wrap;max-width:9rem}
