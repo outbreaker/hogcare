@@ -3299,7 +3299,7 @@ export default function App() {
         </div>
       </>}
       {activeView === 'uebersicht'
-        && can(tenant, 'places.view_all')
+        && can(tenant, 'places.view_summary')
         && <PlacesOverview key={`places-overview-${tenant.id}`} tenantId={tenant.id}
           buttonDisplayMode={buttonDisplayMode} onOpenPlaces={() => setView('plaetze')} />}
       {activeView === 'uebersicht' && <CaregiverHome key={tenant.id}

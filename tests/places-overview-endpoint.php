@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
-// Endpoint-Level-Test (#243, Copilot-Fund): GET overview=1 liefert
-// mandantenweite Aggregate nur mit places.view_all
-// (Admin/Stationsleitung -> 200 mit overviewSummary).
-// Stationspersonal/Paeppler (nur places.view_own) und Labor/Tierarzt
+// Endpoint-Level-Test (#243/#248): GET overview=1 liefert
+// mandantenweite Aggregate nur mit places.view_summary
+// (Admin/Stationsleitung/Stationspersonal -> 200 mit
+// overviewSummary, alle drei Kategorien Innen/Außen/Station).
+// Paeppler (nur places.view_own) und Labor/Tierarzt
 // -> 403 ohne overviewSummary, fremder Verein -> 404. Echter
 // HTTP-Aufruf gegen den PHP-Built-in-Server mit SQLite, kein
 // Source-Pattern.
@@ -93,8 +94,9 @@ for ($i = 0; $i < 50 && !$ready; $i++) {
 }
 assertTrue($ready, 'php server reachable');
 
-// places.view_all (Admin/Stationsleitung): 200 nur mit Aggregaten.
-foreach (['admin', 'stationsleitung'] as $role) {
+// places.view_summary (Admin/Stationsleitung/Stationspersonal):
+// 200 nur mit Aggregaten, keine Personen-/Finderdaten.
+foreach (['admin', 'stationsleitung', 'stationspersonal'] as $role) {
     [$status, $payload, $raw] = $request($role, 1);
     assertTrue($status === 200, "$role 200 (got $status: $raw)");
     assertTrue(array_keys($payload ?? []) === ['overviewSummary'], "$role only overviewSummary");
@@ -107,14 +109,14 @@ foreach (['admin', 'stationsleitung'] as $role) {
 }
 
 // Nur places.view_own bzw. keine Platz-Rechte: 403 ohne Aggregate.
-foreach (['stationspersonal', 'innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
+foreach (['innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
     [$status, $payload, $raw] = $request($role, 1);
     assertTrue($status === 403 && ($payload['code'] ?? null) === 'places_forbidden'
         && !isset($payload['overviewSummary']),
         "$role 403 without overviewSummary (got $status: $raw)");
 }
 
-// Fremder Verein: 404, auch fuer places.view_all (keine Existenzinfo).
+// Fremder Verein: 404, auch fuer places.view_summary (keine Existenzinfo).
 [$status, $payload, $raw] = $request('stationsleitung', 2);
 assertTrue($status === 404 && ($payload['code'] ?? null) === 'tenant_not_found'
     && !isset($payload['overviewSummary']),

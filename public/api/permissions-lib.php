@@ -38,8 +38,10 @@ const HOGCARE_PERMISSIONS = [
     // statistics.configure (Konfiguration aendern) nur Admin.
     // Plaetze (#32): eigene Plaetze selbst pflegen, Stationsleitung alle;
     // Labor/Tierarzt bewusst keine Platz-Rechte (nur Zusatzrolle).
-    // Vereinsweite Platz-Aggregate (#243) nur mit places.view_all
-    // (Admin/Stationsleitung) wie die Team-Summen (#166).
+    // Vereinsweite Platz-Aggregate (#243/#248) nur mit
+    // places.view_summary (Admin/Stationsleitung/Stationspersonal);
+    // places.view_all bleibt alle Plaetze sehen (Leitung/Admin),
+    // Team-Summen (#166) bleiben an places.view_all gebunden.
     // cases.reopen bewusst nur Stationsleitung (+ Admin via *):
     // Stationspersonal darf mit cases.close abschliessen, aber einen
     // abgeschlossenen Fall nicht wieder oeffnen.
@@ -49,7 +51,7 @@ const HOGCARE_PERMISSIONS = [
         'teams.view', 'teams.manage',
         'members.invite', 'members.manage', 'roles.assign', 'export.run', 'audit.view', 'samples.manage', 'privacy.retention',
         'medication.order',
-        'places.view_own', 'places.manage_own',
+        'places.view_own', 'places.manage_own', 'places.view_summary',
         'places.view_all', 'places.manage_all',
         'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate', 'shifts.demand',
     ],
@@ -57,7 +59,7 @@ const HOGCARE_PERMISSIONS = [
         'dashboard.view', 'stations.view', 'cases.view_all', 'cases.assign',
         'cases.close', 'cases.create', 'finder.view', 'teams.view',
         'medication.order', 'tasks.assign',
-        'samples.manage', 'places.view_own', 'places.manage_own',
+        'samples.manage', 'places.view_own', 'places.manage_own', 'places.view_summary',
         'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate',
     ],
     'innenpaeppler' => [
@@ -306,6 +308,7 @@ const HOGCARE_PERMISSION_CATALOG = [
     'samples.manage' => ['Labor', 'Proben verwalten', 'Proben anlegen, annehmen, ablehnen und stornieren.'],
     'places.view_own' => ['Plätze', 'Eigene Plätze sehen', 'Die eigenen Pflegeplätze und ihre Belegung sehen.'],
     'places.manage_own' => ['Plätze', 'Eigene Plätze pflegen', 'Eigene Pflegeplätze anlegen und ändern.'],
+    'places.view_summary' => ['Plätze', 'Platz-Aggregate sehen', 'Nur Frei/Belegt-Summen Innen/Außen/Station auf der Übersicht sehen, keine einzelnen Plätze anderer Personen.'],
     'places.view_all' => ['Plätze', 'Alle Plätze sehen', 'Plätze aller Personen des Vereins sehen.'],
     'places.manage_all' => ['Plätze', 'Alle Plätze pflegen', 'Plätze aller Personen anlegen und ändern.'],
     'teams.view' => ['Teams', 'Alle Teams sehen', 'Alle Teams des Vereins sehen.'],
