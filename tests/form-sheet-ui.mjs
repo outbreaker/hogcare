@@ -119,7 +119,7 @@ assert.match(css, /\.form-sheet-actions \.icon-button--icon\{width:48px;height:4
 assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet-actions\{flex-wrap:nowrap/);
 // Sticky-Aktionsleiste respektiert die untere Safe-Area
 // (Home-Indicator), Basis- und Mobil-Regel (Copilot #251).
-assert.equal((css.match(/\.form-sheet-actions\{[^}]*bottom:calc\(8px \+ env\(safe-area-inset-bottom\)\)/g) ?? []).length, 1);
+assert.equal((css.match(/\.form-sheet-actions\{[^}]*bottom:calc\(8px \+ env\(safe-area-inset-bottom\)\)/g) ?? []).length, 2);
 assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet-actions\{flex-wrap:nowrap;bottom:calc\(8px \+ env\(safe-area-inset-bottom\)\)/);
 assert.match(css, /\.form-sheet-actions button\[type=submit\]:not\(\.icon-button--icon\)\{flex:1 1 0\}/);
 for (const [name, source] of Object.entries({
