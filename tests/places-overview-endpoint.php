@@ -40,10 +40,11 @@ foreach ($roles as $id => $role) {
     $db->exec("INSERT INTO tenant_memberships (id,tenant_id,user_id,role_key,is_active) VALUES ($id,1,$id,'member',1)");
     $db->exec("INSERT INTO membership_roles VALUES ($id,'$role')");
 }
-// Stationsbox (Kapazitaet 4, belegt 2) + Innenplatz des Innenpaepplers.
+// Stationsbox (Kapazitaet 4, belegt 2) + Innenplatz des
+// Innenpaepplers + Aussenplatz des Aussenpaepplers.
 $db->exec("INSERT INTO places VALUES
   (1,1,1,NULL,'Stationsbox','innen',4,2,1),(2,1,1,4,'Innen zuhause','innen',3,1,1),
-  (3,2,2,NULL,'Fremde Box','innen',7,1,1)");
+  (3,2,2,NULL,'Fremde Box','innen',7,1,1),(4,1,1,5,'Aussen zuhause','aussen',5,2,1)");
 $expires = gmdate('Y-m-d H:i:s', time() + 86400);
 $lastSeen = gmdate('Y-m-d H:i:s');
 foreach ($roles as $userId => $role) {
@@ -106,6 +107,9 @@ foreach (['admin', 'stationsleitung', 'stationspersonal'] as $role) {
     assertTrue(($payload['overviewSummary']['innen'] ?? null)
         === ['places' => 1, 'capacity' => 3, 'occupied' => 1, 'free' => 2],
         "$role innen aggregate");
+    assertTrue(($payload['overviewSummary']['aussen'] ?? null)
+        === ['places' => 1, 'capacity' => 5, 'occupied' => 2, 'free' => 3],
+        "$role aussen aggregate");
 }
 
 // Nur places.view_own bzw. keine Platz-Rechte: 403 ohne Aggregate.
