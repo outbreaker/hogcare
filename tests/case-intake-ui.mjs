@@ -68,6 +68,16 @@ assert.match(intake, /<strong>Diagnose<\/strong>/);
 assert.doesNotMatch(intake,
   /<strong>Diagnosen<\/strong>|<label>Diagnose \{index \+ 1\}/);
 assert.match(intake, /<label>Auswahl/);
+// Buttons eine Zeile, einheitlicher Modus: jeder IconButton der
+// Aufnahme nutzt buttonDisplayMode, Gruppen brechen nicht um.
+assert.equal((intake.match(/<IconButton/g) ?? []).length,
+  (intake.match(/mode=\{buttonDisplayMode\}/g) ?? []).length,
+  'alle Intake-Buttons im einheitlichen Modus');
+assert.match(css, /\.intake-success-actions\{[^}]*flex-wrap:nowrap/);
+assert.match(css, /\.intake-retry-actions\{[^}]*flex-wrap:nowrap/);
+assert.match(css, /\.intake-actions\{[^}]*flex-wrap:nowrap/);
+assert.match(css,
+  /\.intake-clinical-row\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\) auto/);
 assert.match(intake, /Diagnose \$\{index \+ 1\} entfernen/);
 assert.match(intake, /i\.key === 'treatment'/);
 assert.match(intake, /entryType: 'treatment'/);

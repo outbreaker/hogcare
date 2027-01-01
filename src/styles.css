@@ -238,13 +238,15 @@ input,select,textarea{min-width:0;max-width:100%;min-height:44px}
 .intake-success-details dt{font-size:.85rem;color:#5a6b5a}
 .intake-success-details dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
 .intake-diagnoses,.intake-treatment{display:grid;gap:10px}
-.intake-clinical-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.intake-clinical-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:10px;align-items:end}
 .intake-clinical-row .icon-button{justify-self:end}
 .intake-diagnoses>.icon-button{justify-self:end}
 @media(max-width:640px){.intake-clinical-row{grid-template-columns:1fr}}
-.intake-success-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
-.intake-retry-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:10px}
-.intake-success-actions .icon-button{min-height:48px}
+.intake-success-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:18px}
+.intake-retry-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:10px}
+.intake-success-actions .icon-button{min-height:48px;flex:1 1 0;min-width:0}
+.intake-success-actions .icon-button--icon{flex:none;width:48px}
+.intake-retry-actions .icon-button{min-width:0}
 .intake-success>.icon-button{min-height:48px;margin:8px 8px 0 0}
 /* Designreferenz #169: nummerierte Karten, auf breiten Bildschirmen
    Box als rechte Spalte neben Igel/Fund/Kontakt; DOM- und

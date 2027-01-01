@@ -229,7 +229,9 @@ beschrieben, dann umgesetzt.
   Bildern erfassbar, jede als eigener Eintrag in der Fallakte;
   Teilfehler sind ohne doppelten Fall und ohne Duplikate erneut
   speicherbar. Die Überschrift heißt „Diagnose“ (Singular), die
-  Felder darunter nur „Auswahl“ und „Freitext“ ohne Nummerierung. Das frühere Feld „Zustand“ ist nur aus der
+  Felder darunter nur „Auswahl“ und „Freitext“ ohne Nummerierung.
+  Alle Buttons der Aufnahme stehen in einer Zeile und nutzen
+  einheitlich die persönliche Button-Darstellung. Das frühere Feld „Zustand“ ist nur aus der
   Fallaufnahme entfernt, Bestand und Stammdaten bleiben (#252).
 - Admin und Stationsleitung verwalten Aufnahmegründe, Diagnosen,
   Befunde und Behandlungen
