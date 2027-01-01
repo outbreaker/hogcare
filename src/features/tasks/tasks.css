@@ -191,8 +191,8 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
 /* Hinweise links neben dem Fortschritt (Tablet/Desktop,
    nur Aufgaben-Tab der Akte): kein sichtbarer Titel, die
    Hinweise bekommen den ganzen freien Raum links, der
-   Fortschritt steht rechts. Mobil bleibt die bisherige
-   Reihenfolge mit Hinweisen unter Liste und Fortschritt. */
+   Fortschritt steht rechts. Mobil gilt im Aufgaben-Tab
+   der Akte die Reihenfolge Fortschritt, Hinweise, Aufgaben. */
 .tasks-head--case{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);align-items:start}
 .tasks-hints-panel{min-width:0}
 .tasks-hints-panel p{margin:6px 0 0}
@@ -207,4 +207,11 @@ button.tasks-timeline-icon:focus-visible{outline:3px solid #65a30d;outline-offse
   .tasks-state,.tasks-layout{order:5}
   .tasks-progress-panel{order:6;flex:none;min-width:0;width:auto;margin:12px 0 0}
   .tasks-hints-panel{order:7;margin:12px 0 0}
+  /* Aufgaben-Tab der Akte mobil: Fortschritt, Hinweise,
+     Aufgaben (Tagesliste behaelt ihre Reihenfolge oben). */
+  .tasks-view--case .tasks-progress-panel{order:0;margin-top:0}
+  .tasks-view--case .tasks-hints-panel{order:1}
+  .tasks-view--case .tasks-notice{order:2;margin:12px 0 0}
+  .tasks-view--case .tasks-state{order:3}
+  .tasks-view--case .tasks-layout{order:3;margin-top:12px}
 }

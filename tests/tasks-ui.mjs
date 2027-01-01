@@ -164,13 +164,20 @@ try {
   // Tagesliste zaehlt sie nicht (Meldungen stehen darunter).
   assert.match(source, /const hintsPanel = caseId && !loading && !error && currentTenant/);
   // Hinweise links neben dem Fortschritt in der Kopfzeile
-  // (Tablet/Desktop), mobil unter Liste und Fortschritt.
+  // (Tablet/Desktop); mobil im Aufgaben-Tab der Akte die
+  // Reihenfolge Fortschritt, Hinweise, Aufgaben.
   assert.match(source, /tasks-head--case[\s\S]*?\{hintsPanel\}\s*\{progressPanel\}/);
   assert.doesNotMatch(source, /<aside className="tasks-aside">[\s\S]*?Hinweise für/);
   // Kein sichtbarer Titel im Aufgaben-Tab der Akte, Hinweise
   // bekommen den freien Raum links neben dem Fortschritt.
   assert.match(progressCss, /\.tasks-head--case\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(260px,340px\)/);
   assert.match(progressCss, /@media\(max-width:600px\)\{[\s\S]*?\.tasks-hints-panel\{order:7/);
+  assert.match(progressCss, /\.tasks-view--case \.tasks-progress-panel\{order:0;margin-top:0\}/,
+    'Mobil Akte: Fortschritt zuerst');
+  assert.match(progressCss, /\.tasks-view--case \.tasks-hints-panel\{order:1\}/,
+    'Mobil Akte: Hinweise nach dem Fortschritt');
+  assert.match(progressCss, /\.tasks-view--case \.tasks-layout\{order:3;margin-top:12px\}/,
+    'Mobil Akte: Aufgaben nach den Hinweisen');
   assert.match(source, /countedTasks = caseId \? tasks : tasks\.filter\(task => task\.type !== 'warning'\)/);
   assert.doesNotMatch(source, /<h2 className="tasks-title">\{caseId \? 'Aufgaben dieser Akte'/);
   assert.match(source, /aria-label=\{caseId \? 'Aufgaben dieser Akte' : undefined\}/);

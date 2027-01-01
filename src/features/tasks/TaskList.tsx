@@ -582,10 +582,11 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
                 </div>
               </li>;
               };
-  // Fortschritt oben rechts neben dem Titel (Tablet/Desktop,
-  // Christians Vorgabe); mobil bleibt er wie bisher unter der
-  // Liste (CSS-Ordnung in tasks.css). Erst nach dem Laden, damit
-  // keine falschen Zahlen aufblitzen.
+  // Fortschritt oben rechts neben dem Titel (Tablet/Desktop);
+  // mobil steht er im Aufgaben-Tab der Akte vor Hinweisen und
+  // Aufgaben, in der Tagesliste unter der Liste (CSS-Ordnung
+  // in tasks.css). Erst nach dem Laden, damit keine falschen
+  // Zahlen aufblitzen.
   const progressPanel = !loading && !error && currentTenant
     ? <section className="tasks-panel tasks-progress-panel"
         aria-label={isTodaySelected ? 'Fortschritt heute' : 'Fortschritt an diesem Tag'}>
@@ -606,8 +607,8 @@ export function TaskList({ tenantId, roles = [], csrfToken, onCsrfToken, returnR
     : null;
   // Hinweise im Aufgaben-Tab der Akte links neben dem
   // Fortschritt in den freien Raum der Kopfzeile
-  // (Tablet/Desktop, Christians Vorgabe); mobil bleibt das
-  // Panel per CSS-Ordnung unter Liste und Fortschritt.
+  // (Tablet/Desktop); mobil steht das Panel per CSS-Ordnung
+  // zwischen Fortschritt und Aufgaben.
   const hintsPanel = caseId && !loading && !error && currentTenant
     ? <section className="tasks-panel tasks-hints-panel"
         aria-label={isTodaySelected ? 'Hinweise für heute' : 'Hinweise für diesen Tag'}>
