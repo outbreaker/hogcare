@@ -139,7 +139,7 @@ try {
             && in_array($attachment['mime_type'],
                 ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'], true);
         header('Content-Type: ' . $attachment['mime_type']);
-        header('Content-Length: ' . filesize($found['path']));
+        header('Content-Length: ' . $found['size']);
         header('X-Content-Type-Options: nosniff');
         if ($inline) {
             // Hochgeladene PDFs koennen Skripte enthalten; Sandbox
@@ -151,7 +151,10 @@ try {
             . rawurlencode((string)$attachment['original_name']));
         header('Cache-Control: private, no-store');
         session_write_close();
-        readfile($found['path']);
+        // Geprueftes Handle ausliefern, nicht den Pfad erneut
+        // oeffnen (Symlink-Austausch zwischen Pruefung und Lesen).
+        stream_copy_to_stream($found['handle'], fopen('php://output', 'wb'));
+        fclose($found['handle']);
         exit;
     }
     if (($_POST['action'] ?? '') === 'setCover') {

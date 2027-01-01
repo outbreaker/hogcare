@@ -423,6 +423,10 @@ beschrieben, dann umgesetzt.
   Storage-Struktur und bricht bei anderen Dateien weiter ab. Auslieferung
   nur über den rechtegeprüften Endpunkt (Fallzugriff wie Akte, Labor
   allein nie, fremd/nicht zugeordnet 404), keine Direktlinks.
+  Symlinks im Storage (Datei oder Ordner-Komponente) werden bei der
+  Auslieferung nie gefolgt: geprüft werden jede Komponente, der
+  aufgelöste Pfad unter dem Storage-Hauptordner und Device/Inode des
+  geöffneten Handles, sonst 404.
   Abgeschlossene Fälle sind nur lesbar. Probenbezogene Labor-Anhänge
   und Retention-Regeln bleiben Folgeschritte (#29/#38).
   Bilder lassen sich zusätzlich direkt an eine Auffälligkeitsmeldung

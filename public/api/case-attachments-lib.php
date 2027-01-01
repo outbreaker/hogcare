@@ -244,6 +244,97 @@ function hogcare_attachment_file_path(string $storageKey): string {
 }
 
 /**
+ * Vorhandene Anhangdatei fuer die Auslieferung oeffnen, ohne je
+ * einem Symlink zu folgen: Storage-Hauptordner und jede Komponente
+ * des Keys (Station/Akte/fotos|dokumente/Datei) duerfen kein Link
+ * sein, der aufgeloeste Pfad muss unter dem aufgeloesten
+ * Storage-Hauptordner liegen, und das geoeffnete Handle muss
+ * dieselbe Datei (Device/Inode) sein wie der gepruefte Pfad --
+ * sonst koennte ein untergeschobener Symlink mit gueltigem
+ * Dateinamen eine Datei ausserhalb des Storage ausliefern.
+ * Jeder Zweifel ist ein 404 wie eine fehlende Datei.
+ *
+ * @return array{path: string, handle: resource, size: int}
+ */
+function hogcare_attachment_open_existing(string $storageKey): array {
+    $notFound = static fn(): HogcareAttachmentException =>
+        new HogcareAttachmentException('Anhangdatei wurde nicht gefunden.', 404);
+    hogcare_attachment_validate_key($storageKey);
+    $root = hogcare_attachment_storage_root();
+    clearstatcache(true);
+    if (is_link($root) || !is_dir($root)) throw $notFound();
+    $realRoot = realpath($root);
+    if ($realRoot === false) throw $notFound();
+    $current = $root;
+    $segments = explode('/', $storageKey);
+    foreach ($segments as $index => $segment) {
+        $current .= DIRECTORY_SEPARATOR . $segment;
+        clearstatcache(true, $current);
+        if (is_link($current)) throw $notFound();
+        if ($index < count($segments) - 1) {
+            if (!is_dir($current)) throw $notFound();
+        } elseif (!is_file($current)) {
+            throw $notFound();
+        }
+    }
+    $realPath = realpath($current);
+    if ($realPath === false
+        || !str_starts_with($realPath, $realRoot . DIRECTORY_SEPARATOR)) {
+        throw $notFound();
+    }
+    $before = @lstat($current);
+    $handle = @fopen($current, 'rb');
+    if ($before === false || $handle === false) {
+        if (is_resource($handle)) fclose($handle);
+        throw $notFound();
+    }
+    $stat = fstat($handle);
+    // 0100000 = regulaere Datei; Device/Inode muessen zur geprueften
+    // Datei gehoeren (kein Austausch zwischen Pruefung und Oeffnen).
+    if ($stat === false
+        || ((int)$stat['mode'] & 0170000) !== 0100000
+        || (int)$stat['dev'] !== (int)$before['dev']
+        || (int)$stat['ino'] !== (int)$before['ino']) {
+        fclose($handle);
+        throw $notFound();
+    }
+    return ['path' => $realPath, 'handle' => $handle,
+        'size' => (int)$stat['size']];
+}
+
+/**
+ * Pfad fuer das Entfernen der Datei nach dem Loeschen: die
+ * Ordner-Komponenten duerfen keine Symlinks sein und der
+ * aufgeloeste Elternordner muss im Storage liegen, damit unlink
+ * nie eine Datei ausserhalb trifft. Ein Symlink als Datei selbst
+ * ist unkritisch (unlink entfernt nur den Link), fehlende Datei
+ * liefert null.
+ */
+function hogcare_attachment_delete_path(string $storageKey): ?string {
+    hogcare_attachment_validate_key($storageKey);
+    $root = hogcare_attachment_storage_root();
+    clearstatcache(true);
+    if (is_link($root) || !is_dir($root)) return null;
+    $realRoot = realpath($root);
+    if ($realRoot === false) return null;
+    $segments = explode('/', $storageKey);
+    $current = $root;
+    foreach (array_slice($segments, 0, -1) as $segment) {
+        $current .= DIRECTORY_SEPARATOR . $segment;
+        clearstatcache(true, $current);
+        if (is_link($current) || !is_dir($current)) return null;
+    }
+    $realParent = realpath($current);
+    if ($realParent === false
+        || !str_starts_with($realParent, $realRoot . DIRECTORY_SEPARATOR)) {
+        return null;
+    }
+    $path = $current . DIRECTORY_SEPARATOR . end($segments);
+    clearstatcache(true, $path);
+    return (is_link($path) || is_file($path)) ? $path : null;
+}
+
+/**
  * Typ aus Inhalt + Erweiterung (Muster FeWoDashboard
  * document_upload_mime): Erweiterung allein reicht nie, SVG/HTML/
  * ausfuehrbare Inhalte fallen raus.
@@ -1311,8 +1402,8 @@ function hogcare_attachments_delete(
     // der DB trotzdem gegen Traversal pruefen; ungueltiger Key
     // loescht nichts ausserhalb des Storage.
     try {
-        $path = hogcare_attachment_file_path((string)$storageKey);
-        if (is_file($path) && !@unlink($path)) {
+        $path = hogcare_attachment_delete_path((string)$storageKey);
+        if ($path !== null && !@unlink($path)) {
             error_log('hogcare attachment file delete failed: ' . $attachmentId);
         }
     } catch (HogcareAttachmentException) {
@@ -1352,9 +1443,9 @@ function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int
             throw $error;
         }
     }
-    $path = hogcare_attachment_file_path((string)$row['storage_key']);
-    if (!is_file($path)) {
-        throw new HogcareAttachmentException('Anhangdatei wurde nicht gefunden.', 404);
-    }
-    return ['row' => $row, 'path' => $path];
+    // Kein Symlink-Folgen bei der Auslieferung: geprueftes Handle
+    // statt blossem Pfad (s. hogcare_attachment_open_existing).
+    $opened = hogcare_attachment_open_existing((string)$row['storage_key']);
+    return ['row' => $row, 'path' => $opened['path'],
+        'handle' => $opened['handle'], 'size' => $opened['size']];
 }

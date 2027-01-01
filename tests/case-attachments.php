@@ -227,6 +227,42 @@ assertTrue(str_contains($pdfKey, '/dokumente/'), 'pdf in dokumente');
 assertTrue(count(hogcare_attachments_list($db, 1, $vet, 1)['attachments']) === 3, 'tierarzt liest liste');
 $found = hogcare_attachments_find($db, 1, $assigned, 1, (int)$pdf['attachment']['id']);
 assertTrue(is_file($found['path']), 'download pfad nach rechtepruefung');
+assertTrue(stream_get_contents($found['handle']) === "%PDF-1.4\nDemo\n",
+    'download handle inhalt');
+fclose($found['handle']);
+// Symlink mit gueltigem Dateinamen darf nie nach ausserhalb des
+// Storage zeigen: Auslieferung 404 statt fremder Datei, und das
+// Loeschen-Pfadziel bleibt der Link selbst (Ziel unangetastet).
+$pdfPath = hogcare_attachment_file_path($pdfKey);
+$outside = tempnam(sys_get_temp_dir(), 'hogcare-outside-');
+file_put_contents($outside, 'geheim');
+rename($pdfPath, $pdfPath . '.bak');
+symlink($outside, $pdfPath);
+try {
+    hogcare_attachments_find($db, 1, $assigned, 1, (int)$pdf['attachment']['id']);
+    assertTrue(false, 'symlink download verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 404, 'symlink download 404');
+}
+assertTrue(hogcare_attachment_delete_path($pdfKey) === $pdfPath,
+    'symlink delete pfad ist link selbst');
+unlink($pdfPath);
+rename($pdfPath . '.bak', $pdfPath);
+unlink($outside);
+// Auch ein Symlink als Ordner-Komponente wird nicht gefolgt.
+$caseDirLink = dirname(dirname($pdfPath));
+rename($caseDirLink, $caseDirLink . '.bak');
+symlink(dirname($caseDirLink . '.bak'), $caseDirLink);
+try {
+    hogcare_attachments_find($db, 1, $assigned, 1, (int)$pdf['attachment']['id']);
+    assertTrue(false, 'ordner-symlink download verboten');
+} catch (HogcareAttachmentException $e) {
+    assertTrue($e->status === 404, 'ordner-symlink download 404');
+}
+assertTrue(hogcare_attachment_delete_path($pdfKey) === null,
+    'ordner-symlink delete pfad null');
+unlink($caseDirLink);
+rename($caseDirLink . '.bak', $caseDirLink);
 // Nicht zugeordnet + Labor + cross-tenant: 404, Existenz verborgen.
 foreach ([$unassigned, $lab] as $member) {
     try {
