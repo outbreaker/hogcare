@@ -26,6 +26,8 @@ export type CaseAlert = {
   decisionNote: string | null; decidedByName: string | null;
   decidedAt: string | null; resultingAssignmentId: number | null; version: number;
   edited: boolean; editedAt: string | null; editedByName: string | null;
+  // Eigener Gelesen-Stand (#255), nur in der Übersicht ausgeblendet.
+  read: boolean; readAt: string | null;
 };
 type Candidate = { membershipId: number; displayName: string; roles: string[] };
 type Place = {
@@ -82,14 +84,27 @@ export function sortCaseAlerts<T extends { createdAt: string; id: number }>(
 // dokumentierten Beobachtungen ab), offene Entscheidungen lassen
 // sich allein anzeigen.
 export function filterCaseAlerts<T extends Pick<CaseAlert,
-  'status' | 'decisionNeeded'>>(
+  'status' | 'decisionNeeded' | 'read'>>(
   alerts: T[],
-  options: { showWithdrawn: boolean; onlyOpenDecisions: boolean },
+  options: { showWithdrawn: boolean; onlyOpenDecisions: boolean;
+    showRead?: boolean },
 ): T[] {
   return alerts.filter(alert =>
     (options.showWithdrawn || alert.status !== 'zurueckgezogen')
+    // Gelesene (#255) sind in der Übersicht standardmäßig
+    // ausgeblendet; ohne showRead-Angabe (Fallakte) bleibt alles
+    // sichtbar, die Akte ist die vollständige Historie.
+    && (options.showRead !== false || !alert.read)
     && (!options.onlyOpenDecisions
       || (alert.status === 'offen' && alert.decisionNeeded)));
+}
+
+// Gelesen markieren (#255) nur, wo keine Entscheidung nötig ist:
+// dokumentierte Beobachtungen. Bei offener Entscheidung gibt es
+// bewusst keinen Gelesen-Button (Server prüft erneut, 409).
+export function canMarkAlertRead(alert: Pick<CaseAlert,
+  'status' | 'decisionNeeded'>): boolean {
+  return alert.status === 'dokumentiert' && !alert.decisionNeeded;
 }
 
 /**
@@ -471,7 +486,7 @@ function EditForm({ alert, stale, staleReason, saving, error, onSubmit, onCancel
   </form></FormSheet>;
 }
 
-function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, viewerIsAdmin = false, hideFilters = false, tenantId, csrfToken, onCsrfToken, saving, unresolvedConflicts, reloadAlerts, formError, setFormError, post, onOpenCase, ownOnly, buttonDisplayMode, emptyText }: {
+function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId, viewerIsAdmin = false, hideFilters = false, tenantId, csrfToken, onCsrfToken, saving, unresolvedConflicts, reloadAlerts, formError, setFormError, post, onOpenCase, ownOnly, enableRead = false, buttonDisplayMode, emptyText }: {
   alerts: CaseAlert[]; canDecide: boolean; canWithdraw: boolean; canEdit: boolean;
   viewerMembershipId: number | null; viewerIsAdmin?: boolean;
   hideFilters?: boolean; tenantId: number;
@@ -481,6 +496,8 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
   formError: string; setFormError: (message: string) => void;
   post: (payload: Record<string, unknown>, inForm?: boolean) => Promise<unknown>;
   onOpenCase?: (caseId: number) => void; ownOnly?: boolean;
+  // Gelesen-Filter/-Buttons nur in der Übersicht (#255).
+  enableRead?: boolean;
   buttonDisplayMode?: ButtonDisplayMode; emptyText?: string;
 }) {
   // Snapshot der Meldung im Entscheidungs-Sheet: Verschwindet sie
@@ -539,11 +556,14 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
   }
   const [showWithdrawn, setShowWithdrawn] = useState(false);
   const [onlyOpenDecisions, setOnlyOpenDecisions] = useState(false);
+  const [showRead, setShowRead] = useState(false);
   const withdrawnCount = alerts.filter(
     alert => alert.status === 'zurueckgezogen').length;
   const openDecisionCount = alerts.filter(
     alert => alert.status === 'offen' && alert.decisionNeeded).length;
-  const visible = filterCaseAlerts(alerts, { showWithdrawn, onlyOpenDecisions });
+  const readCount = alerts.filter(alert => alert.read).length;
+  const visible = filterCaseAlerts(alerts, { showWithdrawn, onlyOpenDecisions,
+    showRead: enableRead ? showRead : undefined });
   return <>
   {!hideFilters && alerts.length > 0 && <div className="alerts-filters">
     <label className="alerts-filter">
@@ -556,6 +576,11 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
         onChange={e => setShowWithdrawn(e.target.checked)} />
       <span>Zurückgezogene anzeigen ({withdrawnCount})</span>
     </label>
+    {enableRead && <label className="alerts-filter">
+      <input type="checkbox" checked={showRead}
+        onChange={e => setShowRead(e.target.checked)} />
+      <span>Gelesene anzeigen ({readCount})</span>
+    </label>}
   </div>}
   {visible.length === 0
     ? <p>{alerts.length === 0
@@ -573,6 +598,8 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
           title={alert.editedAt
             ? `Bearbeitet${alert.editedByName ? ` von ${alert.editedByName}` : ''} am ${formatAlertTime(alert.editedAt)}`
             : 'Bearbeitet'}>Bearbeitet</span></>}
+        {enableRead && alert.read && <>{' '}<span className="alerts-status alerts-status--read"
+          title={alert.readAt ? `Gelesen am ${formatAlertTime(alert.readAt)}` : 'Gelesen'}>Gelesen</span></>}
         {' '}· {alert.caseNumber} · {formatAlertTime(alert.createdAt)}
         {alert.reporterName ? ` · gemeldet von ${alert.reporterName}` : ''}</p>
       {alert.note && <p>{alert.note}</p>}
@@ -598,6 +625,20 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
           <IconButton icon="check" label={`Entscheiden zu ${alert.caseNumber}`} visibleLabel="Entscheiden" alwaysText
             mode={buttonDisplayMode} disabled={saving}
             onClick={() => void openDecide(alert)} />}
+        {enableRead && canMarkAlertRead(alert) && !alert.read &&
+          <IconButton icon="check" label={`Meldung zu ${alert.caseNumber} als gelesen markieren`}
+            visibleLabel="Gelesen markieren" alwaysText
+            mode={buttonDisplayMode} className="ghost" disabled={saving}
+            onClick={() => void post({
+              action: 'markRead', alertId: alert.id, expectedVersion: alert.version,
+            })} />}
+        {enableRead && alert.read &&
+          <IconButton icon="observation" label={`Meldung zu ${alert.caseNumber} als ungelesen markieren`}
+            visibleLabel="Ungelesen markieren" alwaysText
+            mode={buttonDisplayMode} className="ghost" disabled={saving}
+            onClick={() => void post({
+              action: 'markUnread', alertId: alert.id,
+            })} />}
         {canWithdraw && ((alert.caseStatus === 'aktiv'
             && (alert.status === 'offen' || alert.status === 'dokumentiert'))
           // Offene Altmeldung an abgeschlossenem Fall: bereinigbar.
@@ -832,6 +873,11 @@ export function AlertsOverview(props: Props & {
   // Datumsleiste der Tagesliste stehen (#163); ohne solche
   // Meldungen kein leerer Kasten, Ladefehler bleibt sichtbar.
   const relevant = alertsOverviewRelevant(state.alerts, berlinTodayInput());
+  // Überschrift zählt nur die nicht ausgeblendeten (ungelesenen)
+  // Einträge (#255); der Abschnitt bleibt auch bei nur gelesenen
+  // Einträgen stehen, damit der Gelesene-Filter erreichbar bleibt.
+  const unreadRelevant = filterCaseAlerts(relevant,
+    { showWithdrawn: false, onlyOpenDecisions: false, showRead: false }).length;
   // Beim ersten Laden gibt es noch keine relevanten Meldungen:
   // Ladehinweis statt leerem Block oder gar keiner Rueckmeldung
   // (Copilot-Review #239); ohne Meldungen danach kein Kasten.
@@ -845,7 +891,7 @@ export function AlertsOverview(props: Props & {
       ? 'alerts-view alerts-view--collapsed' : 'alerts-view'}
     aria-label="Auffälligkeitsmeldungen">
     <div className="alerts-head">
-      <h2>{heading}{relevant.length > 0 ? ` (${relevant.length})` : ''}</h2>
+      <h2>{heading}{relevant.length > 0 ? ` (${unreadRelevant})` : ''}</h2>
       {/* Auffaelligkeiten-Toggle immer nur Pfeil ohne Wort,
           unabhaengig von der Button-Darstellung (#163). */}
       <IconButton icon={collapsed ? 'more' : 'collapse'}
@@ -866,7 +912,7 @@ export function AlertsOverview(props: Props & {
       reloadAlerts={state.load} formError={state.formError}
       setFormError={state.setFormError} post={state.post}
       buttonDisplayMode={props.buttonDisplayMode}
-      onOpenCase={props.onOpenCase} ownOnly={!staff} /></div>}
+      onOpenCase={props.onOpenCase} ownOnly={!staff} enableRead /></div>}
   </section>;
 }
 

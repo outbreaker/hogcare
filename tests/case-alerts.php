@@ -42,6 +42,16 @@ foreach (['edited_by_membership_id BIGINT UNSIGNED NULL', 'edited_at TIMESTAMP N
 }
 assertTrue(!str_contains($m045, 'DROP TABLE') && !str_contains($m045, 'DROP COLUMN')
     && !str_contains($m045, 'DELETE'), '045 additive');
+// Migration 054 (#255): Gelesen-Stand je Benutzer, Tenant-FKs.
+$m054 = (string)file_get_contents(__DIR__ . '/../database/migrations/054_case_alert_reads.sql');
+foreach (['CREATE TABLE IF NOT EXISTS case_alert_reads',
+    'PRIMARY KEY (tenant_id, alert_id, membership_id)', 'read_version',
+    'FOREIGN KEY (tenant_id, alert_id) REFERENCES case_alerts(tenant_id, id)',
+    'REFERENCES tenant_memberships(tenant_id, id)'] as $needle) {
+    assertTrue(str_contains($m054, $needle), "054 contains $needle");
+}
+assertTrue(!str_contains($m054, 'DROP TABLE') && !str_contains($m054, 'DROP COLUMN'),
+    '054 additive');
 $lib = (string)file_get_contents(__DIR__ . '/../public/api/case-alerts-lib.php');
 assertTrue(!preg_match('/(FROM|JOIN)\\s+case_finder_details/i', $lib), 'kein Finder-Joinpfad');
 // #17: Meldungsanlage sperrt die Mitgliedschaftszeile des Melders
@@ -100,6 +110,11 @@ $db->exec("CREATE TABLE case_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, tenan
   decision_requested INTEGER NOT NULL DEFAULT 1,
   edited_by_membership_id INTEGER, edited_at TEXT,
   UNIQUE(tenant_id, idempotency_key))");
+$db->exec('CREATE TABLE case_alert_reads (tenant_id INTEGER NOT NULL,
+  alert_id INTEGER NOT NULL, membership_id INTEGER NOT NULL,
+  read_version INTEGER NOT NULL,
+  read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (tenant_id, alert_id, membership_id))');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER,
   actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
 // Bewusst keine case_finder_details-Tabelle.
@@ -549,6 +564,81 @@ hogcare_case_close($db, 1, 1, $member(1)['roles'], 1,
 assertTrue((int)$db->query(
     "SELECT COUNT(*) FROM audit_events WHERE action = 'case.alert_withdrawn'"
 )->fetchColumn() === $withdrawnBefore + 2, 'abschluss ohne meldung kein alert-audit');
+
+// Gelesen-Stand (#255): nur dokumentiert, pro Benutzer, Bearbeiten
+// macht wieder ungelesen, Labor/fremd/Cross-Tenant 404.
+$db->exec("INSERT INTO cases (id,tenant_id,station_id,case_number,status,intake_at)
+  VALUES (5,1,1,'2026-DEMO-0005','aktiv','2026-12-24 14:00:00')");
+$readDoc = hogcare_case_alert_create($db, 1, $member(2), 5,
+    $mk(['category' => 'sonstige', 'decisionRequested' => false]))['alert'];
+assertTrue($readDoc['read'] === false, 'neue meldung ungelesen');
+$marked = hogcare_case_alert_set_read($db, 1, $member(2), $readDoc['id'], true, $readDoc['version']);
+assertTrue($marked['alert']['read'] === true && $marked['alert']['readAt'] !== null,
+    'gelesen markiert');
+$overview2 = hogcare_case_alerts_overview($db, 1, $member(2))['alerts'];
+$found2 = array_values(array_filter($overview2, fn($a) => $a['id'] === $readDoc['id']))[0];
+assertTrue($found2['read'] === true, 'uebersicht eigener gelesen-stand');
+$overview1 = hogcare_case_alerts_overview($db, 1, $member(1))['alerts'];
+$found1 = array_values(array_filter($overview1, fn($a) => $a['id'] === $readDoc['id']))[0];
+assertTrue($found1['read'] === false, 'gelesen gilt nur pro benutzer');
+// Offene Entscheidung: kein Gelesen (409), danach aufraeumen.
+$readOpen = hogcare_case_alert_create($db, 1, $member(2), 5,
+    $mk(['category' => 'verschlechterung']))['alert'];
+expectAlertError(fn() => hogcare_case_alert_set_read($db, 1, $member(2), $readOpen['id'], true, 1),
+    409, 'alert_decision_needed', 'offene entscheidung nicht lesbar-markierbar');
+hogcare_case_alert_withdraw($db, 1, $member(2), $readOpen['id'], 1);
+// Labor, Tierarzt, fremder Paeppler und Cross-Tenant: 404.
+expectAlertError(fn() => hogcare_case_alert_set_read($db, 1, $member(5), $readDoc['id'], true, 1),
+    404, 'alert_not_found', 'labor gelesen 404');
+expectAlertError(fn() => hogcare_case_alert_set_read($db, 1, $member(7), $readDoc['id'], true, 1),
+    404, 'alert_not_found', 'tierarzt gelesen 404');
+expectAlertError(fn() => hogcare_case_alert_set_read($db, 1, $member(4), $readDoc['id'], true, 1),
+    404, 'alert_not_found', 'fremder paeppler gelesen 404');
+expectAlertError(fn() => hogcare_case_alert_set_read($db, 2, $member(9), $readDoc['id'], true, 1),
+    404, 'alert_not_found', 'cross-tenant gelesen 404');
+// Bearbeiten erhoeht die Version: wieder ungelesen. Mit alter
+// Version markieren bleibt ungelesen (Race), mit neuer gelesen.
+$readEdited = hogcare_case_alert_edit($db, 1, $member(2), $readDoc['id'], [
+    'category' => 'sonstige', 'note' => 'Korrigierte Beobachtung',
+    'decisionRequested' => false, 'expectedVersion' => $readDoc['version'],
+])['alert'];
+assertTrue($readEdited['read'] === false, 'bearbeitet wieder ungelesen');
+expectAlertError(fn() => hogcare_case_alert_set_read($db, 1, $member(2), $readDoc['id'], true, $readDoc['version']),
+    409, 'alert_changed', 'alte version 409 statt still wirkungslos');
+$remarked = hogcare_case_alert_set_read($db, 1, $member(2), $readDoc['id'], true, $readEdited['version']);
+assertTrue($remarked['alert']['read'] === true, 'neue version gelesen');
+// Ungelesen ist idempotent und loescht nur den eigenen Eintrag.
+$unmarked = hogcare_case_alert_set_read($db, 1, $member(2), $readDoc['id'], false, null);
+assertTrue($unmarked['alert']['read'] === false, 'ungelesen markiert');
+$unmarkedAgain = hogcare_case_alert_set_read($db, 1, $member(2), $readDoc['id'], false, null);
+assertTrue($unmarkedAgain['alert']['read'] === false, 'ungelesen idempotent');
+assertTrue((int)$db->query('SELECT COUNT(*) FROM case_alert_reads')->fetchColumn() === 0,
+    'kein gelesen-eintrag uebrig, kein audit-noise');
+// Station markiert fremde Meldung, Paeppler die eigene; Fallakte
+// bleibt vollstaendig, entschiedene Meldung 409, Labor-Ungelesen 404.
+$stationMark = hogcare_case_alert_set_read($db, 1, $member(1), $readDoc['id'], true, $readEdited['version']);
+assertTrue($stationMark['alert']['read'] === true, 'station fremde meldung gelesen');
+$caseView = hogcare_case_alerts_for_case($db, 1, $member(1), 5)['alerts'];
+assertTrue(in_array($readDoc['id'], array_column($caseView, 'id'), true),
+    'fallakte zeigt gelesene meldung weiter');
+hogcare_case_alert_set_read($db, 1, $member(1), $readDoc['id'], false, null);
+$db->exec("INSERT INTO case_assignments (tenant_id,case_id,membership_id,place_id,phase,assigned_by_membership_id)
+  VALUES (1,5,4,NULL,'aussen',2)");
+$carerDoc = hogcare_case_alert_create($db, 1, $member(4), 5,
+    $mk(['category' => 'sonstige', 'decisionRequested' => false]))['alert'];
+$carerMark = hogcare_case_alert_set_read($db, 1, $member(4), $carerDoc['id'], true, $carerDoc['version']);
+assertTrue($carerMark['alert']['read'] === true, 'paeppler eigene meldung gelesen');
+expectAlertError(fn() => hogcare_case_alert_set_read($db, 1, $member(5), $carerDoc['id'], false, null),
+    404, 'alert_not_found', 'labor ungelesen 404');
+$decidedDoc = hogcare_case_alert_create($db, 1, $member(2), 5,
+    $mk(['category' => 'rueckkehrbedarf', 'decisionRequested' => true]))['alert'];
+hogcare_case_alert_decide($db, 1, $member(2), $decidedDoc['id'], [
+    'decision' => 'keine_aenderung', 'decisionNote' => 'Demo Rueckmeldung',
+    'expectedVersion' => 1,
+]);
+expectAlertError(fn() => hogcare_case_alert_set_read($db, 1, $member(2), $decidedDoc['id'], true, 2),
+    409, 'alert_not_documented', 'entschieden nicht gelesen-markierbar');
+
 
 // Audit: Aktionen vorhanden, keine Notiz-/Begruendungs-Freitexte.
 $meta = implode(' ', $db->query('SELECT metadata FROM audit_events')->fetchAll(PDO::FETCH_COLUMN));

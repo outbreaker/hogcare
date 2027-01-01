@@ -6,7 +6,7 @@ require_once __DIR__ . '/case-alerts-lib.php';
 /**
  * Auffaelligkeitsmeldungen (Issue #34): GET Liste (mit caseId =
  * Fallakte, ohne = offene Meldungen fuer Station bzw. eigene fuer
- * Melder), POST action=create|edit|withdraw|decide. Rechte und Fehler
+ * Melder), POST action=create|edit|withdraw|decide|markRead|markUnread. Rechte und Fehler
  * (404/403/409) entscheidet case-alerts-lib.php serverseitig.
  */
 $method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
@@ -84,6 +84,12 @@ try {
     if ($action === 'withdraw') {
         hogcare_respond(hogcare_case_alert_withdraw(
             $db, $tenantId, $membership, $alertId, $data['expectedVersion'] ?? null
+        ));
+    }
+    if ($action === 'markRead' || $action === 'markUnread') {
+        hogcare_respond(hogcare_case_alert_set_read(
+            $db, $tenantId, $membership, $alertId,
+            $action === 'markRead', $data['expectedVersion'] ?? null
         ));
     }
     if ($action === 'decide') {
