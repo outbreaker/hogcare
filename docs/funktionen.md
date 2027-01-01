@@ -444,10 +444,11 @@ beschrieben, dann umgesetzt.
   zusätzlich ein PDF sein. „Bild hinzufügen“ an Meldung/Eintrag/
   Beobachtung ist mobil in jedem Button-Modus (auch nur Symbol) so
   breit wie die übrigen Aktionen der Karte (volle Zeile,
-  Tagesliste); an der Meldungskarte steht der Bilder-Block unter
-  den Aktionen (Bearbeiten/Entscheiden/Zurückziehen) und der
-  Button ist auf dem Desktop normal breit und rechtsbündig statt
-  eigene volle Zeile. „Hochladen“ und „Abbrechen“ in den
+  Tagesliste); an Meldungs- und Behandlungskarte steht der
+  Bilder-Block unter den Aktionen (Bearbeiten/Entscheiden/
+  Zurückziehen bzw. Korrigieren/Stornieren, beim Anlegen im
+  Eintragsformular) und der Button ist auf dem Desktop normal
+  breit und rechtsbündig statt eigene volle Zeile. „Hochladen“ und „Abbrechen“ in den
   Anhänge-Formularen
   folgen beide derselben persönlichen Button-Darstellung,
   Abbrechen leicht rot.

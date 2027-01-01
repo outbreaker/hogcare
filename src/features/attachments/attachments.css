@@ -64,15 +64,21 @@
    mobil ebenfalls volle Zeile (alerts-actions), auch das
    Nur-Symbol-„Fallakte öffnen“; ein kompakter 48px-Button
    daneben wirkte daneben kurz. Auf dem Desktop dagegen normal
-   breit und rechtsbuendig unter den Aktionen der Meldungskarte
-   (Bearbeiten/Entscheiden/Zurueckziehen), nicht als eigene
-   volle Zeile (Nutzerfund Desktop 01.01.2027). */
+   breit und rechtsbuendig unter den Aktionen der Meldungs- bzw.
+   Behandlungskarte (Bearbeiten/Entscheiden/Zurueckziehen bzw.
+   Korrigieren/Stornieren; beim Anlegen im Eintragsformular),
+   nicht als eigene volle Zeile (Nutzerfunde Desktop
+   01.01.2027). */
 .attachments-linked-actions button {
   flex: 1 1 0; width: auto; min-width: 0; min-height: 44px;
   white-space: nowrap;
 }
+/* Klinische Zeile ist Flex (.rows li): Bilder-Block eigene
+   Zeile unter Korrigieren/Stornieren statt daneben. */
+.clinical-entry .attachments-linked { flex: 1 1 100%; }
 @media (min-width: 641px) {
-  .alerts-item .attachments-linked-actions button {
+  .alerts-item .attachments-linked-actions button,
+  .clinical-entry .attachments-linked-actions button {
     flex: none; width: auto;
   }
 }

@@ -163,5 +163,13 @@ assert.ok(
     < alertsUi.indexOf('<LinkedAttachments'),
   'Bilder-Block unter den Meldungs-Aktionen');
 assert.match(css,
-  /@media \(min-width: 641px\) \{\s*\.alerts-item \.attachments-linked-actions button \{[^}]*flex: none/,
+  /@media \(min-width: 641px\) \{\s*\.alerts-item \.attachments-linked-actions button,\s*\.clinical-entry \.attachments-linked-actions button \{[^}]*flex: none/,
   'Desktop: Bild hinzufuegen normal breit');
+// Behandlung Desktop (Nutzerfund 01.01.2027): Bilder-Block unter
+// Korrigieren/Stornieren, Bildauswahl beim Anlegen im Formular.
+assert.ok(
+  clinicalUi.indexOf('>Korrigieren</button>')
+    < clinicalUi.indexOf('<LinkedAttachments'),
+  'Bilder-Block unter Korrigieren/Stornieren');
+assert.match(clinicalUi, /<ImagePicker images=\{images\}/,
+  'Bildauswahl beim Anlegen im Eintragsformular');
