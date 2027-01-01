@@ -180,8 +180,8 @@ assert.match(css, /\.cases-entry-menu-items button\{min-height:44px/);
 assert.doesNotMatch(css, /\.cases-phase-bar li\.is-current span\{[^}]*border-radius:999px/);
 assert.match(css, /\.cases-phase-bar li\.is-current span\{font-weight:800;text-decoration:underline/);
 assert.match(view, /cases-file-meta/);
-// Designreferenz #162: Foto-Platz als Initiale (kein Fake-Foto,
-// Fotos bleiben #29), rechte Spalte Gewicht/Medikation/nächste
+// Designreferenz #162/#29: Aktenfoto im Kreis (Eingangsbild,
+// sonst Initiale, kein Fake-Foto), rechte Spalte Gewicht/Medikation/nächste
 // Schritte mit echten Daten/Links, mobil gestapelt.
 assert.match(view, /cases-file-avatar/);
 // Avatar bleibt links (Spalte 1, beide Zeilen); die Titel-Span-
