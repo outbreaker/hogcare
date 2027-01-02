@@ -27,6 +27,26 @@ try {
   assert.match(view, /\(immer\)/);
   assert.match(view, /Erneut laden/);
   assert.doesNotMatch(view, /confirm\(/);
+  // FormSheet (#176 Scheibe 6): Leseansicht, Snapshot, Reset im Sheet.
+  assert.match(view, /import FormSheet from '..\/..\/FormSheet'/, 'FormSheet import');
+  assert.match(view, /buttonDisplayMode\?: ButtonDisplayMode/, 'buttonDisplayMode Prop');
+  assert.match(view, /icon="edit" mode=\{buttonDisplayMode\}[\s\S]*?label="Sichtbarkeit bearbeiten"/, 'Ausloeser edit');
+  assert.match(view, /Statistik sehen: <strong>\{selectedLabels\.join\(', '\)\}<\/strong>/, 'Ist-Stand lesend');
+  assert.match(view, /<FormSheet open title="Sichtbarkeit bearbeiten"/, 'Sheet-Titel');
+  assert.match(view, /dirty=\{sheetDirty\} busy=\{busy\}/, 'dirty/busy ans Sheet');
+  assert.match(view, /setSnapshot\(\[\.\.\.roles\]\)/, 'Snapshot beim Oeffnen');
+  assert.match(view, /if \(snapshot\) setRoles\(\[\.\.\.snapshot\]\)/, 'Abbrechen verwirft auf Snapshot');
+  assert.match(view, /className="admin-role-edit"/, 'Rollen-Feld wie MembersView');
+  assert.match(view, /className="admin-role-option admin-statistics-role"/, 'Checkbox-Label ohne Stapeln');
+  assert.match(view, /\{formError && <p className="error" role="alert">\{formError\}<\/p>\}/, 'Fehler im Formular');
+  assert.match(view, /setOpen\(false\);\s+setNotice\(d\.changed === false/, 'Erfolg schliesst + Notice');
+  assert.match(view, /icon="save" mode=\{buttonDisplayMode\}[\s\S]*?visibleLabel="Speichern"/, 'Primaer save Speichern');
+  assert.match(view, /icon="reset" className="ghost" mode=\{buttonDisplayMode\}[\s\S]*?label="Auf Default zurücksetzen"/, 'Reset sekundaer/neutral (ghost) statt zweiter Primaer-Button');
+  assert.match(view, /icon="close" className="ghost form-sheet-cancel-action"/, 'Abbrechen leicht rot');
+  assert.match(view, /closest\('\.form-sheet'\)[\s\S]*?querySelector.*'\.form-sheet-close'/, 'Abbrechen klickt Sheet-Close');
+  // Drei Buttons (Speichern/Default/Abbrechen) mobil eine Zeile wie Export.
+  assert.match(view, /className="form-sheet-actions admin-sheet-actions-3"/, 'Drei-Button-Leiste');
+  assert.doesNotMatch(view, /<dialog|showModal/, 'kein natives dialog');
   assert.doesNotMatch(view, /finderName|case_finder/);
 
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
@@ -46,7 +66,12 @@ try {
     new URL('../src/features/admin/admin.css', import.meta.url), 'utf8');
   assert.match(css, /\.admin-statistics-role\{[^}]*min-height:44px/);
   assert.match(css, /@media\(max-width:640px\)\{\.admin-statistics-settings fieldset\{grid-template-columns:1fr\}\}/);
-  console.log('statistics settings ui tests ok');
+  assert.match(css, /\.admin-sheet-actions-3\{flex-wrap:nowrap;gap:6px\}/, 'Drei-Button-Leiste eine Zeile mobil');
+  assert.match(css, /\.admin-sheet-actions-3 button:not\(\.icon-button--icon\)\{flex:1 1 0;min-width:44px;min-height:48px/, 'Buttons schrumpfen gleichmaessig, Touch-Ziel bleibt');
+  assert.match(view, /icon="retry" mode=\{buttonDisplayMode\}[\s\S]*?label="Erneut laden"/, 'Retry IconButton Modus');
+assert.doesNotMatch(view, /<button/, 'kein plain button');
+  assert.match(view, /if \(busy\) return;/, 'Doppel-Submit-Guard');
+console.log('statistics settings ui tests ok');
 } finally {
   await server.close();
 }

@@ -415,15 +415,18 @@ beschrieben, dann umgesetzt.
   Verlaufseinträgen. Keine
   Änderung an Daten oder Rechten; Labor erhält
   weiter keine Finder-Daten (serverseitiges DTO).
-- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–5):
-  Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot, Korrektur/Storno),
-  Klinik („Neuer Eintrag“, Korrektur/Storno), Teams (anlegen,
-  umbenennen, Person hinzufügen), Plätze (anlegen, bearbeiten),
-  Medikation (anordnen/ändern/absetzen/Freigabe/Gabe), Fütterungsplan,
-  Auffälligkeit melden/bearbeiten/entscheiden, Boxenetikett,
-  Wiegen aus der Tagesliste (Gewicht in Gramm; Abhaken ohne Eingabe
-  bleibt Schnellaktion) und Labor (Probe anlegen, Annahme, Befund,
-  Ablehnung, Storno, Probenetikett)
+- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–6):
+  Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot,
+  Korrektur/Storno), Klinik („Neuer Eintrag“, Korrektur/Storno),
+  Teams (anlegen, umbenennen, Person hinzufügen), Plätze (anlegen,
+  bearbeiten), Medikation (anordnen/ändern/absetzen/Freigabe/Gabe),
+  Fütterungsplan, Auffälligkeit melden/bearbeiten/entscheiden,
+  Boxenetikett, Wiegen aus der Tagesliste (Gewicht in Gramm; Abhaken
+  ohne Eingabe bleibt Schnellaktion), Labor (Probe anlegen, Annahme,
+  Befund, Ablehnung, Storno, Probenetikett) und die Verwaltung
+  (Einladungen, Stationen, Branding, Retention, Diagnosekatalog,
+  Export-Auswahl, Statistik-Sichtbarkeit; Mitglieder/Rollen seit
+  #268)
   öffnen auf PC/Tablet als Overlay und auf dem Smartphone als eigene
   Formularseite. Alle Aktionsleisten dieser Popup-Seiten sehen aus
   wie bei „Fall aufnehmen“: Sticky-Leiste mit Rahmen und Schatten,

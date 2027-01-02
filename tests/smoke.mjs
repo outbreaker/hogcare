@@ -38,7 +38,12 @@ assert.match(styles,/width:min\(280px,calc\(100vw - 32px\)\)/);
 // Bottom-Nav: vier Bereiche plus „Mehr“, lesbare Labels, Touch-Ziele >= 44px.
 assert.match(styles,/\.bottom-nav\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
 assert.match(styles,/\.bottom-nav\.has-more\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
-assert.match(styles,/\.bottom-nav button\{min-width:44px;min-height:56px;/);
+assert.match(styles,/\.bottom-nav button\{min-width:min\(44px,100%\);min-height:56px;/);
+// Verwaltung darf die Layout-Breite nicht aufziehen (Matrix/Listen),
+// sonst rutschen Labor/Mehr aus der fixierten Bottom-Nav.
+assert.match(styles,/html,body,#root,\.shell,\.content\{max-width:100dvw;overflow-x:clip\}/);
+assert.match(styles,/\.content>\*\{min-width:0;max-width:100%\}/);
+assert.match(styles,/\.bottom-nav\{[^}]*width:100dvw;max-width:100dvw;box-sizing:border-box/);
 assert.match(styles,/padding:18px 16px calc\(164px \+ env\(safe-area-inset-bottom\)\)/);
 // Neue UI-Farben aus Branding-Variablen ableiten, nicht hart codieren (Fork-Farben).
 assert.match(styles,/outline:3px solid color-mix\(in srgb,var\(--lime\) 68%,black\)/);

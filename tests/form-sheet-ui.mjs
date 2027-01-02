@@ -133,6 +133,7 @@ for (const [name, source] of Object.entries({
   alerts: readFileSync('src/features/alerts/CaseAlerts.tsx', 'utf8'),
   medication: readFileSync('src/features/cases/MedicationSection.tsx', 'utf8'),
   feeding: readFileSync('src/features/feeding/FeedingPlan.tsx', 'utf8'),
+  exportView: readFileSync('src/features/admin/ExportView.tsx', 'utf8'),
   lab: readFileSync('src/features/lab/LabView.tsx', 'utf8'),
 })) {
   // Kein plain <button> in einer form-sheet-actions-Leiste, Abbrechen
@@ -162,6 +163,93 @@ assert.match(css, /\.form-sheet-discard-overlay\{[^}]*box-sizing:border-box;max-
 assert.match(css, /\.form-sheet-discard\{[^}]*min-width:0;max-width:100%;box-sizing:border-box[^}]*overflow-x:hidden/);
 assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet\{width:100%;max-width:100dvw;/);
 assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet-discard\{width:100%;max-width:100dvw;/);
+
+// Verwaltungs-Formulare nutzen FormSheet (#176 Scheibe 6): Rollen
+// (MembersView) und CSV-Export (ExportView) mit Modus-Prop, Export
+// ohne natives dialog und mit Bestätigungsschritt im selben Sheet.
+const members = readFileSync('src/features/admin/MembersView.tsx', 'utf8');
+const exportView = readFileSync('src/features/admin/ExportView.tsx', 'utf8');
+const adminCss = readFileSync('src/features/admin/admin.css', 'utf8');
+for (const [name, source] of Object.entries({ members, exportView })) {
+  assert.match(source, /<FormSheet open/, `${name}: kein FormSheet`);
+  assert.match(source, /buttonDisplayMode\?: ButtonDisplayMode/,
+    `${name}: buttonDisplayMode-Prop fehlt`);
+  assert.match(source, /buttonDisplayMode=\{buttonDisplayMode\}/,
+    `${name}: Modus nicht ans Sheet gegeben`);
+  assert.match(source,
+    /icon="close" className="ghost form-sheet-cancel-action"/,
+    `${name}: Abbrechen nicht leicht rot`);
+}
+assert.doesNotMatch(exportView, /<dialog/);
+assert.doesNotMatch(exportView, /showModal/);
+assert.equal((exportView.match(/<FormSheet/g) ?? []).length, 1,
+  'Export: Bestätigung im selben Sheet, kein zweites Sheet');
+assert.match(exportView, /dirty=\{dirty\} busy=\{downloading\}/);
+assert.match(exportView, /label="Mit Finder-Daten herunterladen"/);
+// Checkbox-Zeilen im Verwaltungs-Sheet nebeneinander statt gestapelt.
+assert.match(adminCss,
+  /\.form-sheet-body \.admin-export-finder,\.form-sheet-body \.admin-check-option\{display:flex/);
+assert.match(adminCss,
+  /\.form-sheet-body \.admin-export-finder input,\.form-sheet-body \.admin-check-option input\{width:22px;height:22px;min-height:0/);
+// Review-Fixes Scheibe 6 in App.tsx: klinische Listen ohne
+// intake-form im Sheet (zerdrueckte mobil den Button; die
+// Fallaufnahme behaelt die Klasse), Abbrechen im eingabefreien
+// Station-Deaktivieren-Sheet fokussiert, Eingaben waehrend
+// busy/saving/submitting gesperrt.
+const clinicalAdmin = app.slice(app.indexOf('function ClinicalListsAdmin'),
+  app.indexOf('type ManagedStation'));
+assert.doesNotMatch(clinicalAdmin, /intake-form/, 'kein intake-form im Sheet');
+assert.match(app, /<form id="fallaufnahme-form" className="intake-form"/,
+  'Fallaufnahme behaelt intake-form');
+assert.equal((clinicalAdmin.match(/<(?:input|select)[^>\n]*disabled=\{saving\}/g) ?? []).length, 4,
+  'klinische Eingaben saving gesperrt');
+const stationAdmin = app.slice(app.indexOf('function StationAdmin'),
+  app.indexOf('const formSheetOpen'));
+// Copilot-Fund #270: Station-Retry als IconButton mit Modus statt
+// nativem Text-Button (wie Branding-/Statistik-Retry).
+assert.match(stationAdmin,
+  /<IconButton icon="retry" className="ghost" mode=\{buttonDisplayMode\}\s*\n?\s*label="Erneut laden" disabled=\{loading \|\| busy\} onClick=\{\(\) => void load\(\)\} \/>/,
+  'Station-Retry IconButton Modus');
+assert.doesNotMatch(stationAdmin, />Erneut laden<\/button>/,
+  'kein nativer Station-Retry-Button');
+assert.match(stationAdmin, /label="Abbrechen" autoFocus disabled=\{busy\}/,
+  'Station-Abbrechen autoFocus');
+assert.equal((stationAdmin.match(/<input[^>]*disabled=\{busy\}/g) ?? []).length, 5,
+  'Station-Eingaben busy gesperrt');
+// Desktop-Funde #270: Station aktivieren nur mit Bestätigung im
+// FormSheet (wie Deaktivieren), Abbrechen leicht rot rechts,
+// Aktivieren grün (Default-Button), Fehler im Sheet, busy-Sperre.
+assert.match(stationAdmin, /onClick=\{\(\) => openActivate\(station\)\}/,
+  'Aktivieren oeffnet Bestaetigung statt Schnellaktion');
+assert.doesNotMatch(stationAdmin, /onClick=\{\(\) => void setActive\(station, true\)\}/,
+  'kein direktes Aktivieren aus der Liste');
+assert.match(stationAdmin, /<FormSheet open title="Station aktivieren"[\s\S]*?wirklich aktivieren\?/,
+  'Aktivieren-FormSheet mit Rueckfrage');
+assert.match(stationAdmin, /icon="check" mode=\{buttonDisplayMode\} alwaysText[\s\S]*?label="Ja, aktivieren" visibleLabel="Ja, aktivieren"/,
+  'Ja, aktivieren als gruener Primaer-Button mit Modus');
+assert.match(stationAdmin, /setActive\(activateStation, true\)/,
+  'Aktivieren erst nach Bestaetigung');
+assert.match(stationAdmin, /if \(saved\) \{\s*setDeactivateStation\(null\);\s*setActivateStation\(null\);/,
+  'Erfolg schliesst Aktivieren-/Deaktivieren-Sheet');
+const invitations = app.slice(app.indexOf('function InvitationsPanel'));
+assert.equal((invitations.match(/<(?:input|select)[^>\n]*disabled=\{submitting\}/g) ?? []).length, 3,
+  'Einladungs-Eingaben submitting gesperrt');
+// Desktop-Fund #270: ungültige Einladungs-E-Mail zeigt deutsche
+// Inline-Meldung im Formular statt nativer Browser-Validierung;
+// Entwurf bleibt, Fokus geht ins Feld, aria-Verknüpfung gesetzt.
+assert.match(invitations, /<form onSubmit=\{create\} noValidate>/,
+  'Einladungsformular ohne native Validierung');
+assert.match(invitations, /Bitte geben Sie eine gültige E-Mail-Adresse ein\./,
+  'deutsche E-Mail-Fehlermeldung');
+assert.match(invitations, /emailInputRef\.current\?\.focus\(\)/,
+  'Fokus zurueck ins E-Mail-Feld');
+assert.match(invitations, /aria-invalid=\{Boolean\(emailError\)\}/,
+  'aria-invalid am E-Mail-Feld');
+assert.match(invitations, /id="invitation-email-error" className="field-error" role="alert"/,
+  'Inline-Fehler am Feld');
+// Inventar: Export-Auswahl im Sheet, Audit-/Statistik-Filter bleiben.
+assert.doesNotMatch(inventory, /Export-Filter/, 'kein Export-Filter in Liste mehr');
+assert.match(inventory, /Export-Auswahl läuft dagegen im FormSheet/);
 console.log('form sheet action bar tests ok');
 
 // Scheibe 5 (#176): Labor Probe/Annahme/Befund/Ablehnung/Storno/

@@ -29,6 +29,30 @@ assert.match(view, /changed === false/, 'keine Aenderung benannt');
 const brandingTs = readFileSync('src/branding.ts', 'utf8');
 assert.match(brandingTs, /clubName: text\(raw\.clubName, DEFAULT_BRANDING\.clubName, 160\)/, 'normalize clubName 160');
 assert.match(brandingTs, /typeof raw\.tagline === 'string'/, 'leere Tagline bleibt leer');
+// FormSheet (#176 Scheibe 6): Leseansicht mit Ausloeser, Formular nur
+// im Sheet, Snapshot-Verwerfen, Fehler im Formular, Erfolg schliesst.
+assert.match(view, /import FormSheet from '..\/..\/FormSheet'/, 'FormSheet import');
+assert.match(view, /buttonDisplayMode\?: ButtonDisplayMode/, 'buttonDisplayMode Prop');
+assert.match(view, /icon="edit" mode=\{buttonDisplayMode\}[\s\S]*?label="Branding bearbeiten"/, 'Ausloeser edit');
+assert.match(view, /<FormSheet open title="Branding bearbeiten"/, 'Sheet-Titel');
+assert.match(view, /dirty=\{sheetDirty\} busy=\{busy\}/, 'dirty/busy ans Sheet');
+assert.match(view, /JSON\.stringify\(form\) !== JSON\.stringify\(snapshot\)/, 'dirty gegen Snapshot');
+assert.match(view, /setSnapshot\(\{ \.\.\.form, colors: \{ \.\.\.form\.colors \} \}\)/, 'Snapshot beim Oeffnen');
+assert.match(view, /if \(snapshot\) setForm\(snapshot\)/, 'Abbrechen verwirft auf Snapshot');
+assert.match(view, /setFormError\(''\); setNotice\(''\);\s+setOpen\(true\)/, 'Fehler beim Oeffnen zurueckgesetzt');
+assert.match(view, /\{formError && <p className="error" role="alert">\{formError\}<\/p>\}/, 'Fehler im Formular');
+assert.match(view, /setOpen\(false\);\s+setNotice\(d\.changed === false/, 'Erfolg schliesst + Notice');
+assert.match(view, /icon="save" mode=\{buttonDisplayMode\}[\s\S]*?visibleLabel="Speichern"/, 'Primaer save Speichern');
+assert.match(view, /icon="close" className="ghost form-sheet-cancel-action"/, 'Abbrechen leicht rot');
+assert.match(view, /closest\('\.form-sheet'\)[\s\S]*?querySelector.*'\.form-sheet-close'/, 'Abbrechen klickt Sheet-Close');
+assert.match(view, /className="form-sheet-actions"/, 'Aktionsleiste im Sheet');
+// Alle Eingaben (5 Text + Farbwahl + Hex) waehrend busy gesperrt.
+assert.equal((view.match(/<input[^>\n]*disabled=\{busy\}/g) ?? []).length, 7,
+  'Branding-Eingaben busy gesperrt');
+assert.doesNotMatch(view, /<dialog|showModal/, 'kein natives dialog');
 assert.match(css, /\.admin-branding\{/);
 assert.match(css, /@media\(max-width:640px\)\{\.admin-branding\{grid-template-columns:1fr\}/, 'mobil einspaltig');
+assert.match(view, /icon="retry" mode=\{buttonDisplayMode\}[\s\S]*?label="Erneut laden"/, 'Retry IconButton Modus');
+assert.doesNotMatch(view, /<button/, 'kein plain button');
+assert.match(view, /if \(!form \|\| busy\) return;/, 'Doppel-Submit-Guard');
 console.log('branding admin ui tests ok');
