@@ -76,8 +76,13 @@
 .attachments-loading { margin: 0; color: #5b665b; }
 .attachments-lightbox {
   position: fixed; inset: 0; z-index: 120; display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  place-items: center; padding: 16px; box-sizing: border-box;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center; box-sizing: border-box;
+  /* Schließen sitzt oben rechts (s. u.); oben Platz dafür
+     reservieren, unten nur Safe-Area, damit weder Bottom-
+     Navigation noch FormSheet-Fußzeile verdeckt werden. */
+  padding: calc(72px + env(safe-area-inset-top, 0px)) 16px
+    calc(16px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   background: rgba(25, 35, 25, 0.82);
 }
@@ -96,7 +101,19 @@
 .attachments-lightbox-figure figcaption {
   color: #fff; overflow-wrap: anywhere; text-align: center;
 }
-.attachments-lightbox-close { justify-self: center; }
+/* Oben rechts statt unten mittig: verdeckt mobil weder die
+   Bottom-Navigation noch Speichern/Abbrechen eines darunter
+   liegenden FormSheets. Fixed, damit der Button auch bei
+   Scrollen (Landscape/kleine Höhe) erreichbar bleibt. */
+.attachments-lightbox-close {
+  position: fixed; z-index: 1;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  min-width: 44px; min-height: 44px;
+}
+.attachments-lightbox-close:focus-visible {
+  outline: 3px solid var(--focus, #7aa33a); outline-offset: 2px;
+}
 .attachments-linked-actions {
   display: flex; justify-content: flex-end; margin-top: 0.5rem;
 }

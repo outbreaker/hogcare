@@ -382,6 +382,13 @@ assert.match(ui, /event\.target === event\.currentTarget/);
 assert.match(ui, /visibleLabel="Schließen" mode=\{buttonDisplayMode\} alwaysText[\s\S]*?form-sheet-cancel-action/);
 assert.match(css, /\.attachments-lightbox \{[^}]*overflow-y: auto/);
 assert.match(css, /\.attachments-lightbox-figure img \{[^}]*max-height: max\(120px, calc\(100dvh - 190px\)\)/);
+// Mobilfund #269: Schließen oben rechts mit Safe-Area statt
+// unten mittig über Bottom-Navigation/FormSheet-Fußzeile,
+// Touch-Ziel >= 44px, Fokus sichtbar, Platz oben reserviert.
+assert.match(css, /\.attachments-lightbox \{[^}]*padding: calc\(72px \+ env\(safe-area-inset-top/);
+assert.match(css, /\.attachments-lightbox-close \{[^}]*position: fixed;[^}]*top: calc\(12px \+ env\(safe-area-inset-top[^}]*right: calc\(12px \+ env\(safe-area-inset-right[^}]*min-width: 44px; min-height: 44px;/);
+assert.match(css, /\.attachments-lightbox-close:focus-visible \{[^}]*outline: 3px solid/);
+assert.doesNotMatch(css, /\.attachments-lightbox-close \{ justify-self: center; \}/);
 // PDF bleibt Link in neuem Tab, Bilder nicht.
 assert.match(ui, /target: '_blank', rel: 'noreferrer'/);
 assert.match(ui, /<AttachmentActionLink icon="open"[\s\S]*?href=\{fileUrl\(attachment, true\)\}/);
