@@ -656,8 +656,9 @@ type IntakePlace = {
   ownerMembershipId: number | null; locationLabel?: string;
   purposeLabels?: string[]; capacity: number; occupied: number; free: number;
 };
-function intakePlaceLabel(place: IntakePlace): string {
+function intakePlaceLabel(place: IntakePlace, stationName?: string): string {
   const details = [
+    stationName,
     place.locationLabel,
     ...(place.purposeLabels ?? []),
     `${place.free} von ${place.capacity} frei`,
@@ -723,6 +724,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     setTreatmentEntryId(null);
     setClinicalError('');
     setSelectedPlaceId(''); setReservedPlaceName('');
+    setPlacesLoading(false); setPlacesError('');
     setAssignmentError(''); setAssignmentSaving(false);
     setIntakeImages([]); setPhotoError(''); setPhotoSaving(false);
     // Belegung kann sich durch die Aufnahme geändert haben: freie
@@ -787,7 +789,14 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
   // ist. Ohne cases.assign gar nicht anfragen; der Server prüft
   // dasselbe Recht erneut und liefert sonst 403 ohne Daten.
   useEffect(() => {
-    if (!visible || !canAssign || (createdNumber && !assignmentError)) return undefined;
+    if (!visible || !canAssign || (createdNumber && !assignmentError)) {
+      // Abbrechen/Verlassen darf keinen Ladezustand hinterlassen:
+      // der abgebrochene Request setzt ihn wegen cancelled nicht
+      // zurueck, sonst bleibt die Boxauswahl beim Wiederoeffnen
+      // deaktiviert (#267).
+      setPlacesLoading(false);
+      return undefined;
+    }
     let cancelled = false;
     setPlacesLoading(true); setPlacesError('');
     fetch(`api/case-assignments.php?tenantId=${tenant.id}&candidates=1`)
@@ -826,6 +835,8 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
     : intakePlaces.filter(place => place.stationId === stationId);
   const selectedPlace = stationPlaces.find(place =>
     String(place.id) === selectedPlaceId) ?? null;
+  const selectedStationName = activeStations.find(
+    station => station.id === stationId)?.name;
 
   const set = (key: keyof IntakeFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setFields(f => ({ ...f, [key]: e.target.value }));
@@ -1188,7 +1199,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
                   onChange={e => setSelectedPlaceId(e.target.value)}>
                   <option value="">Bitte wählen</option>
                   {stationPlaces.map(place =>
-                    <option key={place.id} value={place.id}>{intakePlaceLabel(place)}</option>)}
+                    <option key={place.id} value={place.id}>{intakePlaceLabel(place, selectedStationName)}</option>)}
                 </select>
               </label>
             : <p>Aktuell ist keine freie Box an dieser Station verfügbar. Die Zuweisung kann später in der Fallakte erfolgen.</p>}
@@ -1419,7 +1430,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
               onChange={e => setSelectedPlaceId(e.target.value)}>
               <option value="">Keine Box reservieren</option>
               {stationPlaces.map(place =>
-                <option key={place.id} value={place.id}>{intakePlaceLabel(place)}</option>)}
+                <option key={place.id} value={place.id}>{intakePlaceLabel(place, selectedStationName)}</option>)}
             </select>
           </label>
           <div className="wide intake-place-status" aria-live="polite">
@@ -1430,7 +1441,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
                 : stationPlaces.length === 0
                   ? <p>An dieser Station ist aktuell keine freie Box verfügbar. Die Aufnahme ist auch ohne Box möglich.</p>
                   : <p>{selectedPlace
-                      ? `„${selectedPlace.name}“ wird nach dem Speichern über die Zuweisung reserviert. Die Kapazität prüft der Server.`
+                      ? `„${selectedPlace.name}“ (${selectedStationName}) wird nach dem Speichern über die Zuweisung reserviert. Die Kapazität prüft der Server.`
                       : 'Ohne Auswahl wird keine Box reserviert. Die Zuweisung kann später in der Fallakte erfolgen.'}</p>}
             <IconButton icon="reset" label="Freie Plätze neu laden" className="ghost"
               mode={buttonDisplayMode} disabled={placesLoading || submitting}
@@ -1442,7 +1453,7 @@ function IntakeForm({ tenant, csrfToken, onCsrfToken, visible, returnTo, onBack,
       <div className="wide intake-summary">
         <p><strong>Pflichtangaben:</strong> Station, Datum/Uhrzeit, Finder und Fundort.</p>
         <p><strong>Box:</strong> {selectedPlace
-          ? `„${selectedPlace.name}“ wird nach dem Speichern reserviert.`
+          ? `„${selectedPlace.name}“ (${selectedStationName}) wird nach dem Speichern reserviert.`
           : 'Keine Box ausgewählt.'}</p>
         <p>Nach dem Speichern erscheinen Fallnummer, Boxenetikett und der direkte Weg in die Fallakte.</p>
       </div>
@@ -2431,10 +2442,16 @@ export default function App() {
     setView(returnTo);
   }, []);
   const closeIntake = useCallback(() => {
-    // Wie closeCase: back() nur bei eigenem Eintrag oben.
+    // Abbrechen/Zurueck schliesst deterministisch in der Ansicht
+    // (#267): history.back() hing am popstate-Dispatch und konnte
+    // bei einem dazwischenliegenden FormSheet-Eintrag nur die URL
+    // aendern, waehrend die Aufnahme offen blieb. Der eigene
+    // Intake-Eintrag wird ersetzt, damit Browser-Vorwaerts die
+    // verworfene Aufnahme nicht erneut oeffnet.
     if (intakePushedRef.current
       && isCurrentIntakeHistoryEntry(window.history.state, intakeTargetRef.current)) {
-      window.history.back(); return;
+      window.history.replaceState(null, '',
+        window.location.pathname + window.location.search);
     }
     intakePushedRef.current = false;
     if (intakeTargetRef.current) closeIntakeTo(intakeTargetRef.current.returnTo);
