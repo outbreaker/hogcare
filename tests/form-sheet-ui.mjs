@@ -147,4 +147,17 @@ assert.match(readFileSync('src/features/cases/CasesView.tsx', 'utf8'),
   /<ClinicalSection[\s\S]*?buttonDisplayMode=\{buttonDisplayMode\}/);
 assert.match(readFileSync('src/features/cases/CaseSearch.tsx', 'utf8'),
   /icon="close" label="Abbrechen" mode=\{buttonDisplayMode\}\s+className="ghost form-sheet-cancel-action"/);
+// Mobil (echtes Geraet, PR #268): Sheet und Dirty-Popup duerfen nie
+// breiter als der Viewport werden; Inhalt (Fieldset/Warnung/Aktionen)
+// schrumpft/bricht um, Speichern+Abbrechen bleiben erreichbar.
+assert.match(css, /\.form-sheet-overlay\{[^}]*box-sizing:border-box;max-width:100dvw;overflow:hidden\}/);
+assert.match(css, /\.form-sheet\{[^}]*min-width:0;max-width:100%;box-sizing:border-box/);
+assert.match(css, /\.form-sheet-body\{[^}]*overflow-x:hidden[^}]*min-width:0;max-width:100%;box-sizing:border-box\}/);
+assert.match(css, /\.form-sheet-body fieldset\{min-width:0;min-inline-size:0;max-width:100%;box-sizing:border-box\}/);
+assert.match(css, /\.form-sheet-actions\{[^}]*min-width:0;max-width:100%;box-sizing:border-box/);
+assert.match(css, /\.form-sheet-actions button\{min-height:48px;min-width:0;max-width:100%;box-sizing:border-box\}/);
+assert.match(css, /\.form-sheet-discard-overlay\{[^}]*box-sizing:border-box;max-width:100dvw;overflow:hidden\}/);
+assert.match(css, /\.form-sheet-discard\{[^}]*min-width:0;max-width:100%;box-sizing:border-box[^}]*overflow-x:hidden/);
+assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet\{width:100%;max-width:100dvw;/);
+assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet-discard\{width:100%;max-width:100dvw;/);
 console.log('form sheet action bar tests ok');
