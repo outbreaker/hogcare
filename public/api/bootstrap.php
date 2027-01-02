@@ -215,9 +215,9 @@ function hogcare_audit_sanitize_metadata(array $metadata, int $depth = 0): array
             $codes = array_values(array_filter($value, static fn($v) => is_string($v)
                 && preg_match('/^w[0-9]{4}-[0-9]{4}-[0-9]{1,3}-[0-9]{1,3}$/', $v)));
             $clean[$key] = array_slice($codes, 0, 12);
-        } elseif (is_array($value) && $depth === 0 && in_array($key, ['roles', 'previous_roles', 'new_roles', 'changed_fields'], true)) {
-            $roles = array_values(array_filter($value, static fn($v) => is_string($v) && preg_match('/^[a-z][a-z0-9_]{0,49}$/', $v)));
-            if ($roles !== []) { $clean[$key] = array_slice($roles, 0, 20); }
+        } elseif (is_array($value) && $depth === 0 && in_array($key, ['roles', 'previous_roles', 'new_roles', 'changed_fields', 'previous_permissions', 'new_permissions'], true)) {
+            $roles = array_values(array_filter($value, static fn($v) => is_string($v) && preg_match('/^[a-z][a-z0-9_.]{0,79}$/', $v)));
+            if ($roles !== []) { $clean[$key] = array_slice($roles, 0, 60); }
         }
     }
     return $clean;

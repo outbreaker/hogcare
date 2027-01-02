@@ -4,12 +4,22 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/permissions-lib.php';
 
 /** Endpoint boundary: station helpers below are transaction-aware primitives. */
-function hogcare_station_write(PDO $db, int $tenantId, int $membershipId, int $userId, callable $write): array {
+function hogcare_station_write(PDO $db, int $tenantId, int $membershipId, int $userId, callable $write, string $requiredPermission = 'stations.admin'): array {
     $db->beginTransaction();
     try {
         $actor = hogcare_write_actor($db, $tenantId, $membershipId, $userId);
-        if ($actor === null || !in_array('admin', $actor['roles'], true)) {
-            throw new HogcareStationException('Stationen verwalten darf nur ein Admin dieses Vereins.', 403, 'stations_admin_required');
+        // Fail-closed statt TypeError ohne permissions (Copilot #271).
+        $permissions = $actor['permissions'] ?? [];
+        $allowed = $actor !== null && (in_array('*', $permissions, true)
+            || in_array('stations.admin', $permissions, true)
+            || ($requiredPermission === 'stations.manage'
+                && in_array('stations.manage', $permissions, true)));
+        if (!$allowed) {
+            throw new HogcareStationException(
+                $requiredPermission === 'stations.manage'
+                    ? 'Dafür fehlt die Berechtigung „Stationsbetrieb verwalten“.'
+                    : 'Dafür fehlt die Berechtigung „Stationen anlegen und ändern“.',
+                403, 'stations_admin_required');
         }
         $result = $write();
         $db->commit();
@@ -25,7 +35,8 @@ function hogcare_station_write(PDO $db, int $tenantId, int $membershipId, int $u
  * deaktivieren/aktivieren. Kein hartes Loeschen, damit Fallnummern
  * und Historie spaeter stabil bleiben.
  *
- * Rechte prueft der Endpunkt (stations.admin, nur Admin-Rolle);
+ * Rechte prueft der Endpunkt (stations.admin bzw. stations.manage
+ * nur fuer Umbenennen, Matrix #259);
  * diese Lib erzwingt zusaetzlich die Vereinsgrenze: Eine Station
  * eines anderen Vereins ist hier schlicht "nicht gefunden" (404),
  * nie ein Hinweis auf ihre Existenz.

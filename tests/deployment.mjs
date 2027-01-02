@@ -400,7 +400,10 @@ for ((i=1; i<=$#; i++)); do
 done
 url="\${!#}"
 printf '%s\\n' "$url" >> "$CURL_CAPTURE"
-if [[ "$url" == */api/me.php || "$url" == */api/teams.php* ]]; then
+if [[ "$url" == */api/statistics-settings.php* ]]; then
+  printf '{"error":"gone"}' > "$output"
+  if [[ "$write_status" == true ]]; then printf '%s' "\${MOCK_LEGACY_STATUS:-410}"; fi
+elif [[ "$url" == */api/me.php || "$url" == */api/teams.php* ]]; then
   printf '{"error":"Bitte melden Sie sich an."}' > "$output"
   if [[ "$write_status" == true ]]; then printf '%s' "$MOCK_AUTH_STATUS"; fi
 elif [[ "$url" == */api/health.php ]]; then cp "$MOCK_HEALTH" "$output"
@@ -422,6 +425,12 @@ else cp "$MOCK_INDEX" "$output"; fi
         assert.match(readFileSync(output, 'utf8'), /deploy_sha=current-sha/);
         assert.match(readFileSync(output, 'utf8'), /\/api\/health\.php/);
         assert.match(readFileSync(output, 'utf8'), /\/api\/me\.php/);
+        assert.match(readFileSync(output, 'utf8'), /\/api\/statistics-settings\.php\?deploy_sha=current-sha/);
+        const legacyAlive = spawnSync('bash', [command, env.DEPLOY_URL, expected, env.DEPLOY_SHA], {
+          env: { ...env, MOCK_LEGACY_STATUS: '401' }, encoding: 'utf8',
+        });
+        assert.equal(legacyAlive.status, 1);
+        assert.match(legacyAlive.stderr, /statistics-settings\.php antwortet mit 401 statt 410/);
         const authenticated = spawnSync('bash', [command, env.DEPLOY_URL, expected, env.DEPLOY_SHA], {
           env: { ...env, MOCK_AUTH_STATUS: '200' }, encoding: 'utf8',
         });
@@ -1017,12 +1026,13 @@ esac
   }
 });
 
-test('production remote-file check rejects legacy public files and permits only app paths', () => {
+test('production remote-file check permits app paths and legacy statistics settings shim files', () => {
   for (const [entries, expectedStatus] of [
     ['', 0],
     ['api/medication.php\napi/medication-lib.php\n', 0],
+    ['api/statistics-settings.php\napi/statistics-settings-lib.php\n', 0],
     ['api/medication-extra.php\n', 1],
-    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/password-reset.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\napi/stations.php\napi/stations-lib.php\napi/cases.php\napi/cases-lib.php\napi/places.php\napi/places-lib.php\napi/case-assignments.php\napi/case-assignments-lib.php\napi/case-contacts.php\napi/case-contacts-lib.php\napi/case-history.php\napi/case-history-lib.php\napi/lab.php\napi/lab-lib.php\napi/tasks.php\napi/tasks-lib.php\napi/members.php\napi/members-lib.php\napi/retention.php\napi/retention-lib.php\napi/shifts.php\napi/shifts-lib.php\napi/feeding-plan.php\napi/feeding-plan-lib.php\napi/case-alerts.php\napi/case-alerts-lib.php\napi/statistics.php\napi/statistics-lib.php\napi/statistics-settings.php\napi/statistics-settings-lib.php\napi/export.php\napi/export-lib.php\napi/audit.php\napi/audit-lib.php\napi/branding.php\napi/branding-lib.php\napi/known-contacts.php\napi/known-contacts-lib.php\napi/organisation.php\napi/organisation-lib.php\napi/case-attachments.php\napi/case-attachments-lib.php\nassets/app.js\nassets/app.css\n', 0],    ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],    ['api/legacy.php\n', 1],    ['api/lab-samples.php\n', 1],
+    ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/password-reset.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\napi/stations.php\napi/stations-lib.php\napi/cases.php\napi/cases-lib.php\napi/places.php\napi/places-lib.php\napi/case-assignments.php\napi/case-assignments-lib.php\napi/case-contacts.php\napi/case-contacts-lib.php\napi/case-history.php\napi/case-history-lib.php\napi/lab.php\napi/lab-lib.php\napi/tasks.php\napi/tasks-lib.php\napi/members.php\napi/members-lib.php\napi/retention.php\napi/retention-lib.php\napi/shifts.php\napi/shifts-lib.php\napi/feeding-plan.php\napi/feeding-plan-lib.php\napi/case-alerts.php\napi/case-alerts-lib.php\napi/statistics.php\napi/statistics-lib.php\napi/export.php\napi/export-lib.php\napi/audit.php\napi/audit-lib.php\napi/branding.php\napi/branding-lib.php\napi/known-contacts.php\napi/known-contacts-lib.php\napi/organisation.php\napi/organisation-lib.php\napi/case-attachments.php\napi/case-attachments-lib.php\nassets/app.js\nassets/app.css\n', 0],    ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],    ['api/legacy.php\n', 1],    ['api/lab-samples.php\n', 1],
     ['api/password-reset.php\n', 0],
     ['api/documents.php\n', 1],
     ['api/lab-samples-lib.php\n', 1],
@@ -1160,6 +1170,20 @@ test('package excludes database artifacts and runtime storage from public tree',
   } finally {
     rmSync(directory, { recursive: true });
   }
+});
+
+test('legacy statistics settings shim overwrites old endpoint and deploy verifies 410', () => {
+  for (const file of ['public/api/statistics-settings.php', 'public/api/statistics-settings-lib.php']) {
+    const source = readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /bootstrap\.php|auth-lib\.php|hogcare_db|tenant_statistics_settings/);
+  }
+  const lib = readFileSync('public/api/statistics-settings-lib.php', 'utf8');
+  assert.match(lib, /http_response_code\(410\)/);
+  const verify = readFileSync(verifyDeployment, 'utf8');
+  assert.match(verify, /api\/statistics-settings\.php\?deploy_sha=/);
+  assert.match(verify, /legacy_status.*!= "410"/s);
+  assert.match(readFileSync(artifactGuard, 'utf8'), /api\/statistics-settings\.php\|api\/statistics-settings-lib\.php/);
+  assert.match(readFileSync(remoteFilesGuard, 'utf8'), /api\/statistics-settings\.php\|api\/statistics-settings-lib\.php/);
 });
 
 test('local setup serves packaged app instead of public API directory', () => {

@@ -10,8 +10,8 @@ function hogcare_known_contacts_actor(PDO $db,int $userId,int $tenantId): array 
  $stmt->execute([$tenantId,$userId]); $id=$stmt->fetchColumn();
  if($id===false) throw new HogcareKnownContactsException('Verein nicht gefunden.',404);
  $roles=hogcare_membership_roles($db,(int)$id);
- // Nur finder.view (Admin/Stationsleitung/-personal); Labor/Päppler/Tierarzt nie Liste/Suche.
- if(!array_filter($roles,fn($r)=>hogcare_role_can($r,'finder.view')))
+ // Nur finder.view (Admin/Stationsleitung/-personal); Labor-Mitgliedschaften/Päppler/Tierarzt nie Liste/Suche.
+ if(!hogcare_membership_roles_can($roles,'finder.view'))
    throw new HogcareKnownContactsException('Dafür fehlt die Berechtigung.',403);
  return ['userId'=>$userId,'tenantId'=>$tenantId,'membershipId'=>(int)$id,'roles'=>$roles];
 }
@@ -107,7 +107,7 @@ function hogcare_known_contacts_create(PDO $db,array $actor,array $data): array 
   // parallele Anlage wartet und sieht danach den committeten
   // Bestand, statt beide Male die Pruefung zu passieren.
   $fresh=hogcare_write_actor($db,$actor['tenantId'],$actor['membershipId'],$actor['userId']);
-  if(!$fresh||!array_filter($fresh['roles'],fn($r)=>hogcare_role_can($r,'finder.view')))
+  if(!$fresh||!hogcare_membership_roles_can($fresh['roles'],'finder.view'))
     throw new HogcareKnownContactsException('Dafür fehlt die Berechtigung.',403);
   $dups=hogcare_known_contacts_duplicates($db,$actor['tenantId'],$v);
   if($dups && ($data['confirmDuplicate'] ?? false) !== true)

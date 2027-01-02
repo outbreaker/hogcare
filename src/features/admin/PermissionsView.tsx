@@ -1,20 +1,31 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './admin.css';
+import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 
-// Rechteverwaltung (Issue #165): Rollen-Karten und verständliche
-// Berechtigungsmatrix aus der serverseitigen Quelle
-// (api/permissions.php liest dieselbe Matrix wie die Prüfung).
-// Nur lesend: Änderungen laufen über Einladungen/Mitglieder und
-// die Statistik-Sichtbarkeit, nie über diese Ansicht.
+// Rechteverwaltung (Issue #165 lesend, #259 Scheibe 2 editierbar):
+// Die Matrix kommt aus derselben serverseitigen Quelle wie die
+// Prüfung (api/permissions.php). Admin ändert alle editierbaren
+// Spalten, Stationsleitung nur innerhalb der serverseitigen
+// Obergrenze; Admin-Spalte, Kernrecht und Labor-Finder-Grenze
+// sind nicht editierbar. Statistik sehen ist hier setzbar.
 export type PermissionRole = {
   key: string; label: string; description: string;
   memberCount: number; permissions: string[];
+  isCustom?: boolean; editable?: boolean;
 };
 export type PermissionEntry = {
   key: string; group: string; label: string;
   description: string; roles: string[];
+  core?: boolean; highRisk?: boolean;
 };
-export type PermissionsData = { roles: PermissionRole[]; permissions: PermissionEntry[] };
+export type PermissionsData = {
+  roles: PermissionRole[]; permissions: PermissionEntry[];
+  version?: number; canEdit?: boolean; canCreateRole?: boolean;
+  actorIsAdmin?: boolean;
+};
+
+const LABOR_FORBIDDEN = ['finder.view', 'cases.edit_master_data', 'privacy.retention'];
 
 /** Suche über Label/Beschreibung/Gruppe, optional nur Rechte einer Rolle. */
 export function filterPermissions(
@@ -37,20 +48,58 @@ export function RoleCards({ roles }: { roles: PermissionRole[] }) {
       <span className="badge">{role.memberCount === 1
         ? '1 aktives Mitglied' : `${role.memberCount} aktive Mitglieder`}</span>
     </div>
+    {role.isCustom && <p><span className="badge">Eigene Rolle</span></p>}
     <p>{role.description}</p>
     <p>{role.permissions.length === 1
       ? '1 Berechtigung' : `${role.permissions.length} Berechtigungen`}</p>
   </li>)}</ul>;
 }
 
-export function PermissionMatrix({ roles, permissions }: PermissionsData) {
+export type MatrixDraft = Record<string, string[]>;
+
+export function draftFromRoles(roles: PermissionRole[]): MatrixDraft {
+  return Object.fromEntries(roles.map(role => [role.key, [...role.permissions]]));
+}
+
+export function matrixDirty(roles: PermissionRole[], draft: MatrixDraft): boolean {
+  return roles.some(role => {
+    const current = [...(draft[role.key] ?? [])].sort();
+    const stored = [...role.permissions].sort();
+    return current.length !== stored.length
+      || current.some((permission, index) => permission !== stored[index]);
+  });
+}
+
+/** Zelle editierbar? Server prüft dieselben Grenzen noch einmal. */
+export function cellEditable(
+  role: PermissionRole, entry: PermissionEntry, actorIsAdmin: boolean,
+): boolean {
+  if (!role.editable || entry.core) return false;
+  if (role.key === 'labor' && LABOR_FORBIDDEN.includes(entry.key)) return false;
+  if (!actorIsAdmin && entry.highRisk && !role.permissions.includes(entry.key)) {
+    return false;
+  }
+  return true;
+}
+
+export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = false, disabled = false, onToggle }: {
+  roles: PermissionRole[]; permissions: PermissionEntry[];
+  draft?: MatrixDraft; actorIsAdmin?: boolean; disabled?: boolean;
+  onToggle?: (roleKey: string, permission: string, granted: boolean) => void;
+}) {
   if (!permissions.length) {
     return <p>Keine Berechtigung gefunden. Bitte Suche oder Rollenfilter anpassen.</p>;
   }
   let lastGroup = '';
+  const hasLaborLock = roles.some(role => role.key === 'labor')
+    && permissions.some(entry => LABOR_FORBIDDEN.includes(entry.key));
   return <>
     <p className="admin-matrix-hint">Seitlich scrollen, um alle Rollen zu sehen.
-      Ein Häkchen heißt: Diese Rolle darf das. Mehrfachrollen ergänzen sich.</p>
+      Ein Häkchen heißt: Diese Rolle darf das. Mehrfachrollen ergänzen sich.
+      {hasLaborLock && <> Mit 🔒 gesperrte Labor-Zellen sind nicht änderbar:
+        Labor erhält niemals Finder- oder Kontaktdaten und keine
+        Datenschutz- und Löschrechte. Der genaue Grund steht als
+        Tooltip an der jeweiligen Zelle.</>}</p>
     <div className="admin-matrix-scroll" tabIndex={0}
       aria-label="Berechtigungsmatrix, seitlich scrollbar">
       <table className="admin-matrix">
@@ -74,10 +123,41 @@ export function PermissionMatrix({ roles, permissions }: PermissionsData) {
               <small>{entry.description}</small>
             </th>
             {roles.map(role => {
-              const allowed = entry.roles.includes(role.key);
-              return <td key={role.key} className={allowed ? 'admin-matrix-yes' : undefined}>
-                <span aria-hidden="true">{allowed ? '✓' : '–'}</span>
-                <span className="sr-only">{allowed ? 'Ja' : 'Nein'}</span>
+              const allowed = draft
+                ? (draft[role.key] ?? []).includes(entry.key)
+                : entry.roles.includes(role.key);
+              const editable = !!draft && !!onToggle
+                && cellEditable(role, entry, actorIsAdmin);
+              const lockReason = editable ? ''
+                : entry.core ? 'Kernrecht, bleibt immer erlaubt.'
+                : role.key === 'labor' && LABOR_FORBIDDEN.includes(entry.key)
+                  ? entry.key === 'privacy.retention'
+                    ? 'Labor erhält niemals Datenschutz- und Löschrechte.'
+                    : 'Labor erhält niemals Finder- oder Kontaktdaten.'
+                  : entry.highRisk && !actorIsAdmin
+                    ? 'Diese Berechtigung darf nur ein Admin vergeben.'
+                    : role.key === 'admin'
+                      ? 'Die Admin-Rolle behält immer vollen Zugriff.'
+                      : role.key === 'stationsleitung' && !actorIsAdmin
+                        ? 'Diese Spalte darf nur ein Admin ändern.'
+                        : '';
+              const laborLock = role.key === 'labor'
+                && LABOR_FORBIDDEN.includes(entry.key);
+              return <td key={role.key} title={lockReason || undefined}
+                className={allowed ? 'admin-matrix-yes' : undefined}>
+                {editable
+                  ? <label className="admin-matrix-check">
+                      <input type="checkbox" checked={allowed} disabled={disabled}
+                        aria-label={`${entry.label} für ${role.label}`}
+                        onChange={event => onToggle(role.key, entry.key, event.target.checked)} />
+                    </label>
+                  : <>
+                      <span aria-hidden="true">{allowed ? '✓' : '–'}
+                        {laborLock && <span className="admin-matrix-lock"> 🔒</span>}
+                      </span>
+                      <span className="sr-only">{allowed ? 'Ja' : 'Nein'}
+                        {lockReason ? `. ${lockReason}` : ''}</span>
+                    </>}
               </td>;
             })}
           </tr>];
@@ -87,18 +167,50 @@ export function PermissionMatrix({ roles, permissions }: PermissionsData) {
   </>;
 }
 
-export default function PermissionsView({ tenantId, reloadCounter = 0 }: {
-  tenantId: number; reloadCounter?: number;
+export default function PermissionsView({ tenantId, reloadCounter = 0, csrfToken, buttonDisplayMode, onChanged, onDirtyChange }: {
+  tenantId: number; reloadCounter?: number; csrfToken?: string;
+  buttonDisplayMode?: ButtonDisplayMode; onChanged?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
-  return <PermissionsContent key={tenantId} tenantId={tenantId} reloadCounter={reloadCounter} />;
+  return <PermissionsContent key={tenantId} tenantId={tenantId}
+    reloadCounter={reloadCounter} csrfToken={csrfToken}
+    buttonDisplayMode={buttonDisplayMode} onChanged={onChanged}
+    onDirtyChange={onDirtyChange} />;
 }
 
-function PermissionsContent({ tenantId, reloadCounter }: { tenantId: number; reloadCounter: number }) {
+function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayMode, onChanged, onDirtyChange }: {
+  tenantId: number; reloadCounter: number; csrfToken?: string;
+  buttonDisplayMode?: ButtonDisplayMode; onChanged?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [data, setData] = useState<PermissionsData | null>(null);
+  const [draft, setDraft] = useState<MatrixDraft>({});
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [query, setQuery] = useState('');
   const [roleKey, setRoleKey] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [createError, setCreateError] = useState('');
+
+  const dirty = !!data && matrixDirty(data.roles, draft);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+
+  function applyData(body: PermissionsData) {
+    const next = {
+      roles: Array.isArray(body.roles) ? body.roles : [],
+      permissions: Array.isArray(body.permissions) ? body.permissions : [],
+      version: body.version, canEdit: body.canEdit,
+      canCreateRole: body.canCreateRole, actorIsAdmin: body.actorIsAdmin,
+    };
+    setData(next);
+    setDraft(draftFromRoles(next.roles));
+  }
 
   async function load(signal?: AbortSignal) {
     setLoading(true);
@@ -107,12 +219,7 @@ function PermissionsContent({ tenantId, reloadCounter }: { tenantId: number; rel
       const response = await fetch(`api/permissions.php?tenantId=${tenantId}`, { signal });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Berechtigungen konnten nicht geladen werden.');
-      if (!signal?.aborted) {
-        setData({
-          roles: Array.isArray(body.roles) ? body.roles : [],
-          permissions: Array.isArray(body.permissions) ? body.permissions : [],
-        });
-      }
+      if (!signal?.aborted) applyData(body as PermissionsData);
     } catch (loadError) {
       if (!signal?.aborted) {
         setError(loadError instanceof Error
@@ -124,31 +231,175 @@ function PermissionsContent({ tenantId, reloadCounter }: { tenantId: number; rel
   }
 
   useEffect(() => {
+    // Ungespeicherte Matrix-Aenderungen nie still verwerfen.
+    if (reloadCounter > 0 && dirtyRef.current) {
+      setNotice('Ungespeicherte Änderungen bleiben erhalten und wurden nicht neu geladen.');
+      return;
+    }
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId, reloadCounter]);
 
-  const visible = useMemo(
-    () => data ? filterPermissions(data.permissions, query, roleKey) : [],
-    [data, query, roleKey]);
+  // App-Navigation (Seitenmenü, Vereinswechsel, Einstellungen)
+  // fragt über diesen Stand zurück, statt den Entwurf still zu
+  // verwerfen; beforeunload deckt nur Browser/Tab ab.
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const visible = useMemo(() => {
+    if (!data) return [];
+    const entries = data.canEdit
+      ? data.permissions.map(entry => ({
+          ...entry,
+          roles: data.roles
+            .filter(role => (draft[role.key] ?? []).includes(entry.key))
+            .map(role => role.key),
+        }))
+      : data.permissions;
+    return filterPermissions(entries, query, roleKey);
+  }, [data, draft, query, roleKey]);
+
+  async function post(body: Record<string, unknown>): Promise<PermissionsData> {
+    const response = await fetch('api/permissions.php', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', 'X-HogCare-Request': '1',
+        'X-CSRF-Token': csrfToken ?? '',
+      },
+      body: JSON.stringify({ tenantId, ...body }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(result.error || 'Die Änderung konnte nicht gespeichert werden.');
+    }
+    return result as PermissionsData;
+  }
+
+  async function save() {
+    if (!data || saving || !dirty) return;
+    setSaving(true); setError(''); setNotice('');
+    try {
+      const grants = Object.fromEntries(data.roles
+        .filter(role => role.editable)
+        .map(role => [role.key, draft[role.key] ?? []]));
+      applyData(await post({
+        action: 'update_matrix', grants, expectedVersion: data.version,
+      }));
+      setNotice('Die Berechtigungen wurden gespeichert.');
+      onChanged?.();
+    } catch (saveError) {
+      setError(saveError instanceof Error
+        ? saveError.message : 'Die Änderung konnte nicht gespeichert werden.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function reset() {
+    if (!data || saving) return;
+    setSaving(true); setError(''); setNotice('');
+    try {
+      applyData(await post({
+        action: 'reset_matrix', expectedVersion: data.version,
+      }));
+      setConfirmReset(false);
+      setNotice('Die Berechtigungen wurden auf die Standardwerte zurückgesetzt.');
+      onChanged?.();
+    } catch (saveError) {
+      setError(saveError instanceof Error
+        ? saveError.message : 'Die Änderung konnte nicht gespeichert werden.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createRole(event: React.FormEvent) {
+    event.preventDefault();
+    if (!data || saving || newLabel.trim().length < 2) return;
+    setSaving(true); setCreateError('');
+    try {
+      applyData(await post({
+        action: 'create_role', label: newLabel.trim(),
+        description: newDescription.trim(), expectedVersion: data.version,
+      }));
+      setCreateOpen(false);
+      setNewLabel(''); setNewDescription('');
+      setNotice('Die Rolle wurde angelegt. Berechtigungen bitte in der Matrix vergeben und speichern.');
+      onChanged?.();
+    } catch (saveError) {
+      setCreateError(saveError instanceof Error
+        ? saveError.message : 'Die Rolle konnte nicht angelegt werden.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const createDirty = newLabel !== '' || newDescription !== '';
 
   return <section className="card admin-page" aria-live="polite">
     <h2>Rollen und Berechtigungen</h2>
     <p>Wer darf was in diesem Verein? Die Matrix kommt direkt aus der
-      serverseitigen Prüfung und ist hier nur lesend. Rollen vergeben
-      Admin und Stationsleitung über Einladungen und Mitglieder;
-      die Statistik-Sichtbarkeit stellt ein Admin weiter unten ein.
-      Innen- und Außenpäppler sehen nur zugeordnete Fälle, Labor
-      erhält niemals Finder- oder Kontaktdaten, und die Historie
-      wird nie geändert, sondern nur ergänzt oder als ungültig markiert.</p>
+      serverseitigen Prüfung. {data?.canEdit
+        ? 'Häkchen ändern, dann ausdrücklich speichern oder verwerfen. '
+          + 'Die Admin-Rolle behält immer vollen Zugriff und Labor erhält '
+          + 'niemals Finder- oder Kontaktdaten und keine Datenschutz- '
+          + 'und Löschrechte. „Statistik sehen“ wird '
+          + 'direkt hier in der Matrix eingestellt.'
+        : 'Sie ist für Ihre Rolle nur lesend. Rollen vergeben Admin und '
+          + 'Stationsleitung über Einladungen und Mitglieder.'}
+      {' '}Innen- und Außenpäppler sehen nur zugeordnete Fälle, und die
+      Historie wird nie geändert, sondern nur ergänzt oder als
+      ungültig markiert.</p>
+    {notice && <p role="status">{notice}</p>}
     {error && <div role="alert" className="error">{error}
       <p><button type="button" className="ghost"
         onClick={() => void load()}>Erneut laden</button></p></div>}
     {loading && !data ? <p>Berechtigungen werden geladen …</p>
       : data && <>
-        <RoleCards roles={data.roles} />
+        <RoleCards roles={data.canEdit
+          ? data.roles.map(role => ({ ...role, permissions: draft[role.key] ?? [] }))
+          : data.roles} />
+        {data.canEdit && <div className="admin-matrix-actions">
+          <IconButton icon="save" mode={buttonDisplayMode}
+            disabled={saving || !dirty}
+            label={saving ? 'Speichern läuft …' : 'Berechtigungen speichern'}
+            visibleLabel={saving ? undefined : 'Speichern'}
+            onClick={() => void save()} />
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
+            mode={buttonDisplayMode} label="Änderungen verwerfen"
+            visibleLabel="Verwerfen" disabled={saving || !dirty}
+            onClick={() => { setDraft(draftFromRoles(data.roles)); setError(''); }} />
+          {data.canCreateRole && <IconButton icon="plus" className="ghost"
+            mode={buttonDisplayMode} label="Neue Rolle anlegen"
+            visibleLabel="Neue Rolle" disabled={saving || dirty}
+            onClick={() => { setCreateError(''); setCreateOpen(true); }} />}
+          {!confirmReset
+            ? <IconButton icon="reset" className="ghost" mode={buttonDisplayMode}
+                label="Auf Standardwerte zurücksetzen" visibleLabel="Standardwerte"
+                disabled={saving} onClick={() => setConfirmReset(true)} />
+            : <>
+                <span>Alle Abweichungen zurücksetzen?</span>
+                <IconButton icon="check" mode={buttonDisplayMode}
+                  label="Zurücksetzen bestätigen" visibleLabel="Zurücksetzen"
+                  disabled={saving} onClick={() => void reset()} />
+                <IconButton icon="close" className="ghost form-sheet-cancel-action"
+                  mode={buttonDisplayMode} label="Abbrechen"
+                  disabled={saving} onClick={() => setConfirmReset(false)} />
+              </>}
+          {dirty && <span role="status">Ungespeicherte Änderungen.</span>}
+        </div>}
         <div className="admin-matrix-filters">
           <label>Berechtigung suchen
             <input type="search" value={query}
@@ -161,7 +412,46 @@ function PermissionsContent({ tenantId, reloadCounter }: { tenantId: number; rel
                 <option key={role.key} value={role.key}>{role.label}</option>)}
             </select></label>
         </div>
-        <PermissionMatrix roles={data.roles} permissions={visible} />
+        <PermissionMatrix roles={data.roles} permissions={visible}
+          disabled={saving}
+          draft={data.canEdit ? draft : undefined}
+          actorIsAdmin={!!data.actorIsAdmin}
+          onToggle={(role, permission, granted) => setDraft(current => ({
+            ...current,
+            [role]: granted
+              ? [...(current[role] ?? []), permission]
+              : (current[role] ?? []).filter(item => item !== permission),
+          }))} />
       </>}
+    {createOpen && data && <FormSheet open title="Neue Rolle anlegen"
+      dirty={createDirty} busy={saving} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => { setCreateOpen(false); setCreateError(''); }}>
+      <form onSubmit={createRole}>
+        <label>Rollenname
+          <input value={newLabel} maxLength={80} required
+            placeholder="z. B. Futterteam"
+            onChange={event => setNewLabel(event.target.value)} /></label>
+        <label>Beschreibung
+          <input value={newDescription} maxLength={255}
+            placeholder="Wofür ist diese Rolle da?"
+            onChange={event => setNewDescription(event.target.value)} /></label>
+        <p>Die Rolle startet nur mit „Übersicht sehen“. Weitere
+          Berechtigungen danach in der Matrix vergeben und speichern;
+          vergeben wird sie über Mitglieder oder Einladungen.</p>
+        {createError && <p className="error" role="alert">{createError}</p>}
+        <div className="form-sheet-actions">
+          <IconButton type="submit" icon="save" mode={buttonDisplayMode}
+            disabled={saving || newLabel.trim().length < 2}
+            label={saving ? 'Speichern läuft …' : 'Rolle speichern'}
+            visibleLabel={saving ? undefined : 'Speichern'} />
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
+            mode={buttonDisplayMode} label="Abbrechen" disabled={saving}
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
+        </div>
+      </form>
+    </FormSheet>}
   </section>;
 }

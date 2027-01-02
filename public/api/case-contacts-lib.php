@@ -150,8 +150,7 @@ function hogcare_case_contact_save(
         $context = ($access ?? 'hogcare_case_access')($db, $tenantId, $membershipId, $roles, $caseId);
         if ($context === null) { throw new DomainException('case_not_found'); }
         if (!$context['canFinder']
-            || !array_filter($roles, static fn(string $role): bool =>
-                hogcare_role_can($role, 'cases.edit_master_data'))) {
+            || !hogcare_membership_roles_can($roles, 'cases.edit_master_data')) {
             throw new RuntimeException('contact_forbidden');
         }
         if (($case['status'] ?? 'aktiv') !== 'aktiv') {
@@ -174,7 +173,7 @@ function hogcare_case_contact_save(
         // an diesem Fall verknuepfte Referenz bestehen bleiben; eine
         // fremde Referenz aus der Vereinsliste zu setzen oder deren
         // Existenz zu pruefen ist nicht erlaubt (wie nicht gefunden).
-        if (!array_filter($roles, static fn(string $role): bool => hogcare_role_can($role, 'finder.view'))
+        if (!hogcare_membership_roles_can($roles, 'finder.view')
             && $knownRef !== null
             && $knownRef !== ($current['knownContactId'] ?? null)) {
             throw new DomainException('known_contact_not_found');

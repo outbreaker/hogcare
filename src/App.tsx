@@ -10,7 +10,6 @@ import RetentionView from './features/admin/RetentionView';
 import AuditView from './features/admin/AuditView';
 import ExportView from './features/admin/ExportView';
 import BrandingView from './features/admin/BrandingView';
-import StatisticsSettingsView from './features/admin/StatisticsSettingsView';
 import CasesView from './features/cases/CasesView';
 import CaregiverHome, { type CaregiverAction } from './features/caregiver/CaregiverHome';
 import CaseSearch from './features/cases/CaseSearch';
@@ -58,6 +57,7 @@ type InviteTeam = { id: number; name: string };
 type Tenant = {
   id: number; slug: string; name: string; role: string;
   roles: string[]; roleLabels: string[]; permissions: string[];
+  availableRoles?: { key: string; label: string }[];
   stations: Station[]; teams: Team[]; inviteTeams: InviteTeam[];
   mobileNavOrder?: string[] | null;
   branding?: Branding | null;
@@ -161,7 +161,6 @@ function can(tenant: Tenant, permission?: string) {
   return !permission || tenant.permissions.includes('*') || tenant.permissions.includes(permission)
     || (permission === 'cases.view_assigned' && tenant.permissions.includes('cases.view_all'))
     || (permission === 'teams.view_own' && tenant.permissions.includes('teams.view'))
-    || (permission === 'care.document' && tenant.permissions.includes('cases.view_all'))
     || (permission === 'places.view_own' && tenant.permissions.includes('places.view_all'))
     || (permission === 'samples.view_pending'
       && (tenant.permissions.includes('samples.manage') || tenant.permissions.includes('samples.submit')));
@@ -1676,8 +1675,8 @@ function ClinicalListsAdmin({ tenant, csrfToken, buttonDisplayMode }: {
 
 type ManagedStation = { id: number; slug: string; name: string; code: string; isActive: boolean };
 
-function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplayMode }: {
-  tenant: Tenant;
+function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin, buttonDisplayMode }: {
+  tenant: Tenant; canAdmin: boolean;
   csrfToken: string;
   onCsrfToken: (token: string) => void;
   onChanged: () => void;
@@ -1906,13 +1905,13 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
         von einem Admin geändert.</p>
     </section>
     <section className="card" aria-live="polite">
-      <h2>Stationen verwalten</h2>
-      <p>Das Stationskürzel steckt in jeder Fallnummer (Jahr-Kürzel-Nummer)
-        und ist je Verein eindeutig. Stationen werden deaktiviert statt
-        gelöscht, damit Nummern und Historie stabil bleiben.</p>
+      <h2>{canAdmin ? 'Stationen verwalten' : 'Stationsbetrieb'}</h2>
+      <p>{canAdmin
+        ? 'Das Stationskürzel steckt in jeder Fallnummer (Jahr-Kürzel-Nummer) und ist je Verein eindeutig. Stationen werden deaktiviert statt gelöscht, damit Nummern und Historie stabil bleiben.'
+        : 'Sie dürfen bestehende Stationen umbenennen. Anlegen, Kürzel ändern und Deaktivieren braucht die Berechtigung „Stationen anlegen und ändern“.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="ok" role="status">{notice}</p>}
-      {!loading && stations !== null && <div className="station-actions">
+      {canAdmin && !loading && stations !== null && <div className="station-actions">
         <IconButton icon="plus" label="Station anlegen" mode={buttonDisplayMode}
           disabled={busy} onClick={openCreate} />
       </div>}
@@ -1931,13 +1930,13 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
               <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
                 disabled={busy} onClick={() => startEditing(station)}
                 label={`Station ${station.name} bearbeiten`} visibleLabel="Bearbeiten" />
-              {station.isActive
+              {canAdmin && (station.isActive
                 ? <IconButton icon="void" className="ghost" mode={buttonDisplayMode}
                     disabled={busy} onClick={() => openDeactivate(station)}
                     label={`Station ${station.name} deaktivieren`} visibleLabel="Deaktivieren" />
                 : <IconButton icon="check" className="ghost" mode={buttonDisplayMode}
                     disabled={busy} onClick={() => openActivate(station)}
-                    label={`Station ${station.name} aktivieren`} visibleLabel="Aktivieren" />}
+                    label={`Station ${station.name} aktivieren`} visibleLabel="Aktivieren" />)}
             </div>
           </li>)}</ul>}
       {createOpen && <FormSheet open title="Station anlegen"
@@ -1972,9 +1971,12 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
             <input required minLength={2} maxLength={160} value={editName} disabled={busy}
               onChange={e => setEditName(e.target.value)} /></label>
           <label>Stationskürzel
-            <input required maxLength={10} autoCapitalize="characters" value={editCode} disabled={busy}
-              onChange={e => { setEditCode(e.target.value.toUpperCase()); setConfirmCodeChange(false); }} /></label>
-          {codeChanged && <>
+            <input required maxLength={10} autoCapitalize="characters" value={editCode}
+              disabled={busy || !canAdmin}
+              onChange={e => { setEditCode(e.target.value.toUpperCase()); setConfirmCodeChange(false); }} />
+            {!canAdmin && <span className="hint">Das Kürzel ändern darf nur mit der
+              Berechtigung „Stationen anlegen und ändern“.</span>}</label>
+          {canAdmin && codeChanged && <>
             <p className="error">Achtung: Das Kürzel steckt in Fallnummern.
               Bereits vergebene Nummern ändern sich nicht rückwirkend.</p>
             <label className="admin-role-option">
@@ -1985,7 +1987,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
           </>}
           <div className="form-sheet-actions">
             <IconButton type="submit" icon="save" mode={buttonDisplayMode}
-              disabled={busy || (codeChanged && !confirmCodeChange)}
+              disabled={busy || (codeChanged && (!canAdmin || !confirmCodeChange))}
               label={busy ? 'Speichern läuft …' : 'Änderungen speichern'}
               visibleLabel={busy ? undefined : 'Speichern'} />
             {cancelButton}
@@ -2059,6 +2061,19 @@ export default function App() {
   const teamsOrganisationScrollRef = useRef<Partial<Record<TeamsOrganisationSubView, number>>>({});
   const [teamsOrganisationReload, setTeamsOrganisationReload] = useState(0);
   const [permissionsReload, setPermissionsReload] = useState(0);
+  // Ungespeicherter Matrix-Entwurf (#259): Navigation weg aus der
+  // Verwaltung fragt zurück, statt den Entwurf still zu verwerfen.
+  const permissionsDirtyRef = useRef(false);
+  const permissionsLeaveConfirmedRef = useRef(false);
+  const [pendingPermissionsLeave, setPendingPermissionsLeave] =
+    useState<{ run: () => void } | null>(null);
+  function guardPermissionsLeave(run: () => void): boolean {
+    if (!permissionsDirtyRef.current || permissionsLeaveConfirmedRef.current) {
+      return false;
+    }
+    setPendingPermissionsLeave({ run });
+    return true;
+  }
   const clearTeamsOrganisationLink = useCallback(() => {
     if (parseTeamsOrganisationHash(window.location.hash)) {
       window.history.replaceState(null, '',
@@ -2674,6 +2689,21 @@ export default function App() {
       // ausgewaehlten Vereins unter fremder ID zu zeigen
       // (Copilot-Fund PR #242).
       const subView = parseTeamsOrganisationHash(window.location.hash);
+      if (subView && permissionsDirtyRef.current
+        && !permissionsLeaveConfirmedRef.current) {
+        // Entwurf nicht still verwerfen: Hash auf Verwaltung
+        // zurück und dieselbe Rückfrage wie bei interner
+        // Navigation öffnen. Erst Verwerfen wendet den
+        // ursprünglich gewünschten Hash an.
+        const intendedHash = window.location.hash;
+        window.history.replaceState(window.history.state, '',
+          window.location.pathname + window.location.search
+          + mainViewHash('', 'verwaltung'));
+        guardPermissionsLeave(() => {
+          window.location.hash = intendedHash;
+        });
+        return;
+      }
       if (subView && !formSheetOpen()
         && !caseTargetRef.current && !intakeTargetRef.current) {
         const linkTenantId = parseTeamsOrganisationTenant(window.location.hash);
@@ -2702,6 +2732,18 @@ export default function App() {
       // History-Eintrag den Hash (#tenant=…&case=…&tab=…), dann
       // nichts tun; Browser-Zurück aus der Akte regelt popstate.
       const mainView = parseMainView(window.location.hash);
+      if (mainView && mainView !== 'verwaltung'
+        && permissionsDirtyRef.current
+        && !permissionsLeaveConfirmedRef.current) {
+        const intendedHash = window.location.hash;
+        window.history.replaceState(window.history.state, '',
+          window.location.pathname + window.location.search
+          + mainViewHash('', 'verwaltung'));
+        guardPermissionsLeave(() => {
+          window.location.hash = intendedHash;
+        });
+        return;
+      }
       if (mainView && !formSheetOpen()
         && !caseTargetRef.current && !intakeTargetRef.current) {
         setView(mainView);
@@ -3266,6 +3308,8 @@ export default function App() {
     }
   }
   function navigateToView(nextView: View) {
+    if (nextView !== 'verwaltung'
+      && guardPermissionsLeave(() => navigateToView(nextView))) return;
     if (nextView === 'teams-organisation') {
       openTeamsOrganisation(activeTeamsOrganisationView ?? 'teams');
       return;
@@ -3277,7 +3321,12 @@ export default function App() {
     setView(nextView);
   }
   function openTeamsOrganisation(subView: TeamsOrganisationSubView) {
-    if (!teamsOrganisationViews.includes(subView) || formSheetOpen()) return;
+    // Nach bestaetigtem Verwerfen ist der Rueckfrage-Dialog im DOM
+    // noch nicht abgebaut; er darf die freigegebene Navigation nicht
+    // als fremdes FormSheet blockieren (#271).
+    if (!teamsOrganisationViews.includes(subView)
+      || (formSheetOpen() && !permissionsLeaveConfirmedRef.current)) return;
+    if (guardPermissionsLeave(() => openTeamsOrganisation(subView))) return;
     if (viewRef.current === 'teams-organisation' && activeTeamsOrganisationView) {
       teamsOrganisationScrollRef.current[activeTeamsOrganisationView] = window.scrollY;
     }
@@ -3318,11 +3367,15 @@ export default function App() {
           aria-current={navView === item.view ? 'page' : undefined}
           onClick={() => {
             if (formSheetOpen()) return;
-            setLabelTarget(null); setLabelLinkDenied(false);
-            leaveCaseViaNavigation();
-            navigateToView(item.view);
-            window.scrollTo(0, 0);
-            setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+            const run = () => {
+              setLabelTarget(null); setLabelLinkDenied(false);
+              leaveCaseViaNavigation();
+              navigateToView(item.view);
+              window.scrollTo(0, 0);
+              setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+            };
+            if (item.view !== 'verwaltung' && guardPermissionsLeave(run)) return;
+            run();
           }}>
           <span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-label">{item.label}</span></button>)}
       </nav>
@@ -3355,12 +3408,20 @@ export default function App() {
           {user.tenants.length > 1 && <label className="tenant-select">Verein
             <select value={tenant.id} onChange={e => {
               if (formSheetOpen()) { e.target.value = String(tenant.id); return; }
-              setLabelTarget(null); setLabelLinkDenied(false);
-              leaveCaseViaNavigation();
-              setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
-              setNavOrderNotice(''); setNavOrderError('');
-              clearTeamsOrganisationLink();
-              setTenantId(Number(e.target.value)); setView('uebersicht');
+              const nextTenantId = Number(e.target.value);
+              const run = () => {
+                setLabelTarget(null); setLabelLinkDenied(false);
+                leaveCaseViaNavigation();
+                setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+                setNavOrderNotice(''); setNavOrderError('');
+                clearTeamsOrganisationLink();
+                setTenantId(nextTenantId); setView('uebersicht');
+              };
+              if (guardPermissionsLeave(run)) {
+                e.target.value = String(tenant.id);
+                return;
+              }
+              run();
             }}>
               {user.tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select></label>}
@@ -3378,13 +3439,17 @@ export default function App() {
               </div>
               <button type="button" ref={userSettingsButtonRef} onClick={() => {
                 if (formSheetOpen()) return;
-                setUserMenuOpen(false);
-                setLabelTarget(null); setLabelLinkDenied(false);
-                leaveCaseViaNavigation();
-                setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
-                clearTeamsOrganisationLink();
-                setView('einstellungen');
-                window.scrollTo(0, 0);
+                const run = () => {
+                  setUserMenuOpen(false);
+                  setLabelTarget(null); setLabelLinkDenied(false);
+                  leaveCaseViaNavigation();
+                  setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+                  clearTeamsOrganisationLink();
+                  setView('einstellungen');
+                  window.scrollTo(0, 0);
+                };
+                if (guardPermissionsLeave(run)) return;
+                run();
               }}>Einstellungen</button>
               <button type="button" onClick={logout} disabled={submitting}>
                 {submitting ? 'Abmeldung läuft …' : 'Abmelden'}
@@ -3641,16 +3706,15 @@ export default function App() {
           </section>)}
       {activeView === 'verwaltung' && <>
         <nav className="admin-anchor-nav" aria-label="Abschnitte der Verwaltung">
-          {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
+          {(can(tenant, 'members.manage') || can(tenant, 'roles.assign')) &&
             <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-mitglieder')?.scrollIntoView({ behavior: 'smooth' })}>Mitglieder</button>}
           {can(tenant, 'members.invite') &&
             <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-einladungen')?.scrollIntoView({ behavior: 'smooth' })}>Einladungen</button>}
-          {can(tenant, 'stations.view') &&
+          {(can(tenant, 'stations.view') || tenant.roles.includes('admin')
+            || tenant.roles.includes('stationsleitung')) &&
             <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-rechte')?.scrollIntoView({ behavior: 'smooth' })}>Rollen und Berechtigungen</button>}
-          {can(tenant, 'statistics.configure') &&
-            <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-statistik')?.scrollIntoView({ behavior: 'smooth' })}>Statistik-Sichtbarkeit</button>}
         </nav>
-        {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
+        {(can(tenant, 'members.manage') || can(tenant, 'roles.assign')) &&
           <div id="verwaltung-mitglieder" className="admin-anchor">
             <MembersView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
               viewerId={user.id} isAdmin={tenant.roles.includes('admin')}
@@ -3665,9 +3729,14 @@ export default function App() {
             <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken}
               buttonDisplayMode={buttonDisplayMode} />
           </div>}
-        {can(tenant, 'stations.view') &&
+        {(can(tenant, 'stations.view') || tenant.roles.includes('admin')
+          || tenant.roles.includes('stationsleitung')) &&
           <div id="verwaltung-rechte" className="admin-anchor">
-            <PermissionsView key={`permissions-${tenant.id}`} tenantId={tenant.id} reloadCounter={permissionsReload} />
+            <PermissionsView key={`permissions-${tenant.id}`} tenantId={tenant.id}
+              reloadCounter={permissionsReload} csrfToken={csrfToken}
+              buttonDisplayMode={buttonDisplayMode}
+              onChanged={() => void refreshUser()}
+              onDirtyChange={dirty => { permissionsDirtyRef.current = dirty; }} />
           </div>}
         {can(tenant, 'privacy.retention') &&
           <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken}
@@ -3687,12 +3756,6 @@ export default function App() {
                 t.id === tenant.id ? { ...t, name: saved.clubName, branding: saved } : t) } : current);
               void refreshUser();
             }} />}
-        {can(tenant, 'statistics.configure') &&
-          <div id="verwaltung-statistik" className="admin-anchor">
-            <StatisticsSettingsView key={`statistics-settings-${tenant.id}`}
-              tenantId={tenant.id} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode}
-              onSaved={() => void refreshUser()} />
-          </div>}
         {can(tenant, 'export.run') &&
           <ExportView key={`export-${tenant.id}`} tenantId={tenant.id}
             stations={tenant.stations} canFinder={can(tenant, 'finder.view')}
@@ -3700,8 +3763,9 @@ export default function App() {
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
           <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken}
             buttonDisplayMode={buttonDisplayMode} />}
-        {tenant.roles.includes('admin')
+        {(can(tenant, 'stations.admin') || can(tenant, 'stations.manage'))
           ? <StationAdmin tenant={tenant} csrfToken={csrfToken}
+              canAdmin={can(tenant, 'stations.admin')}
               buttonDisplayMode={buttonDisplayMode}
               onCsrfToken={setCsrfToken} onChanged={refreshUser} />
           : <section className="card"><h2>Stationen</h2>
@@ -3711,19 +3775,64 @@ export default function App() {
                     <strong>{s.name}</strong>
                     <span>Kürzel {s.code}{s.isActive === false ? ' · Deaktiviert' : ''}</span>
                   </li>)}</ul>}
-              <p>Stationen anlegen, bearbeiten und deaktivieren darf nur ein
-                Admin dieses Vereins. Sie sehen die Stationen hier nur lesend.</p>
+              <p>Stationen umbenennen braucht die Berechtigung
+                „Stationsbetrieb verwalten“. Sie sehen die Stationen hier
+                nur lesend.</p>
             </section>}
       </>}
     </div>
     <MobileNavigation items={mobileNav} activeView={navView} onNavigate={nextView => {
       if (formSheetOpen()) return;
-      setLabelTarget(null); setLabelLinkDenied(false);
-      leaveCaseViaNavigation();
-      navigateToView(nextView as View);
-      window.scrollTo(0, 0);
-      setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+      const run = () => {
+        setLabelTarget(null); setLabelLinkDenied(false);
+        leaveCaseViaNavigation();
+        navigateToView(nextView as View);
+        window.scrollTo(0, 0);
+        setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+      };
+      if (nextView !== 'verwaltung' && guardPermissionsLeave(run)) return;
+      run();
     }} />
+    <FormSheet open={pendingPermissionsLeave !== null} variant="confirm"
+      title="Ungespeicherte Änderungen"
+      subtitle="Berechtigungsmatrix"
+      dirty={false} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setPendingPermissionsLeave(null)}>
+      <p>Es gibt ungespeicherte Änderungen in der Berechtigungsmatrix.
+        Beim Verlassen der Verwaltung gehen sie verloren.</p>
+      <div className="form-sheet-actions">
+        <IconButton icon="edit" mode={buttonDisplayMode} alwaysText
+          label="Weiter bearbeiten"
+          onClick={() => setPendingPermissionsLeave(null)} />
+        <IconButton icon="trash" mode={buttonDisplayMode} alwaysText
+          className="form-sheet-cancel-action" label="Entwurf verwerfen"
+          onClick={() => {
+            const pending = pendingPermissionsLeave;
+            setPendingPermissionsLeave(null);
+            if (!pending) return;
+            permissionsLeaveConfirmedRef.current = true;
+            // History-Marker des Rueckfrage-Dialogs vom aktuellen
+            // Eintrag loesen, bevor die Navigation ihn ersetzt:
+            // Sonst konsumiert das FormSheet-Cleanup den Eintrag
+            // per history.back() und macht die Navigation rueck-
+            // gaengig (Teams blieb in der Verwaltung, Uebersicht
+            // sprang zurueck, #271). URL bleibt unveraendert.
+            window.history.replaceState(null, '',
+              window.location.pathname + window.location.search
+              + window.location.hash);
+            try {
+              pending.run();
+            } finally {
+              // Hash-Navigation feuert hashchange asynchron; die
+              // Bestaetigung muss bis dahin gelten, sonst fragt der
+              // Guard erneut. Der Timeout laeuft nach dem Event.
+              window.setTimeout(() => {
+                permissionsLeaveConfirmedRef.current = false;
+              }, 0);
+            }
+          }} />
+      </div>
+    </FormSheet>
   </div>;
 }
 
@@ -3747,9 +3856,18 @@ function InvitationsPanel({ tenant, csrfToken, buttonDisplayMode }: {
   const [emailError, setEmailError] = useState('');
   const emailInputRef = useRef<HTMLInputElement>(null);
   // Keine Eskalation: Admin vergibt alle Rollen, sonst nur eigene.
+  // Admin-Erkennung ueber die Rolle, nicht ueber '*': Admin+Labor
+  // hat wegen der Labor-PII-Sperre kein '*' in den effektiven
+  // Rechten, darf serverseitig aber weiterhin alle Rollen vergeben.
   // Das Backend prueft dieselbe Regel noch einmal serverseitig.
-  const assignableRoles = tenant.permissions.includes('*')
-    ? Object.keys(ROLE_LABELS) : tenant.roles;
+  const assignableRoles = tenant.roles.includes('admin')
+    ? (tenant.availableRoles?.map(role => role.key) ?? Object.keys(ROLE_LABELS))
+    : tenant.roles;
+  const roleLabelMap = {
+    ...ROLE_LABELS,
+    ...Object.fromEntries((tenant.availableRoles ?? []).map(role => [role.key, role.label])),
+    ...Object.fromEntries(tenant.roles.map((role, index) => [role, tenant.roleLabels[index] ?? role])),
+  };
   const formDirty = email.trim() !== '' || selectedRoles.length > 0 || teamId !== '';
 
   async function load() {
@@ -3923,7 +4041,7 @@ function InvitationsPanel({ tenant, csrfToken, buttonDisplayMode }: {
             <input type="checkbox" checked={selectedRoles.includes(role)} disabled={submitting}
               onChange={e => setSelectedRoles(current => e.target.checked
                 ? [...current, role] : current.filter(r => r !== role))} />
-            <span>{ROLE_LABELS[role] ?? role}</span></label>)}
+            <span>{roleLabelMap[role] ?? role}</span></label>)}
         </fieldset>
         {tenant.inviteTeams.length > 0 && <label>Team
           <select value={teamId} disabled={submitting} onChange={e => setTeamId(e.target.value)}>

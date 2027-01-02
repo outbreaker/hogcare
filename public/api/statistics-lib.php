@@ -22,7 +22,7 @@ require_once __DIR__ . '/auth-lib.php';
  * - Rechte (#160): keine aktive Mitgliedschaft im Verein = 404
  *   (Cross-Tenant), Mitgliedschaft ohne konfigurierte Statistik-
  *   Rolle = 403. Default Admin + Stationsleitung, Admin immer;
- *   je Verein konfigurierbar (statistics.configure, nur Admin).
+ *   je Verein in der Berechtigungsmatrix einstellbar (nur Admin vergibt neu).
  *   Auch freigeschaltetes Labor erhaelt nie Finder-/Kontakt-PII
  *   (kein Join, siehe oben), Export-Rechte aendern sich nicht.
  */

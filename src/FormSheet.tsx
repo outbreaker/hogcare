@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { isOwnFormSheetEntry } from './form-sheet-history.js';
 import IconButton, { type ButtonDisplayMode } from './IconButton';
 import './form-sheet.css';
@@ -7,13 +8,18 @@ import './form-sheet.css';
 // Overlay, Smartphone eigene Formularseite (Vollbild). Der Ausgangs-
 // kontext bleibt gemountet (Filter/Scroll erhalten), Fehler zeigt das
 // Formular selbst, ungespeicherte Eingaben werden nicht still verworfen.
-export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDisplayMode, onClose, children }: {
+export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDisplayMode, variant = 'sheet', onClose, children }: {
   open: boolean; title: string; subtitle?: string; dirty: boolean; busy?: boolean;
   buttonDisplayMode?: ButtonDisplayMode;
+  // 'confirm' ist eine kurze Rueckfrage statt eines Formulars: natives
+  // <dialog showModal> im Browser-Top-Layer, mobil Bottom-Sheet ueber
+  // abgedunkeltem Hintergrund statt weisser Vollbildseite (#271).
+  variant?: 'sheet' | 'confirm';
   onClose: () => void; children: ReactNode;
 }) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
+  const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const discardRef = useRef<HTMLElement>(null);
   const discardReturnRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -124,6 +130,9 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDi
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // Confirm-Variante: natives cancel-Event des <dialog> unten
+        // behandelt Escape, sonst doppelt (requestClose + cancel).
+        if (variant === 'confirm') return;
         event.preventDefault();
         // Escape schliesst zuerst nur das Abbrechen-Popup (weiter
         // bearbeiten), nicht gleich das ganze Formular.
@@ -180,7 +189,30 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDi
       }
       previouslyFocused?.focus();
     };
-  }, [open]);
+  }, [open, variant]);
+
+  // Confirm-Variante in den Browser-Top-Layer heben: showModal haengt
+  // den Dialog an den visuellen Viewport, unabhaengig von Scroll-
+  // Position, Stacking-Kontexten und Vorfahren der Shell. Das
+  // fixierte Portal-Overlay blieb mobil trotz Portal unsichtbar
+  // (weisse Flaeche, Buttons nur im DOM, #271).
+  useEffect(() => {
+    if (!open || variant !== 'confirm') return;
+    const dialog = confirmDialogRef.current;
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    // Sicherer Default zuerst fokussieren (Weiter bearbeiten steht
+    // vor Entwurf verwerfen), nicht das Schliessen-X im Kopf.
+    const focusTimer = window.setTimeout(() => {
+      dialog.querySelector<HTMLElement>(
+        '.form-sheet-body button:not([disabled])',
+      )?.focus({ preventScroll: true });
+    }, 0);
+    return () => {
+      window.clearTimeout(focusTimer);
+      if (dialog.open) dialog.close();
+    };
+  }, [open, variant]);
 
   // Sicherer Default im Popup: "Weiter bearbeiten" bekommt den Fokus,
   // nicht die destruktive Aktion.
@@ -205,10 +237,11 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDi
   }, [open, dirty]);
 
   if (!open) return null;
-  return <>
-  <div className="form-sheet-overlay" onMouseDown={event => {
-    if (event.target === event.currentTarget) requestClose();
-  }}>
+  // Portal an document.body: Das Overlay muss am Viewport haengen,
+  // nicht an einem tief gescrollten Dokumentbereich. Als Kind der
+  // Shell landete die Rueckfrage mobil am Dokumentanfang und der
+  // sichtbare Bereich blieb leer (#271).
+  const sheetSection = (
     <section ref={dialogRef} className="form-sheet" role="dialog" aria-modal="true"
       aria-labelledby={titleId}>
       <header className="form-sheet-head">
@@ -219,11 +252,8 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDi
       </header>
       <div className="form-sheet-body">{children}</div>
     </section>
-  </div>
-  {/* Abbrechen-Rueckfrage als eigenes Popup ueber dem abgedunkelten
-      Formular (Issue #206), kein Banner im Formular. Klick daneben
-      bedeutet weiter bearbeiten, nie verwerfen. */}
-  {confirmDiscard && <div className="form-sheet-discard-overlay" onMouseDown={event => {
+  );
+  const discardOverlay = confirmDiscard && <div className="form-sheet-discard-overlay" onMouseDown={event => {
     if (event.target === event.currentTarget) closeDiscard();
   }}>
     <section ref={discardRef} className="form-sheet-discard" role="alertdialog"
@@ -238,6 +268,36 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDi
           disabled={busy} onClick={closeNow} />
       </div>
     </section>
-  </div>}
+  </div>;
+  const content = variant === 'confirm' ? <>
+    <dialog ref={confirmDialogRef} className="form-sheet-confirm"
+      aria-labelledby={titleId}
+      onCancel={event => {
+        // Escape nie nativ schliessen: erst Abbrechen-Popup, dann
+        // dieselbe Rueckfrage wie beim Schliessen-X.
+        event.preventDefault();
+        if (confirmDiscardRef.current) closeDiscardRef.current();
+        else requestCloseRef.current();
+      }}
+      onMouseDown={event => {
+        // Klick auf das Backdrop (Ziel ist der Dialog selbst, nicht
+        // die Karte darin) bedeutet weiter bearbeiten.
+        if (event.target === event.currentTarget) requestClose();
+      }}>
+      {sheetSection}
+      {discardOverlay}
+    </dialog>
+  </> : <>
+  <div className="form-sheet-overlay" onMouseDown={event => {
+    if (event.target === event.currentTarget) requestClose();
+  }}>
+    {sheetSection}
+  </div>
+  {/* Abbrechen-Rueckfrage als eigenes Popup ueber dem abgedunkelten
+      Formular (Issue #206), kein Banner im Formular. Klick daneben
+      bedeutet weiter bearbeiten, nie verwerfen. */}
+  {discardOverlay}
   </>;
+  return typeof document === 'undefined'
+    ? content : createPortal(content, document.body);
 }

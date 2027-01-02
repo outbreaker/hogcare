@@ -70,16 +70,28 @@ function hogcare_organisation_actor(PDO $db, int $userId, int $tenantId): array 
 }
 
 function hogcare_organisation_can(array $actor, string $permission): bool {
-    return in_array('*', $actor['permissions'], true)
-        || in_array($permission, $actor['permissions'], true);
+    // Fail-closed statt TypeError, falls ein Actor ohne
+    // permissions uebergeben wird (Copilot #271, gleicher Pfad).
+    $permissions = $actor['permissions'] ?? [];
+    return in_array('*', $permissions, true)
+        || in_array($permission, $permissions, true);
 }
 
 /** Rollen einer Person als Schluessel + deutsche Labels. */
-function hogcare_organisation_role_payload(array $roles): array {
+function hogcare_organisation_role_payload(array $roles, ?array $labels = null): array {
+    $custom = $GLOBALS['hogcare_permission_context']['customRoles'] ?? [];
+    if ($labels !== null) {
+        return [
+            'roles' => $roles,
+            'roleLabels' => array_map(
+                static fn(string $role): string => $labels[$role] ?? $role, $roles),
+        ];
+    }
     return [
         'roles' => $roles,
         'roleLabels' => array_map(
-            static fn(string $role): string => HOGCARE_ROLES[$role] ?? $role,
+            static fn(string $role): string => HOGCARE_ROLES[$role]
+                ?? $custom[$role]['label'] ?? $role,
             $roles
         ),
     ];
@@ -223,6 +235,7 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
     }
 
     $rolesByMembership = hogcare_membership_roles_map($db, array_keys($personIds));
+    $roleLabels = hogcare_tenant_role_labels($db, $tenantId);
 
     $teams = [];
     foreach ($teamRows as $row) {
@@ -230,7 +243,7 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
         foreach ($membersByTeam[(int)$row['id']] ?? [] as $member) {
             $members[] = [
                 ...$member,
-                ...hogcare_organisation_role_payload($rolesByMembership[$member['membershipId']] ?? []),
+                ...hogcare_organisation_role_payload($rolesByMembership[$member['membershipId']] ?? [], $roleLabels),
             ];
         }
         $teams[] = [
@@ -243,7 +256,7 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
     foreach ($persons as $index => $person) {
         $persons[$index] = [
             ...$person,
-            ...hogcare_organisation_role_payload($rolesByMembership[$person['membershipId']] ?? []),
+            ...hogcare_organisation_role_payload($rolesByMembership[$person['membershipId']] ?? [], $roleLabels),
         ];
     }
 

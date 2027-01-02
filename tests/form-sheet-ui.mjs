@@ -82,7 +82,7 @@ assert.match(sheet, /addEventListener\('beforeunload', onBeforeUnload\)/);
 assert.match(sheet, /removeEventListener\('beforeunload', onBeforeUnload\)/);
 assert.match(sheet, /if \(!open \|\| !dirty\) return;/);
 assert.match(sheet, /event\.preventDefault\(\);\s*event\.returnValue = '';/);
-assert.match(css, /\.form-sheet-overlay\{position:fixed;inset:0;z-index:80/);
+assert.match(css, /\.form-sheet-overlay\{position:fixed;inset:0;top:0;left:0;width:100dvw;height:100dvh;z-index:80/);
 
 // Verwerfen darf laufendes Speichern nicht ueberholen (Copilot #190):
 // closeNow prueft busy, Verwerfen-Button ist waehrend busy deaktiviert.
@@ -98,7 +98,7 @@ assert.match(sheet, /role="alertdialog"\s*\n?\s*aria-modal="true"/);
 assert.ok(sheet.indexOf('form-sheet-discard-overlay') > sheet.indexOf('form-sheet-body'),
   'Popup muss nach dem Formular gerendert werden, nicht als Banner darin');
 assert.doesNotMatch(sheet, /<header[\s\S]*form-sheet-discard[\s\S]*form-sheet-body/);
-assert.match(css, /\.form-sheet-discard-overlay\{position:fixed;inset:0;z-index:95;display:grid;place-items:center/);
+assert.match(css, /\.form-sheet-discard-overlay\{position:fixed;inset:0;top:0;left:0;width:100dvw;height:100dvh;z-index:95;display:grid;place-items:center/);
 assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet-discard-overlay\{padding:0;align-items:end\}/);
 assert.match(css, /\.form-sheet-discard-actions\{[^}]*justify-content:flex-end/);
 assert.match(css, /\.form-sheet-discard-danger\{background:#8f1d1d/);
@@ -214,8 +214,16 @@ assert.doesNotMatch(stationAdmin, />Erneut laden<\/button>/,
   'kein nativer Station-Retry-Button');
 assert.match(stationAdmin, /label="Abbrechen" autoFocus disabled=\{busy\}/,
   'Station-Abbrechen autoFocus');
-assert.equal((stationAdmin.match(/<input[^>]*disabled=\{busy\}/g) ?? []).length, 5,
+assert.equal((stationAdmin.match(/<input[^>]*disabled=\{busy\}/g) ?? []).length, 4,
   'Station-Eingaben busy gesperrt');
+// #259: Kuerzel nur mit stations.admin aenderbar, stations.manage
+// darf nur umbenennen; Anlegen/De-/Aktivieren ebenfalls canAdmin.
+assert.match(stationAdmin, /disabled=\{busy \|\| !canAdmin\}/,
+  'Stationskuerzel ohne stations.admin gesperrt');
+assert.match(stationAdmin, /\{canAdmin && !loading && stations !== null/,
+  'Station anlegen nur mit stations.admin');
+assert.match(stationAdmin, /\{canAdmin && \(station\.isActive/,
+  'De-/Aktivieren nur mit stations.admin');
 // Desktop-Funde #270: Station aktivieren nur mit Bestätigung im
 // FormSheet (wie Deaktivieren), Abbrechen leicht rot rechts,
 // Aktivieren grün (Default-Button), Fehler im Sheet, busy-Sperre.

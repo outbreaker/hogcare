@@ -84,8 +84,7 @@ function hogcare_retention_actor(PDO $db, int $userId, int $tenantId): array {
     $id = $stmt->fetchColumn();
     if ($id === false) { throw new HogcareRetentionException('Verein nicht gefunden.', 404); }
     $roles = hogcare_membership_roles($db, (int)$id);
-    $can = false;
-    foreach ($roles as $role) { $can = $can || hogcare_role_can($role, 'privacy.retention'); }
+    $can = hogcare_membership_roles_can($roles, 'privacy.retention');
     if (!$can) { throw new HogcareRetentionException('Dafür fehlt die Berechtigung.', 403); }
     return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id, 'roles' => $roles];
 }
@@ -131,8 +130,7 @@ function hogcare_retention_update(PDO $db, array $actor, mixed $years): array {
         // Berechtigung unter Sperren frisch pruefen, nicht aus dem
         // frueheren Snapshot (Copilot #120).
         $fresh = hogcare_write_actor($db, (int)$actor['tenantId'], (int)$actor['membershipId'], (int)$actor['userId']);
-        $can = false;
-        foreach (($fresh['roles'] ?? []) as $role) { $can = $can || hogcare_role_can($role, 'privacy.retention'); }
+        $can = hogcare_membership_roles_can($fresh['roles'] ?? [], 'privacy.retention');
         if ($fresh === null || !$can) { throw new HogcareRetentionException('Dafür fehlt die Berechtigung.', 403); }
         $previous = hogcare_retention_years($db, (int)$actor['tenantId']);
         $db->prepare($sql)->execute([$actor['tenantId'], $years, $actor['membershipId']]);
@@ -335,8 +333,7 @@ function hogcare_retention_delete_eligible(PDO $db, array $actor, ?string $today
     $db->beginTransaction();
     try {
         $fresh = hogcare_write_actor($db, $tenantId, (int)$actor['membershipId'], (int)$actor['userId']);
-        $can = false;
-        foreach (($fresh['roles'] ?? []) as $role) { $can = $can || hogcare_role_can($role, 'privacy.retention'); }
+        $can = hogcare_membership_roles_can($fresh['roles'] ?? [], 'privacy.retention');
         if ($fresh === null || !$can) { throw new HogcareRetentionException('Dafür fehlt die Berechtigung.', 403); }
         // Aktivierung tenantbezogen und unter Vereins-Sperre frisch
         // pruefen: nicht aktivierte Vereine loeschen nie (409).

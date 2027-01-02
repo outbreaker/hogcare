@@ -56,8 +56,11 @@ function hogcare_teams_actor(PDO $db, int $userId, int $tenantId): array {
 }
 
 function hogcare_teams_actor_can(array $actor, string $permission): bool {
-    return in_array('*', $actor['permissions'], true)
-        || in_array($permission, $actor['permissions'], true);
+    // Fail-closed statt TypeError, falls ein Actor ohne
+    // permissions uebergeben wird (Copilot #271, gleicher Pfad).
+    $permissions = $actor['permissions'] ?? [];
+    return in_array('*', $permissions, true)
+        || in_array($permission, $permissions, true);
 }
 
 /** Teamrolle des Akteurs in diesem Team oder null. */

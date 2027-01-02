@@ -31,3 +31,15 @@ grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' "$health" || {
 }
 
 bash scripts/check-anonymous-auth.sh "$base_url"
+
+# Legacy-Statistik-Endpunkt (#259): Der Deploy muss die alte
+# schreibende Implementierung mit dem 410-Shim ueberschrieben haben.
+# Ein anderer Status (z. B. 401/200 der Altdatei) ist ein Fehler.
+legacy_status=$(curl --silent --show-error --location \
+    --header 'Cache-Control: no-cache' --max-time 15 \
+    --output /dev/null --write-out '%{http_code}' \
+    "$base_url/api/statistics-settings.php?deploy_sha=$deploy_id")
+if [[ "$legacy_status" != "410" ]]; then
+  echo "Legacy-Endpunkt statistics-settings.php antwortet mit $legacy_status statt 410; Deploy abgebrochen." >&2
+  exit 1
+fi

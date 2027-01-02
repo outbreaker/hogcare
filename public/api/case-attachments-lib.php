@@ -19,9 +19,10 @@ require_once __DIR__ . '/case-assignments-lib.php';
  * aus der DB (nie vom Client) und werden sanitisiert; die Stations-ID
  * verhindert Kollisionen gleichnamiger Stationen verschiedener
  * Vereine. Auslieferung nur ueber den rechtegeprueften Endpunkt,
- * keine Direktlinks. Labor allein hat keinen Fallzugriff
- * (hogcare_case_access) und sieht keine Anhaenge/Finder-PII;
- * probenbezogene Labor-Anhaenge sind ein spaeterer Slice.
+ * keine Direktlinks. Mitgliedschaften mit Labor-Rolle sehen nie
+ * Anhaenge (Dokumente/Bilder koennen Finder-/Kontakt-PII tragen),
+ * auch nicht ueber Zusatz- oder eigene Rollen; probenbezogene
+ * Labor-Anhaenge sind ein spaeterer Slice.
  */
 
 const HOGCARE_ATTACHMENT_CATEGORIES = [
@@ -519,7 +520,14 @@ function hogcare_attachment_dto(array $row): array {
     ];
 }
 
+function hogcare_attachment_assert_no_labor(array $membership): void {
+    if (hogcare_roles_include_labor($membership['roles'] ?? [])) {
+        throw new DomainException('case_not_found');
+    }
+}
+
 function hogcare_attachment_access(PDO $db, int $tenantId, array $membership, int $caseId): array {
+    hogcare_attachment_assert_no_labor($membership);
     $access = hogcare_case_access($db, $tenantId, (int)$membership['id'], $membership['roles'], $caseId);
     if ($access === null) {
         throw new DomainException('case_not_found');
@@ -538,6 +546,8 @@ function hogcare_attachment_access(PDO $db, int $tenantId, array $membership, in
 function hogcare_attachment_upload_access(
     PDO $db, int $tenantId, array $membership, int $caseId, ?int $alertId
 ): array {
+    // Vor der Melder-Ausnahme: Labor-Mitgliedschaften nie Anhaenge.
+    hogcare_attachment_assert_no_labor($membership);
     try {
         return hogcare_attachment_access($db, $tenantId, $membership, $caseId);
     } catch (DomainException $error) {
@@ -689,6 +699,9 @@ function hogcare_attachments_linked_batch(
     foreach (array_keys($alertIds) as $id) $result['alert:' . $id] = [];
     foreach (array_keys($clinicalIds) as $id) $result['clinical:' . $id] = [];
     foreach (array_keys($historyIds) as $id) $result['history:' . $id] = [];
+    if (hogcare_roles_include_labor($membership['roles'] ?? [])) {
+        return ['linked' => $result];
+    }
     $allowedAlerts = [];
     if ($alertIds !== []) {
         $ids = array_keys($alertIds);
@@ -800,6 +813,7 @@ function hogcare_attachments_cover_batch(
     $allowed = [];
     foreach (array_keys($ids) as $caseId) {
         $result[$caseId] = null;
+        if (hogcare_roles_include_labor($membership['roles'] ?? [])) continue;
         if (hogcare_case_access($db, $tenantId, (int)$membership['id'],
                 $membership['roles'], $caseId) !== null) {
             $allowed[] = $caseId;
@@ -845,6 +859,7 @@ function hogcare_attachments_list(
 ): array {
     [$alertId, $clinicalEntryId, $historyEntryId] =
         hogcare_attachment_link($link);
+    hogcare_attachment_assert_no_labor($membership);
     // Eigene Meldung bleibt auch nach Uebergabe sichtbar (#215);
     // ihre Bilder dann ebenfalls fuer den Melder, sonst Fallzugriff.
     $reporterRead = false;
@@ -1418,6 +1433,7 @@ function hogcare_attachments_delete(
  * den Melder lesbar, auch nach Uebergabe des Falls (#215).
  */
 function hogcare_attachments_find(PDO $db, int $tenantId, array $membership, int $caseId, int $attachmentId): array {
+    hogcare_attachment_assert_no_labor($membership);
     $stmt = $db->prepare(
         'SELECT * FROM case_attachments WHERE tenant_id = ? AND case_id = ? AND id = ? LIMIT 1');
     $stmt->execute([$tenantId, $caseId, $attachmentId]);

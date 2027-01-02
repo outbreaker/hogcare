@@ -314,6 +314,7 @@ function hogcare_user_payload(PDO $db, array $user): array {
         $teams->execute([$tenantId, (int)$row['membership_id']]);
         // Wer einladen darf, braucht alle aktiven Teams des Vereins fuer die
         // optionale Team-Zuordnung der Einladung, nicht nur die eigenen.
+        $roleLabels = hogcare_tenant_role_labels($db, $tenantId);
         $permissions = hogcare_permissions_for_roles($roles);
         // Statistik je Verein konfiguriert (#160): statistics.view
         // dynamisch setzen/entfernen, damit Sidebar und mobile
@@ -343,7 +344,15 @@ function hogcare_user_payload(PDO $db, array $user): array {
             // darf auch in der Payload nicht als 'admin' auftauchen.
             'role' => in_array('admin', $roles, true) ? 'admin' : 'member',
             'roles' => $roles,
-            'roleLabels' => array_map(static fn(string $r): string => HOGCARE_ROLES[$r], $roles),
+            'roleLabels' => array_map(static fn(string $r): string => $roleLabels[$r] ?? $r, $roles),
+            // Rollenliste nur fuer Admin/Stationsleitung
+            // (Einladungen/Mitglieder), nicht fuer alle Mitglieder.
+            'availableRoles' => (in_array('admin', $roles, true)
+                || in_array('stationsleitung', $roles, true))
+                ? array_map(
+                    static fn(string $key, string $label): array => ['key' => $key, 'label' => $label],
+                    array_keys($roleLabels), array_values($roleLabels))
+                : [],
             'permissions' => $permissions,
             'stations' => array_map(static fn(array $s): array => [
                 'id' => (int)$s['id'], 'slug' => (string)$s['slug'],

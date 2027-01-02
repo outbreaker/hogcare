@@ -77,7 +77,7 @@ bleibt finderfrei und strukturell freitextfrei.
 | Einladungen erstellen | Inline-Formular über der Liste | Button öffnet Overlay/Formularseite, Fehler im Formular, Dirty-Rückfrage, Link-Anzeige nach Erfolg in der Liste |
 | Mitglieder/Rollen bearbeiten | FormSheet seit #268 | Unverändert gemeinsames FormSheet, Checkboxen mobil nebeneinander |
 | Stationen anlegen/bearbeiten/deaktivieren | Inline-Formulare und Inline-Bestätigung | Buttons öffnen Overlay/Formularseite, Fehler im Formular, Dirty-Rückfrage, Rückkehr in dieselbe Liste |
-| Branding, Retention-Frist, Statistik-Sichtbarkeit | Dauerhaft eingebettete Formulare | Leseansicht mit Ist-Stand, Bearbeiten öffnet Overlay/Formularseite, Abbrechen verwirft auf den Stand beim Öffnen |
+| Branding, Retention-Frist | Dauerhaft eingebettete Formulare | Leseansicht mit Ist-Stand, Bearbeiten öffnet Overlay/Formularseite, Abbrechen verwirft auf den Stand beim Öffnen |
 | Retention-Löschung bestätigen | Natives Dialog-Element | Gemeinsames FormSheet mit Folgenhinweis, Fehler im Formular |
 | Diagnosekatalog-Eintrag anlegen | Inline-Formular unter den Listen | Button öffnet Overlay/Formularseite, Fehler im Formular, Dirty-Rückfrage |
 | Export-Auswahl inkl. Finder-Bestätigung | Inline-Filterformular und natives Dialog-Element | Button öffnet Overlay/Formularseite, Finder-Bestätigung als Schritt im selben Formular, Erfolg in der Verwaltung gemeldet |
@@ -86,6 +86,9 @@ bleibt finderfrei und strukturell freitextfrei.
 
 Keine weiteren Erfassungsstellen offen; die Scheiben 1–6 sind
 umgestellt.
+
+Die Statistik-Sichtbarkeit ist seit #259 Teil der
+Berechtigungsmatrix und kein eigenes Formular mehr.
 
 Filter- und Suchformulare (Fallliste, Audit, Statistik) sind keine
 Erfassung und bleiben in der Liste; Audit- und Statistik-Filter

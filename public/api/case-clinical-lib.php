@@ -96,7 +96,21 @@ function hogcare_clinical_case_predicate(PDO $db, int $tenantId, array $membersh
     $writer = array_intersect($roles, ['admin','stationsleitung','stationspersonal','tierarzt']) !== [];
     $station = array_intersect($roles, ['admin','stationsleitung','stationspersonal']) !== [];
     $labor = in_array('labor', $roles, true) && array_intersect($roles, ['admin','stationsleitung','stationspersonal','tierarzt','innenpaeppler','aussenpaeppler']) === [];
-    $canWrite = $active && !$labor && ($writer || !empty($access['isAssigned']));
+    // Fachrolle/Zuweisung und Matrix-Recht muessen zusammenkommen
+    // (#259): Station/Zugewiesene brauchen care.document (Standard
+    // fuer Stationsrollen und Paeppler), Tierarzt vet.document.
+    // Entzug wirkt sofort, Admin behaelt vollen Zugriff.
+    $canDocument = false;
+    $canVetDocument = false;
+    foreach ($roles as $role) {
+        $canDocument = $canDocument || hogcare_role_can($role, 'care.document');
+        $canVetDocument = $canVetDocument || hogcare_role_can($role, 'vet.document');
+    }
+    $canWrite = $active && !$labor && (
+        ($station && $canDocument)
+        || (in_array('tierarzt', $roles, true) && $canVetDocument)
+        || (!empty($access['isAssigned']) && $canDocument)
+    );
     return [
         'case' => $access['case'],
         'assignment' => $access['assignment'],
@@ -107,7 +121,7 @@ function hogcare_clinical_case_predicate(PDO $db, int $tenantId, array $membersh
         // Fremde Historie korrigiert nur die Station; Paeppler und
         // Tierarzt korrigieren/stornieren nur eigene Eintraege.
         'canCorrectOwn' => $canWrite,
-        'canCorrectAny' => $active && !$labor && $station,
+        'canCorrectAny' => $active && !$labor && $station && $canDocument,
         'phase' => $access['assignment']['phase'] ?? ($writer ? 'station' : null),
     ];
 }
