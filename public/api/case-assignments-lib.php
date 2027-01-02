@@ -798,7 +798,7 @@ function hogcare_case_open_alert_counts(PDO $db, int $tenantId, array $caseIds,
  * nur ein Kennzeichen, keine Anordnungsinhalte. True nur, wenn
  * wie in der Fallakte eine offene Gabe aktuell faellig ist
  * (geplanter Zeitpunkt erreicht, noch nicht dokumentiert,
- * Anordnung nicht abgesetzt, im 14-Tage-Fenster der Akte) UND
+ * Anordnung nicht abgesetzt, im Kalenderfenster der Akte) UND
  * die Person dokumentieren darf (Station oder zugewiesene
  * Pflegeperson mit aktiver Freigabe fuer diese Zuweisung).
  * Aktive Anordnung ohne faellige Gabe oder ohne Freigabe ist
@@ -841,7 +841,7 @@ function hogcare_case_due_medication_doses(PDO $db, int $tenantId,
         $stmt->execute([$tenantId, ...$caseIds]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     } catch (Throwable) { return []; }
-    $orders = []; $events = []; $grants = [];
+    $orders = []; $events = []; $grants = []; $grantInvalid = [];
     foreach ($rows as $row) {
         $caseId = (int)$row['case_id'];
         if ($row['action'] === 'order') {
@@ -868,8 +868,18 @@ function hogcare_case_due_medication_doses(PDO $db, int $tenantId,
                 is_array($data) && ($data['kind'] ?? null) === 'void';
         } elseif ($row['action'] === 'grant' || $row['action'] === 'revoke') {
             $data = json_decode((string)$row['payload'], true);
-            $personId = is_array($data) && isset($data['personId'])
-                ? (int)$data['personId'] : 0;
+            $rawPersonId = is_array($data) ? ($data['personId'] ?? null) : null;
+            $personId = is_int($rawPersonId) ? $rawPersonId
+                : (is_string($rawPersonId) && ctype_digit($rawPersonId)
+                    ? (int)$rawPersonId : 0);
+            if ($personId <= 0) {
+                // Kaputte Freigabe/Widerruf: Person unbekannt, daher
+                // Freigabezustand des Falls fail-closed entwerten,
+                // bis ein spaeterer gueltiger Eintrag ihn neu setzt.
+                $grantInvalid[$caseId] = true;
+                continue;
+            }
+            unset($grantInvalid[$caseId]);
             $grants[$caseId . ':' . $personId] = [
                 'active' => $row['action'] === 'grant',
                 'assignmentId' => $row['target_id'] === null
@@ -883,16 +893,20 @@ function hogcare_case_due_medication_doses(PDO $db, int $tenantId,
         }
     }
     $now = time();
-    // Fenster der Fallakte (initialWindow: 13 Tage vor heute bis
-    // morgen); grosszuegig 14 Tage zurueck, damit Kennzeichen und
-    // Akte dieselben offenen Gaben sehen.
-    $windowStart = $now - 14 * 86400;
+    // Fenster der Fallakte (MedicationSection.initialWindow):
+    // Berliner Mitternacht heute minus 13 Kalendertage bis morgen.
+    // Exakt dieselbe Grenze (inkl. Sommer-/Winterzeit), damit das
+    // Kennzeichen keine Gabe meldet, die die Akte nicht laedt.
+    $windowStart = (new DateTimeImmutable('@' . $now))
+        ->setTimezone(new DateTimeZone('Europe/Berlin'))
+        ->setTime(0, 0)->modify('-13 days')->getTimestamp();
     $due = [];
     foreach ($orders as $order) {
         if ($order['stopped']) continue;
         $caseId = $order['caseId'];
         if (isset($due[$caseId])) continue;
         if (!$staff) {
+            if (!empty($grantInvalid[$caseId])) continue;
             $grant = $grants[$caseId . ':' . $membershipId] ?? null;
             if ($grant === null || !$grant['active']
                 || $grant['assignmentId'] === null
@@ -901,6 +915,24 @@ function hogcare_case_due_medication_doses(PDO $db, int $tenantId,
             }
         }
         $history = $order['history'];
+        // Kaputte spaetere Revision entwertet die ganze Anordnung
+        // (fail-closed), statt die vorherige Version weiter
+        // Fälligkeiten erzeugen zu lassen.
+        $malformedRevision = false;
+        foreach (array_slice($history, 1) as $revision) {
+            if ($revision['action'] !== 'revise') continue;
+            $revisionData = json_decode((string)$revision['payload'], true);
+            if (!is_array($revisionData)
+                || !isset($revisionData['startsAt'], $revisionData['endsAt'],
+                    $revisionData['intervalMinutes'])
+                || strtotime((string)$revisionData['startsAt']) === false
+                || strtotime((string)$revisionData['endsAt']) === false
+                || (int)$revisionData['intervalMinutes'] <= 0) {
+                $malformedRevision = true;
+                break;
+            }
+        }
+        if ($malformedRevision) continue;
         foreach ($history as $i => $version) {
             if ($version['action'] === 'stop') continue;
             $data = json_decode((string)$version['payload'], true);

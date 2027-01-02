@@ -183,8 +183,7 @@ $db->exec("CREATE TABLE case_medication_records (
 $medStart = time() - 3600;
 $medPayload = static fn(string $endsAt, ?string $startsAt = null): string =>
     (string)json_encode(['name' => 'Demo-Mittel', 'intervalMinutes' => 60,
-        'startsAt' => $startsAt
-            ?? gmdate('Y-m-d\TH:i:s\Z', $GLOBALS['medStart'] ?? time() - 3600),
+        'startsAt' => $startsAt ?? gmdate('Y-m-d\TH:i:s\Z', $medStart),
         'endsAt' => $endsAt]);
 $future = gmdate('Y-m-d\TH:i:s\Z', time() + 86400);
 $past = gmdate('Y-m-d\TH:i:s\Z', time() - 86400);
@@ -243,6 +242,56 @@ $staffFlags = array_column(
     'hasDueMedicationDose', 'id');
 assertVis(($staffFlags[1] ?? null) === false,
     'staff also sees no button without open due dose');
+// Kalenderfenster der Akte (Berliner Mitternacht minus 13 Tage):
+// einzige offene Gabe kurz vor Fensterbeginn, naechste erst in
+// 30 Tagen -> kein Button, obwohl sie im rollierenden
+// 14x24h-Fenster laege und die Akte sie nicht laedt.
+$windowStart = (new DateTimeImmutable('@' . time()))
+    ->setTimezone(new DateTimeZone('Europe/Berlin'))
+    ->setTime(0, 0)->modify('-13 days')->getTimestamp();
+$med->execute([7,1,2,1,'order',null,null,(string)json_encode([
+        'name' => 'Demo-Mittel', 'intervalMinutes' => 43200,
+        'startsAt' => gmdate('Y-m-d\TH:i:s\Z', $windowStart - 3600),
+        'endsAt' => $future]),'vis-med-7','2026-12-24 12:00:00']);
+$staffFlags = array_column(
+    hogcare_case_list($db, 1, 1, $roles(1))['cases'],
+    'hasDueMedicationDose', 'id');
+assertVis(($staffFlags[2] ?? null) === false,
+    'due dose before case calendar window shows no button');
+// Kaputte Freigabe/Widerruf und kaputte Revision: fail-closed.
+$med->execute([20,1,1,1,'order',null,null,$medPayload($future),
+    'vis-med-20','2026-12-24 14:00:00']);
+$carerCases = hogcare_case_list($db, 1, 2, $roles(2))['cases'];
+assertVis($carerCases[0]['hasDueMedicationDose'] === true,
+    'new due order with valid grant shows button again');
+$med->execute([21,1,1,1,'revoke',null,$a1,
+    (string)json_encode(['personId' => 0]),'vis-med-21','2026-12-24 14:05:00']);
+$carerCases = hogcare_case_list($db, 1, 2, $roles(2))['cases'];
+assertVis($carerCases[0]['hasDueMedicationDose'] === false,
+    'malformed revoke invalidates grant state fail-closed');
+$med->execute([22,1,1,1,'grant',null,$a1,
+    (string)json_encode(['personId' => 2]),'vis-med-22','2026-12-24 14:10:00']);
+$carerCases = hogcare_case_list($db, 1, 2, $roles(2))['cases'];
+assertVis($carerCases[0]['hasDueMedicationDose'] === true,
+    'later valid grant restores due dose flag');
+$med->execute([23,1,1,1,'grant',null,$a1,'kaputt',
+    'vis-med-23','2026-12-24 14:15:00']);
+$carerCases = hogcare_case_list($db, 1, 2, $roles(2))['cases'];
+assertVis($carerCases[0]['hasDueMedicationDose'] === false,
+    'malformed grant invalidates grant state fail-closed');
+$med->execute([24,1,1,1,'grant',null,$a1,
+    (string)json_encode(['personId' => 2]),'vis-med-24','2026-12-24 14:20:00']);
+$med->execute([25,1,1,1,'revise',20,null,
+    (string)json_encode(['name' => 'Demo-Mittel', 'intervalMinutes' => 60,
+        'endsAt' => $future]),'vis-med-25','2026-12-24 14:25:00']);
+$carerCases = hogcare_case_list($db, 1, 2, $roles(2))['cases'];
+assertVis($carerCases[0]['hasDueMedicationDose'] === false,
+    'malformed later revision invalidates order fail-closed');
+$staffFlags = array_column(
+    hogcare_case_list($db, 1, 1, $roles(1))['cases'],
+    'hasDueMedicationDose', 'id');
+assertVis(($staffFlags[1] ?? null) === false,
+    'malformed later revision also hides button for staff');
 
 $assertAccess(3, false, 'unassigned carer B');
 assertVis($listIds(1, 3) === [], 'unassigned carer list empty');
