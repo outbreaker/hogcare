@@ -11,6 +11,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/../public/api/permissions-view-lib.php';
 require_once __DIR__ . '/../public/api/members-lib.php';
 require_once __DIR__ . '/../public/api/invitations-lib.php';
+require_once __DIR__ . '/../public/api/export-lib.php';
+require_once __DIR__ . '/../public/api/known-contacts-lib.php';
+require_once __DIR__ . '/../public/api/case-attachments-lib.php';
 function mxAssert(bool $c, string $m): void {
     if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); }
 }
@@ -185,6 +188,74 @@ $invite = hogcare_create_invitation($db, 1, 1, 'neu@example.invalid', [$custom['
 mxAssert($invite['roles'] === [$custom['key']], 'eigene Rolle einladbar');
 $listed = hogcare_list_invitations($db, 1, 1);
 mxAssert(($listed[0]['roleLabels'] ?? []) === ['Futterteam'], 'Einladung zeigt Rollenlabel');
+
+
+// Copilot #271: Harte Labor-Sperre auf Mitgliedschaftsebene.
+// Eigene Rolle traegt Finder-/Kontakt-/Retention-/Export-Rechte;
+// ohne Labor wirkt sie, mit Labor-Rolle nie (auch nicht Admin).
+$payload = hogcare_permission_matrix_payload($db, 1, ['admin']);
+$grants = $grantsOf($payload);
+array_push($grants[$custom['key']],
+    'finder.view', 'cases.edit_master_data', 'privacy.retention',
+    'export.run', 'cases.view_all');
+$payload = hogcare_permissions_update_matrix($db, 1, 1, $grants, $payload['version']);
+hogcare_members_update_roles($db, 1, 1, 4, ['labor', $custom['key']], ['labor']);
+mxAssert(hogcare_can($db, 5, 1, 'finder.view')
+    && hogcare_can($db, 5, 1, 'cases.edit_master_data')
+    && hogcare_can($db, 5, 1, 'privacy.retention'),
+    'eigene Rolle ohne Labor: Finder/Kontakt/Retention erlaubt');
+mxAssert(!hogcare_can($db, 4, 1, 'finder.view')
+    && !hogcare_can($db, 4, 1, 'cases.edit_master_data')
+    && !hogcare_can($db, 4, 1, 'privacy.retention')
+    && hogcare_can($db, 4, 1, 'export.run'),
+    'Labor+eigene Rolle: PII-Rechte gesperrt, Standard-Export bleibt');
+$laborPermissions = hogcare_tenant_permissions_for_roles($db, 1, ['labor', $custom['key']]);
+mxAssert(!in_array('finder.view', $laborPermissions, true)
+    && !in_array('cases.edit_master_data', $laborPermissions, true)
+    && !in_array('privacy.retention', $laborPermissions, true),
+    'effektive Rechte Labor+eigene Rolle ohne PII');
+$laborAdminPermissions = hogcare_tenant_permissions_for_roles($db, 1, ['labor', 'admin']);
+mxAssert(!in_array('finder.view', $laborAdminPermissions, true)
+    && !in_array('*', $laborAdminPermissions, true)
+    && in_array('export.run', $laborAdminPermissions, true),
+    'Labor+Admin: kein Finder, kein implizites Sternrecht');
+$db->exec("INSERT INTO cases VALUES (1,1,'2026-DEMO-0001','aktiv');
+ INSERT INTO case_assignments VALUES (1,1,1,4,NULL)");
+$laborAccess = hogcare_case_access($db, 1, 4, ['labor', $custom['key']], 1);
+mxAssert($laborAccess !== null && !$laborAccess['canFinder']
+    && !$laborAccess['canEditMasterData']
+    && !$laborAccess['canViewMasterDataChanges'],
+    'Fallzugriff Labor+eigene Rolle ohne Finder/Kontakt');
+$laborCarerAccess = hogcare_case_access($db, 1, 4, ['labor', 'innenpaeppler'], 1);
+mxAssert($laborCarerAccess !== null && !$laborCarerAccess['canFinder'],
+    'zugewiesener Labor-Paeppler ohne Finder');
+$db->exec('UPDATE case_assignments SET membership_id = 5 WHERE id = 1');
+$carerAccess = hogcare_case_access($db, 1, 5, ['innenpaeppler'], 1);
+mxAssert($carerAccess !== null && $carerAccess['canFinder'],
+    'zugewiesener Paeppler ohne Labor mit Finder');
+expectMatrixError(fn() => hogcare_export_actor($db, 4, 1, true), 403,
+    'Labor+eigene Rolle Finder-Export 403');
+mxAssert(hogcare_export_actor($db, 4, 1, false)['canFinder'] === false
+    && hogcare_export_actor($db, 5, 1, true)['canFinder'] === true,
+    'Export: Labor nur Standard, ohne Labor Finder erlaubt');
+expectMatrixError(fn() => hogcare_known_contacts_actor($db, 4, 1), 403,
+    'Labor+eigene Rolle bekannte Kontakte 403');
+mxAssert(hogcare_known_contacts_actor($db, 5, 1)['membershipId'] === 5,
+    'bekannte Kontakte ohne Labor erlaubt');
+$laborMembership = ['id' => 4, 'roles' => ['labor', $custom['key']]];
+mxAssert(hogcare_attachments_linked_batch($db, 1, $laborMembership,
+        [['alertId' => 1]])['linked']['alert:1'] === []
+    && hogcare_attachments_cover_batch($db, 1, $laborMembership, [1])['covers'][1] === null,
+    'Labor+eigene Rolle keine Anhang-DTOs');
+try {
+    hogcare_attachment_access($db, 1, $laborMembership, 1);
+    mxAssert(false, 'Labor+eigene Rolle Anhang-Zugriff gesperrt');
+} catch (DomainException) {
+    mxAssert(true, 'Labor+eigene Rolle Anhang-Zugriff gesperrt');
+}
+mxAssert(hogcare_attachment_access($db, 1,
+    ['id' => 5, 'roles' => ['innenpaeppler', $custom['key']]], 1)['canFinder'],
+    'Anhang-Zugriff ohne Labor erlaubt');
 
 // Reset stellt Standardwerte wieder her, eigene Rolle bleibt.
 $payload = hogcare_permissions_reset_matrix($db, 1, 1, $payload['version']);

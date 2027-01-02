@@ -126,10 +126,8 @@ function hogcare_cases_membership(PDO $db, int $userId, int $tenantId): ?array {
 }
 
 function hogcare_cases_roles_can(array $roles, string $permission): bool {
-    foreach ($roles as $role) {
-        if (hogcare_role_can($role, $permission)) { return true; }
-    }
-    return false;
+    // Mitgliedschafts-Union inkl. harter Labor-Sperre (permissions-lib).
+    return hogcare_membership_roles_can($roles, $permission);
 }
 
 function hogcare_cases_station(PDO $db, int $tenantId, int $stationId): ?array {

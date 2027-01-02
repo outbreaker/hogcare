@@ -40,8 +40,8 @@ function hogcare_export_actor(PDO $db, int $userId, int $tenantId, bool $include
     $canFinder = false;
     foreach ($roles as $role) {
         $canExport = $canExport || hogcare_role_can($role, 'export.run');
-        $canFinder = $canFinder || hogcare_role_can($role, 'finder.view');
     }
+    $canFinder = hogcare_membership_roles_can($roles, 'finder.view');
     if (!$canExport) { throw new HogcareExportException('Dafür fehlt die Berechtigung.', 403); }
     if ($includeFinder && !$canFinder) { throw new HogcareExportException('Dafür fehlt die Berechtigung.', 403); }
     return [
@@ -97,8 +97,8 @@ function hogcare_export_assert_fresh(PDO $db, array $actor, bool $includeFinder)
     $canFinder = false;
     foreach (($fresh['roles'] ?? []) as $role) {
         $canExport = $canExport || hogcare_role_can($role, 'export.run');
-        $canFinder = $canFinder || hogcare_role_can($role, 'finder.view');
     }
+    $canFinder = hogcare_membership_roles_can($fresh['roles'] ?? [], 'finder.view');
     if ($fresh === null || !$canExport || ($includeFinder && !$canFinder)) {
         throw new HogcareExportException('Dafür fehlt die Berechtigung.', 403);
     }

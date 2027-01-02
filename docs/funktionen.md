@@ -156,8 +156,10 @@ beschrieben, dann umgesetzt.
   Hochrisiko-Rechten); gespeichert wird ausdrücklich oder
   verworfen, Reset stellt die Standardwerte wieder her,
   gleichzeitige Änderungen erkennt eine Versionsprüfung (409).
-  Labor erhält auch über die Matrix niemals Finder- oder
-  Kontaktdaten, das Kernrecht „Übersicht sehen“ bleibt jeder
+  Mitgliedschaften mit Labor-Rolle erhalten auch über Zusatz- oder
+  eigene Rollen niemals Finder-/Kontaktdaten, Kontaktperson-
+  Bearbeitung, Retention oder Fallanhänge; das Kernrecht
+  „Übersicht sehen“ bleibt jeder
   Rolle. „Statistik sehen“, „Stationsbetrieb verwalten“ und
   „Aufgaben zuweisen“ sind in der Matrix setzbar; Statistik neu
   vergeben darf nur ein Admin, Stationsbetrieb erlaubt das
@@ -1295,8 +1297,9 @@ beschrieben, dann umgesetzt.
 
 - Finder-Daten liegen getrennt vom Fall (`case_finder_details`) in einem
   eigenen DTO: sichtbar nur für Stationsleitung, Stationspersonal und
-  zugeteilte Päpplerinnen/Päppler, Labor nie (eine Zusatzrolle Station
-  wirkt nur über deren Sicht, nie über die Labor-Sicht). Fremde oder
+  zugeteilte Päpplerinnen/Päppler ohne Labor-Rolle. Eine
+  Mitgliedschaft mit Labor-Rolle erhält Finder-/Kontakt-PII nie,
+  auch nicht über Zusatz-, eigene oder Admin-Rolle. Fremde oder
   nicht zugängliche Fälle antworten mit 404. Aufbewahrung durch Admin
   konfigurierbar, Default 2 Jahre. Die Retention-Ansicht (nur
   `privacy.retention`, Demo e.V.) zeigt löschfähige Finder-/Kontaktgruppen

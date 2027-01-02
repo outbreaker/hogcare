@@ -24,7 +24,9 @@ const HOGCARE_ROLES = [
 // Stationsleitung (Admin via *), Stationspersonal darf ihn nur sehen.
 // cases.create/finder.view (#22): nur Stationsleitung/-personal (+ Admin
 // via *). ANNAHME, offen: ob Paeppler/Tierarzt Finder-Daten sehen, ist
-// nicht entschieden; Labor sieht sie nie (ausser Zusatzrolle Station).
+// nicht entschieden. Harte Labor-Sperre: Eine Mitgliedschaft mit der
+// Rolle labor erhaelt Finder-/Kontakt-PII nie, auch nicht ueber eine
+// zusaetzliche Fach- oder eigene Rolle oder Admin.
 // cases.edit_master_data (#261): Stammdaten inkl. Kontaktperson in der
 // bestehenden Akte nur Stationsleitung/-personal (+ Admin via *);
 // Paeppler lesen vorhandene Kontaktdaten nur, Labor nie Finder-PII.
@@ -91,7 +93,7 @@ const HOGCARE_MATRIX_HIGH_RISK_PERMISSIONS = [
     'stations.admin', 'members.manage', 'roles.assign', 'audit.view',
     'export.run', 'privacy.retention', 'branding.manage', 'statistics.view',
 ];
-const HOGCARE_MATRIX_LABOR_FORBIDDEN = ['finder.view', 'cases.edit_master_data'];
+const HOGCARE_MATRIX_LABOR_FORBIDDEN = ['finder.view', 'cases.edit_master_data', 'privacy.retention'];
 const HOGCARE_MATRIX_CORE_PERMISSIONS = ['dashboard.view'];
 
 /** Tabellen fehlen in Alt-Schemata/Tests vor Migration 056: dann
@@ -243,6 +245,27 @@ function hogcare_matrix_role_grants(string $roleKey): array {
     return $grants;
 }
 
+function hogcare_roles_include_labor(array $roles): bool {
+    return in_array('labor', $roles, true);
+}
+
+/** Effektive Rechte einer Mitgliedschaft (Rollen-Union): Die
+ * Labor-Sperre gilt auf Mitgliedschaftsebene und schlaegt jede
+ * andere Rolle, auch eigene Rollen und Admin. Nur so bleibt
+ * finder.view/cases.edit_master_data fuer Labor-Mitglieder hart
+ * gesperrt, obwohl die eigene Rolle die Rechte in der Matrix
+ * fuer Nicht-Labor-Mitglieder tragen darf. */
+function hogcare_membership_roles_can(array $roles, string $permission): bool {
+    if (hogcare_roles_include_labor($roles)
+        && in_array($permission, HOGCARE_MATRIX_LABOR_FORBIDDEN, true)) {
+        return false;
+    }
+    foreach ($roles as $role) {
+        if (hogcare_role_can((string)$role, $permission)) { return true; }
+    }
+    return false;
+}
+
 function hogcare_permissions_for_roles(array $roleKeys): array {
     // Fail-closed: keine bekannte Rolle = keine Berechtigung, auch kein
     // dashboard.view. Mit geladenem Vereins-Kontext gelten die
@@ -257,6 +280,14 @@ function hogcare_permissions_for_roles(array $roleKeys): array {
             }
             $permissions[$permission] = true;
         }
+    }
+    if (hogcare_roles_include_labor($roleKeys)) {
+        foreach (HOGCARE_MATRIX_LABOR_FORBIDDEN as $forbidden) {
+            unset($permissions[$forbidden]);
+        }
+        // '*' wuerde die gesperrten Rechte wieder implizieren;
+        // Admin-Rechte stehen daneben einzeln im Katalog.
+        unset($permissions['*']);
     }
     $list = array_keys($permissions);
     sort($list);
@@ -283,6 +314,12 @@ function hogcare_high_risk_excess(array $actorRoles, array $candidateRoles): arr
     $candidatePermissions = hogcare_permissions_for_roles($candidateRoles);
     foreach ($candidateRoles as $role) {
         $candidatePermissions = array_merge($candidatePermissions, hogcare_matrix_role_grants((string)$role));
+    }
+    if (hogcare_roles_include_labor($actorRoles)) {
+        $actorPermissions = array_diff($actorPermissions, HOGCARE_MATRIX_LABOR_FORBIDDEN, ['*']);
+    }
+    if (hogcare_roles_include_labor($candidateRoles)) {
+        $candidatePermissions = array_diff($candidatePermissions, HOGCARE_MATRIX_LABOR_FORBIDDEN, ['*']);
     }
     $excess = [];
     foreach (array_unique($candidatePermissions) as $permission) {
@@ -532,12 +569,7 @@ function hogcare_can(PDO $db, int $userId, int $tenantId, string $permission): b
     if ($permission === HOGCARE_STATISTICS_VIEW_PERMISSION) {
         return hogcare_statistics_can_view($db, $roles, $tenantId);
     }
-    foreach ($roles as $role) {
-        if (hogcare_role_can($role, $permission)) {
-            return true;
-        }
-    }
-    return false;
+    return hogcare_membership_roles_can($roles, $permission);
 }
 
 /**

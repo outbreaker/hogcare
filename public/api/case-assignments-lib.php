@@ -19,9 +19,10 @@ require_once __DIR__ . '/case-contacts-lib.php';
  *   Historie attribuiert. Labor allein bekommt hier nie Fall- oder
  *   Finder-Daten (Proben-Sicht ist ein eigener Pfad, Strang C); wer
  *   Labor+Paeppler ist und als Paeppler zugewiesen wurde, sieht den
- *   Fall ueber die Paeppler-Rolle.
+ *   Fall ueber die Paeppler-Rolle, aber nie Finder-/Kontakt-PII.
  * - Finder-Daten nur Stationsleitung/-personal/Admin (finder.view)
- *   oder aktuell zugewiesene Paeppler. Tierarzt: Akte ohne Finder.
+ *   oder aktuell zugewiesene Paeppler ohne Labor-Rolle. Tierarzt:
+ *   Akte ohne Finder.
  * - Fremder Verein und nicht sichtbarer Fall sind beide 404.
  *
  * Platzbelegung laeuft ueber die Primitive aus places-lib.php in
@@ -138,8 +139,10 @@ function hogcare_case_access(
         'canViewAll' => $canViewAll,
         'isAssigned' => $isAssigned,
         // Finder: Station/Admin ueber finder.view, sonst nur die
-        // aktuell zugewiesene Paeppler-Person. Labor/Tierarzt nie.
-        'canFinder' => hogcare_cases_roles_can($roles, 'finder.view') || ($isAssigned && $isCarer),
+        // aktuell zugewiesene Paeppler-Person. Mitgliedschaften mit
+        // Labor-Rolle nie, auch nicht als zugewiesene Paeppler.
+        'canFinder' => !hogcare_roles_include_labor($roles)
+            && (hogcare_cases_roles_can($roles, 'finder.view') || ($isAssigned && $isCarer)),
         'canAssign' => hogcare_cases_roles_can($roles, 'cases.assign'),
         'canClose' => ($case['status'] ?? 'aktiv') === 'aktiv'
             && hogcare_cases_roles_can($roles, 'cases.close'),
@@ -574,7 +577,7 @@ function hogcare_case_search_suggestions(
     // darf deshalb nur bei aktuell eigener Zuweisung auf den
     // Findernamen matchen (auch nicht ueber ein Labor-Sichtfenster
     // auf fremde Faelle, Labor+Paeppler-Kombination).
-    $canFinderAssigned = $isCarer && $canAssigned;
+    $canFinderAssigned = !hogcare_roles_include_labor($roles) && $isCarer && $canAssigned;
     $canFinderSearch = $canFinder || $canFinderAssigned;
     $now ??= (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))
         ->format('Y-m-d H:i:s');
@@ -682,12 +685,13 @@ function hogcare_case_search_suggestions(
         $tenantId, ...$params, ...$visibilityParams,
     ]);
     return array_map(static function (array $row) use (
-        $canFinder, $canViewAll, $canAssigned, $isCarer, $membershipId
+        $canFinder, $canViewAll, $canAssigned, $isCarer, $membershipId, $roles
     ): array {
         $isOwnAssignment = ($row['assignment_membership_id'] ?? null) !== null
             && (int)$row['assignment_membership_id'] === $membershipId;
         $canOpenCase = $canViewAll || ($canAssigned && $isOwnAssignment);
-        $canSeeFinder = $canFinder || ($isCarer && $isOwnAssignment);
+        $canSeeFinder = $canFinder || (!hogcare_roles_include_labor($roles)
+            && $isCarer && $isOwnAssignment);
         // Phase aus dem Zieltyp (#204); stationName bleibt die
         // Fallstation (Aufnahme/Fallnummer), die Zielstation steht
         // als verantwortliche Stelle daneben.
