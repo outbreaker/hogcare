@@ -1478,3 +1478,5 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, places.view_all, places.view_own, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
 
 
+
+<!-- preview retry 265 -->
