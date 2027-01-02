@@ -412,6 +412,7 @@ export function ImageLightbox({ src, alt, label, buttonDisplayMode,
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         event.stopPropagation(); onCloseRef.current();
       }
       // Nur der Schließen-Button ist fokussierbar: Tab bleibt
@@ -665,8 +666,11 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
       if (alive.current && current === request.current) {
         setError(loadError instanceof Error
           ? loadError.message : 'Bilder konnten nicht geladen werden.');
+        throw loadError;
       }
-      throw loadError;
+      // Verspäteter Alt-Load: kein Fehler nach oben, sonst
+      // überschriebe ein Aufrufer den frischen Zustand des
+      // jüngeren Loads (Event-/Refresh-Race, Review #269).
     } finally {
       if (alive.current && current === request.current) {
         setLoading(false);
@@ -685,12 +689,8 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
       if (detail?.tenantId !== tenantId
         || detail?.key !== linkedKey(link)
         || detail?.origin === origin) return;
-      load().catch(loadError => {
-        if (alive.current) {
-          setError(loadError instanceof Error
-            ? loadError.message : 'Bilder konnten nicht geladen werden.');
-        }
-      });
+      // load() schreibt Fehler nur als jüngster Load selbst.
+      load().catch(() => undefined);
     };
     window.addEventListener('hogcare-linked-attachments-changed',
       onChanged);

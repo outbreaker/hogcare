@@ -490,7 +490,9 @@ beschrieben, dann umgesetzt.
   nachträglich ergänzen (Meldung: unter „Bearbeiten“ der
   Auffälligkeit, dort auch entfernen; auf der Meldungskarte
   stehen nur die Miniaturen vor den Aktionen, kein „Bild hinzufügen“;
-  Großansicht öffnet in der App (kein roher Browser-Tab),
+  Großansicht öffnet in der App (kein roher Browser-Tab,
+  Schließen leicht rot und immer mit Text, Escape/Hintergrund
+  schließen, Fokus kehrt zum Auslöser zurück),
   Miniaturen sind nicht quadratisch beschnitten und der
   Bearbeiten-Dialog zeigt einen Ladezustand für Bilder;
   Meldung offen/dokumentiert, Eintrag/
@@ -520,9 +522,10 @@ beschrieben, dann umgesetzt.
   zusätzlich ein PDF sein. „Bild hinzufügen“ an Meldung/Eintrag/
   Beobachtung ist mobil in jedem Button-Modus (auch nur Symbol) so
   breit wie die übrigen Aktionen der Karte (volle Zeile,
-  Tagesliste); an Meldungs- und Behandlungskarte steht der
-  Bilder-Block unter den Aktionen (Bearbeiten/Entscheiden/
-  Zurückziehen bzw. Korrigieren/Stornieren, beim Anlegen im
+  Tagesliste); an der Meldungskarte steht die Bildvorschau
+  vor den Aktionen (Bearbeiten/Entscheiden/Zurückziehen),
+  an der Behandlungskarte steht der Bilder-Block unter den
+  Aktionen (Korrigieren/Stornieren, beim Anlegen im
   Eintragsformular) und der Button ist auf dem Desktop normal
   breit und rechtsbündig statt eigene volle Zeile. Fallliste- und
   Tagesliste-Karten sowie der Fallakte-Kopf zeigen das Aktenfoto
@@ -538,8 +541,10 @@ beschrieben, dann umgesetzt.
   als Aktenfoto gelb gefüllt, kein sichtbarer Text und kein
   zusätzliches Stern-Badge in den Metadaten; Migration 050,
   genau ein Stern je Akte, erneutes Antippen entfernt ihn);
-  „Ansehen“/„Öffnen“ und „Herunterladen“ sind Buttons (Links in
-  Button-Darstellung, persönliche Button-Darstellung wie überall);
+  „Ansehen“ öffnet Bilder in der Großansicht in der App,
+  „Öffnen“ (PDF, neuer Tab) und „Herunterladen“ sind Buttons
+  (Links in Button-Darstellung, persönliche Button-Darstellung
+  wie überall);
   ohne Stern gilt das älteste Eingangsbild, sonst das älteste
   unverknüpfte Bild. Ein Stern an einem Meldungsbild ändert
   dessen Sichtbarkeit nicht: Nur Station und Melder sehen es als

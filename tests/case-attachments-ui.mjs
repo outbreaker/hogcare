@@ -365,3 +365,23 @@ assert.match(css, /\.attachments-lightbox-figure img \{[^}]*object-fit: contain/
 assert.ok(alertsUi.indexOf('<LinkedAttachments')
   < alertsUi.indexOf('className="alerts-actions"'),
   'Bildvorschau steht vor den Aktions-Schaltflächen');
+// Review #269: verspäteter Alt-Load darf weder Fehler noch
+// Ladezustand des jüngeren Loads überschreiben, auch nicht
+// über den Event-Listener oder Refresh nach Upload/Entfernen.
+assert.match(ui, /current === request\.current\) \{\s*setError\(loadError[\s\S]*?throw loadError;/);
+assert.match(ui, /load\(\)\.catch\(\(\) => undefined\);\s*\};\s*window\.addEventListener\('hogcare-linked-attachments-changed'/);
+assert.match(ui, /if \(alive\.current && current === request\.current\) \{\s*setLoading\(false\);/);
+// Lightbox: Fokus-Falle/-Rückgabe, Escape vor FormSheet,
+// Scroll-Lock, Backdrop, Schließen leicht rot im Button-Modus.
+assert.match(ui, /closeRef\.current\?\.focus\(\)/);
+assert.match(ui, /trigger\?\.focus\?\.\(\)/);
+assert.match(ui, /event\.key === 'Escape'[\s\S]*?event\.stopPropagation\(\)/);
+assert.match(ui, /event\.key === 'Tab'[\s\S]*?event\.preventDefault\(\)/);
+assert.match(ui, /document\.body\.style\.overflow = 'hidden'/);
+assert.match(ui, /event\.target === event\.currentTarget/);
+assert.match(ui, /visibleLabel="Schließen" mode=\{buttonDisplayMode\} alwaysText[\s\S]*?form-sheet-cancel-action/);
+assert.match(css, /\.attachments-lightbox \{[^}]*overflow-y: auto/);
+assert.match(css, /\.attachments-lightbox-figure img \{[^}]*max-height: max\(120px, calc\(100dvh - 190px\)\)/);
+// PDF bleibt Link in neuem Tab, Bilder nicht.
+assert.match(ui, /target: '_blank', rel: 'noreferrer'/);
+assert.match(ui, /<AttachmentActionLink icon="open"[\s\S]*?href=\{fileUrl\(attachment, true\)\}/);
