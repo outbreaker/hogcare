@@ -94,7 +94,10 @@ try {
   // Kopf kompakt: keine doppelte Überschrift, Beschreibung nur
   // hinter dem (?)-Button, Split-Boxen gleich hoch/bündig.
   assert.doesNotMatch(view, /<h2>Labor und Proben<\/h2>/);
-  assert.match(view, /icon="help"[\s\S]*aria-expanded=\{infoOpen\} aria-controls="lab-info"/);
+  assert.match(view, /icon="help"[\s\S]*mode="icon"[\s\S]*aria-expanded=\{infoOpen\} aria-controls="lab-info"/);
+  assert.doesNotMatch(view, /visibleLabel="\?"/);
+  assert.match(css, /\.lab-create-actions\{[^}]*margin-top:16px/);
+  assert.match(css, /\.lab-info-button\{[^}]*width:48px;height:48px/);
   assert.match(view, /\{infoOpen && \([\s\S]*id="lab-info"[\s\S]*14 Tage lesbar/);
   assert.match(css, /\.lab-split\{[^}]*align-items:stretch/);
   assert.match(css, /\.lab-sample-list\{[^}]*height:100%/);

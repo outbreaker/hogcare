@@ -656,7 +656,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
       <div className="lab-create-actions">
         <IconButton icon="help" className="ghost lab-info-button"
           label={infoOpen ? 'Hinweis zu Proben ausblenden' : 'Hinweis zu Proben anzeigen'}
-          visibleLabel="?" mode={buttonDisplayMode}
+          mode="icon"
           aria-expanded={infoOpen} aria-controls="lab-info"
           onClick={() => setInfoOpen((open) => !open)} />
         {canCreate && (
