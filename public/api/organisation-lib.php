@@ -75,11 +75,20 @@ function hogcare_organisation_can(array $actor, string $permission): bool {
 }
 
 /** Rollen einer Person als Schluessel + deutsche Labels. */
-function hogcare_organisation_role_payload(array $roles): array {
+function hogcare_organisation_role_payload(array $roles, ?array $labels = null): array {
+    $custom = $GLOBALS['hogcare_permission_context']['customRoles'] ?? [];
+    if ($labels !== null) {
+        return [
+            'roles' => $roles,
+            'roleLabels' => array_map(
+                static fn(string $role): string => $labels[$role] ?? $role, $roles),
+        ];
+    }
     return [
         'roles' => $roles,
         'roleLabels' => array_map(
-            static fn(string $role): string => HOGCARE_ROLES[$role] ?? $role,
+            static fn(string $role): string => HOGCARE_ROLES[$role]
+                ?? $custom[$role]['label'] ?? $role,
             $roles
         ),
     ];
@@ -223,6 +232,7 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
     }
 
     $rolesByMembership = hogcare_membership_roles_map($db, array_keys($personIds));
+    $roleLabels = hogcare_tenant_role_labels($db, $tenantId);
 
     $teams = [];
     foreach ($teamRows as $row) {
@@ -230,7 +240,7 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
         foreach ($membersByTeam[(int)$row['id']] ?? [] as $member) {
             $members[] = [
                 ...$member,
-                ...hogcare_organisation_role_payload($rolesByMembership[$member['membershipId']] ?? []),
+                ...hogcare_organisation_role_payload($rolesByMembership[$member['membershipId']] ?? [], $roleLabels),
             ];
         }
         $teams[] = [
@@ -243,7 +253,7 @@ function hogcare_organisation_tree(PDO $db, array $actor): array {
     foreach ($persons as $index => $person) {
         $persons[$index] = [
             ...$person,
-            ...hogcare_organisation_role_payload($rolesByMembership[$person['membershipId']] ?? []),
+            ...hogcare_organisation_role_payload($rolesByMembership[$person['membershipId']] ?? [], $roleLabels),
         ];
     }
 

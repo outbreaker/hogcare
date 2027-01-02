@@ -96,7 +96,11 @@ function hogcare_clinical_case_predicate(PDO $db, int $tenantId, array $membersh
     $writer = array_intersect($roles, ['admin','stationsleitung','stationspersonal','tierarzt']) !== [];
     $station = array_intersect($roles, ['admin','stationsleitung','stationspersonal']) !== [];
     $labor = in_array('labor', $roles, true) && array_intersect($roles, ['admin','stationsleitung','stationspersonal','tierarzt','innenpaeppler','aussenpaeppler']) === [];
-    $canWrite = $active && !$labor && ($writer || !empty($access['isAssigned']));
+    // Zugeordnete ohne Stations-/Tierarztrolle brauchen das
+    // Matrix-Recht care.document (#259); Entzug wirkt sofort.
+    $canDocument = false;
+    foreach ($roles as $role) { $canDocument = $canDocument || hogcare_role_can($role, 'care.document'); }
+    $canWrite = $active && !$labor && ($writer || (!empty($access['isAssigned']) && $canDocument));
     return [
         'case' => $access['case'],
         'assignment' => $access['assignment'],

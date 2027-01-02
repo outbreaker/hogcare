@@ -287,8 +287,12 @@ function hogcare_medication_write(PDO $db, int $tenantId, array $actor, int $cas
         $state = hogcare_medication_state(hogcare_medication_rows($db, $tenantId, $caseId));
         $granted = false;
         foreach ($state['grants'] as $grant) if ($grant['personId'] === (int)$actor['id']) $granted = $grant['active'] && $grant['assignmentId'] === (int)($access['assignment']['id'] ?? 0);
-        $allowed = in_array($action, ['order','revise','stop'], true) ? $prescriber
-            : (in_array($action, ['grant','revoke','correct'], true) ? $staff : ($staff || ($carer && $granted)));
+        // Matrix-Recht wirkt zusaetzlich zur Fachrolle (#259):
+        // Entzug von medication.order stoppt Anordnen/Freigeben.
+        $canOrder = in_array('*', $actor['permissions'], true)
+            || in_array('medication.order', $actor['permissions'], true);
+        $allowed = in_array($action, ['order','revise','stop'], true) ? ($prescriber && $canOrder)
+            : (in_array($action, ['grant','revoke','correct'], true) ? ($staff && $canOrder) : ($staff || ($carer && $granted)));
         if (!$allowed) throw new RuntimeException('forbidden');
         $key = $values['idempotencyKey']; unset($values['idempotencyKey']);
         $payload = json_encode($values, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);

@@ -247,8 +247,10 @@ function hogcare_history_case_predicate(
     }
     $station = array_intersect($roles, ['admin', 'stationsleitung', 'stationspersonal']) !== [];
     $active = (($access['case']['status'] ?? 'aktiv') === 'aktiv');
-    $canWrite = $active && (!empty($access['isAssigned']) || $station
-        || in_array('tierarzt', $roles, true));
+    $canDocument = false;
+    foreach ($roles as $role) { $canDocument = $canDocument || hogcare_role_can($role, 'care.document'); }
+    $canWrite = $active && ($station || in_array('tierarzt', $roles, true)
+        || (!empty($access['isAssigned']) && $canDocument));
     return [
         'phase' => $access['assignment']['phase'] ?? ($station ? 'station' : null),
         'canRead' => true,

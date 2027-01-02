@@ -97,18 +97,23 @@ function hogcare_invite_inviter_authorized(PDO $db, int $tenantId, int $inviterM
     if (!$canInvite) {
         return false;
     }
-    $assignable = hogcare_invite_assignable_roles($inviterRoles);
+    $assignable = hogcare_invite_assignable_roles($inviterRoles, $db, $tenantId);
     foreach ($roles as $role) {
         if (!in_array($role, $assignable, true)) {
             return false;
         }
     }
-    return true;
+    // Hochrisiko-Obergrenze auch per Einladung (#259).
+    return hogcare_high_risk_excess($inviterRoles, $roles) === [];
 }
 
-/** Vergabebare Rollen: Admin alle, sonst nur die eigenen Rollen. */
-function hogcare_invite_assignable_roles(array $actorRoles): array {
-    return in_array('admin', $actorRoles, true) ? array_keys(HOGCARE_ROLES) : array_values($actorRoles);
+/** Vergabebare Rollen: Admin alle Rollen des Vereins (inkl.
+ * eigener, #259), sonst nur die eigenen Rollen. */
+function hogcare_invite_assignable_roles(array $actorRoles, ?PDO $db = null, ?int $tenantId = null): array {
+    if (!in_array('admin', $actorRoles, true)) { return array_values($actorRoles); }
+    return $db !== null && $tenantId !== null
+        ? array_keys(hogcare_tenant_role_labels($db, $tenantId))
+        : array_keys(HOGCARE_ROLES);
 }
 
 function hogcare_invite_expiry_expression(PDO $db): string {
@@ -126,8 +131,9 @@ function hogcare_create_invitation(PDO $db, int $actorUserId, int $tenantId, str
     if ($roles === []) {
         throw new HogcareInviteException('Bitte wählen Sie mindestens eine Rolle.', 400);
     }
+    $knownRoles = hogcare_tenant_role_labels($db, $tenantId);
     foreach ($roles as $role) {
-        if (!isset(HOGCARE_ROLES[$role])) {
+        if (!isset($knownRoles[$role])) {
             throw new HogcareInviteException('Unbekannte Rolle.', 400);
         }
     }
@@ -151,12 +157,17 @@ function hogcare_create_invitation(PDO $db, int $actorUserId, int $tenantId, str
         // Zeilensperren pruefen (Lock-Reihenfolge Verein -> Mitgliedschaft
         // -> Einladungen, wie bei der Annahme): Ein paralleler
         // Rollenentzug/Deaktivierung laeuft so nicht an der Pruefung vorbei.
+        hogcare_permission_context_load($db, $tenantId, true);
         $actor = hogcare_invite_actor($db, $actorUserId, $tenantId, true);
-        $assignable = hogcare_invite_assignable_roles($actor['roles']);
+        $assignable = hogcare_invite_assignable_roles($actor['roles'], $db, $tenantId);
         foreach ($roles as $role) {
             if (!in_array($role, $assignable, true)) {
                 throw new HogcareInviteException('Diese Rolle dürfen Sie nicht vergeben.', 403);
             }
+        }
+        if (hogcare_high_risk_excess($actor['roles'], $roles) !== []) {
+            throw new HogcareInviteException(
+                'Diese Rolle enthält Berechtigungen, die nur ein Admin vergeben darf.', 403);
         }
         if ($teamId !== null) {
             $team = $db->prepare('SELECT id FROM teams WHERE id = ? AND tenant_id = ? AND is_active = 1');
@@ -241,19 +252,20 @@ function hogcare_list_invitations(PDO $db, int $actorUserId, int $tenantId): arr
             $rolesByInvitation[(int)$roleRow['invitation_id']][] = (string)$roleRow['role_key'];
         }
     }
-    return array_map(static function (array $row) use ($rolesByInvitation): array {
+    $labels = hogcare_tenant_role_labels($db, $tenantId);
+    return array_map(static function (array $row) use ($rolesByInvitation, $labels): array {
         $status = $row['accepted_at'] !== null ? 'accepted'
             : ($row['revoked_at'] !== null ? 'revoked'
             : ((int)$row['is_expired'] === 1 ? 'expired' : 'open'));
         $roles = array_values(array_filter(
             $rolesByInvitation[(int)$row['id']] ?? [],
-            static fn(string $r): bool => isset(HOGCARE_ROLES[$r])
+            static fn(string $r): bool => isset($labels[$r])
         ));
         return [
             'id' => (int)$row['id'],
             'email' => $row['email'] === null ? null : (string)$row['email'],
             'roles' => $roles,
-            'roleLabels' => array_map(static fn(string $r): string => HOGCARE_ROLES[$r], $roles),
+            'roleLabels' => array_map(static fn(string $r): string => $labels[$r] ?? $r, $roles),
             'teamId' => $row['team_id'] === null ? null : (int)$row['team_id'],
             'teamName' => $row['team_name'] === null ? null : (string)$row['team_name'],
             'status' => $status,
@@ -335,9 +347,10 @@ function hogcare_invitation_preview(PDO $db, string $token): ?array {
     }
     $roleStmt = $db->prepare('SELECT role_key FROM invitation_roles WHERE invitation_id = ? ORDER BY role_key');
     $roleStmt->execute([(int)$row['id']]);
+    $labels = hogcare_tenant_role_labels($db, (int)$row['tenant_id']);
     $roles = array_values(array_filter(
         array_map('strval', $roleStmt->fetchAll(PDO::FETCH_COLUMN)),
-        static fn(string $r): bool => isset(HOGCARE_ROLES[$r])
+        static fn(string $r): bool => isset($labels[$r])
     ));
     // Einladende Person inzwischen deaktiviert/demoted: Link wirkt wie
     // ungueltig (Annahme prueft dasselbe noch einmal mit Sperren).
@@ -350,7 +363,7 @@ function hogcare_invitation_preview(PDO $db, string $token): ?array {
         'tenantName' => (string)$row['tenant_name'],
         'email' => (string)$row['email'],
         'roles' => $roles,
-        'roleLabels' => array_map(static fn(string $r): string => HOGCARE_ROLES[$r], $roles),
+        'roleLabels' => array_map(static fn(string $r): string => $labels[$r] ?? $r, $roles),
         'teamName' => $row['team_name'] === null ? null : (string)$row['team_name'],
         'expiresAt' => (string)$row['expires_at'],
     ];
@@ -449,9 +462,10 @@ function hogcare_accept_invitation(PDO $db, string $token, string $displayName, 
         $email = hogcare_normalize_email((string)$invitation['email']);
         $roleStmt = $db->prepare('SELECT role_key FROM invitation_roles WHERE invitation_id = ? ORDER BY role_key');
         $roleStmt->execute([$invitationId]);
+        $labels = hogcare_tenant_role_labels($db, $tenantId);
         $roles = array_values(array_filter(
             array_map('strval', $roleStmt->fetchAll(PDO::FETCH_COLUMN)),
-            static fn(string $r): bool => isset(HOGCARE_ROLES[$r])
+            static fn(string $r): bool => isset($labels[$r])
         ));
         if ($roles === []) {
             throw $invalid();

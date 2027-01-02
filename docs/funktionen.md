@@ -147,9 +147,33 @@ beschrieben, dann umgesetzt.
   Quelle wie die Prüfung (`permissions-lib.php`, Statistik
   dynamisch je Verein), deutsch gruppiert, durchsuchbar und nach
   Rolle filterbar, mobil seitlich scrollbar mit Scroll-Hinweis.
-  Lesen dürfen Admin, Stationsleitung und Stationspersonal;
-  geändert wird nur über Einladungen/Mitglieder bzw. die
-  Statistik-Sichtbarkeit. Einladungen erscheinen als Karten.
+  Lesen dürfen Admin, Stationsleitung und Stationspersonal.
+  Editierbar ist die Matrix je Verein für Admin (alle Spalten
+  außer der Admin-Spalte, die immer vollen Zugriff behält) und
+  Stationsleitung innerhalb einer serverseitigen Obergrenze
+  (keine Admin-/Stationsleitungs-Spalte, keine Vergabe von
+  Hochrisiko-Rechten); gespeichert wird ausdrücklich oder
+  verworfen, Reset stellt die Standardwerte wieder her,
+  gleichzeitige Änderungen erkennt eine Versionsprüfung (409).
+  Labor erhält auch über die Matrix niemals Finder- oder
+  Kontaktdaten, das Kernrecht „Übersicht sehen“ bleibt jeder
+  Rolle, und die Statistik-Sichtbarkeit bleibt separat
+  konfiguriert (in der Matrix nur gekennzeichnet). Eigene
+  Rollen je Verein können Admin und Stationsleitung anlegen;
+  sie starten mit dem Kernrecht, ihre Berechtigungen werden in
+  der Matrix vergeben und sie lassen sich wie Fachrollen über
+  Mitglieder und Einladungen vergeben. Gespeicherte
+  Matrixänderungen wirken sofort in UI und API und werden mit
+  alten/neuen Werten auditiert. Das gilt auch für „Mitglieder
+  verwalten“, „Rollen vergeben“ und „Stationen anlegen und
+  ändern“; Reserve-Rechte ohne Funktion („Stationsbetrieb
+  verwalten“, „Aufgaben zuweisen“) sind in der Matrix nur lesend
+  gekennzeichnet. Die Hochrisiko-Obergrenze gilt auch bei der
+  Rollenvergabe: Nicht-Admins erweitern ihre eigenen Rollen
+  nicht und vergeben keine Rolle mit Hochrisiko-Rechten, die sie
+  selbst nicht haben. Eigene Rollen sind auf 20 je Verein
+  begrenzt; Löschen/Umbenennen ist noch nicht möglich.
+  Einladungen erscheinen als Karten.
   Ältere App-Versionen auf derselben Datenbank kennen das Pseudonym
   nicht und dürfen nach vollständigem Offboarding keinen Zugriff auf
   diese Datenbank behalten.
@@ -1458,9 +1482,9 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `case-alerts.php` | GET, POST | create, decide, edit, markRead, markReadForAll, markUnread, withdraw | cases.view_all, cases.view_assigned | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-alerts.php` |
 | `case-assignments.php` | GET, POST | assign, close, createVeterinarian, decline, markRelease, reopen, rollbackMasterData, searchCases, unassign, updateMasterData | cases.assign, cases.close, cases.reopen, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, samples.result, samples.view_pending | – | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 422, 500 | cases.create, cases.edit_master_data, finder.view, members.invite, places.manage_all, places.manage_own | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-assignments.php` |
 | `case-attachments.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 413, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-attachments.php` |
-| `case-clinical.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
+| `case-clinical.php` | GET, POST | – | care.document | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_clinical_case_predicate (Rollen: Station/Tierarzt schreiben, Labor nie) → vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/clinical.php` |
 | `case-contacts.php` | DELETE, PUT | – | cases.edit_master_data, finder.view | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned, finder.view | tenant+case | 400, 401, 403, 404, 405, 409, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/case-contacts.php` |
-| `case-history.php` | GET, POST | – | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → care.document, vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/history-access.php` |
+| `case-history.php` | GET, POST | – | care.document | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; hogcare_history_case_predicate (Rollen: Station/Tierarzt/Zugewiesene schreiben, Labor nie) → vet.document | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/history-access.php` |
 | `cases.php` | POST | – | cases.create, finder.view | – | tenant+station | 400, 401, 403, 404, 405, 409, 422, 500 | cases.edit_master_data, finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/cases.php` |
 | `clinical-lists.php` | GET, POST | – | – | hogcare_clinical_can_manage (Rollen: admin/stationsleitung) | tenant | 400, 401, 403, 404, 405, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/clinical.php` |
 | `export.php` | GET | – | export.run, finder.view | – | tenant | 401, 403, 404, 405, 422, 500 | cases.edit_master_data, finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/export.php` |
@@ -1474,10 +1498,10 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `logout.php` | POST | – | – | eigene Session (keine Permission) | own-session | 400, 401, 403, 405, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |
 | `me.php` | GET, POST | – | – | hogcare_current_session (aktive Mitgliedschaft) → dashboard.view | own-session+tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |
 | `medication.php` | GET, POST | correct, event, grant, order, revise, revoke, stop | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; Rollen-Check medication-lib (Station/Tierarzt anordnen, Paeppler nur geben) → medication.order | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/medication.php` |
-| `members.php` | GET, POST | deactivate, offboard, password_reset_link, reactivate, update_roles | – | hogcare_members_actor (Rollen: admin/stationsleitung) → members.manage, roles.assign | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/members.php` |
+| `members.php` | GET, POST | deactivate, offboard, password_reset_link, reactivate, update_roles | members.manage, roles.assign | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/members.php` |
 | `organisation.php` | GET | – | stations.view, teams.manage, teams.view, teams.view_own | eigene Teammitgliedschaft + inaktive Personen nur Admin/Stationsleitung (organisation-lib) | tenant+team | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/organisation.php` |
 | `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/password-reset.php` |
-| `permissions.php` | GET | – | – | – | tenant | 401, 405, 422, 500 | members.invite, stations.view | 400, 401, 403, 404, 405, 500 | `tests/permissions-ui.php` |
+| `permissions.php` | GET, POST | create_role, reset_matrix, update_matrix | – | hogcare_permissions_actor (stations.view lesen) + hogcare_permissions_write_actor (Rollen: admin/stationsleitung schreiben) → stations.view, roles.assign | tenant | 400, 401, 403, 405, 422, 500 | members.invite, stations.view | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/permissions-matrix-edit.php` |
 | `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own, places.view_summary | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/places.php` |
 | `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | cases.edit_master_data, finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
 | `shifts.php` | GET, POST | assign, create, deactivate, demandOverrideReset, demandOverrideSave, demandTemplateDelete, demandTemplateSave, join, leave, reactivate, remove, update | shifts.assign, shifts.demand, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |

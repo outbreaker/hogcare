@@ -22,10 +22,23 @@ function hogcare_members_actor(PDO $db, int $userId, int $tenantId, bool $lock =
     $user->execute([$userId]);
     if ($user->fetchColumn() === false) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
     $roles = hogcare_membership_roles($db, (int)$id, $lock);
-    if (!in_array('admin', $roles, true) && !in_array('stationsleitung', $roles, true)) {
+    // Matrix-Rechte wirken (#259): Mitglieder verwalten braucht
+    // members.manage, Rollen vergeben roles.assign (Admin via *).
+    $permissions = hogcare_tenant_permissions_for_roles($db, $tenantId, $roles);
+    if (!in_array('*', $permissions, true)
+        && !in_array('members.manage', $permissions, true)
+        && !in_array('roles.assign', $permissions, true)) {
         throw new HogcareMembersException('Dafür fehlt die Berechtigung.', 403);
     }
-    return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id, 'roles' => $roles];
+    return ['userId' => $userId, 'tenantId' => $tenantId, 'membershipId' => (int)$id,
+        'roles' => $roles, 'permissions' => $permissions];
+}
+
+function hogcare_members_require(array $actor, string $permission): void {
+    if (!in_array('*', $actor['permissions'] ?? [], true)
+        && !in_array($permission, $actor['permissions'] ?? [], true)) {
+        throw new HogcareMembersException('Dafür fehlt die Berechtigung.', 403);
+    }
 }
 
 function hogcare_members_list(PDO $db, array $actor, ?DateTimeImmutable $nowBerlin = null): array {
@@ -81,14 +94,25 @@ function hogcare_members_list(PDO $db, array $actor, ?DateTimeImmutable $nowBerl
                 && ((int)$row['user_active'] === 1 || (int)$row['memberships_disabled'] === 1)
                 && (int)$row['user_id'] !== $actor['userId']
                 && (!in_array('admin', $roles, true) || in_array('admin', $actor['roles'], true)),
-            'canEditRoles' => (int)$row['is_active'] === 1 && (int)$row['user_active'] === 1
+            'canEditRoles' => (in_array('*', $actor['permissions'] ?? [], true)
+                || in_array('roles.assign', $actor['permissions'] ?? [], true))
+                && (int)$row['is_active'] === 1 && (int)$row['user_active'] === 1
                 && $row['offboarded_at'] === null && $row['offboard_label'] === null
                 && (!in_array('admin', $roles, true) || in_array('admin', $actor['roles'], true)),
             'roles' => $roles,
             'teams' => $memberTeams, 'cases' => $memberCases, 'places' => $memberPlaces, 'shifts' => $memberShifts,
         ];
     }
-    return ['members' => $members];
+    $availableRoles = [];
+    foreach (hogcare_tenant_role_labels($db, $tenantId) as $key => $label) {
+        $availableRoles[] = ['key' => $key, 'label' => $label,
+            'isCustom' => !isset(HOGCARE_ROLES[$key])];
+    }
+    return ['members' => $members, 'availableRoles' => $availableRoles,
+        'canManageMembers' => in_array('*', $actor['permissions'] ?? [], true)
+            || in_array('members.manage', $actor['permissions'] ?? [], true),
+        'canAssignRoles' => in_array('*', $actor['permissions'] ?? [], true)
+            || in_array('roles.assign', $actor['permissions'] ?? [], true)];
 }
 
 function hogcare_members_transition(PDO $db, int $actorUserId, int $tenantId, int $membershipId, string $action): void {
@@ -103,6 +127,7 @@ function hogcare_members_transition(PDO $db, int $actorUserId, int $tenantId, in
         $tenant->execute([$tenantId]);
         if (!$tenant->fetchColumn()) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
         $actor = hogcare_members_actor($db, $actorUserId, $tenantId, true);
+        hogcare_members_require($actor, 'members.manage');
         $targetStmt = $db->prepare('SELECT id, user_id, is_active, offboarded_at
             FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
         $targetStmt->execute([$tenantId, $membershipId]);
@@ -201,6 +226,7 @@ function hogcare_members_password_reset_link(PDO $db, int $actorUserId, int $ten
         $tenant->execute([$tenantId]);
         if (!$tenant->fetchColumn()) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
         $actor = hogcare_members_actor($db, $actorUserId, $tenantId, true);
+        hogcare_members_require($actor, 'members.manage');
         $stmt = $db->prepare('SELECT user_id, is_active, offboarded_at, offboard_label FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
         $stmt->execute([$tenantId, $membershipId]);
         $target = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -234,9 +260,10 @@ function hogcare_members_password_reset_link(PDO $db, int $actorUserId, int $ten
 
 function hogcare_members_update_roles(PDO $db, int $actorUserId, int $tenantId, int $membershipId, mixed $rolesInput, mixed $expectedInput = null): void {
     if (!is_array($rolesInput)) { throw new HogcareMembersException('Rollen fehlen.', 422); }
+    $knownRoles = hogcare_tenant_role_labels($db, $tenantId);
     $newRoles = [];
     foreach ($rolesInput as $role) {
-        if (!is_string($role) || !isset(HOGCARE_ROLES[$role])) {
+        if (!is_string($role) || !isset($knownRoles[$role])) {
             throw new HogcareMembersException('Unbekannte Rolle.', 422);
         }
         if (!in_array($role, $newRoles, true)) { $newRoles[] = $role; }
@@ -250,7 +277,7 @@ function hogcare_members_update_roles(PDO $db, int $actorUserId, int $tenantId, 
         if (!is_array($expectedInput)) { throw new HogcareMembersException('Veralteter Stand.', 409); }
         $expectedRoles = [];
         foreach ($expectedInput as $role) {
-            if (!is_string($role) || !isset(HOGCARE_ROLES[$role])) { throw new HogcareMembersException('Veralteter Stand.', 409); }
+            if (!is_string($role) || !isset($knownRoles[$role])) { throw new HogcareMembersException('Veralteter Stand.', 409); }
             if (!in_array($role, $expectedRoles, true)) { $expectedRoles[] = $role; }
         }
         sort($expectedRoles);
@@ -262,7 +289,9 @@ function hogcare_members_update_roles(PDO $db, int $actorUserId, int $tenantId, 
         $tenant = $db->prepare('SELECT id FROM tenants WHERE id = ?' . $lock);
         $tenant->execute([$tenantId]);
         if (!$tenant->fetchColumn()) { throw new HogcareMembersException('Verein nicht gefunden.', 404); }
+        hogcare_permission_context_load($db, $tenantId, true);
         $actor = hogcare_members_actor($db, $actorUserId, $tenantId, true);
+        hogcare_members_require($actor, 'roles.assign');
         $targetStmt = $db->prepare('SELECT id, user_id, is_active, offboarded_at, offboard_label
             FROM tenant_memberships WHERE tenant_id = ? AND id = ?' . $lock);
         $targetStmt->execute([$tenantId, $membershipId]);
@@ -287,6 +316,20 @@ function hogcare_members_update_roles(PDO $db, int $actorUserId, int $tenantId, 
         $actorIsAdmin = in_array('admin', $actor['roles'], true);
         if (!$actorIsAdmin && (in_array('admin', $oldRoles, true) || in_array('admin', $newRoles, true))) {
             throw new HogcareMembersException('Nur ein Admin darf Admin-Rollen vergeben oder entziehen und Admin-Personen bearbeiten.', 403);
+        }
+        // Obergrenze auch bei der Vergabe (#259): Nicht-Admins
+        // geben sich selbst keine neuen Rollen und vergeben keine
+        // Rolle mit Hochrisiko-Rechten, die sie selbst nicht haben.
+        $addedRoles = array_values(array_diff($newRoles, $oldRoles));
+        if (!$actorIsAdmin && $addedRoles !== []) {
+            if ((int)$target['user_id'] === $actorUserId) {
+                throw new HogcareMembersException(
+                    'Eigene Rollen kann nur ein Admin erweitern.', 403);
+            }
+            if (hogcare_high_risk_excess($actor['roles'], $addedRoles) !== []) {
+                throw new HogcareMembersException(
+                    'Diese Rolle enthält Berechtigungen, die nur ein Admin vergeben darf.', 403);
+            }
         }
         if ((int)$target['user_id'] === $actorUserId) {
             foreach (['admin', 'stationsleitung'] as $critical) {

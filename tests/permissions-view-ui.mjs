@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { RoleCards, PermissionMatrix, filterPermissions } =
+  const { RoleCards, PermissionMatrix, filterPermissions, draftFromRoles, matrixDirty, cellEditable } =
     await server.ssrLoadModule('/src/features/admin/PermissionsView.tsx');
   const roles = [
     { key: 'admin', label: 'Admin', description: 'Voller Zugriff.', memberCount: 1, permissions: ['cases.assign', 'finder.view'] },
@@ -76,6 +76,46 @@ try {
   assert.match(css, /\.admin-matrix-group th span\{position:sticky;left:12px/);
   assert.match(css, /@media\(max-width:640px\)\{[\s\S]*\.admin-matrix\{min-width:600px\}/);
   assert.match(css, /thead th:first-child,\.admin-matrix tbody th\[scope=row\]\{width:148px;min-width:148px;max-width:148px/);
+  // Editor (#259 Scheibe 2): Checkboxen nur in editierbaren Zellen,
+  // Admin-/Labor-/Kern-/Statistik-Grenzen, Dirty-Erkennung.
+  const editRoles = [
+    { key: 'admin', label: 'Admin', description: '', memberCount: 1, permissions: ['dashboard.view', 'finder.view'], editable: false },
+    { key: 'labor', label: 'Labor', description: '', memberCount: 1, permissions: ['dashboard.view'], editable: true },
+    { key: 'custom_futterteam', label: 'Futterteam', description: 'Futter.', memberCount: 0, permissions: ['dashboard.view'], editable: true, isCustom: true },
+  ];
+  const editPermissions = [
+    { key: 'dashboard.view', group: 'Übersicht', label: 'Übersicht sehen', description: '', roles: ['admin', 'labor', 'custom_futterteam'], core: true },
+    { key: 'finder.view', group: 'Fälle', label: 'Finderdaten sehen', description: '', roles: ['admin'] },
+    { key: 'export.run', group: 'Statistik und Export', label: 'Daten exportieren', description: '', roles: ['admin'], highRisk: true },
+    { key: 'statistics.view', group: 'Statistik und Export', label: 'Statistik sehen', description: '', roles: ['admin'], separate: true },
+  ];
+  const draft = draftFromRoles(editRoles);
+  assert.equal(matrixDirty(editRoles, draft), false);
+  draft.custom_futterteam = ['dashboard.view', 'export.run'];
+  assert.equal(matrixDirty(editRoles, draft), true);
+  assert.equal(cellEditable(editRoles[0], editPermissions[1], true), false, 'Admin-Spalte gesperrt');
+  assert.equal(cellEditable(editRoles[1], editPermissions[1], true), false, 'Labor nie Finder');
+  assert.equal(cellEditable(editRoles[2], editPermissions[0], true), false, 'Kernrecht gesperrt');
+  assert.equal(cellEditable(editRoles[2], editPermissions[3], true), false, 'Statistik separat');
+  assert.equal(cellEditable(editRoles[2], editPermissions[2], false), false, 'Hochrisiko nur Admin');
+  assert.equal(cellEditable(editRoles[2], editPermissions[2], true), true, 'Admin darf Hochrisiko');
+  const editMatrix = renderToStaticMarkup(React.createElement(PermissionMatrix, {
+    roles: editRoles, permissions: editPermissions,
+    draft: draftFromRoles(editRoles), actorIsAdmin: true, onToggle: () => {},
+  }));
+  assert.match(editMatrix, /type="checkbox"[^>]*aria-label="Finderdaten sehen für Futterteam"/);
+  assert.doesNotMatch(editMatrix, /aria-label="Finderdaten sehen für Labor"/);
+  assert.doesNotMatch(editMatrix, /aria-label="Übersicht sehen für/);
+  assert.match(editMatrix, /Separat einstellbar/);
+  const customCards = renderToStaticMarkup(React.createElement(RoleCards, { roles: editRoles }));
+  assert.match(customCards, /Futterteam/);
+  assert.match(customCards, /Eigene Rolle/);
+  assert.match(view, /Neue Rolle anlegen/);
+  assert.match(view, /update_matrix/);
+  assert.match(view, /reset_matrix/);
+  assert.match(view, /create_role/);
+  assert.match(view, /form-sheet-cancel-action/);
+  assert.match(css, /\.admin-matrix-check\{[^}]*min-height:44px/);
   console.log('permissions view ui tests ok');
 } finally {
   await server.close();

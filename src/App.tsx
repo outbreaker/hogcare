@@ -58,6 +58,7 @@ type InviteTeam = { id: number; name: string };
 type Tenant = {
   id: number; slug: string; name: string; role: string;
   roles: string[]; roleLabels: string[]; permissions: string[];
+  availableRoles?: { key: string; label: string }[];
   stations: Station[]; teams: Team[]; inviteTeams: InviteTeam[];
   mobileNavOrder?: string[] | null;
   branding?: Branding | null;
@@ -3485,16 +3486,17 @@ export default function App() {
           </section>)}
       {activeView === 'verwaltung' && <>
         <nav className="admin-anchor-nav" aria-label="Abschnitte der Verwaltung">
-          {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
+          {(can(tenant, 'members.manage') || can(tenant, 'roles.assign')) &&
             <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-mitglieder')?.scrollIntoView({ behavior: 'smooth' })}>Mitglieder</button>}
           {can(tenant, 'members.invite') &&
             <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-einladungen')?.scrollIntoView({ behavior: 'smooth' })}>Einladungen</button>}
-          {can(tenant, 'stations.view') &&
+          {(can(tenant, 'stations.view') || tenant.roles.includes('admin')
+            || tenant.roles.includes('stationsleitung')) &&
             <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-rechte')?.scrollIntoView({ behavior: 'smooth' })}>Rollen und Berechtigungen</button>}
           {can(tenant, 'statistics.configure') &&
             <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-statistik')?.scrollIntoView({ behavior: 'smooth' })}>Statistik-Sichtbarkeit</button>}
         </nav>
-        {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
+        {(can(tenant, 'members.manage') || can(tenant, 'roles.assign')) &&
           <div id="verwaltung-mitglieder" className="admin-anchor">
             <MembersView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
               viewerId={user.id} isAdmin={tenant.roles.includes('admin')}
@@ -3508,9 +3510,13 @@ export default function App() {
           <div id="verwaltung-einladungen" className="admin-anchor">
             <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />
           </div>}
-        {can(tenant, 'stations.view') &&
+        {(can(tenant, 'stations.view') || tenant.roles.includes('admin')
+          || tenant.roles.includes('stationsleitung')) &&
           <div id="verwaltung-rechte" className="admin-anchor">
-            <PermissionsView key={`permissions-${tenant.id}`} tenantId={tenant.id} reloadCounter={permissionsReload} />
+            <PermissionsView key={`permissions-${tenant.id}`} tenantId={tenant.id}
+              reloadCounter={permissionsReload} csrfToken={csrfToken}
+              buttonDisplayMode={buttonDisplayMode}
+              onChanged={() => void refreshUser()} />
           </div>}
         {can(tenant, 'privacy.retention') &&
           <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken} />}
@@ -3539,7 +3545,7 @@ export default function App() {
             stations={tenant.stations} canFinder={can(tenant, 'finder.view')} />}
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
           <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
-        {tenant.roles.includes('admin')
+        {can(tenant, 'stations.admin')
           ? <StationAdmin tenant={tenant} csrfToken={csrfToken}
               onCsrfToken={setCsrfToken} onChanged={refreshUser} />
           : <section className="card"><h2>Stationen</h2>
@@ -3549,8 +3555,9 @@ export default function App() {
                     <strong>{s.name}</strong>
                     <span>Kürzel {s.code}{s.isActive === false ? ' · Deaktiviert' : ''}</span>
                   </li>)}</ul>}
-              <p>Stationen anlegen, bearbeiten und deaktivieren darf nur ein
-                Admin dieses Vereins. Sie sehen die Stationen hier nur lesend.</p>
+              <p>Stationen anlegen, bearbeiten und deaktivieren braucht die
+                Berechtigung „Stationen anlegen und ändern“. Sie sehen die
+                Stationen hier nur lesend.</p>
             </section>}
       </>}
     </div>
@@ -3580,7 +3587,13 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
   // Keine Eskalation: Admin vergibt alle Rollen, sonst nur eigene.
   // Das Backend prueft dieselbe Regel noch einmal serverseitig.
   const assignableRoles = tenant.permissions.includes('*')
-    ? Object.keys(ROLE_LABELS) : tenant.roles;
+    ? (tenant.availableRoles?.map(role => role.key) ?? Object.keys(ROLE_LABELS))
+    : tenant.roles;
+  const roleLabelMap = {
+    ...ROLE_LABELS,
+    ...Object.fromEntries((tenant.availableRoles ?? []).map(role => [role.key, role.label])),
+    ...Object.fromEntries(tenant.roles.map((role, index) => [role, tenant.roleLabels[index] ?? role])),
+  };
 
   async function load() {
     const response = await fetch(`api/invitations.php?tenantId=${tenant.id}`);
@@ -3675,7 +3688,7 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
           <input type="checkbox" checked={selectedRoles.includes(role)}
             onChange={e => setSelectedRoles(current => e.target.checked
               ? [...current, role] : current.filter(r => r !== role))} />
-          {ROLE_LABELS[role] ?? role}</label>)}
+          {roleLabelMap[role] ?? role}</label>)}
       </fieldset>
       {tenant.inviteTeams.length > 0 && <label>Team (optional)
         <select value={teamId} onChange={e => setTeamId(e.target.value)}>

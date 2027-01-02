@@ -8,8 +8,10 @@ function hogcare_station_write(PDO $db, int $tenantId, int $membershipId, int $u
     $db->beginTransaction();
     try {
         $actor = hogcare_write_actor($db, $tenantId, $membershipId, $userId);
-        if ($actor === null || !in_array('admin', $actor['roles'], true)) {
-            throw new HogcareStationException('Stationen verwalten darf nur ein Admin dieses Vereins.', 403, 'stations_admin_required');
+        if ($actor === null
+            || (!in_array('*', $actor['permissions'], true)
+                && !in_array('stations.admin', $actor['permissions'], true))) {
+            throw new HogcareStationException('Dafür fehlt die Berechtigung „Stationen anlegen und ändern“.', 403, 'stations_admin_required');
         }
         $result = $write();
         $db->commit();
@@ -25,7 +27,7 @@ function hogcare_station_write(PDO $db, int $tenantId, int $membershipId, int $u
  * deaktivieren/aktivieren. Kein hartes Loeschen, damit Fallnummern
  * und Historie spaeter stabil bleiben.
  *
- * Rechte prueft der Endpunkt (stations.admin, nur Admin-Rolle);
+ * Rechte prueft der Endpunkt (stations.admin, Matrix #259);
  * diese Lib erzwingt zusaetzlich die Vereinsgrenze: Eine Station
  * eines anderen Vereins ist hier schlicht "nicht gefunden" (404),
  * nie ein Hinweis auf ihre Existenz.

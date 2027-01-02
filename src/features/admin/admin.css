@@ -103,3 +103,8 @@
 .admin-role-option span{min-width:0;overflow-wrap:anywhere}
 .admin-role-option small{flex-basis:100%;margin-left:32px}
 .admin-role-warning{background:var(--cream);border-radius:12px;padding:12px 14px;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.admin-matrix-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0;min-width:0}
+.admin-matrix-actions button{min-height:44px}
+.admin-matrix-check{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:0 auto;cursor:pointer}
+.admin-matrix-check input{width:22px;height:22px;flex:0 0 auto;margin:0}
+@media(max-width:640px){.admin-matrix-actions button{flex:1 1 auto}}

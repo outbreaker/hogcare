@@ -12,7 +12,11 @@ export type Member = {
   places?: { id: number; name: string }[];
   shifts: { id: number; slotId: number; date: string; label: string }[];
 };
-type MembersResponse = { members: Member[] };
+export type AvailableRole = { key: string; label: string; isCustom?: boolean };
+type MembersResponse = {
+  members: Member[]; availableRoles?: AvailableRole[];
+  canManageMembers?: boolean; canAssignRoles?: boolean;
+};
 type Action = 'deactivate' | 'reactivate' | 'offboard' | 'password_reset_link';
 type Selection = { member: Member; action: Action };
 
@@ -30,8 +34,10 @@ const actionLabels: Record<Action, string> = {
 
 const dateLabel = (date: string) => formatGermanDate(date, date);
 
-export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, onEditRoles, buttonDisplayMode, defaultExpanded = false }: {
+export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, onEditRoles, buttonDisplayMode, defaultExpanded = false, roleLabelMap, canManageMembers = true }: {
   member: Member; viewerId: number; isAdmin: boolean; activeAdmins: number;
+  canManageMembers?: boolean;
+  roleLabelMap?: Record<string, string>;
   onAction: (member: Member, action: Action) => void;
   onEditRoles?: (member: Member) => void; buttonDisplayMode?: ButtonDisplayMode;
   defaultExpanded?: boolean;
@@ -52,7 +58,7 @@ export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, 
       <div><h3>{member.displayName}</h3></div>
       <span className="badge">{status}</span>
     </div>
-    <p>Rollen: {member.roles.map(role => roleLabels[role] ?? role).join(', ') || 'Keine'}</p>
+    <p>Rollen: {member.roles.map(role => roleLabelMap?.[role] ?? roleLabels[role] ?? role).join(', ') || 'Keine'}</p>
     <p>Team: {member.teams.map(team => team.name).join(', ') || 'Kein Team'}</p>
     <button type="button" className="ghost admin-member-toggle" aria-expanded={expanded}
       aria-controls={detailsId} onClick={() => setExpanded(value => !value)}>
@@ -90,7 +96,7 @@ export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, 
         {member.canEditRoles && onEditRoles &&
           <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
             label="Rollen bearbeiten" onClick={() => onEditRoles(member)} />}
-        {member.isActive
+        {canManageMembers && <>{member.isActive
           ? <button type="button" className="ghost" disabled={!!reason}
               onClick={() => onAction(member, 'deactivate')}>Deaktivieren</button>
           : member.canReactivate && !self && !protectedAdmin &&
@@ -99,14 +105,15 @@ export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, 
         {member.isActive && <button type="button" className="ghost" disabled={self || protectedAdmin}
           onClick={() => onAction(member, 'password_reset_link')}>Reset-Link erstellen</button>}
         <button type="button" className="ghost" disabled={!!reason}
-          onClick={() => onAction(member, 'offboard')}>Offboarding durchführen</button>
+          onClick={() => onAction(member, 'offboard')}>Offboarding durchführen</button></>}
       </div>}
     </div>
   </li>;
 }
 
-export function MembersList({ members, viewerId, isAdmin, onAction, onEditRoles, buttonDisplayMode }: {
-  members: Member[]; viewerId: number; isAdmin: boolean;
+export function MembersList({ members, viewerId, isAdmin, onAction, onEditRoles, buttonDisplayMode, roleLabelMap, canManageMembers = true }: {
+  members: Member[]; viewerId: number; isAdmin: boolean; canManageMembers?: boolean;
+  roleLabelMap?: Record<string, string>;
   onAction: (member: Member, action: Action) => void;
   onEditRoles?: (member: Member) => void; buttonDisplayMode?: ButtonDisplayMode;
 }) {
@@ -115,7 +122,8 @@ export function MembersList({ members, viewerId, isAdmin, onAction, onEditRoles,
   return <ul className="admin-members">{members.map(member =>
     <MemberCard key={member.id} member={member} viewerId={viewerId} isAdmin={isAdmin}
       activeAdmins={activeAdmins} onAction={onAction} onEditRoles={onEditRoles}
-      buttonDisplayMode={buttonDisplayMode} />)}</ul>;
+      canManageMembers={canManageMembers}
+      buttonDisplayMode={buttonDisplayMode} roleLabelMap={roleLabelMap} />)}</ul>;
 }
 
 export default function MembersView({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayMode, onRolesChanged }: {
@@ -248,6 +256,11 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
     }
   }
 
+  const availableRoles: AvailableRole[] = data?.availableRoles?.length
+    ? data.availableRoles
+    : ROLE_KEYS.map(key => ({ key, label: roleLabels[key] }));
+  const roleLabelMap = Object.fromEntries(
+    availableRoles.map(role => [role.key, role.label]));
   const removedRoles = roleMember ? roleMember.roles.filter(role => !roleSelection.includes(role)) : [];
   const roleDirty = !!roleMember && (removedRoles.length > 0
     || roleSelection.some(role => !roleMember.roles.includes(role)));
@@ -262,7 +275,9 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
       <p><button type="button" className="ghost" onClick={() => void load()}>Erneut laden</button></p></div>}
     {loading ? <p>Mitglieder werden geladen …</p> : data &&
       <MembersList members={data.members} viewerId={viewerId} isAdmin={isAdmin} onAction={open}
-        onEditRoles={openRoles} buttonDisplayMode={buttonDisplayMode} />}
+        canManageMembers={data.canManageMembers !== false}
+        onEditRoles={openRoles} buttonDisplayMode={buttonDisplayMode}
+        roleLabelMap={roleLabelMap} />}
     {selection && <dialog ref={dialogRef} className="admin-dialog" aria-labelledby="admin-dialog-title"
       aria-describedby="admin-dialog-description" onCancel={event => {
         event.preventDefault();
@@ -294,7 +309,7 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
       <form onSubmit={submitRoles}>
         <fieldset className="admin-role-edit">
           <legend>Rollen</legend>
-          {ROLE_KEYS.map(role => {
+          {availableRoles.map(({ key: role, label }) => {
             const adminLocked = role === 'admin' && !isAdmin;
             const selfLocked = selfEdit && (role === 'admin' || role === 'stationsleitung')
               && roleMember.roles.includes(role);
@@ -303,14 +318,14 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
                 disabled={roleSaving || adminLocked || selfLocked}
                 onChange={event => setRoleSelection(current => event.target.checked
                   ? [...current, role] : current.filter(item => item !== role))} />
-              <span>{roleLabels[role]}</span>
+              <span>{label}</span>
               {adminLocked && <small>Nur Admins dürfen die Admin-Rolle vergeben oder entziehen.</small>}
               {selfLocked && <small>Die eigene kritische Rolle kann hier nicht entfernt werden.</small>}
             </label>;
           })}
         </fieldset>
         {removedRoles.length > 0 && <p role="alert" className="admin-role-warning">
-          Entfernt wird: {removedRoles.map(role => roleLabels[role] ?? role).join(', ')}.
+          Entfernt wird: {removedRoles.map(role => roleLabelMap[role] ?? roleLabels[role] ?? role).join(', ')}.
           Offene Fälle ({roleMember.cases.length}), eigene Plätze ({(roleMember.places ?? []).length}), bevorstehende Schichten ({roleMember.shifts.length})
           und Teamfunktionen ({roleMember.teams.length}) werden nicht automatisch übergeben oder gelöscht;
           bitte die Übergabe gesondert organisieren.</p>}
