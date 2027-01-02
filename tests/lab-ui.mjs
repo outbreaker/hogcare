@@ -70,6 +70,12 @@ try {
   assert.doesNotMatch(view, /finderName|findLocation|finderContact|contactPerson/);
   const css = readFileSync(new URL('../src/features/lab/lab.css', import.meta.url), 'utf8');
   assert.match(css, /\.lab-create-form\{max-width:none/);
+  // Scheibe 5 (#176): kein Inline-Formular mehr, Etikett-Druckmodus
+  // zeigt nur die Etiketten aus dem FormSheet-Overlay.
+  assert.doesNotMatch(view, /lab-inline-form|Vorschau schließen/);
+  assert.match(view, /lab-printing-labels/);
+  assert.match(css, /body\.lab-printing-labels \.lab-label-block>\*:not\(\.lab-label-preview\)\{display:none!important\}/);
+  assert.match(css, /body\.lab-printing-labels \.form-sheet-overlay\{display:block!important/);
   assert.match(css, /@media\(max-width:640px\)[\s\S]*\.lab-sample-fields\{grid-template-columns:1fr\}/);
   // Keine Wortbrüche mitten in Metadaten/Etikett (globales overflow-wrap:anywhere).
   assert.match(css, /\.lab-sample-meta dt\{[^}]*overflow-wrap:normal/);
@@ -85,6 +91,24 @@ try {
   assert.match(css, /@media\(max-width:900px\)[\s\S]*\.lab-split\{grid-template-columns:1fr\}/);
   assert.match(css, /\.lab-sample-item\{[^}]*min-height:44px/);
   assert.match(css, /\.lab-activities\{[^}]*overflow-wrap:anywhere/);
+  // Kopf kompakt: keine doppelte Überschrift, Beschreibung nur
+  // hinter dem (?)-Button, Split-Boxen gleich hoch/bündig.
+  assert.doesNotMatch(view, /<h2>Labor und Proben<\/h2>/);
+  assert.match(view, /icon="help"[\s\S]*mode="icon"[\s\S]*aria-expanded=\{infoOpen\} aria-controls="lab-info"/);
+  assert.doesNotMatch(view, /visibleLabel="\?"/);
+  assert.match(css, /\.lab-create-actions\{[^}]*margin-top:16px/);
+  assert.match(css, /\.lab-info-button\{[^}]*width:48px;height:48px/);
+  assert.match(view, /\{infoOpen && \([\s\S]*id="lab-info"[\s\S]*14 Tage lesbar/);
+  assert.match(css, /\.lab-split\{[^}]*align-items:stretch/);
+  assert.match(css, /\.lab-sample-list\{[^}]*height:100%/);
+  assert.match(css, /\.lab-split-detail \.lab-sample-card\{[^}]*height:100%/);
+  // Copilot-Fund PR #266: Schliessen/Oeffnen des Anlage-Sheets darf
+  // keinen alten Suchfehler und keine alten Treffer zeigen; eine noch
+  // laufende alte Suche wird per Sequenz entwertet, Oeffnen laedt frisch.
+  assert.match(view, /const resetCaseSearch = \(\) => \{[\s\S]*casesSeqRef\.current \+= 1;[\s\S]*setCases\(\[\]\); setCasesError\(''\); setCasesLoading\(false\); setCaseSearch\(''\);/);
+  assert.match(view, /onClose=\{\(\) => \{[\s\S]*setCreateOpen\(false\);[\s\S]*resetCaseSearch\(\);/);
+  assert.match(view, /resetCaseSearch\(\);[\s\S]*setCreateOpen\(true\);[\s\S]*void loadCases\(generationRef\.current\);/);
+  assert.match(view, /const seq = \+\+casesSeqRef\.current;[\s\S]*seq !== casesSeqRef\.current/);
   console.log('lab ui tests ok');
 } finally {
   await server.close();

@@ -57,11 +57,23 @@ Abhaken ohne Eingabe bleibt Schnellaktion in der Tagesliste
 Rollback hatten die Aktionsleiste wie Fallaufnahme bereits seit
 Scheibe 3.
 
+## Scheibe 5: umgestellt
+
+| Erfassungsstelle | Ist vorher | Soll/Ist jetzt |
+| --- | --- | --- |
+| Labor: Probe anlegen (Fallauswahl, Ziel, Probenart, Entnahme) | Dauerhaft eingebettetes Formular über der Probenliste | Button „Probe anlegen“ öffnet FormSheet, Dirty-Rückfrage, Fehler im Formular, Rückkehr in dieselbe Probenliste mit Auswahl/Scroll |
+| Labor: Annahme bestätigen, Stornieren | Direktaktion bzw. Inline-Rückfrage in der Probenkarte | FormSheet mit Probenkontext, Fehler im Formular, Abbrechen leicht rot |
+| Labor: Befund eintragen, Probe ablehnen | Inline-Formular in der Probenkarte, Fehler auf der Seite dahinter | FormSheet, Dirty-Rückfrage, Fehler im Formular, Entwurf bleibt bei Fehler offen |
+| Labor: Probenetikett (Größe, Anzahl, Druckvorschau) | Druckvorschau als Abschnitt unter der Liste | FormSheet wie Boxenetikett, Dirty-Rückfrage gegen Stand beim Öffnen, QR-Fehler im Formular, eigener Druckmodus nur für die Etiketten |
+
+Alle Labor-Aktionen (Auslöser und Aktionsleisten) folgen der
+Button-Darstellung; Rechte bleiben serverseitig, das Labor-DTO
+bleibt finderfrei und strukturell freitextfrei.
+
 ## Folgescheiben (noch inline, Reihenfolge Vorschlag)
 
 | Scheibe | Stellen | Ist |
 | --- | --- | --- |
-| 5 | Labor Probe anlegen/Annahme/Befund/Storno/Etikett | Inline in Laboransicht |
 | 6 | Einladungen, Mitglieder/Rollen, Stationen, Branding, Diagnosekatalog, Retention, Export-Auswahl, Statistik-Sichtbarkeit | Inline in Verwaltung/Listen |
 
 Filter- und Suchformulare (Fallliste, Audit, Export-Filter, Statistik)
