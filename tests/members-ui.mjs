@@ -11,6 +11,7 @@ try {
     isActive: true, isOffboarded: false, canReactivate: true, roles: ['stationspersonal'],
     teams: [{ id: 1, name: 'Team Nord', teamRole: 'leader' }],
     cases: [{ id: 1, caseNumber: '2026-TEST-1' }],
+    places: [{ id: 1, name: 'Außenplatz Test' }],
     shifts: [{ id: 1, slotId: 1, date: '2026-12-31', label: 'Frühdienst' }],
     ...overrides,
   });
@@ -42,7 +43,7 @@ try {
   assert.match(active, />Deaktivieren<\/button>/);
   assert.match(active, />Offboarding durchführen<\/button>/);
   assert.doesNotMatch(active, />Reaktivieren<\/button>/);
-  for (const text of ['2026-TEST-1', '31.12.2026', 'Frühdienst', 'Team Nord', 'Teamleitung']) {
+  for (const text of ['2026-TEST-1', 'Außenplatz Test', '31.12.2026', 'Frühdienst', 'Team Nord', 'Teamleitung']) {
     assert.ok(active.includes(text), text);
   }
   const inactive = renderCard(member({ isActive: false }));
@@ -85,6 +86,8 @@ try {
   assert.match(membersView, /<legend>Rollen<\/legend>/);
   assert.doesNotMatch(membersView, /Mehrfachauswahl/);
   assert.match(membersView, /visibleLabel=\{roleSaving \? undefined : 'Speichern'\}/);
+  assert.match(membersView, /eigene Plätze \(\{\(roleMember\.places \?\? \[\]\)\.length\}\)/);
+  assert.match(membersView, /onRolesChanged\?\.\(\);/);
   const editable = renderCard(member({ canEditRoles: true }), { onEditRoles: () => {}, buttonDisplayMode: 'icon-text' });
   assert.match(editable, /Rollen bearbeiten/);
   const notEditable = renderCard(member({ canEditRoles: false }), { onEditRoles: () => {} });
