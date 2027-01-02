@@ -50,10 +50,10 @@ assert.equal(CAREGIVER_QUICK_ACTIONS.find(a => a.key === 'medication').tab,
 assert.deepEqual(caregiverQuickActions({}).map(a => a.key),
   ['weight', 'feeding', 'observation', 'contact']);
 assert.deepEqual(
-  caregiverQuickActions({ hasActiveMedicationOrder: false }).map(a => a.key),
+  caregiverQuickActions({ hasDueMedicationDose: false }).map(a => a.key),
   ['weight', 'feeding', 'observation', 'contact']);
 assert.deepEqual(
-  caregiverQuickActions({ hasActiveMedicationOrder: true }).map(a => a.key),
+  caregiverQuickActions({ hasDueMedicationDose: true }).map(a => a.key),
   ['weight', 'feeding', 'observation', 'medication', 'contact']);
 
 // Alle eigenen Fälle laden (Copilot #231): Seiten über den

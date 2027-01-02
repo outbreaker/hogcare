@@ -800,11 +800,11 @@ beschrieben, dann umgesetzt.
   Schnellaktionen (mind. 48 px) öffnen die bestehenden Formulare
   in der Fallakte: Gewicht, Fütterung, Beobachtung (Pflege-Tab),
   Gabe dokumentieren (nur sichtbar, wenn das Backend für den
-  Fall eine aktive, nicht beendete/abgesetzte Anordnung meldet,
-  `hasActiveMedicationOrder`; öffnet im Medikation-Tab direkt
-  das Gabe-Formular für die früheste offene Fälligkeit, nur nach
-  Freigabe, keine Anordnung/Korrektur durch Päppler; ohne offene
-  Gabe oder Freigabe erscheint ein Hinweis), Station
+  Fall eine offene, aktuell fällige Gabe und Dokumentationsrecht
+  meldet, `hasDueMedicationDose`; aktive Anordnung ohne fällige
+  Gabe oder ohne Freigabe zeigt keinen Button; öffnet im
+  Medikation-Tab direkt das Gabe-Formular für die früheste
+  offene Fälligkeit, keine Anordnung/Korrektur durch Päppler), Station
   kontaktieren (Meldungsformular, Entscheidung anfordern möglich),
   Fallakte öffnen (dort ist auch die Vorgeschichte lesbar) und
   Ablehnung melden (mit Grund, geht an die Station zurück).

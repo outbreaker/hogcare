@@ -12,7 +12,7 @@ type OwnCase = {
   stationName: string; phaseLabel: string | null;
   placeName: string | null; placeCapacity: number | null;
   placeOccupied: number | null; openAlertCount?: number;
-  hasActiveMedicationOrder?: boolean;
+  hasDueMedicationDose?: boolean;
 };
 type OwnTask = {
   type: string; caseId: number; dueAt: string; overdue?: boolean;

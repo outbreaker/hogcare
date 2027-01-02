@@ -71,12 +71,12 @@ export const CAREGIVER_QUICK_ACTIONS = [
 
 /**
  * Schnellaktionen einer Karte (#262): „Gabe dokumentieren“ nur,
- * wenn das Backend eine aktive Anordnung meldet
- * (hasActiveMedicationOrder). Ohne Kennzeichen kein Button,
+ * wenn das Backend eine offene fällige Gabe
+ * und Dokumentationsrecht meldet (hasDueMedicationDose). Ohne Kennzeichen kein Button,
  * nicht nur deaktiviert; das Frontend raet nicht.
  */
 export function caregiverQuickActions(item) {
   return CAREGIVER_QUICK_ACTIONS.filter(action =>
     action.key !== 'medication'
-    || item?.hasActiveMedicationOrder === true);
+    || item?.hasDueMedicationDose === true);
 }
