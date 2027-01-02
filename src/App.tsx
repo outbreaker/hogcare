@@ -1836,8 +1836,11 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
             onChange={e => setEditName(e.target.value)} /></label>
         <label>Stationskürzel
           <input required maxLength={10} autoCapitalize="characters" value={editCode}
-            onChange={e => { setEditCode(e.target.value.toUpperCase()); setConfirmCodeChange(false); }} /></label>
-        {codeChanged && <>
+            disabled={!canAdmin}
+            onChange={e => { setEditCode(e.target.value.toUpperCase()); setConfirmCodeChange(false); }} />
+          {!canAdmin && <span className="hint">Das Kürzel ändern darf nur mit der
+            Berechtigung „Stationen anlegen und ändern“.</span>}</label>
+        {canAdmin && codeChanged && <>
           <p className="error">Achtung: Das Kürzel steckt in Fallnummern.
             Bereits vergebene Nummern ändern sich nicht rückwirkend.</p>
           <label className="checkbox-label">
@@ -1847,7 +1850,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
           </label>
         </>}
         <div className="station-actions">
-          <button type="submit" disabled={busy || (codeChanged && !confirmCodeChange)}>
+          <button type="submit" disabled={busy || (codeChanged && (!canAdmin || !confirmCodeChange))}>
             {busy ? 'Speichern läuft …' : 'Speichern'}</button>
           <button type="button" className="ghost" disabled={busy}
             onClick={() => setEditing(null)}>Abbrechen</button>
@@ -1904,6 +1907,19 @@ export default function App() {
   const teamsOrganisationScrollRef = useRef<Partial<Record<TeamsOrganisationSubView, number>>>({});
   const [teamsOrganisationReload, setTeamsOrganisationReload] = useState(0);
   const [permissionsReload, setPermissionsReload] = useState(0);
+  // Ungespeicherter Matrix-Entwurf (#259): Navigation weg aus der
+  // Verwaltung fragt zurück, statt den Entwurf still zu verwerfen.
+  const permissionsDirtyRef = useRef(false);
+  const permissionsLeaveConfirmedRef = useRef(false);
+  const [pendingPermissionsLeave, setPendingPermissionsLeave] =
+    useState<{ run: () => void } | null>(null);
+  function guardPermissionsLeave(run: () => void): boolean {
+    if (!permissionsDirtyRef.current || permissionsLeaveConfirmedRef.current) {
+      return false;
+    }
+    setPendingPermissionsLeave({ run });
+    return true;
+  }
   const clearTeamsOrganisationLink = useCallback(() => {
     if (parseTeamsOrganisationHash(window.location.hash)) {
       window.history.replaceState(null, '',
@@ -2519,6 +2535,13 @@ export default function App() {
       // ausgewaehlten Vereins unter fremder ID zu zeigen
       // (Copilot-Fund PR #242).
       const subView = parseTeamsOrganisationHash(window.location.hash);
+      if (subView && permissionsDirtyRef.current) {
+        // Entwurf nicht still verwerfen: Hash auf Verwaltung zurück.
+        window.history.replaceState(window.history.state, '',
+          window.location.pathname + window.location.search
+          + mainViewHash('', 'verwaltung'));
+        return;
+      }
       if (subView && !formSheetOpen()
         && !caseTargetRef.current && !intakeTargetRef.current) {
         const linkTenantId = parseTeamsOrganisationTenant(window.location.hash);
@@ -2547,6 +2570,13 @@ export default function App() {
       // History-Eintrag den Hash (#tenant=…&case=…&tab=…), dann
       // nichts tun; Browser-Zurück aus der Akte regelt popstate.
       const mainView = parseMainView(window.location.hash);
+      if (mainView && mainView !== 'verwaltung'
+        && permissionsDirtyRef.current) {
+        window.history.replaceState(window.history.state, '',
+          window.location.pathname + window.location.search
+          + mainViewHash('', 'verwaltung'));
+        return;
+      }
       if (mainView && !formSheetOpen()
         && !caseTargetRef.current && !intakeTargetRef.current) {
         setView(mainView);
@@ -3111,6 +3141,8 @@ export default function App() {
     }
   }
   function navigateToView(nextView: View) {
+    if (nextView !== 'verwaltung'
+      && guardPermissionsLeave(() => navigateToView(nextView))) return;
     if (nextView === 'teams-organisation') {
       openTeamsOrganisation(activeTeamsOrganisationView ?? 'teams');
       return;
@@ -3123,6 +3155,7 @@ export default function App() {
   }
   function openTeamsOrganisation(subView: TeamsOrganisationSubView) {
     if (!teamsOrganisationViews.includes(subView) || formSheetOpen()) return;
+    if (guardPermissionsLeave(() => openTeamsOrganisation(subView))) return;
     if (viewRef.current === 'teams-organisation' && activeTeamsOrganisationView) {
       teamsOrganisationScrollRef.current[activeTeamsOrganisationView] = window.scrollY;
     }
@@ -3163,11 +3196,15 @@ export default function App() {
           aria-current={navView === item.view ? 'page' : undefined}
           onClick={() => {
             if (formSheetOpen()) return;
-            setLabelTarget(null); setLabelLinkDenied(false);
-            leaveCaseViaNavigation();
-            navigateToView(item.view);
-            window.scrollTo(0, 0);
-            setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+            const run = () => {
+              setLabelTarget(null); setLabelLinkDenied(false);
+              leaveCaseViaNavigation();
+              navigateToView(item.view);
+              window.scrollTo(0, 0);
+              setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+            };
+            if (item.view !== 'verwaltung' && guardPermissionsLeave(run)) return;
+            run();
           }}>
           <span className="nav-icon" aria-hidden="true">{item.icon}</span><span className="nav-label">{item.label}</span></button>)}
       </nav>
@@ -3200,12 +3237,20 @@ export default function App() {
           {user.tenants.length > 1 && <label className="tenant-select">Verein
             <select value={tenant.id} onChange={e => {
               if (formSheetOpen()) { e.target.value = String(tenant.id); return; }
-              setLabelTarget(null); setLabelLinkDenied(false);
-              leaveCaseViaNavigation();
-              setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
-              setNavOrderNotice(''); setNavOrderError('');
-              clearTeamsOrganisationLink();
-              setTenantId(Number(e.target.value)); setView('uebersicht');
+              const nextTenantId = Number(e.target.value);
+              const run = () => {
+                setLabelTarget(null); setLabelLinkDenied(false);
+                leaveCaseViaNavigation();
+                setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+                setNavOrderNotice(''); setNavOrderError('');
+                clearTeamsOrganisationLink();
+                setTenantId(nextTenantId); setView('uebersicht');
+              };
+              if (guardPermissionsLeave(run)) {
+                e.target.value = String(tenant.id);
+                return;
+              }
+              run();
             }}>
               {user.tenants.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select></label>}
@@ -3223,13 +3268,17 @@ export default function App() {
               </div>
               <button type="button" ref={userSettingsButtonRef} onClick={() => {
                 if (formSheetOpen()) return;
-                setUserMenuOpen(false);
-                setLabelTarget(null); setLabelLinkDenied(false);
-                leaveCaseViaNavigation();
-                setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
-                clearTeamsOrganisationLink();
-                setView('einstellungen');
-                window.scrollTo(0, 0);
+                const run = () => {
+                  setUserMenuOpen(false);
+                  setLabelTarget(null); setLabelLinkDenied(false);
+                  leaveCaseViaNavigation();
+                  setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+                  clearTeamsOrganisationLink();
+                  setView('einstellungen');
+                  window.scrollTo(0, 0);
+                };
+                if (guardPermissionsLeave(run)) return;
+                run();
               }}>Einstellungen</button>
               <button type="button" onClick={logout} disabled={submitting}>
                 {submitting ? 'Abmeldung läuft …' : 'Abmelden'}
@@ -3513,7 +3562,8 @@ export default function App() {
             <PermissionsView key={`permissions-${tenant.id}`} tenantId={tenant.id}
               reloadCounter={permissionsReload} csrfToken={csrfToken}
               buttonDisplayMode={buttonDisplayMode}
-              onChanged={() => void refreshUser()} />
+              onChanged={() => void refreshUser()}
+              onDirtyChange={dirty => { permissionsDirtyRef.current = dirty; }} />
           </div>}
         {can(tenant, 'privacy.retention') &&
           <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken} />}
@@ -3555,12 +3605,40 @@ export default function App() {
     </div>
     <MobileNavigation items={mobileNav} activeView={navView} onNavigate={nextView => {
       if (formSheetOpen()) return;
-      setLabelTarget(null); setLabelLinkDenied(false);
-      leaveCaseViaNavigation();
-      navigateToView(nextView as View);
-      window.scrollTo(0, 0);
-      setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+      const run = () => {
+        setLabelTarget(null); setLabelLinkDenied(false);
+        leaveCaseViaNavigation();
+        navigateToView(nextView as View);
+        window.scrollTo(0, 0);
+        setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
+      };
+      if (nextView !== 'verwaltung' && guardPermissionsLeave(run)) return;
+      run();
     }} />
+    <FormSheet open={pendingPermissionsLeave !== null}
+      title="Ungespeicherte Änderungen"
+      subtitle="Berechtigungsmatrix"
+      dirty={false} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setPendingPermissionsLeave(null)}>
+      <p>Es gibt ungespeicherte Änderungen in der Berechtigungsmatrix.
+        Beim Verlassen der Verwaltung gehen sie verloren.</p>
+      <div className="form-sheet-actions">
+        <IconButton icon="edit" mode={buttonDisplayMode} alwaysText
+          label="Weiter bearbeiten"
+          onClick={() => setPendingPermissionsLeave(null)} />
+        <IconButton icon="trash" mode={buttonDisplayMode} alwaysText
+          className="form-sheet-cancel-action" label="Entwurf verwerfen"
+          onClick={() => {
+            const pending = pendingPermissionsLeave;
+            setPendingPermissionsLeave(null);
+            if (!pending) return;
+            permissionsLeaveConfirmedRef.current = true;
+            try { pending.run(); } finally {
+              permissionsLeaveConfirmedRef.current = false;
+            }
+          }} />
+      </div>
+    </FormSheet>
   </div>;
 }
 

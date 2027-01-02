@@ -130,7 +130,9 @@ export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = fal
                     ? 'Diese Berechtigung darf nur ein Admin vergeben.'
                     : role.key === 'admin'
                       ? 'Die Admin-Rolle behält immer vollen Zugriff.'
-                      : '';
+                      : role.key === 'stationsleitung' && !actorIsAdmin
+                        ? 'Diese Spalte darf nur ein Admin ändern.'
+                        : '';
               return <td key={role.key} title={lockReason || undefined}
                 className={allowed ? 'admin-matrix-yes' : undefined}>
                 {editable
@@ -153,18 +155,21 @@ export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = fal
   </>;
 }
 
-export default function PermissionsView({ tenantId, reloadCounter = 0, csrfToken, buttonDisplayMode, onChanged }: {
+export default function PermissionsView({ tenantId, reloadCounter = 0, csrfToken, buttonDisplayMode, onChanged, onDirtyChange }: {
   tenantId: number; reloadCounter?: number; csrfToken?: string;
   buttonDisplayMode?: ButtonDisplayMode; onChanged?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   return <PermissionsContent key={tenantId} tenantId={tenantId}
     reloadCounter={reloadCounter} csrfToken={csrfToken}
-    buttonDisplayMode={buttonDisplayMode} onChanged={onChanged} />;
+    buttonDisplayMode={buttonDisplayMode} onChanged={onChanged}
+    onDirtyChange={onDirtyChange} />;
 }
 
-function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayMode, onChanged }: {
+function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayMode, onChanged, onDirtyChange }: {
   tenantId: number; reloadCounter: number; csrfToken?: string;
   buttonDisplayMode?: ButtonDisplayMode; onChanged?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [data, setData] = useState<PermissionsData | null>(null);
   const [draft, setDraft] = useState<MatrixDraft>({});
@@ -224,6 +229,15 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId, reloadCounter]);
+
+  // App-Navigation (Seitenmenü, Vereinswechsel, Einstellungen)
+  // fragt über diesen Stand zurück, statt den Entwurf still zu
+  // verwerfen; beforeunload deckt nur Browser/Tab ab.
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty]);
 
   useEffect(() => {
     if (!dirty) return;

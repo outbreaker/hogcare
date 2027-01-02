@@ -121,6 +121,24 @@ try {
   assert.match(view, /reset_matrix/);
   assert.match(view, /create_role/);
   assert.match(view, /form-sheet-cancel-action/);
+  // Copilot #271: Stationsleitungs-Spalte fuer Nicht-Admins mit
+  // Sperrgrund statt leerem Titel; Dirty-Stand an die App melden,
+  // damit interne Navigation zurueckfragt statt still zu verwerfen.
+  const leitungRoles = [
+    { key: 'stationsleitung', label: 'Stationsleitung', description: '', memberCount: 1, permissions: ['dashboard.view', 'stations.manage'], editable: false },
+    { key: 'custom_futterteam', label: 'Futterteam', description: '', memberCount: 0, permissions: ['dashboard.view'], editable: true, isCustom: true },
+  ];
+  const leitungMatrix = renderToStaticMarkup(React.createElement(PermissionMatrix, {
+    roles: leitungRoles, permissions: editPermissions,
+    draft: draftFromRoles(leitungRoles), actorIsAdmin: false, onToggle: () => {},
+  }));
+  assert.match(leitungMatrix, /Diese Spalte darf nur ein Admin ändern\./);
+  assert.match(view, /onDirtyChange/);
+  assert.match(app, /guardPermissionsLeave/);
+  assert.match(app, /Ungespeicherte Änderungen/);
+  assert.match(app, /Entwurf verwerfen/);
+  // Stationsbetrieb ohne stations.admin: Kuerzel-Feld gesperrt.
+  assert.match(app, /disabled=\{!canAdmin\}/);
   assert.match(css, /\.admin-matrix-check\{[^}]*min-height:44px/);
   console.log('permissions view ui tests ok');
 } finally {

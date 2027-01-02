@@ -5,7 +5,9 @@ require_once __DIR__ . '/stations-lib.php';
 
 /**
  * Stationen eines Vereins verwalten (Issue #15).
- * Lesen (GET) mit stations.view; Anlegen/Kuerzel/Deaktivieren nur
+ * Lesen (GET) mit stations.view, stations.manage oder
+ * stations.admin (wer umbenennen darf, muss die Liste laden
+ * koennen, auch ohne stations.view); Anlegen/Kuerzel/Deaktivieren nur
  * mit stations.admin, bestehende Station umbenennen auch mit
  * stations.manage (Stationsbetrieb, Matrix #259).
  * Fremder Verein und fremde Station: 404, keine Existenzinfo.
@@ -48,15 +50,16 @@ $tenant = $stmt->fetch();
 if (!$tenant) {
     hogcare_respond(['error' => 'Verein nicht gefunden.', 'code' => 'tenant_not_found'], 404);
 }
-if ($method === 'GET' && !hogcare_can($db, $userId, $tenantId, 'stations.view')) {
-    hogcare_respond([
-        'error' => 'Stationen ansehen dürfen nur Admin, Stationsleitung und Stationspersonal dieses Vereins.',
-        'code' => 'stations_view_required',
-    ], 403);
-}
 $canStationAdmin = hogcare_can($db, $userId, $tenantId, 'stations.admin');
 $canStationManage = $canStationAdmin
     || hogcare_can($db, $userId, $tenantId, 'stations.manage');
+if ($method === 'GET' && !$canStationManage
+    && !hogcare_can($db, $userId, $tenantId, 'stations.view')) {
+    hogcare_respond([
+        'error' => 'Stationen ansehen dürfen nur mit der Berechtigung „Stationen ansehen“ oder „Stationsbetrieb verwalten“.',
+        'code' => 'stations_view_required',
+    ], 403);
+}
 
 try {
     if ($method === 'GET') {

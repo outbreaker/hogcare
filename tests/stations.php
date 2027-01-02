@@ -44,6 +44,9 @@ $db->exec("INSERT INTO stations (id, tenant_id, slug, name, code, is_active) VAL
 // und Stationspersonal; Verwalten nur Admin des eigenen Vereins.
 $stationsEndpoint = file_get_contents(__DIR__ . '/../public/api/stations.php');
 assertTrue(str_contains($stationsEndpoint, "'stations.manage'"), 'Stationsbetrieb im Endpunkt geprueft');
+// Copilot #271: GET-Liste auch mit stations.manage/admin ohne
+// stations.view, sonst kann Umbenennen die Liste nicht laden.
+assertTrue(str_contains($stationsEndpoint, '!$canStationManage'), 'GET akzeptiert Stationsbetrieb');
 assertTrue(hogcare_can($db, 1, 1, 'stations.view'), 'admin can view stations');
 assertTrue(hogcare_can($db, 2, 1, 'stations.view'), 'leitung can view stations read-only');
 assertTrue(hogcare_can($db, 3, 1, 'stations.view'), 'personal can view stations read-only');
