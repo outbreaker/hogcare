@@ -285,7 +285,7 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
       onClose={() => { setRoleMember(null); setRoleError(''); }}>
       <form onSubmit={submitRoles}>
         <fieldset className="admin-role-edit">
-          <legend>Rollen (Mehrfachauswahl, mindestens eine)</legend>
+          <legend>Rollen</legend>
           {ROLE_KEYS.map(role => {
             const adminLocked = role === 'admin' && !isAdmin;
             const selfLocked = selfEdit && (role === 'admin' || role === 'stationsleitung')
@@ -312,7 +312,7 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
         <div className="form-sheet-actions">
           <IconButton type="submit" icon="save" mode={buttonDisplayMode}
             disabled={roleSaving || roleSelection.length === 0 || !roleDirty}
-            label={roleSaving ? 'Speichern läuft …' : 'Rollen speichern'} />
+            label={roleSaving ? 'Speichern läuft …' : 'Rollen speichern'} visibleLabel={roleSaving ? undefined : 'Speichern'} />
           <IconButton icon="close" className="ghost form-sheet-cancel-action"
             mode={buttonDisplayMode} label="Abbrechen" disabled={roleSaving}
             onClick={event => {

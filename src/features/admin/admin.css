@@ -96,8 +96,10 @@
 .admin-matrix-group th span{left:10px}
 }
 
-.admin-role-edit{border:1px solid var(--sage);border-radius:14px;padding:14px 16px;display:grid;gap:4px;min-width:0}
-.admin-role-option{display:flex;align-items:center;gap:10px;min-height:44px;min-width:0;flex-wrap:wrap}
-.admin-role-option input{width:22px;height:22px;flex:0 0 auto}
+.admin-role-edit{border:1px solid var(--sage);border-radius:14px;padding:14px 16px;display:grid;gap:4px;min-width:0;max-width:100%;box-sizing:border-box}
+.admin-role-edit legend{max-width:100%;white-space:normal}
+.form-sheet-body .admin-role-option{display:flex;align-items:center;gap:10px;min-height:44px;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:wrap;cursor:pointer}
+.form-sheet-body .admin-role-option input{width:22px;height:22px;min-height:0;flex:0 0 auto;margin:0}
+.admin-role-option span{min-width:0;overflow-wrap:anywhere}
 .admin-role-option small{flex-basis:100%;margin-left:32px}
 .admin-role-warning{background:var(--cream);border-radius:12px;padding:12px 14px}
