@@ -41,7 +41,9 @@ export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, 
   const self = member.userId === viewerId;
   const protectedAdmin = member.roles.includes('admin') && !isAdmin;
   const lastAdmin = member.isActive && member.roles.includes('admin') && activeAdmins <= 1;
-  const reason = self ? 'Die eigene Mitgliedschaft kann hier nicht deaktiviert oder offboardet werden; Rollen sind oben bearbeitbar.'
+  const reason = self ? (member.canEditRoles
+      ? 'Die eigene Mitgliedschaft kann hier nicht deaktiviert oder offboardet werden; Rollen können über „Rollen bearbeiten“ geändert werden.'
+      : 'Die eigene Mitgliedschaft kann hier nicht deaktiviert oder offboardet werden.')
     : protectedAdmin ? 'Nur Admins dürfen andere Admins verwalten.'
       : lastAdmin ? 'Der letzte aktive Admin kann nicht deaktiviert oder vollständig offboardet werden.' : '';
   const status = member.isOffboarded ? 'Ausgeschieden' : member.isActive ? 'Aktiv' : 'Deaktiviert';
