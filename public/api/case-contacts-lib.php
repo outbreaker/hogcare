@@ -127,8 +127,11 @@ function hogcare_case_contact_get(PDO $db, int $tenantId, int $caseId): ?array {
 }
 
 /**
- * Speichert genau eine Kontaktperson direkt am Fall. Nicht sichtbare
- * Fälle und fremde Vereine ergeben dieselbe 404-Antwort wie der Fallzugriff.
+ * Speichert genau eine Kontaktperson direkt am Fall (#261: nur mit
+ * cases.edit_master_data, also Admin/Stationsleitung/Stationspersonal;
+ * zugewiesene Paeppler lesen nur, Labor/Tierarzt aendern nichts).
+ * Nicht sichtbare Faelle und fremde Vereine ergeben dieselbe
+ * 404-Antwort wie der Fallzugriff, abgeschlossene Faelle 409.
  */
 function hogcare_case_contact_save(
     PDO $db, int $tenantId, int $membershipId, array $roles, int $userId, int $caseId,
@@ -140,12 +143,20 @@ function hogcare_case_contact_save(
         if ($actor === null) { throw new DomainException('case_not_found'); }
         $roles = $actor['roles'];
         $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
-        $stmt = $db->prepare('SELECT id FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
+        $stmt = $db->prepare('SELECT * FROM cases WHERE tenant_id = ? AND id = ? LIMIT 1' . $lock);
         $stmt->execute([$tenantId, $caseId]);
-        if (!$stmt->fetch()) { throw new DomainException('case_not_found'); }
+        $case = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$case) { throw new DomainException('case_not_found'); }
         $context = ($access ?? 'hogcare_case_access')($db, $tenantId, $membershipId, $roles, $caseId);
         if ($context === null) { throw new DomainException('case_not_found'); }
-        if (!$context['canFinder']) { throw new RuntimeException('contact_forbidden'); }
+        if (!$context['canFinder']
+            || !array_filter($roles, static fn(string $role): bool =>
+                hogcare_role_can($role, 'cases.edit_master_data'))) {
+            throw new RuntimeException('contact_forbidden');
+        }
+        if (($case['status'] ?? 'aktiv') !== 'aktiv') {
+            throw new RuntimeException('contact_closed');
+        }
 
         if (!$remove && hogcare_case_contact_is_empty($values)) {
             throw new InvalidArgumentException('contact_empty');

@@ -35,7 +35,8 @@ $db = new PDO('sqlite::memory:', null, null, [
 ]);
 $db->exec('PRAGMA foreign_keys = ON');
 $db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, case_number TEXT,
-    contact_payload_state INTEGER NOT NULL DEFAULT 0, UNIQUE (tenant_id, id))');
+    contact_payload_state INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT \'aktiv\',
+    UNIQUE (tenant_id, id))');
 $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INTEGER NOT NULL)');
 $db->exec('CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER,
     is_active INTEGER NOT NULL, offboarded_at TEXT, offboard_label TEXT)');
@@ -51,12 +52,15 @@ $db->exec('CREATE TABLE case_contact_details (
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER,
     action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
 $db->exec("INSERT INTO cases VALUES
-    (1,1,'2026-DEMO-0001',0),(2,1,'2026-DEMO-0002',0),(3,2,'2026-ANDERER-0001',0)");
-$db->exec('INSERT INTO users VALUES (20,1),(30,1),(40,1),(50,1),(70,1)');
+    (1,1,'2026-DEMO-0001',0,'aktiv'),(2,1,'2026-DEMO-0002',0,'aktiv'),
+    (3,2,'2026-ANDERER-0001',0,'aktiv')");
+$db->exec('INSERT INTO users VALUES (20,1),(30,1),(40,1),(50,1),(60,1),(70,1),(80,1)');
 $db->exec("INSERT INTO tenant_memberships VALUES
-    (2,1,20,1,NULL,NULL),(3,1,30,1,NULL,NULL),(4,1,40,1,NULL,NULL),(5,1,50,1,NULL,NULL),(7,1,70,1,NULL,NULL)");
+    (2,1,20,1,NULL,NULL),(3,1,30,1,NULL,NULL),(4,1,40,1,NULL,NULL),(5,1,50,1,NULL,NULL),
+    (6,1,60,1,NULL,NULL),(7,1,70,1,NULL,NULL),(8,1,80,1,NULL,NULL)");
 $db->exec("INSERT INTO membership_roles VALUES
-    (2,'stationspersonal'),(3,'innenpaeppler'),(4,'innenpaeppler'),(5,'labor'),(7,'tierarzt')");
+    (2,'stationspersonal'),(3,'innenpaeppler'),(4,'innenpaeppler'),(5,'labor'),
+    (6,'aussenpaeppler'),(7,'tierarzt'),(8,'stationsleitung')");
 $db->exec('INSERT INTO case_assignments VALUES (1,1,1,3,NULL)');
 $audit = static function (
     PDO $db, int $tenantId, ?int $actorUserId, string $action, string $entityType,
@@ -86,8 +90,23 @@ $saved = hogcare_case_contact_save($db, 1, 2, ['stationspersonal'], 20, 1, $upda
 assertTrue($saved === $updated, 'station updates contact');
 $carer = ['name' => null, 'street' => 'Demoweg 2', 'postalCode' => null, 'city' => null,
     'phone' => null, 'mobile' => null, 'email' => null, 'relationship' => null, 'note' => null];
-$saved = hogcare_case_contact_save($db, 1, 3, ['innenpaeppler'], 30, 1, $carer, null, $audit);
-assertTrue($saved === $carer, 'assigned carer can update contact');
+// #261: Zugewiesene Paeppler lesen nur, sie aendern/entfernen nichts.
+foreach ([[3, 'innenpaeppler', 30], [6, 'aussenpaeppler', 60]] as [$member, $role, $user]) {
+    $db->exec("UPDATE case_assignments SET membership_id = $member WHERE id = 1");
+    foreach ([false, true] as $remove) {
+        try {
+            hogcare_case_contact_save($db, 1, $member, [$role], $user, 1, $carer, null, $audit, $remove);
+            assertTrue(false, 'assigned carer cannot update contact');
+        } catch (RuntimeException $error) {
+            assertTrue($error->getMessage() === 'contact_forbidden'
+                && hogcare_case_contact_get($db, 1, 1) === $updated,
+                'assigned carer cannot update contact');
+        }
+    }
+}
+$db->exec('UPDATE case_assignments SET membership_id = 3 WHERE id = 1');
+$saved = hogcare_case_contact_save($db, 1, 8, ['stationsleitung'], 80, 1, $carer, null, $audit);
+assertTrue($saved === $carer, 'station leadership updates contact');
 try {
     hogcare_case_contact_save($db, 1, 2, ['stationspersonal'], 20, 1, $empty, null, $audit);
     assertTrue(false, 'empty update cannot clear contact');
@@ -132,6 +151,19 @@ assertTrue($updated === $changedContact
     && $db->query('SELECT intake_payload_hash FROM case_contact_details WHERE case_id=1')->fetchColumn() === null
     && (int)$db->query('SELECT contact_payload_state FROM cases WHERE id=1')->fetchColumn() === 2,
     'contact edit clears the superseded fingerprint and invalidates replay');
+// #261: Abgeschlossener Fall bleibt auch fuer Station nur lesbar.
+$db->exec("UPDATE cases SET status = 'abgeschlossen' WHERE id = 1");
+foreach ([false, true] as $remove) {
+    try {
+        hogcare_case_contact_save($db, 1, 2, ['stationspersonal'], 20, 1, $contact, null, $audit, $remove);
+        assertTrue(false, 'closed case contact is read-only');
+    } catch (RuntimeException $error) {
+        assertTrue($error->getMessage() === 'contact_closed'
+            && hogcare_case_contact_get($db, 1, 1) === $changedContact,
+            'closed case contact is read-only');
+    }
+}
+$db->exec("UPDATE cases SET status = 'aktiv' WHERE id = 1");
 $removed = hogcare_case_contact_save($db, 1, 2, ['stationspersonal'], 20, 1, $empty, null, $audit, true);
 assertTrue($removed === null && (int)$db->query('SELECT COUNT(*) FROM case_contact_details')->fetchColumn() === 0,
     'contact removed');
@@ -165,6 +197,8 @@ try {
 $endpoint = (string)file_get_contents(__DIR__ . '/../public/api/case-contacts.php');
 assertTrue(str_contains($endpoint, "['PUT', 'DELETE']") && str_contains($endpoint, 'hogcare_case_contact_save'),
     'contact endpoint only exposes save/remove');
+assertTrue(str_contains($endpoint, "'contact_closed'") && str_contains($endpoint, '], 409)'),
+    'closed case contact maps to 409');
 assertTrue(str_contains($endpoint, '$missingContactKeys !== []')
     && str_contains($endpoint, 'remove: $method === \'DELETE\''),
     'partial or malformed PUT cannot clear fields/remove a contact');
