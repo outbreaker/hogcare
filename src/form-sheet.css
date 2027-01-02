@@ -1,4 +1,4 @@
-.form-sheet-overlay{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:20px;background:rgba(20,30,20,.55);box-sizing:border-box;max-width:100dvw;overflow:hidden}
+.form-sheet-overlay{position:fixed;inset:0;top:0;left:0;width:100dvw;height:100dvh;z-index:80;display:grid;place-items:center;padding:20px;background:rgba(20,30,20,.55);box-sizing:border-box;max-width:100dvw;overflow:hidden}
 .form-sheet{display:flex;flex-direction:column;width:min(640px,100%);min-width:0;max-width:100%;box-sizing:border-box;max-height:min(92vh,92dvh);overflow:hidden;border-radius:16px;background:var(--surface,#fff);color:var(--text,#17251a);box-shadow:0 24px 60px rgba(0,0,0,.35)}
 .form-sheet-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 20px 10px;min-width:0;max-width:100%;box-sizing:border-box}
 .form-sheet-head>div{min-width:0}
@@ -23,7 +23,7 @@
 .form-sheet-actions .icon-button--icon{width:48px;height:48px;aspect-ratio:1;padding:0;flex:none}
 .form-sheet-cancel-action{background:#fdecec!important;color:#8f1d1d!important;border:1px solid #e0a0a0!important}
 .form-sheet-cancel-action:hover:not(:disabled){background:#fbdcdc!important}
-.form-sheet-discard-overlay{position:fixed;inset:0;z-index:95;display:grid;place-items:center;padding:20px;background:rgba(20,30,20,.6);box-sizing:border-box;max-width:100dvw;overflow:hidden}
+.form-sheet-discard-overlay{position:fixed;inset:0;top:0;left:0;width:100dvw;height:100dvh;z-index:95;display:grid;place-items:center;padding:20px;background:rgba(20,30,20,.6);box-sizing:border-box;max-width:100dvw;overflow:hidden}
 .form-sheet-discard{width:min(440px,100%);min-width:0;max-width:100%;box-sizing:border-box;max-height:calc(100dvh - 40px);overflow:auto;overflow-x:hidden;overflow-wrap:anywhere;border-radius:16px;background:var(--surface,#fff);color:var(--text,#17251a);padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.35)}
 .form-sheet-discard h2{margin:0 0 8px;font-size:1.2rem}
 .form-sheet-discard p{margin:0 0 16px;color:var(--muted,#526052)}
@@ -34,8 +34,8 @@
 @media (max-width:640px){
   .form-sheet-overlay{padding:0;place-items:stretch;background:var(--surface,#fff)}
   .form-sheet{width:100%;max-width:100dvw;height:100dvh;max-height:100dvh;border-radius:0;box-shadow:none}
-  .form-sheet-head{padding:14px 16px 8px}
-  .form-sheet-body{padding:6px 16px 16px}
+  .form-sheet-head{padding:calc(14px + env(safe-area-inset-top)) 16px 8px}
+  .form-sheet-body{padding:6px 16px calc(16px + env(safe-area-inset-bottom))}
   .form-sheet-discard-overlay{padding:0;align-items:end}
   .form-sheet-discard{width:100%;max-width:100dvw;max-height:100dvh;border-radius:16px 16px 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom))}
   .form-sheet-discard-actions button{flex:1 1 auto}

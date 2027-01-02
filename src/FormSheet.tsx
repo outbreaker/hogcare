@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { isOwnFormSheetEntry } from './form-sheet-history.js';
 import IconButton, { type ButtonDisplayMode } from './IconButton';
 import './form-sheet.css';
@@ -205,7 +206,11 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDi
   }, [open, dirty]);
 
   if (!open) return null;
-  return <>
+  // Portal an document.body: Das Overlay muss am Viewport haengen,
+  // nicht an einem tief gescrollten Dokumentbereich. Als Kind der
+  // Shell landete die Rueckfrage mobil am Dokumentanfang und der
+  // sichtbare Bereich blieb leer (#271).
+  const content = <>
   <div className="form-sheet-overlay" onMouseDown={event => {
     if (event.target === event.currentTarget) requestClose();
   }}>
@@ -240,4 +245,6 @@ export default function FormSheet({ open, title, subtitle, dirty, busy, buttonDi
     </section>
   </div>}
   </>;
+  return typeof document === 'undefined'
+    ? content : createPortal(content, document.body);
 }

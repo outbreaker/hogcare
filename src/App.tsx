@@ -3321,7 +3321,11 @@ export default function App() {
     setView(nextView);
   }
   function openTeamsOrganisation(subView: TeamsOrganisationSubView) {
-    if (!teamsOrganisationViews.includes(subView) || formSheetOpen()) return;
+    // Nach bestaetigtem Verwerfen ist der Rueckfrage-Dialog im DOM
+    // noch nicht abgebaut; er darf die freigegebene Navigation nicht
+    // als fremdes FormSheet blockieren (#271).
+    if (!teamsOrganisationViews.includes(subView)
+      || (formSheetOpen() && !permissionsLeaveConfirmedRef.current)) return;
     if (guardPermissionsLeave(() => openTeamsOrganisation(subView))) return;
     if (viewRef.current === 'teams-organisation' && activeTeamsOrganisationView) {
       teamsOrganisationScrollRef.current[activeTeamsOrganisationView] = window.scrollY;
@@ -3807,13 +3811,25 @@ export default function App() {
             setPendingPermissionsLeave(null);
             if (!pending) return;
             permissionsLeaveConfirmedRef.current = true;
-            pending.run();
-            // Hash-Navigation feuert hashchange asynchron; die
-            // Bestaetigung muss bis dahin gelten, sonst fragt der
-            // Guard erneut. Der Timeout laeuft nach dem Event.
-            window.setTimeout(() => {
-              permissionsLeaveConfirmedRef.current = false;
-            }, 0);
+            // History-Marker des Rueckfrage-Dialogs vom aktuellen
+            // Eintrag loesen, bevor die Navigation ihn ersetzt:
+            // Sonst konsumiert das FormSheet-Cleanup den Eintrag
+            // per history.back() und macht die Navigation rueck-
+            // gaengig (Teams blieb in der Verwaltung, Uebersicht
+            // sprang zurueck, #271). URL bleibt unveraendert.
+            window.history.replaceState(null, '',
+              window.location.pathname + window.location.search
+              + window.location.hash);
+            try {
+              pending.run();
+            } finally {
+              // Hash-Navigation feuert hashchange asynchron; die
+              // Bestaetigung muss bis dahin gelten, sonst fragt der
+              // Guard erneut. Der Timeout laeuft nach dem Event.
+              window.setTimeout(() => {
+                permissionsLeaveConfirmedRef.current = false;
+              }, 0);
+            }
           }} />
       </div>
     </FormSheet>

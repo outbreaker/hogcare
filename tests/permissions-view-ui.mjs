@@ -148,6 +148,33 @@ try {
   assert.doesNotMatch(app, /permission === 'care\.document' && tenant\.permissions\.includes\('cases\.view_all'\)/);
   assert.match(app, /Ungespeicherte Änderungen/);
   assert.match(app, /Entwurf verwerfen/);
+  // Regression #271 (Desktop + Mobil): Dirty Matrix -> Teams ->
+  // Weiter bearbeiten (Entwurf bleibt) -> Teams erneut ->
+  // Entwurf verwerfen muss navigieren. Der Discard-Handler loest
+  // den History-Marker des Dialogs vor pending.run(), sonst macht
+  // das FormSheet-Cleanup per history.back() die Navigation
+  // rueckgaengig; Teams darf den noch nicht abgebauten Dialog
+  // nach Bestaetigung nicht als fremdes FormSheet werten.
+  const leaveDialog = app.slice(app.indexOf('title="Ungespeicherte Änderungen"'));
+  assert.match(leaveDialog,
+    /label="Weiter bearbeiten"\s*\n?\s*onClick=\{\(\) => setPendingPermissionsLeave\(null\)\}/,
+    'Weiter bearbeiten schliesst nur die Rueckfrage');
+  assert.match(leaveDialog,
+    /setPendingPermissionsLeave\(null\);[\s\S]*permissionsLeaveConfirmedRef\.current = true;[\s\S]*window\.history\.replaceState\(null, '',[\s\S]*pending\.run\(\);/,
+    'Verwerfen loest History-Marker vor der Navigation');
+  assert.match(app,
+    /formSheetOpen\(\) && !permissionsLeaveConfirmedRef\.current/,
+    'Teams-Navigation nach Verwerfen nicht durch Dialog blockiert');
+  // Mobil tief gescrollt: Rueckfrage am Viewport statt Dokumentanfang.
+  const sheet = readFileSync(new URL('../src/FormSheet.tsx', import.meta.url), 'utf8');
+  assert.match(sheet, /createPortal\(content, document\.body\)/,
+    'FormSheet-Portal an document.body');
+  const sheetCss = readFileSync(new URL('../src/form-sheet.css', import.meta.url), 'utf8');
+  assert.match(sheetCss,
+    /\.form-sheet-overlay\{position:fixed;inset:0;top:0;left:0;width:100dvw;height:100dvh;/,
+    'Overlay fest am Viewport');
+  assert.match(sheetCss, /safe-area-inset-top/,
+    'Safe-Area oben mobil');
   // Stationsbetrieb ohne stations.admin: Kuerzel-Feld gesperrt.
   assert.match(app, /disabled=\{busy \|\| !canAdmin\}/);
   assert.match(css, /\.admin-matrix-check\{[^}]*min-height:44px/);
