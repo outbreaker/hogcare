@@ -96,6 +96,7 @@ try {
     { key: 'statistics.view', group: 'Statistik und Export', label: 'Statistik sehen', description: '', roles: ['admin'], highRisk: true },
     { key: 'stations.manage', group: 'Stationen', label: 'Stationsbetrieb verwalten', description: '', roles: ['admin'] },
     { key: 'tasks.assign', group: 'Pflege und Behandlung', label: 'Aufgaben zuweisen', description: '', roles: ['admin'] },
+    { key: 'privacy.retention', group: 'Verwaltung', label: 'Datenschutz und Löschung', description: '', roles: ['admin'], highRisk: true },
   ];
   const draft = draftFromRoles(editRoles);
   assert.equal(matrixDirty(editRoles, draft), false);
@@ -110,12 +111,15 @@ try {
   assert.equal(cellEditable(editRoles[2], editPermissions[5], false), true, 'Aufgaben zuweisen setzbar');
   assert.equal(cellEditable(editRoles[2], editPermissions[2], false), false, 'Hochrisiko nur Admin');
   assert.equal(cellEditable(editRoles[2], editPermissions[2], true), true, 'Admin darf Hochrisiko');
+  assert.equal(cellEditable(editRoles[1], editPermissions[6], true), false, 'Labor nie Datenschutz/Loeschung');
   const editMatrix = renderToStaticMarkup(React.createElement(PermissionMatrix, {
     roles: editRoles, permissions: editPermissions,
     draft: draftFromRoles(editRoles), actorIsAdmin: true, onToggle: () => {},
   }));
   assert.match(editMatrix, /type="checkbox"[^>]*aria-label="Finderdaten sehen für Futterteam"/);
   assert.doesNotMatch(editMatrix, /aria-label="Finderdaten sehen für Labor"/);
+  assert.doesNotMatch(editMatrix, /aria-label="Datenschutz und Löschung für Labor"/);
+  assert.match(editMatrix, /Labor erhält niemals Datenschutz- und Löschrechte\./);
   assert.doesNotMatch(editMatrix, /aria-label="Übersicht sehen für/);
   assert.doesNotMatch(editMatrix, /Separat einstellbar|Noch ohne Funktion/);
   assert.match(editMatrix, /aria-label="Statistik sehen für Futterteam"/);
@@ -147,6 +151,10 @@ try {
   assert.match(app, /const intendedHash = window\.location\.hash;[\s\S]*guardPermissionsLeave\(\(\) => \{\s*window\.location\.hash = intendedHash;/);
   assert.doesNotMatch(app, /permission === 'care\.document' && tenant\.permissions\.includes\('cases\.view_all'\)/);
   assert.match(app, /Ungespeicherte Änderungen/);
+  // Admin+Labor: kein '*' in effektiven Rechten, Einladung muss
+  // Admin trotzdem ueber die Rolle erkennen (alle Rollen waehlbar).
+  assert.match(app, /const assignableRoles = tenant\.roles\.includes\('admin'\)/);
+  assert.doesNotMatch(app, /const assignableRoles = tenant\.permissions\.includes\('\*'\)/);
   assert.match(app, /Entwurf verwerfen/);
   // Regression #271 (Desktop + Mobil): Dirty Matrix -> Teams ->
   // Weiter bearbeiten (Entwurf bleibt) -> Teams erneut ->

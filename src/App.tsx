@@ -3856,8 +3856,11 @@ function InvitationsPanel({ tenant, csrfToken, buttonDisplayMode }: {
   const [emailError, setEmailError] = useState('');
   const emailInputRef = useRef<HTMLInputElement>(null);
   // Keine Eskalation: Admin vergibt alle Rollen, sonst nur eigene.
+  // Admin-Erkennung ueber die Rolle, nicht ueber '*': Admin+Labor
+  // hat wegen der Labor-PII-Sperre kein '*' in den effektiven
+  // Rechten, darf serverseitig aber weiterhin alle Rollen vergeben.
   // Das Backend prueft dieselbe Regel noch einmal serverseitig.
-  const assignableRoles = tenant.permissions.includes('*')
+  const assignableRoles = tenant.roles.includes('admin')
     ? (tenant.availableRoles?.map(role => role.key) ?? Object.keys(ROLE_LABELS))
     : tenant.roles;
   const roleLabelMap = {

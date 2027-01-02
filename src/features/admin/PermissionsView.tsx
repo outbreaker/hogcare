@@ -25,7 +25,7 @@ export type PermissionsData = {
   actorIsAdmin?: boolean;
 };
 
-const LABOR_FORBIDDEN = ['finder.view', 'cases.edit_master_data'];
+const LABOR_FORBIDDEN = ['finder.view', 'cases.edit_master_data', 'privacy.retention'];
 
 /** Suche über Label/Beschreibung/Gruppe, optional nur Rechte einer Rolle. */
 export function filterPermissions(
@@ -125,7 +125,9 @@ export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = fal
               const lockReason = editable ? ''
                 : entry.core ? 'Kernrecht, bleibt immer erlaubt.'
                 : role.key === 'labor' && LABOR_FORBIDDEN.includes(entry.key)
-                  ? 'Labor erhält niemals Finder- oder Kontaktdaten.'
+                  ? entry.key === 'privacy.retention'
+                    ? 'Labor erhält niemals Datenschutz- und Löschrechte.'
+                    : 'Labor erhält niemals Finder- oder Kontaktdaten.'
                   : entry.highRisk && !actorIsAdmin
                     ? 'Diese Berechtigung darf nur ein Admin vergeben.'
                     : role.key === 'admin'

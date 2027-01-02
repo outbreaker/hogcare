@@ -400,7 +400,10 @@ for ((i=1; i<=$#; i++)); do
 done
 url="\${!#}"
 printf '%s\\n' "$url" >> "$CURL_CAPTURE"
-if [[ "$url" == */api/me.php || "$url" == */api/teams.php* ]]; then
+if [[ "$url" == */api/statistics-settings.php* ]]; then
+  printf '{"error":"gone"}' > "$output"
+  if [[ "$write_status" == true ]]; then printf '%s' "\${MOCK_LEGACY_STATUS:-410}"; fi
+elif [[ "$url" == */api/me.php || "$url" == */api/teams.php* ]]; then
   printf '{"error":"Bitte melden Sie sich an."}' > "$output"
   if [[ "$write_status" == true ]]; then printf '%s' "$MOCK_AUTH_STATUS"; fi
 elif [[ "$url" == */api/health.php ]]; then cp "$MOCK_HEALTH" "$output"
@@ -422,6 +425,12 @@ else cp "$MOCK_INDEX" "$output"; fi
         assert.match(readFileSync(output, 'utf8'), /deploy_sha=current-sha/);
         assert.match(readFileSync(output, 'utf8'), /\/api\/health\.php/);
         assert.match(readFileSync(output, 'utf8'), /\/api\/me\.php/);
+        assert.match(readFileSync(output, 'utf8'), /\/api\/statistics-settings\.php\?deploy_sha=current-sha/);
+        const legacyAlive = spawnSync('bash', [command, env.DEPLOY_URL, expected, env.DEPLOY_SHA], {
+          env: { ...env, MOCK_LEGACY_STATUS: '401' }, encoding: 'utf8',
+        });
+        assert.equal(legacyAlive.status, 1);
+        assert.match(legacyAlive.stderr, /statistics-settings\.php antwortet mit 401 statt 410/);
         const authenticated = spawnSync('bash', [command, env.DEPLOY_URL, expected, env.DEPLOY_SHA], {
           env: { ...env, MOCK_AUTH_STATUS: '200' }, encoding: 'utf8',
         });
@@ -795,7 +804,7 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
     writeFileSync(join(artifact, 'assets/app.css'), 'css');
     writeFileSync(join(artifact, 'api/health.php'), 'health');
     writeFileSync(join(artifact, 'api/bootstrap.php'), 'bootstrap');
-    for (const file of ['auth-lib.php','permissions-lib.php','login.php','password-reset.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php','teams.php','teams-lib.php','stations.php','stations-lib.php','cases.php','cases-lib.php','places.php','places-lib.php','case-assignments.php','case-assignments-lib.php','case-contacts.php','case-contacts-lib.php','case-history.php','case-history-lib.php','lab.php','lab-lib.php','medication.php','medication-lib.php','tasks.php','tasks-lib.php','members.php','members-lib.php','retention.php','retention-lib.php','shifts.php','shifts-lib.php','feeding-plan.php','feeding-plan-lib.php','case-alerts.php','case-alerts-lib.php','statistics.php','statistics-lib.php','export.php','export-lib.php','audit.php','audit-lib.php','branding.php','branding-lib.php','known-contacts.php','known-contacts-lib.php','organisation.php','organisation-lib.php','case-attachments.php','case-attachments-lib.php']) writeFileSync(join(artifact, 'api', file), 'auth');    const check = () => spawnSync('bash', [join(process.cwd(), artifactGuard), artifact], {      encoding: 'utf8',    });
+    for (const file of ['auth-lib.php','permissions-lib.php','login.php','password-reset.php','logout.php','me.php','invitations.php','invitations-lib.php','invitation-accept.php','teams.php','teams-lib.php','stations.php','stations-lib.php','cases.php','cases-lib.php','places.php','places-lib.php','case-assignments.php','case-assignments-lib.php','case-contacts.php','case-contacts-lib.php','case-history.php','case-history-lib.php','lab.php','lab-lib.php','medication.php','medication-lib.php','tasks.php','tasks-lib.php','members.php','members-lib.php','retention.php','retention-lib.php','shifts.php','shifts-lib.php','feeding-plan.php','feeding-plan-lib.php','case-alerts.php','case-alerts-lib.php','statistics.php','statistics-lib.php','statistics-settings.php','statistics-settings-lib.php','export.php','export-lib.php','audit.php','audit-lib.php','branding.php','branding-lib.php','known-contacts.php','known-contacts-lib.php','organisation.php','organisation-lib.php','case-attachments.php','case-attachments-lib.php']) writeFileSync(join(artifact, 'api', file), 'auth');    const check = () => spawnSync('bash', [join(process.cwd(), artifactGuard), artifact], {      encoding: 'utf8',    });
     assert.equal(check().status, 0);
     const rejectedFiles = [
       ['database.sql', () => writeFileSync(join(artifact, 'database.sql'), 'sql'), () => rmSync(join(artifact, 'database.sql'))],
@@ -818,8 +827,6 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
       ['api/lab-samples-lib.php', () => writeFileSync(join(artifact, 'api/lab-samples-lib.php'), 'php'), () => rmSync(join(artifact, 'api/lab-samples-lib.php'))],
       ['api/password-reset-lib.php', () => writeFileSync(join(artifact, 'api/password-reset-lib.php'), 'php'), () => rmSync(join(artifact, 'api/password-reset-lib.php'))],
       ['api/documents-lib.php', () => writeFileSync(join(artifact, 'api/documents-lib.php'), 'php'), () => rmSync(join(artifact, 'api/documents-lib.php'))],
-      ['api/statistics-settings.php', () => writeFileSync(join(artifact, 'api/statistics-settings.php'), 'php'), () => rmSync(join(artifact, 'api/statistics-settings.php'))],
-      ['api/statistics-settings-lib.php', () => writeFileSync(join(artifact, 'api/statistics-settings-lib.php'), 'php'), () => rmSync(join(artifact, 'api/statistics-settings-lib.php'))],
       ['branding/README.md', () => { mkdirSync(join(artifact, 'branding'), { recursive: true }); writeFileSync(join(artifact, 'branding/README.md'), 'doc'); }, () => rmSync(join(artifact, 'branding/README.md'))],
       ['branding/evil.php', () => { mkdirSync(join(artifact, 'branding'), { recursive: true }); writeFileSync(join(artifact, 'branding/evil.php'), 'php'); }, () => rmSync(join(artifact, 'branding/evil.php'))],
       ['branding/sub/logo.svg', () => {
@@ -1019,7 +1026,7 @@ esac
   }
 });
 
-test('production remote-file check permits app paths and known legacy statistics settings files', () => {
+test('production remote-file check permits app paths and legacy statistics settings shim files', () => {
   for (const [entries, expectedStatus] of [
     ['', 0],
     ['api/medication.php\napi/medication-lib.php\n', 0],
@@ -1163,6 +1170,20 @@ test('package excludes database artifacts and runtime storage from public tree',
   } finally {
     rmSync(directory, { recursive: true });
   }
+});
+
+test('legacy statistics settings shim overwrites old endpoint and deploy verifies 410', () => {
+  for (const file of ['public/api/statistics-settings.php', 'public/api/statistics-settings-lib.php']) {
+    const source = readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /bootstrap\.php|auth-lib\.php|hogcare_db|tenant_statistics_settings/);
+  }
+  const lib = readFileSync('public/api/statistics-settings-lib.php', 'utf8');
+  assert.match(lib, /http_response_code\(410\)/);
+  const verify = readFileSync(verifyDeployment, 'utf8');
+  assert.match(verify, /api\/statistics-settings\.php\?deploy_sha=/);
+  assert.match(verify, /legacy_status.*!= "410"/s);
+  assert.match(readFileSync(artifactGuard, 'utf8'), /api\/statistics-settings\.php\|api\/statistics-settings-lib\.php/);
+  assert.match(readFileSync(remoteFilesGuard, 'utf8'), /api\/statistics-settings\.php\|api\/statistics-settings-lib\.php/);
 });
 
 test('local setup serves packaged app instead of public API directory', () => {
