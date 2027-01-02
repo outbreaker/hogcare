@@ -91,9 +91,15 @@ export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = fal
     return <p>Keine Berechtigung gefunden. Bitte Suche oder Rollenfilter anpassen.</p>;
   }
   let lastGroup = '';
+  const hasLaborLock = roles.some(role => role.key === 'labor')
+    && permissions.some(entry => LABOR_FORBIDDEN.includes(entry.key));
   return <>
     <p className="admin-matrix-hint">Seitlich scrollen, um alle Rollen zu sehen.
-      Ein Häkchen heißt: Diese Rolle darf das. Mehrfachrollen ergänzen sich.</p>
+      Ein Häkchen heißt: Diese Rolle darf das. Mehrfachrollen ergänzen sich.
+      {hasLaborLock && <> Mit 🔒 gesperrte Labor-Zellen sind nicht änderbar:
+        Labor erhält niemals Finder- oder Kontaktdaten und keine
+        Datenschutz- und Löschrechte. Der genaue Grund steht als
+        Tooltip an der jeweiligen Zelle.</>}</p>
     <div className="admin-matrix-scroll" tabIndex={0}
       aria-label="Berechtigungsmatrix, seitlich scrollbar">
       <table className="admin-matrix">
@@ -135,6 +141,8 @@ export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = fal
                       : role.key === 'stationsleitung' && !actorIsAdmin
                         ? 'Diese Spalte darf nur ein Admin ändern.'
                         : '';
+              const laborLock = role.key === 'labor'
+                && LABOR_FORBIDDEN.includes(entry.key);
               return <td key={role.key} title={lockReason || undefined}
                 className={allowed ? 'admin-matrix-yes' : undefined}>
                 {editable
@@ -144,7 +152,9 @@ export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = fal
                         onChange={event => onToggle(role.key, entry.key, event.target.checked)} />
                     </label>
                   : <>
-                      <span aria-hidden="true">{allowed ? '✓' : '–'}</span>
+                      <span aria-hidden="true">{allowed ? '✓' : '–'}
+                        {laborLock && <span className="admin-matrix-lock"> 🔒</span>}
+                      </span>
                       <span className="sr-only">{allowed ? 'Ja' : 'Nein'}
                         {lockReason ? `. ${lockReason}` : ''}</span>
                     </>}
@@ -344,7 +354,8 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
       serverseitigen Prüfung. {data?.canEdit
         ? 'Häkchen ändern, dann ausdrücklich speichern oder verwerfen. '
           + 'Die Admin-Rolle behält immer vollen Zugriff und Labor erhält '
-          + 'niemals Finder- oder Kontaktdaten. „Statistik sehen“ wird '
+          + 'niemals Finder- oder Kontaktdaten und keine Datenschutz- '
+          + 'und Löschrechte. „Statistik sehen“ wird '
           + 'direkt hier in der Matrix eingestellt.'
         : 'Sie ist für Ihre Rolle nur lesend. Rollen vergeben Admin und '
           + 'Stationsleitung über Einladungen und Mitglieder.'}

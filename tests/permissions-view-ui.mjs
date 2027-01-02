@@ -120,6 +120,21 @@ try {
   assert.doesNotMatch(editMatrix, /aria-label="Finderdaten sehen für Labor"/);
   assert.doesNotMatch(editMatrix, /aria-label="Datenschutz und Löschung für Labor"/);
   assert.match(editMatrix, /Labor erhält niemals Datenschutz- und Löschrechte\./);
+  // Desktop-Fund #271: Sperrgrund nicht nur Aria/Screenreader,
+  // sondern sichtbare Legende + Schloss an der Zelle + Tooltip.
+  assert.match(editMatrix,
+    /<p class="admin-matrix-hint">[\s\S]*?Mit 🔒 gesperrte Labor-Zellen sind nicht änderbar:[\s\S]*?Labor erhält niemals Finder- oder Kontaktdaten und keine[\s\S]*?Datenschutz- und Löschrechte\. Der genaue Grund steht als[\s\S]*?Tooltip an der jeweiligen Zelle\./,
+    'sichtbare Labor-Sperrlegende ueber der Matrix');
+  assert.match(editMatrix,
+    /title="Labor erhält niemals Datenschutz- und Löschrechte\."/,
+    'Tooltip an der privacy.retention-Laborzelle');
+  assert.match(editMatrix,
+    /title="Labor erhält niemals Finder- oder Kontaktdaten\."/,
+    'Tooltip an den Finder-Laborzellen');
+  assert.match(editMatrix, /class="admin-matrix-lock"> 🔒<\/span>/,
+    'sichtbares Schloss an gesperrten Laborzellen');
+  assert.match(view, /keine Datenschutz- '[\s\S]*?'und Löschrechte/,
+    'Einleitung nennt Datenschutz-/Loeschsperre sichtbar');
   assert.doesNotMatch(editMatrix, /aria-label="Übersicht sehen für/);
   assert.doesNotMatch(editMatrix, /Separat einstellbar|Noch ohne Funktion/);
   assert.match(editMatrix, /aria-label="Statistik sehen für Futterteam"/);
@@ -215,6 +230,8 @@ try {
   // Stationsbetrieb ohne stations.admin: Kuerzel-Feld gesperrt.
   assert.match(app, /disabled=\{busy \|\| !canAdmin\}/);
   assert.match(css, /\.admin-matrix-check\{[^}]*min-height:44px/);
+  assert.match(css, /\.admin-matrix-lock\{font-size:\.85rem;white-space:nowrap\}/,
+    'Schloss bleibt kompakt in der Matrixzelle');
   console.log('permissions view ui tests ok');
 } finally {
   await server.close();
