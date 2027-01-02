@@ -23,7 +23,12 @@ try {
         $token = hogcare_members_password_reset_link($db, (int)$session['user']['id'], $tenantId, $membershipId);
         hogcare_respond(['resetToken' => $token, 'expiresInMinutes' => HOGCARE_PASSWORD_RESET_MINUTES]);
     }
-    hogcare_members_transition($db, (int)$session['user']['id'], $tenantId, $membershipId, $action);
+    if ($action === 'update_roles') {
+        hogcare_members_update_roles($db, (int)$session['user']['id'], $tenantId, $membershipId,
+            $data['roles'] ?? null, $data['expectedRoles'] ?? null);
+    } else {
+        hogcare_members_transition($db, (int)$session['user']['id'], $tenantId, $membershipId, $action);
+    }
     $actor = hogcare_members_actor($db, (int)$session['user']['id'], $tenantId);
     hogcare_respond(hogcare_members_list($db, $actor));
 } catch (HogcareMembersException $e) {

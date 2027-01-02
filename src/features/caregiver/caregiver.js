@@ -7,7 +7,7 @@ export function caregiverSections(roles = []) {
   });
   if (roles.includes('aussenpaeppler')) sections.push({
     key: 'aussen', phase: 'aussen', title: 'Meine Pflegefälle',
-    hint: 'Nur Ihre zugeteilten Außenpflege-Fälle. Vorgeschichte lesen, neue Einträge ergänzen – alte Einträge bleiben unverändert.',
+    hint: 'Nur Ihre zugeteilten Außenpflege-Fälle. Neue Einträge ergänzen – alte Einträge bleiben unverändert.',
   });
   return sections;
 }
@@ -68,3 +68,15 @@ export const CAREGIVER_QUICK_ACTIONS = [
   { key: 'medication', label: 'Gabe dokumentieren', tab: 'medikation' },
   { key: 'contact', label: 'Station kontaktieren', tab: 'uebersicht' },
 ];
+
+/**
+ * Schnellaktionen einer Karte (#262): „Gabe dokumentieren“ nur,
+ * wenn das Backend eine offene fällige Gabe
+ * und Dokumentationsrecht meldet (hasDueMedicationDose). Ohne Kennzeichen kein Button,
+ * nicht nur deaktiviert; das Frontend raet nicht.
+ */
+export function caregiverQuickActions(item) {
+  return CAREGIVER_QUICK_ACTIONS.filter(action =>
+    action.key !== 'medication'
+    || item?.hasDueMedicationDose === true);
+}

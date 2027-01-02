@@ -19,7 +19,11 @@ in die Deploy-Allowlists auf und registriert
   Platz aus den Zielrollen (mehrdeutig → Phase muss mitkommen).
 - Rollen-Union plus Zuweisungsgrenze. Finder-Daten nur
   Stationsleitung/-personal/Admin oder aktuell zugewiesene
-  Päppler, Labor nie, Tierarzt Akte ohne Finder.
+  Päppler, Labor nie, Tierarzt Akte ohne Finder. Stammdaten und
+  Kontaktperson bearbeiten nur Admin/Stationsleitung/
+  Stationspersonal (`cases.edit_master_data`, #261); Päppler
+  lesen vorhandene Kontaktdaten nur, leere Kontaktperson wird
+  ihnen gar nicht angezeigt.
 - Nach Übergabe/Ablehnung/Entzug verliert die vorherige Person den
   Fallzugriff; Historie bleibt attribuiert.
 

@@ -25,6 +25,9 @@ const HOGCARE_ROLES = [
 // cases.create/finder.view (#22): nur Stationsleitung/-personal (+ Admin
 // via *). ANNAHME, offen: ob Paeppler/Tierarzt Finder-Daten sehen, ist
 // nicht entschieden; Labor sieht sie nie (ausser Zusatzrolle Station).
+// cases.edit_master_data (#261): Stammdaten inkl. Kontaktperson in der
+// bestehenden Akte nur Stationsleitung/-personal (+ Admin via *);
+// Paeppler lesen vorhandene Kontaktdaten nur, Labor nie Finder-PII.
 const HOGCARE_PERMISSIONS = [
     // stations.admin bewusst nur hier: Stationen anlegen/deaktivieren
     // und Kuerzel aendern ist Admin-Sache (#15); Stationsleitung hat
@@ -47,7 +50,7 @@ const HOGCARE_PERMISSIONS = [
     // abgeschlossenen Fall nicht wieder oeffnen.
     'stationsleitung' => [
         'dashboard.view', 'stations.view', 'stations.manage', 'cases.view_all',
-        'cases.assign', 'cases.close', 'cases.reopen', 'cases.create', 'finder.view',
+        'cases.assign', 'cases.close', 'cases.reopen', 'cases.create', 'cases.edit_master_data', 'finder.view',
         'teams.view', 'teams.manage',
         'members.invite', 'members.manage', 'roles.assign', 'export.run', 'audit.view', 'samples.manage', 'privacy.retention',
         'medication.order',
@@ -57,7 +60,7 @@ const HOGCARE_PERMISSIONS = [
     ],
     'stationspersonal' => [
         'dashboard.view', 'stations.view', 'cases.view_all', 'cases.assign',
-        'cases.close', 'cases.create', 'finder.view', 'teams.view',
+        'cases.close', 'cases.create', 'cases.edit_master_data', 'finder.view', 'teams.view',
         'medication.order', 'tasks.assign',
         'samples.manage', 'places.view_own', 'places.manage_own', 'places.view_summary',
         'shifts.view', 'shifts.manage', 'shifts.assign', 'shifts.participate',
@@ -294,6 +297,7 @@ const HOGCARE_PERMISSION_CATALOG = [
     'cases.view_all' => ['Fälle', 'Alle Fälle sehen', 'Alle Fälle des Vereins sehen, nicht nur eigene.'],
     'cases.view_assigned' => ['Fälle', 'Zugeordnete Fälle sehen', 'Nur Fälle sehen, die der eigenen Person zugeordnet sind.'],
     'cases.create' => ['Fälle', 'Fälle aufnehmen', 'Neue Fälle mit Aufnahme- und Funddaten anlegen.'],
+    'cases.edit_master_data' => ['Fälle', 'Stammdaten und Kontaktperson bearbeiten', 'Stammdaten und Kontaktperson bestehender Fälle ändern. Nur Admin, Stationsleitung und Stationspersonal; Päppler lesen nur.'],
     'cases.assign' => ['Fälle', 'Fälle zuweisen', 'Fälle an Station, Päppler oder Tierarzt übergeben.'],
     'cases.close' => ['Fälle', 'Fälle abschließen', 'Fälle mit Abschlussart beenden.'],
     'cases.reopen' => ['Fälle', 'Fälle wieder öffnen', 'Abgeschlossene Fälle wieder öffnen. Nur Admin und Stationsleitung.'],
