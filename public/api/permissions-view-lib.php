@@ -159,7 +159,10 @@ function hogcare_permissions_update_matrix(PDO $db, int $userId, int $tenantId, 
                 foreach (HOGCARE_MATRIX_LABOR_FORBIDDEN as $forbidden) {
                     if (in_array($forbidden, $list, true)) {
                         throw new HogcarePermissionsException(
-                            'Labor erhält niemals Finder- oder Kontaktdaten.', 403);
+                            $forbidden === 'privacy.retention'
+                                ? 'Labor erhält niemals Datenschutz- und Löschrechte.'
+                                : 'Labor erhält niemals Finder- oder Kontaktdaten.',
+                            403);
                     }
                 }
             }

@@ -17,10 +17,14 @@ require_once __DIR__ . '/../public/api/case-attachments-lib.php';
 function mxAssert(bool $c, string $m): void {
     if (!$c) { fwrite(STDERR, "FAIL: $m\n"); exit(1); }
 }
-function expectMatrixError(callable $fn, int $status, string $m): void {
+function expectMatrixError(callable $fn, int $status, string $m, ?string $message = null): void {
     try { $fn(); } catch (Throwable $e) {
         if (!isset($e->status)) { throw $e; }
         mxAssert($e->status === $status, "$m (Status {$e->status} statt $status: {$e->getMessage()})");
+        if ($message !== null) {
+            mxAssert($e->getMessage() === $message,
+                "$m (Meldung '{$e->getMessage()}' statt '$message')");
+        }
         return;
     }
     mxAssert(false, "$m (keine Exception)");
@@ -125,7 +129,12 @@ $payload = hogcare_permissions_update_matrix($db, 1, 1, $grants, $payload['versi
 $grants = $grantsOf($payload);
 expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $grants, 1), 409, 'veraltet 409');
 $bad = $grants; $bad['labor'][] = 'finder.view';
-expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, $payload['version']), 403, 'Labor nie Finder');
+expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, $payload['version']),
+    403, 'Labor nie Finder', 'Labor erhält niemals Finder- oder Kontaktdaten.');
+$bad = $grants; $bad['labor'][] = 'privacy.retention';
+expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, $payload['version']),
+    403, 'Labor nie Datenschutz/Löschung',
+    'Labor erhält niemals Datenschutz- und Löschrechte.');
 $bad = $grants; $bad['admin'] = ['dashboard.view'];
 expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, $payload['version']), 403, 'Admin-Spalte gesperrt');
 $bad = $grants; $bad['labor'][] = 'gibts.nicht';
