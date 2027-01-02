@@ -1,4 +1,4 @@
-.admin-members{list-style:none;padding:0;display:grid;gap:16px}
+.admin-members{list-style:none;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;max-width:100%}
 .admin-member{border:1px solid var(--sage);border-radius:14px;padding:18px;min-width:0}
 .admin-member-heading{display:flex;justify-content:space-between;align-items:start;gap:12px;flex-wrap:wrap}
 .admin-member-heading h3,.admin-member-heading p{margin:0}
@@ -18,7 +18,7 @@
 .admin-audit-filters input{min-width:0;min-height:44px}
 .admin-audit-filter-actions{display:flex;gap:8px;flex-wrap:wrap}
 .admin-audit-filter-actions button,.admin-audit-pagination button{min-height:44px}
-.admin-audit-list{list-style:none;padding:0;display:grid;gap:12px}
+.admin-audit-list{list-style:none;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;max-width:100%}
 .admin-audit-event{border:1px solid var(--sage);border-radius:14px;padding:14px 16px;min-width:0}
 .admin-audit-heading{display:flex;justify-content:space-between;align-items:start;gap:12px;flex-wrap:wrap}
 .admin-audit-heading strong{overflow-wrap:anywhere}
@@ -79,7 +79,8 @@
 @media(max-width:640px){.admin-statistics-settings fieldset{grid-template-columns:1fr}}
 .admin-anchor-nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 0}
 .admin-anchor-nav button{min-height:44px;background:#fff}
-.admin-anchor{scroll-margin-top:16px}
+.admin-anchor{scroll-margin-top:16px;min-width:0;max-width:100%}
+.card.admin-page{min-width:0;max-width:100%;box-sizing:border-box}
 .admin-role-cards{list-style:none;padding:0;margin:16px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}
 .admin-role-card{border:1px solid var(--sage);border-radius:14px;padding:16px;min-width:0;background:var(--cream)}
 .admin-role-card h3{margin:0}
@@ -88,7 +89,7 @@
 .admin-matrix-filters label{display:grid;gap:6px;min-width:0}
 .admin-matrix-filters input,.admin-matrix-filters select{min-width:0;min-height:44px}
 .admin-matrix-hint{font-size:.92rem}
-.admin-matrix-scroll{overflow-x:auto;max-width:100%;border:1px solid var(--sage);border-radius:14px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.admin-matrix-scroll{overflow-x:auto;width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid var(--sage);border-radius:14px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
 .admin-matrix-scroll:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
 .admin-matrix{border-collapse:collapse;width:100%;min-width:720px}
 .admin-matrix th,.admin-matrix td{padding:10px 12px;border-bottom:1px solid var(--sage);text-align:center;vertical-align:top}
@@ -121,9 +122,12 @@
 .admin-role-option span{min-width:0;overflow-wrap:anywhere}
 .admin-role-option small{flex-basis:100%;margin-left:32px}
 /* Drei Buttons in der Sheet-Aktionsleiste (Export-Auswahl,
-   Statistik-Sichtbarkeit): mobil umbrechen statt Icon+Text zu
-   zerdrücken; Labels bleiben lesbar (#176 Scheibe 6 Review).
-   Die höhere Spezifität schlägt die nowrap-Regel in
-   form-sheet.css, Nur-Symbol-Buttons bleiben quadratisch. */
-@media(max-width:640px){.form-sheet-body .form-sheet-actions.admin-sheet-actions-3{flex-wrap:wrap}.form-sheet-body .form-sheet-actions.admin-sheet-actions-3 button:not(.icon-button--icon){flex:1 1 auto}}
+   Statistik-Sichtbarkeit): mobil immer eine Zeile. Basis 0 statt
+   auto, sonst passt Abbrechen neben Herunterladen/Zurücksetzen
+   nicht mehr und faellt als volle zweite Zeile darunter, waehrend
+   die kuerzeren Statistik-Labels in einer Zeile bleiben. Alle drei
+   schrumpfen gleichmaessig, Abbrechen bleibt leicht rot rechts,
+   Touch-Ziele bleiben >=44px breit und 48px hoch; Nur-Symbol
+   bleibt quadratisch. */
+@media(max-width:640px){.form-sheet-body .form-sheet-actions.admin-sheet-actions-3{flex-wrap:nowrap;gap:6px}.form-sheet-body .form-sheet-actions.admin-sheet-actions-3 button:not(.icon-button--icon){flex:1 1 0;min-width:44px;min-height:48px;padding-inline:8px;gap:4px;font-size:.92rem}.form-sheet-body .form-sheet-actions.admin-sheet-actions-3 .icon-button-label{min-width:0;overflow-wrap:anywhere;hyphens:auto}}
 .admin-role-warning{background:var(--cream);border-radius:12px;padding:12px 14px;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}

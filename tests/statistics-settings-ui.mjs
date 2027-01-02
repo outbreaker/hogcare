@@ -44,7 +44,7 @@ try {
   assert.match(view, /icon="reset" className="ghost" mode=\{buttonDisplayMode\}[\s\S]*?label="Auf Default zurücksetzen"/, 'Reset sekundaer/neutral (ghost) statt zweiter Primaer-Button');
   assert.match(view, /icon="close" className="ghost form-sheet-cancel-action"/, 'Abbrechen leicht rot');
   assert.match(view, /closest\('\.form-sheet'\)[\s\S]*?querySelector.*'\.form-sheet-close'/, 'Abbrechen klickt Sheet-Close');
-  // Drei Buttons (Speichern/Default/Abbrechen) mobil umbrechbar.
+  // Drei Buttons (Speichern/Default/Abbrechen) mobil eine Zeile wie Export.
   assert.match(view, /className="form-sheet-actions admin-sheet-actions-3"/, 'Drei-Button-Leiste');
   assert.doesNotMatch(view, /<dialog|showModal/, 'kein natives dialog');
   assert.doesNotMatch(view, /finderName|case_finder/);
@@ -66,8 +66,8 @@ try {
     new URL('../src/features/admin/admin.css', import.meta.url), 'utf8');
   assert.match(css, /\.admin-statistics-role\{[^}]*min-height:44px/);
   assert.match(css, /@media\(max-width:640px\)\{\.admin-statistics-settings fieldset\{grid-template-columns:1fr\}\}/);
-  assert.match(css, /\.admin-sheet-actions-3\{flex-wrap:wrap\}/, 'Drei-Button-Leiste wrappt mobil');
-  assert.match(css, /\.admin-sheet-actions-3 button:not\(\.icon-button--icon\)\{flex:1 1 auto\}/, 'Buttons wachsen statt zu zerdruecken');
+  assert.match(css, /\.admin-sheet-actions-3\{flex-wrap:nowrap;gap:6px\}/, 'Drei-Button-Leiste eine Zeile mobil');
+  assert.match(css, /\.admin-sheet-actions-3 button:not\(\.icon-button--icon\)\{flex:1 1 0;min-width:44px;min-height:48px/, 'Buttons schrumpfen gleichmaessig, Touch-Ziel bleibt');
   assert.match(view, /icon="retry" mode=\{buttonDisplayMode\}[\s\S]*?label="Erneut laden"/, 'Retry IconButton Modus');
 assert.doesNotMatch(view, /<button/, 'kein plain button');
   assert.match(view, /if \(busy\) return;/, 'Doppel-Submit-Guard');

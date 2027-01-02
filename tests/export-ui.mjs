@@ -87,9 +87,9 @@ try {
     /<IconButton icon="reset" className="ghost" mode=\{buttonDisplayMode\}\s*\n?\s*label="Filter zurücksetzen" visibleLabel="Zurücksetzen"/);
   assert.match(view,
     /<IconButton icon="close" className="ghost form-sheet-cancel-action"\s*\n?\s*mode=\{buttonDisplayMode\} label="Abbrechen" disabled=\{downloading\}\s*\n?\s*onClick=\{event => \{\s*\n?\s*event\.currentTarget\.closest\('\.form-sheet'\)\s*\n?\s*\?\.querySelector<HTMLButtonElement>\('\.form-sheet-close'\)\?\.click\(\);/);
-  // Drei Buttons (Herunterladen/Zurücksetzen/Abbrechen) dürfen mobil
-  // umbrechen statt Icon+Text zu zerdrücken; die Finder-Bestätigung
-  // mit zwei Buttons bekommt die Klasse nicht.
+  // Drei Buttons (Herunterladen/Zurücksetzen/Abbrechen) bleiben mobil
+  // in einer Zeile (Basis 0, gleichmaessig schrumpfen); die
+  // Finder-Bestätigung mit zwei Buttons bekommt die Klasse nicht.
   assert.equal((view.match(/admin-sheet-actions-3/g) ?? []).length, 1);
   // Fokus zurück aus der Finder-Bestätigung: Die Auswahl mountet neu,
   // Primäraktion per autoFocus (beim ersten Öffnen fokussiert das
@@ -136,7 +136,9 @@ try {
   assert.match(css,
     /@media\(max-width:640px\)\{\.admin-export-filters\{grid-template-columns:1fr\}/);
   assert.match(css,
-    /@media\(max-width:640px\)\{\.form-sheet-body \.form-sheet-actions\.admin-sheet-actions-3\{flex-wrap:wrap\}\.form-sheet-body \.form-sheet-actions\.admin-sheet-actions-3 button:not\(\.icon-button--icon\)\{flex:1 1 auto\}\}/);
+    /@media\(max-width:640px\)\{\.form-sheet-body \.form-sheet-actions\.admin-sheet-actions-3\{flex-wrap:nowrap;gap:6px\}\.form-sheet-body \.form-sheet-actions\.admin-sheet-actions-3 button:not\(\.icon-button--icon\)\{flex:1 1 0;min-width:44px;min-height:48px/);
+  assert.doesNotMatch(css, /admin-sheet-actions-3\{flex-wrap:wrap\}/,
+    'Abbrechen faellt nicht als zweite Zeile darunter');
   console.log('export UI tests ok');
 } finally {
   await server.close();
