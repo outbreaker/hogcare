@@ -102,6 +102,13 @@ try {
   assert.match(css, /\.lab-split\{[^}]*align-items:stretch/);
   assert.match(css, /\.lab-sample-list\{[^}]*height:100%/);
   assert.match(css, /\.lab-split-detail \.lab-sample-card\{[^}]*height:100%/);
+  // Copilot-Fund PR #266: Schliessen/Oeffnen des Anlage-Sheets darf
+  // keinen alten Suchfehler und keine alten Treffer zeigen; eine noch
+  // laufende alte Suche wird per Sequenz entwertet, Oeffnen laedt frisch.
+  assert.match(view, /const resetCaseSearch = \(\) => \{[\s\S]*casesSeqRef\.current \+= 1;[\s\S]*setCases\(\[\]\); setCasesError\(''\); setCasesLoading\(false\); setCaseSearch\(''\);/);
+  assert.match(view, /onClose=\{\(\) => \{[\s\S]*setCreateOpen\(false\);[\s\S]*resetCaseSearch\(\);/);
+  assert.match(view, /resetCaseSearch\(\);[\s\S]*setCreateOpen\(true\);[\s\S]*void loadCases\(generationRef\.current\);/);
+  assert.match(view, /const seq = \+\+casesSeqRef\.current;[\s\S]*seq !== casesSeqRef\.current/);
   console.log('lab ui tests ok');
 } finally {
   await server.close();

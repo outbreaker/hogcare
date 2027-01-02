@@ -244,11 +244,19 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const savingTokenRef = useRef(0);
   const saveSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const casesSeqRef = useRef(0);
   const labelSeqRef = useRef(0);
   const caseFileSeqRef = useRef(0);
   const caseFileForRef = useRef<number | null>(null);
   const samplesCountRef = useRef(0);
   const renewCreateKey = () => { createKey.current = newIdempotencyKey(); };
+  // Fall-Suche gehoert nur zum offenen Anlage-Sheet: Schliessen/Oeffnen
+  // verwirft Fehler, Treffer und Suchtext, eine noch laufende alte Suche
+  // darf den frischen Zustand nicht wieder ueberschreiben.
+  const resetCaseSearch = () => {
+    casesSeqRef.current += 1;
+    setCases([]); setCasesError(''); setCasesLoading(false); setCaseSearch('');
+  };
 
   async function fetchPage(cursor: string | null): Promise<LabResponse> {
     const params = new URLSearchParams({ tenantId: String(tenantId), limit: '100' });
@@ -345,6 +353,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
 
   async function loadCases(generation: number, search = '') {
     if (!canCreate) return;
+    const seq = ++casesSeqRef.current;
     setCasesLoading(true);
     setCasesError('');
     try {
@@ -357,15 +366,15 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
       if (search.trim()) params.set('search', search.trim());
       const response = await fetch(`api/case-assignments.php?${params.toString()}`);
       const body = await response.json().catch(() => ({}));
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current || seq !== casesSeqRef.current) return;
       if (!response.ok) throw new Error(body.error || 'Fälle konnten nicht geladen werden.');
       setCases(Array.isArray(body.cases) ? body.cases as CaseOption[] : []);
     } catch (loadError) {
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current || seq !== casesSeqRef.current) return;
       setCases([]);
       setCasesError(loadError instanceof Error ? loadError.message : 'Fälle konnten nicht geladen werden.');
     } finally {
-      if (generation === generationRef.current) setCasesLoading(false);
+      if (generation === generationRef.current && seq === casesSeqRef.current) setCasesLoading(false);
     }
   }
 
@@ -451,7 +460,8 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   useEffect(() => {
     const generation = ++generationRef.current;
     setData(null);
-    setCases([]); setCaseId(''); setCaseSearch('');
+    casesSeqRef.current += 1;
+    setCases([]); setCasesError(''); setCasesLoading(false); setCaseId(''); setCaseSearch('');
     setTargetKind(canManage ? 'labor' : 'station');
     setFindingFor(null); setRejectFor(null); setCancelFor(null); setReceiveFor(null); setSelectedSampleId(null);
     setCreateOpen(false); setCreateSnapshot(''); setFormError(''); setLabelSnapshot('');
@@ -575,6 +585,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
       renewCreateKey();
       setCaseId('');
       setCollectedAt('');
+      resetCaseSearch();
       setCreateOpen(false);
     }
   }
@@ -663,9 +674,11 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
           <IconButton icon="sample" label="Probe anlegen" alwaysText mode={buttonDisplayMode}
             disabled={saving} onClick={() => {
               setFormError('');
+              resetCaseSearch();
               setCreateSnapshot(JSON.stringify(
                 [caseId, targetKind, sampleType, collectedAt]));
               setCreateOpen(true);
+              void loadCases(generationRef.current);
             }} />
         )}
       </div>
@@ -683,6 +696,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
           busy={saving} buttonDisplayMode={buttonDisplayMode}
           onClose={() => {
             setCreateOpen(false);
+            resetCaseSearch();
             setCaseId(''); setCollectedAt('');
             setTargetKind(canManage ? 'labor' : 'station'); setSampleType('kot');
             renewCreateKey();
