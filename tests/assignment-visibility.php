@@ -346,13 +346,16 @@ hogcare_case_unassign($db, 1, 1, $roles(1), 1, [
 $assertAccess(3, false, 'carer B after unassign');
 $assertAccess(1, true, 'station after unassign');
 
-// --- Labor+Innen zugewiesen: Zugriff ueber Paeppler, Labor-DTO finderfrei.
+// --- Labor+Innen zugewiesen: Fallzugriff ueber Paeppler, aber
+// harte Labor-Sperre: kein Finder/Kontakt, Labor-DTO finderfrei.
 $a3 = hogcare_case_assign($db, 1, 1, $roles(1), 1, [
     'caseId' => 1, 'membershipId' => 5, 'expectedCurrentAssignmentId' => null,
 ])['assignmentId'];
 $assertAccess(5, true, 'labor+carer assigned');
-assertVis(hogcare_case_detail($db, 1, 5, $roles(5), 1)['finder']['name'] === 'Geheim Finder',
-    'labor+carer finder via carer role');
+$laborCarerDetail = hogcare_case_detail($db, 1, 5, $roles(5), 1);
+assertVis(!isset($laborCarerDetail['finder'])
+    && !isset($laborCarerDetail['contactPerson']),
+    'labor+carer detail without finder/contact');
 $labCarerList = hogcare_lab_list($db, 1,
     ['userId' => 5, 'membershipId' => 5, 'roles' => $roles(5)], '2026-12-24 13:00:00');
 assertVis(count($labCarerList) === 1, 'labor+carer sees sample');
