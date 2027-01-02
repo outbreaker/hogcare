@@ -22,7 +22,44 @@ export const DEFAULT_MAIN_VIEW = 'uebersicht';
 // (Etikett-Link auf Akte/Probe). #tab gehört zur Fallakte und ist
 // in einer Hauptansicht nur ein veralteter Rest.
 const DEEP_LINK_PARAMS = ['invite', 'reset', 'tenant', 'case', 'sample'];
-const STALE_PARAMS = [...DEEP_LINK_PARAMS, 'tab', 'ansicht'];
+const STALE_PARAMS = [...DEEP_LINK_PARAMS, 'ansicht'];
+
+export const ADMIN_TABS = [
+  'mitglieder', 'einladungen', 'rechte', 'stationen', 'listen',
+  'branding', 'audit', 'export', 'aufbewahrung',
+];
+const ADMIN_TAB_ALIASES = {
+  statistik: 'rechte', 'statistik-sichtbarkeit': 'rechte',
+  rollen: 'rechte', berechtigungen: 'rechte',
+  'audit-log': 'audit', retention: 'aufbewahrung',
+  datenschutz: 'aufbewahrung',
+};
+const ADMIN_ANCHORS = {
+  'verwaltung-mitglieder': 'mitglieder',
+  'verwaltung-einladungen': 'einladungen',
+  'verwaltung-rechte': 'rechte',
+  'verwaltung-statistik': 'rechte',
+  'verwaltung-branding': 'branding',
+  'verwaltung-audit': 'audit',
+  'verwaltung-export': 'export',
+  'verwaltung-aufbewahrung': 'aufbewahrung',
+};
+
+export function parseAdminTab(hash) {
+  const raw = String(hash ?? '').replace(/^#/, '');
+  if (ADMIN_ANCHORS[raw]) return ADMIN_ANCHORS[raw];
+  const tab = new URLSearchParams(raw).get('tab');
+  if (ADMIN_TABS.includes(tab)) return tab;
+  return ADMIN_TAB_ALIASES[tab] ?? null;
+}
+
+export function adminTabHash(hash, tab) {
+  const params = hashParams(hash);
+  for (const param of STALE_PARAMS) params.delete(param);
+  params.set('view', 'verwaltung');
+  params.set('tab', ADMIN_TABS.includes(tab) ? tab : 'mitglieder');
+  return `#${params.toString()}`;
+}
 
 function hashParams(hash) {
   return new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
@@ -61,6 +98,15 @@ export function parseMainView(hash) {
 export function mainViewHash(hash, view) {
   const params = hashParams(hash);
   for (const param of STALE_PARAMS) params.delete(param);
-  params.set('view', isMainView(view) ? view : DEFAULT_MAIN_VIEW);
+  const nextView = isMainView(view) ? view : DEFAULT_MAIN_VIEW;
+  params.set('view', nextView);
+  // #tab gehört in der Verwaltung zum Verwaltungs-Tab (#272),
+  // sonst zur Fallakte und wird als Rest entfernt.
+  if (nextView === 'verwaltung') {
+    const tab = parseAdminTab(hash);
+    if (tab) params.set('tab', tab); else params.delete('tab');
+  } else {
+    params.delete('tab');
+  }
   return `#${params.toString()}`;
 }

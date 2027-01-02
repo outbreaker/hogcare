@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { RoleCards, PermissionMatrix, filterPermissions, draftFromRoles, matrixDirty, cellEditable } =
+  const { RoleCards, PermissionMatrix, filterPermissions, filterRoleMembers, draftFromRoles, matrixDirty, cellEditable } =
     await server.ssrLoadModule('/src/features/admin/PermissionsView.tsx');
   const roles = [
     { key: 'admin', label: 'Admin', description: 'Voller Zugriff.', memberCount: 1, permissions: ['cases.assign', 'finder.view'] },
@@ -17,7 +17,8 @@ try {
     { key: 'finder.view', group: 'Fälle', label: 'Finder- und Kontaktdaten sehen', description: 'Labor nie.', roles: ['admin'] },
     { key: 'samples.result', group: 'Labor', label: 'Laborbefunde eintragen', description: 'Ergebnisse dokumentieren.', roles: ['admin', 'labor'] },
   ];
-  const cards = renderToStaticMarkup(React.createElement(RoleCards, { roles }));
+  const cards = renderToStaticMarkup(React.createElement(RoleCards, { roles, onSelect: () => {} }));
+  assert.match(cards, /<button[^>]*aria-label="Personen mit Rolle Admin anzeigen"/);
   assert.match(cards, /Admin/);
   assert.match(cards, /1 aktives Mitglied/);
   assert.match(cards, /3 aktive Mitglieder/);
@@ -55,8 +56,10 @@ try {
   // Verwaltung: Anker-Navigation, Matrix statt Platzhalter-Karte,
   // Statistik-Konfiguration nur verlinkt (nicht doppelt gebaut).
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /Abschnitte der Verwaltung/);
-  assert.match(app, /verwaltung-rechte/);
+  assert.match(app, /Bereiche der Verwaltung/);
+  assert.match(app, /role="tablist"/);
+  assert.match(app, /verwaltung-panel-/);
+  assert.doesNotMatch(app, /admin-anchor-nav/);
   assert.match(app, /<PermissionsView/);
   assert.doesNotMatch(app, /Die Berechtigungsmatrix wird serverseitig geprüft\.<\/p>/);
   const view = readFileSync(
@@ -233,6 +236,13 @@ try {
   assert.match(css, /\.admin-matrix-lock\{font-size:\.85rem;white-space:nowrap\}/,
     'Schloss bleibt kompakt in der Matrixzelle');
   console.log('permissions view ui tests ok');
+  const members = [
+    { id: 1, displayName: 'Demo Eins', email: 'eins@example.invalid', roles: ['labor'], teams: [{ id: 1, name: 'Team A' }] },
+    { id: 2, displayName: 'Demo Zwei', email: null, roles: ['admin'], teams: [] },
+  ];
+  assert.deepEqual(filterRoleMembers(members, 'labor', '').map(m => m.id), [1]);
+  assert.deepEqual(filterRoleMembers(members, 'labor', 'team a').map(m => m.id), [1]);
+  assert.equal(filterRoleMembers(members, 'tierarzt', '').length, 0);
 } finally {
   await server.close();
 }

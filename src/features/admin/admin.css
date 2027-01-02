@@ -134,3 +134,23 @@
 .admin-matrix-check{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:0 auto;cursor:pointer}
 .admin-matrix-check input{width:22px;height:22px;flex:0 0 auto;margin:0}
 @media(max-width:640px){.admin-matrix-actions button{flex:1 1 auto}}
+.admin-tabs{display:flex;gap:8px;overflow-x:auto;max-width:100%;box-sizing:border-box;margin:20px 0 0;padding:6px 2px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.admin-tab{flex:0 0 auto;min-height:44px;padding:10px 16px;border:1px solid var(--sage);border-radius:999px;background:#fff;color:var(--dark);font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.admin-tab.active{background:var(--dark);color:#fff;border-color:var(--dark)}
+.admin-tab:focus-visible,.admin-role-card-button:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+.admin-tab-panel{min-width:0;max-width:100%}
+.admin-role-card-button{display:grid;gap:8px;width:100%;height:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.admin-role-card-button:hover{border-color:var(--green)}
+.admin-role-card-button:disabled{cursor:default;opacity:1}
+.admin-role-card-title{font-size:1.17em;font-weight:700}
+.admin-role-members{border:1px solid var(--sage);border-radius:14px;padding:16px;margin:16px 0;min-width:0;max-width:100%;box-sizing:border-box}
+.admin-role-members h3,.admin-role-members h4{margin:0}
+.admin-role-members label{display:grid;gap:6px;margin:12px 0;min-width:0}
+.admin-role-members input[type=search]{min-height:44px;min-width:0;max-width:100%;box-sizing:border-box}
+
+.admin-member-search{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin:16px 0;min-width:0;max-width:100%;box-sizing:border-box}
+.admin-member-search label{display:grid;gap:6px;flex:1 1 220px;min-width:0}
+.admin-member-search input[type=search]{min-height:44px;min-width:0;max-width:100%;box-sizing:border-box}
+.admin-member-search button{min-height:44px;flex:0 1 auto}
+.admin-role-members .admin-member-search{margin:12px 0}
+@media(max-width:640px){.admin-member-search label{flex-basis:100%}.admin-member-search button{flex:1 1 auto}}

@@ -39,7 +39,7 @@ import {
   type CaseReturnView, type CaseTarget, type IntakeReturnView, type IntakeTarget,
 } from './features/cases/case-navigation.js';
 import { isDeadFormSheetEntry } from './form-sheet-history.js';
-import { isMainView, mainViewHash, parseMainView, type MainView } from './main-navigation.js';
+import { adminTabHash, isMainView, mainViewHash, parseAdminTab, parseMainView, type AdminTab, type MainView } from './main-navigation.js';
 import { SESSION_EXPIRED_EVENT } from './session.js';
 import { berlinDateTimeInput, formatGermanDate } from './date-time';
 import IconButton, { ButtonIcon, normalizeButtonDisplayMode, type ButtonDisplayMode } from './IconButton';
@@ -2044,6 +2044,16 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin, but
 // verwerfen (Copilot #200). Session-Ablauf/Logout bleiben frei.
 const formSheetOpen = () => document.querySelector('.form-sheet') !== null;
 
+function AdminTabHashSync({ tab }: { tab?: AdminTab }) {
+  useEffect(() => {
+    if (!tab || parseAdminTab(window.location.hash) === tab) return;
+    window.history.replaceState(window.history.state, '',
+      window.location.pathname + window.location.search
+      + adminTabHash(window.location.hash, tab));
+  }, [tab]);
+  return null;
+}
+
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState('');
@@ -2059,7 +2069,8 @@ export default function App() {
   // z. B. in der Tagesliste dort bleibt (#163). Token-/Etikett-
   // Deep-Links besitzen den Hash und starten auf der Übersicht,
   // ihre Flows setzen die Zielansicht selbst.
-  const [view, setView] = useState<View>(() => parseMainView(window.location.hash) ?? 'uebersicht');
+  const [view, setView] = useState<View>(() => parseMainView(window.location.hash)
+    ?? (parseAdminTab(window.location.hash) && window.location.hash.startsWith('#verwaltung-') ? 'verwaltung' : 'uebersicht'));
   // Gemeinsamer Bereich Teams/Organisation (#237): aktive Unteransicht,
   // Deep-Link (#view=teams-organisation&ansicht=…) bzw. Alt-Links
   // (#view=teams / #view=organisation) setzen sie beim Start.
@@ -2072,6 +2083,8 @@ export default function App() {
   const teamsOrganisationScrollRef = useRef<Partial<Record<TeamsOrganisationSubView, number>>>({});
   const [teamsOrganisationReload, setTeamsOrganisationReload] = useState(0);
   const [permissionsReload, setPermissionsReload] = useState(0);
+  const [adminTab, setAdminTab] = useState<AdminTab>(() => parseAdminTab(window.location.hash) ?? 'mitglieder');
+  const adminTabRef = useRef(adminTab); adminTabRef.current = adminTab;
   // Ungespeicherter Matrix-Entwurf (#259): Navigation weg aus der
   // Verwaltung fragt zurück, statt den Entwurf still zu verwerfen.
   const permissionsDirtyRef = useRef(false);
@@ -2715,7 +2728,7 @@ export default function App() {
         const intendedHash = window.location.hash;
         window.history.replaceState(window.history.state, '',
           window.location.pathname + window.location.search
-          + mainViewHash('', 'verwaltung'));
+          + adminTabHash('', 'rechte'));
         guardPermissionsLeave(() => {
           window.location.hash = intendedHash;
         });
@@ -2748,14 +2761,26 @@ export default function App() {
       // Hauptansicht. Bei offener Akte/Aufnahme besitzt deren
       // History-Eintrag den Hash (#tenant=…&case=…&tab=…), dann
       // nichts tun; Browser-Zurück aus der Akte regelt popstate.
-      const mainView = parseMainView(window.location.hash);
+      const mainView = parseMainView(window.location.hash)
+        ?? (window.location.hash.startsWith('#verwaltung-') ? 'verwaltung' as const : null);
+      const nextAdminTab = parseAdminTab(window.location.hash);
+      if (mainView === 'verwaltung'
+        && nextAdminTab !== 'rechte' && adminTabRef.current === 'rechte'
+        && permissionsDirtyRef.current && !permissionsLeaveConfirmedRef.current) {
+        const intendedHash = window.location.hash;
+        window.history.replaceState(window.history.state, '',
+          window.location.pathname + window.location.search
+          + adminTabHash('', 'rechte'));
+        guardPermissionsLeave(() => { window.location.hash = intendedHash; });
+        return;
+      }
       if (mainView && mainView !== 'verwaltung'
         && permissionsDirtyRef.current
         && !permissionsLeaveConfirmedRef.current) {
         const intendedHash = window.location.hash;
         window.history.replaceState(window.history.state, '',
           window.location.pathname + window.location.search
-          + mainViewHash('', 'verwaltung'));
+          + adminTabHash('', 'rechte'));
         guardPermissionsLeave(() => {
           window.location.hash = intendedHash;
         });
@@ -2763,6 +2788,7 @@ export default function App() {
       }
       if (mainView && !formSheetOpen()
         && !caseTargetRef.current && !intakeTargetRef.current) {
+        if (mainView === 'verwaltung') setAdminTab(nextAdminTab ?? 'mitglieder');
         setView(mainView);
       }
     };
@@ -2786,12 +2812,14 @@ export default function App() {
     if (!isMainView(view) || view === 'teams-organisation'
       || inviteToken || resetToken
       || labelTarget || sampleLabelTarget) return;
-    const hash = mainViewHash(window.location.hash, view);
+    const hash = view === 'verwaltung'
+      ? adminTabHash(window.location.hash, parseAdminTab(window.location.hash) ?? adminTab)
+      : mainViewHash(window.location.hash, view);
     if (hash !== window.location.hash) {
       window.history.replaceState(window.history.state, '',
         window.location.pathname + window.location.search + hash);
     }
-  }, [view, inviteToken, resetToken, labelTarget, sampleLabelTarget]);
+  }, [view, adminTab, inviteToken, resetToken, labelTarget, sampleLabelTarget]);
 
   useEffect(() => {
     // Hash-/manuell gesetzte Hauptansicht ohne Recht im aktuellen
@@ -3358,6 +3386,43 @@ export default function App() {
     const savedScroll = teamsOrganisationScrollRef.current[subView];
     window.requestAnimationFrame(() => window.scrollTo(0, savedScroll ?? 0));
   }
+  const adminTabs: { key: AdminTab; label: string }[] = [
+    ...((can(tenant, 'members.manage') || can(tenant, 'roles.assign'))
+      ? [{ key: 'mitglieder' as AdminTab, label: 'Mitglieder' }] : []),
+    ...(can(tenant, 'members.invite')
+      ? [{ key: 'einladungen' as AdminTab, label: 'Einladungen' }] : []),
+    ...((can(tenant, 'stations.view') || tenant.roles.includes('admin')
+      || tenant.roles.includes('stationsleitung'))
+      ? [{ key: 'rechte' as AdminTab, label: 'Rollen und Berechtigungen' }] : []),
+    { key: 'stationen', label: 'Stationen' },
+    ...((tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung'))
+      ? [{ key: 'listen' as AdminTab, label: 'Listen' }] : []),
+    ...(can(tenant, 'branding.manage')
+      ? [{ key: 'branding' as AdminTab, label: 'Branding' }] : []),
+    ...(can(tenant, 'audit.view')
+      ? [{ key: 'audit' as AdminTab, label: 'Audit-Log' }] : []),
+    ...(can(tenant, 'export.run')
+      ? [{ key: 'export' as AdminTab, label: 'Export' }] : []),
+    ...(can(tenant, 'privacy.retention')
+      ? [{ key: 'aufbewahrung' as AdminTab, label: 'Aufbewahrung' }] : []),
+  ];
+  const activeAdminTab = adminTabs.some(tab => tab.key === adminTab)
+    ? adminTab : adminTabs[0]?.key;
+  function openAdminTab(next: AdminTab) {
+    if (next === activeAdminTab || formSheetOpen()) return;
+    const run = () => {
+      setAdminTab(next);
+      window.history.pushState(null, '', window.location.pathname
+        + window.location.search + adminTabHash(window.location.hash, next));
+      window.scrollTo(0, 0);
+      window.requestAnimationFrame(() =>
+        document.getElementById(`verwaltung-tab-${next}`)
+          ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    };
+    if (activeAdminTab === 'rechte' && next !== 'rechte'
+      && guardPermissionsLeave(run)) return;
+    run();
+  }
   const activeView = view === 'einstellungen' || view === 'statistik' || nav.some(item => item.view === view)
     || (view === 'fallakte' && caseTarget !== null && can(tenant, 'cases.view_assigned'))
     || (view === 'fallaufnahme' && intakeTarget !== null && intakeTarget.tenantId === tenant.id && can(tenant, 'cases.create'))
@@ -3432,6 +3497,7 @@ export default function App() {
                 setSampleLabelTarget(null); setSampleLabelLinkDenied(false);
                 setNavOrderNotice(''); setNavOrderError('');
                 clearTeamsOrganisationLink();
+                setAdminTab('mitglieder');
                 setTenantId(nextTenantId); setView('uebersicht');
               };
               if (guardPermissionsLeave(run)) {
@@ -3722,65 +3788,72 @@ export default function App() {
               Verwaltung einstellen.</p>
           </section>)}
       {activeView === 'verwaltung' && <>
-        <nav className="admin-anchor-nav" aria-label="Abschnitte der Verwaltung">
-          {(can(tenant, 'members.manage') || can(tenant, 'roles.assign')) &&
-            <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-mitglieder')?.scrollIntoView({ behavior: 'smooth' })}>Mitglieder</button>}
-          {can(tenant, 'members.invite') &&
-            <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-einladungen')?.scrollIntoView({ behavior: 'smooth' })}>Einladungen</button>}
-          {(can(tenant, 'stations.view') || tenant.roles.includes('admin')
-            || tenant.roles.includes('stationsleitung')) &&
-            <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-rechte')?.scrollIntoView({ behavior: 'smooth' })}>Rollen und Berechtigungen</button>}
-        </nav>
-        {(can(tenant, 'members.manage') || can(tenant, 'roles.assign')) &&
-          <div id="verwaltung-mitglieder" className="admin-anchor">
+        <AdminTabHashSync tab={activeAdminTab} />
+        <div className="admin-tabs" role="tablist" aria-label="Bereiche der Verwaltung">
+          {adminTabs.map(tab => <button key={tab.key} type="button" role="tab"
+            id={`verwaltung-tab-${tab.key}`}
+            aria-selected={activeAdminTab === tab.key}
+            aria-controls={`verwaltung-panel-${tab.key}`}
+            tabIndex={activeAdminTab === tab.key ? 0 : -1}
+            className={activeAdminTab === tab.key ? 'admin-tab active' : 'admin-tab'}
+            onKeyDown={event => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const index = adminTabs.findIndex(item => item.key === tab.key);
+              const next = event.key === 'Home' ? adminTabs[0]
+                : event.key === 'End' ? adminTabs[adminTabs.length - 1]
+                : adminTabs[(index + (event.key === 'ArrowRight' ? 1 : -1)
+                    + adminTabs.length) % adminTabs.length];
+              openAdminTab(next.key);
+              window.requestAnimationFrame(() =>
+                document.getElementById(`verwaltung-tab-${next.key}`)?.focus({ preventScroll: true }));
+            }}
+            onClick={() => openAdminTab(tab.key)}>{tab.label}</button>)}
+        </div>
+        {activeAdminTab && <div role="tabpanel" id={`verwaltung-panel-${activeAdminTab}`}
+          aria-labelledby={`verwaltung-tab-${activeAdminTab}`} className="admin-tab-panel">
+        {activeAdminTab === 'mitglieder' &&
             <MembersView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
               viewerId={user.id} isAdmin={tenant.roles.includes('admin')}
               buttonDisplayMode={buttonDisplayMode}
               onRolesChanged={() => {
                 setPermissionsReload(value => value + 1);
                 void refreshUser();
-              }} />
-          </div>}
-        {can(tenant, 'members.invite') &&
-          <div id="verwaltung-einladungen" className="admin-anchor">
+              }} />}
+        {activeAdminTab === 'einladungen' &&
             <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken}
-              buttonDisplayMode={buttonDisplayMode} />
-          </div>}
-        {(can(tenant, 'stations.view') || tenant.roles.includes('admin')
-          || tenant.roles.includes('stationsleitung')) &&
-          <div id="verwaltung-rechte" className="admin-anchor">
+              buttonDisplayMode={buttonDisplayMode} />}
+        {activeAdminTab === 'rechte' &&
             <PermissionsView key={`permissions-${tenant.id}`} tenantId={tenant.id}
               reloadCounter={permissionsReload} csrfToken={csrfToken}
+              viewerId={user.id} isAdmin={tenant.roles.includes('admin')}
+              canOpenRoleMembers={can(tenant, 'members.manage') || can(tenant, 'roles.assign')}
               buttonDisplayMode={buttonDisplayMode}
               onChanged={() => void refreshUser()}
-              onDirtyChange={dirty => { permissionsDirtyRef.current = dirty; }} />
-          </div>}
-        {can(tenant, 'privacy.retention') &&
+              onDirtyChange={dirty => { permissionsDirtyRef.current = dirty; }} />}
+        {activeAdminTab === 'aufbewahrung' &&
           <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken}
             buttonDisplayMode={buttonDisplayMode} />}
-        {can(tenant, 'audit.view') &&
+        {activeAdminTab === 'audit' &&
           <AuditView key={`audit-${tenant.id}`} tenantId={tenant.id} />}
-        {can(tenant, 'branding.manage') &&
+        {activeAdminTab === 'branding' &&
           <BrandingView key={`branding-${tenant.id}`} tenantId={tenant.id}
             tenantName={tenant.name} staticBranding={staticBranding} csrfToken={csrfToken}
             buttonDisplayMode={buttonDisplayMode}
             onSaved={saved => {
               setBranding(saved); setLogoFailed(false); applyBranding(saved);
-              // Gespeicherten Stand auch lokal uebernehmen, damit der
-              // Tenant-Effekt nicht auf alte/null-Werte zurueckfaellt,
-              // falls refreshUser() fehlschlaegt.
               setUser(current => current ? { ...current, tenants: current.tenants.map(t =>
                 t.id === tenant.id ? { ...t, name: saved.clubName, branding: saved } : t) } : current);
               void refreshUser();
             }} />}
-        {can(tenant, 'export.run') &&
+        {activeAdminTab === 'export' &&
           <ExportView key={`export-${tenant.id}`} tenantId={tenant.id}
             stations={tenant.stations} canFinder={can(tenant, 'finder.view')}
             buttonDisplayMode={buttonDisplayMode} />}
-        {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
+        {activeAdminTab === 'listen' &&
           <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken}
             buttonDisplayMode={buttonDisplayMode} />}
-        {(can(tenant, 'stations.admin') || can(tenant, 'stations.manage'))
+        {activeAdminTab === 'stationen' && ((can(tenant, 'stations.admin') || can(tenant, 'stations.manage'))
           ? <StationAdmin tenant={tenant} csrfToken={csrfToken}
               canAdmin={can(tenant, 'stations.admin')}
               buttonDisplayMode={buttonDisplayMode}
@@ -3795,7 +3868,8 @@ export default function App() {
               <p>Stationen umbenennen braucht die Berechtigung
                 „Stationsbetrieb verwalten“. Sie sehen die Stationen hier
                 nur lesend.</p>
-            </section>}
+            </section>)}
+        </div>}
       </>}
     </div>
     <MobileNavigation items={mobileNav} activeView={navView} onNavigate={nextView => {
