@@ -82,6 +82,11 @@ try {
   assert.match(css, /\.form-sheet-body \.admin-role-option\{display:flex/);
   assert.match(css, /\.form-sheet-body \.admin-role-option input\{width:22px;height:22px;min-height:0/);
   assert.match(css, /\.admin-role-edit\{[^}]*max-width:100%;box-sizing:border-box\}/);
+  // Mobil (echtes Geraet, PR #268): Fieldset darf den Dialog nicht
+  // ueber die Viewportbreite ziehen (UA min-inline-size:min-content),
+  // Warntext bricht um statt rechts abgeschnitten zu werden.
+  assert.match(css, /\.admin-role-edit\{[^}]*min-inline-size:0/);
+  assert.match(css, /\.admin-role-warning\{[^}]*max-width:100%;box-sizing:border-box;overflow-wrap:anywhere\}/);
   const membersView = await (await import('node:fs/promises')).readFile('src/features/admin/MembersView.tsx', 'utf8');
   assert.match(membersView, /<legend>Rollen<\/legend>/);
   assert.doesNotMatch(membersView, /Mehrfachauswahl/);
