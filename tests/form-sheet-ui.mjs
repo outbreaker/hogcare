@@ -133,6 +133,7 @@ for (const [name, source] of Object.entries({
   alerts: readFileSync('src/features/alerts/CaseAlerts.tsx', 'utf8'),
   medication: readFileSync('src/features/cases/MedicationSection.tsx', 'utf8'),
   feeding: readFileSync('src/features/feeding/FeedingPlan.tsx', 'utf8'),
+  exportView: readFileSync('src/features/admin/ExportView.tsx', 'utf8'),
 })) {
   // Kein plain <button> in einer form-sheet-actions-Leiste, Abbrechen
   // immer IconButton mit Modus und leicht roter Klasse.
@@ -161,4 +162,56 @@ assert.match(css, /\.form-sheet-discard-overlay\{[^}]*box-sizing:border-box;max-
 assert.match(css, /\.form-sheet-discard\{[^}]*min-width:0;max-width:100%;box-sizing:border-box[^}]*overflow-x:hidden/);
 assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet\{width:100%;max-width:100dvw;/);
 assert.match(css, /@media \(max-width:640px\)[\s\S]*\.form-sheet-discard\{width:100%;max-width:100dvw;/);
+
+// Verwaltungs-Formulare nutzen FormSheet (#176 Scheibe 6): Rollen
+// (MembersView) und CSV-Export (ExportView) mit Modus-Prop, Export
+// ohne natives dialog und mit Bestätigungsschritt im selben Sheet.
+const members = readFileSync('src/features/admin/MembersView.tsx', 'utf8');
+const exportView = readFileSync('src/features/admin/ExportView.tsx', 'utf8');
+const adminCss = readFileSync('src/features/admin/admin.css', 'utf8');
+for (const [name, source] of Object.entries({ members, exportView })) {
+  assert.match(source, /<FormSheet open/, `${name}: kein FormSheet`);
+  assert.match(source, /buttonDisplayMode\?: ButtonDisplayMode/,
+    `${name}: buttonDisplayMode-Prop fehlt`);
+  assert.match(source, /buttonDisplayMode=\{buttonDisplayMode\}/,
+    `${name}: Modus nicht ans Sheet gegeben`);
+  assert.match(source,
+    /icon="close" className="ghost form-sheet-cancel-action"/,
+    `${name}: Abbrechen nicht leicht rot`);
+}
+assert.doesNotMatch(exportView, /<dialog/);
+assert.doesNotMatch(exportView, /showModal/);
+assert.equal((exportView.match(/<FormSheet/g) ?? []).length, 1,
+  'Export: Bestätigung im selben Sheet, kein zweites Sheet');
+assert.match(exportView, /dirty=\{dirty\} busy=\{downloading\}/);
+assert.match(exportView, /label="Mit Finder-Daten herunterladen"/);
+// Checkbox-Zeilen im Verwaltungs-Sheet nebeneinander statt gestapelt.
+assert.match(adminCss,
+  /\.form-sheet-body \.admin-export-finder,\.form-sheet-body \.admin-check-option\{display:flex/);
+assert.match(adminCss,
+  /\.form-sheet-body \.admin-export-finder input,\.form-sheet-body \.admin-check-option input\{width:22px;height:22px;min-height:0/);
+// Review-Fixes Scheibe 6 in App.tsx: klinische Listen ohne
+// intake-form im Sheet (zerdrueckte mobil den Button; die
+// Fallaufnahme behaelt die Klasse), Abbrechen im eingabefreien
+// Station-Deaktivieren-Sheet fokussiert, Eingaben waehrend
+// busy/saving/submitting gesperrt.
+const clinicalAdmin = app.slice(app.indexOf('function ClinicalListsAdmin'),
+  app.indexOf('type ManagedStation'));
+assert.doesNotMatch(clinicalAdmin, /intake-form/, 'kein intake-form im Sheet');
+assert.match(app, /<form id="fallaufnahme-form" className="intake-form"/,
+  'Fallaufnahme behaelt intake-form');
+assert.equal((clinicalAdmin.match(/<(?:input|select)[^>\n]*disabled=\{saving\}/g) ?? []).length, 4,
+  'klinische Eingaben saving gesperrt');
+const stationAdmin = app.slice(app.indexOf('function StationAdmin'),
+  app.indexOf('const formSheetOpen'));
+assert.match(stationAdmin, /label="Abbrechen" autoFocus disabled=\{busy\}/,
+  'Station-Abbrechen autoFocus');
+assert.equal((stationAdmin.match(/<input[^>]*disabled=\{busy\}/g) ?? []).length, 5,
+  'Station-Eingaben busy gesperrt');
+const invitations = app.slice(app.indexOf('function InvitationsPanel'));
+assert.equal((invitations.match(/<(?:input|select)[^>\n]*disabled=\{submitting\}/g) ?? []).length, 3,
+  'Einladungs-Eingaben submitting gesperrt');
+// Inventar: Export-Auswahl im Sheet, Audit-/Statistik-Filter bleiben.
+assert.doesNotMatch(inventory, /Export-Filter/, 'kein Export-Filter in Liste mehr');
+assert.match(inventory, /Export-Auswahl läuft dagegen im FormSheet/);
 console.log('form sheet action bar tests ok');

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import './admin.css';
 
 // Export-UI (Issue #40) auf der bestehenden CSV-API aus PR #127:
@@ -7,7 +9,9 @@ import './admin.css';
 // erhält 403 und sieht den Einstieg nicht. Finder-Spalten nur als
 // ausdrückliches Opt-in und nur mit finder.view; Standard ohne
 // Finder-PII. Jeder Export wird serverseitig auditiert (fail closed).
-// Kein PDF/Excel, keine neue API.
+// Kein PDF/Excel, keine neue API. Auswahl im FormSheet (Issue #176
+// Scheibe 6); die Finder-Bestätigung ist ein Schritt im selben Sheet,
+// kein natives dialog und kein verschachteltes Sheet.
 export type ExportStation = {
   id: number; name: string; code: string; isActive?: boolean;
 };
@@ -87,27 +91,27 @@ export function exportResultMessage(rowCount: number, includeFinder: boolean): s
     : `CSV mit ${cases} wurde heruntergeladen.`;
 }
 
-export default function ExportView({ tenantId, stations, canFinder }: {
+export default function ExportView({ tenantId, stations, canFinder, buttonDisplayMode }: {
   tenantId: number; stations: ExportStation[]; canFinder: boolean;
+  buttonDisplayMode?: ButtonDisplayMode;
 }) {
   const [filters, setFilters] = useState<ExportFilters>(emptyExportFilters);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [open, setOpen] = useState(false);
+  // Bestätigungsschritt im selben Sheet statt nativem dialog.
   const [confirmFinder, setConfirmFinder] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const dirty = JSON.stringify(filters) !== JSON.stringify(emptyExportFilters);
 
-  useEffect(() => {
-    if (confirmFinder) {
-      dialogRef.current?.showModal();
-      // Sichere Standardaktion fokussieren, damit Enter/Space nicht
-      // versehentlich den Export mit Finder-Daten auslöst.
-      cancelButtonRef.current?.focus();
-    } else if (dialogRef.current?.open) {
-      dialogRef.current.close();
-    }
-  }, [confirmFinder]);
+  // Schließen (auch Verwerfen nach Rückfrage und Erfolg) setzt die
+  // Auswahl zurück; die Erfolgs-Notice auf der Seite bleibt stehen.
+  function closeSheet() {
+    setOpen(false);
+    setConfirmFinder(false);
+    setFilters(emptyExportFilters);
+    setError('');
+  }
 
   const set = (key: 'from' | 'to' | 'stationId') =>
     (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -143,6 +147,9 @@ export default function ExportView({ tenantId, stations, canFinder }: {
         URL.revokeObjectURL(url);
       }
       setNotice(exportResultMessage(rowCount, active.includeFinder));
+      // Erfolg: Sheet schließt, Notice steht auf der Seite. Fehler
+      // (catch) bleibt dagegen im offenen Sheet sichtbar.
+      closeSheet();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export konnte nicht erstellt werden.');
     } finally {
@@ -165,74 +172,91 @@ export default function ExportView({ tenantId, stations, canFinder }: {
 
   function resetFilters() {
     setFilters(emptyExportFilters);
+    setConfirmFinder(false);
     setError(''); setNotice('');
   }
 
   return <section className="card admin-export">
     <h2>CSV-Export</h2>
-    <p>Fälle als CSV-Datei herunterladen (Aufnahme-Zeitraum, beide Daten
-      einschließlich, Europe/Berlin). Standardmäßig ohne Finder-Daten.
+    <p>Fälle als CSV-Datei herunterladen. Standardmäßig ohne Finder-Daten.
       Jeder Export wird im Audit-Log vermerkt. Höchstens 10.000 Fälle je
       Export; sonst bitte den Zeitraum eingrenzen.</p>
-    <form className="admin-export-filters" onSubmit={submit}>
-      <label>Von
-        <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={filters.from} max={filters.to || undefined}
-          onChange={set('from')} />
-      </label>
-      <label>Bis
-        <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={filters.to} min={filters.from || undefined}
-          onChange={set('to')} />
-      </label>
-      <label>Station
-        <select value={filters.stationId} onChange={set('stationId')}>
-          <option value="">Alle Stationen</option>
-          {stations.map(station => <option key={station.id} value={station.id}>
-            {station.name} ({station.code}){station.isActive === false ? ' · Deaktiviert' : ''}
-          </option>)}
-        </select>
-      </label>
-      {canFinder && <label className="admin-export-finder">
-        <input type="checkbox" checked={filters.includeFinder}
-          onChange={event => {
-            setFilters(previous => ({ ...previous, includeFinder: event.target.checked }));
-            setError(''); setNotice('');
-          }} />
-        <span>Finder-Spalten aufnehmen (Name, Fundort, Kontakt, Überbringer).
-          Nur wenn nötig: Die Datei enthält dann Personendaten.</span>
-      </label>}
-      <div className="admin-export-actions">
-        <button type="submit" disabled={downloading}>
-          {downloading ? 'Export wird erstellt …' : 'CSV herunterladen'}
-        </button>
-        <button type="button" onClick={resetFilters} disabled={downloading}>
-          Filter zurücksetzen
-        </button>
-      </div>
-    </form>
-    {downloading && <p role="status">Export wird erstellt …</p>}
-    {error && <p role="alert">{error}</p>}
+    <IconButton icon="download" className="admin-export-open"
+      mode={buttonDisplayMode} label="CSV-Export" visibleLabel="CSV-Export"
+      onClick={() => { setError(''); setNotice(''); setConfirmFinder(false); setOpen(true); }} />
     {notice && <p role="status">{notice}</p>}
-    {confirmFinder && <dialog ref={dialogRef} className="admin-dialog"
-      aria-labelledby="admin-export-dialog-title"
-      aria-describedby="admin-export-dialog-description"
-      onCancel={event => { event.preventDefault(); setConfirmFinder(false); }}
-      onClose={() => setConfirmFinder(false)}>
-      <h2 id="admin-export-dialog-title">Mit Finder-Daten exportieren?</h2>
-      <p id="admin-export-dialog-description">Die CSV-Datei enthält dann
-        Finder-Name, Fundort, Kontakt und Überbringer. Bitte nur exportieren,
-        wenn diese Personendaten wirklich gebraucht werden, die Datei sicher
-        aufbewahren und nicht unnötig weitergeben. Der Export wird im
-        Audit-Log vermerkt.</p>
-      <div className="admin-actions">
-        <button type="button" ref={cancelButtonRef}
-          onClick={() => setConfirmFinder(false)}>
-          Abbrechen
-        </button>
-        <button type="button" disabled={downloading}
-          onClick={() => { setConfirmFinder(false); void download(); }}>
-          Mit Finder-Daten herunterladen
-        </button>
-      </div>
-    </dialog>}
+    {open && <FormSheet open title="CSV-Export"
+      subtitle="Aufnahme-Zeitraum, beide Daten einschließlich, Europe/Berlin"
+      dirty={dirty} busy={downloading} buttonDisplayMode={buttonDisplayMode}
+      onClose={closeSheet}>
+      {confirmFinder ? <div className="admin-export-confirm">
+        <h3>Mit Finder-Daten exportieren?</h3>
+        <p className="admin-export-warning">Die CSV-Datei enthält dann
+          Finder-Name, Fundort, Kontakt und Überbringer. Bitte nur exportieren,
+          wenn diese Personendaten wirklich gebraucht werden, die Datei sicher
+          aufbewahren und nicht unnötig weitergeben. Der Export wird im
+          Audit-Log vermerkt.</p>
+        {downloading && <p role="status">Export wird erstellt …</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="form-sheet-actions">
+          <IconButton icon="download" mode={buttonDisplayMode} alwaysText
+            label="Mit Finder-Daten herunterladen" disabled={downloading}
+            onClick={() => void download()} />
+          {/* Sichere Standardaktion fokussieren, damit Enter/Space nicht
+              versehentlich den Export mit Finder-Daten auslöst. Abbrechen
+              geht nur zurück zur Auswahl, ohne Download. */}
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
+            mode={buttonDisplayMode} label="Abbrechen" autoFocus
+            disabled={downloading}
+            onClick={() => { setError(''); setConfirmFinder(false); }} />
+        </div>
+      </div> : <form className="admin-export-filters" onSubmit={submit}>
+        <label>Von
+          <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={filters.from} max={filters.to || undefined}
+            disabled={downloading} onChange={set('from')} />
+        </label>
+        <label>Bis
+          <input type="date" lang="de-DE" title="Format TT.MM.JJJJ" value={filters.to} min={filters.from || undefined}
+            disabled={downloading} onChange={set('to')} />
+        </label>
+        <label>Station
+          <select value={filters.stationId} disabled={downloading} onChange={set('stationId')}>
+            <option value="">Alle Stationen</option>
+            {stations.map(station => <option key={station.id} value={station.id}>
+              {station.name} ({station.code}){station.isActive === false ? ' · Deaktiviert' : ''}
+            </option>)}
+          </select>
+        </label>
+        {canFinder && <label className="admin-export-finder admin-check-option">
+          <input type="checkbox" checked={filters.includeFinder} disabled={downloading}
+            onChange={event => {
+              setFilters(previous => ({ ...previous, includeFinder: event.target.checked }));
+              setError(''); setNotice('');
+            }} />
+          <span>Finder-Spalten aufnehmen (Name, Fundort, Kontakt, Überbringer).
+            Nur wenn nötig: Die Datei enthält dann Personendaten.</span>
+        </label>}
+        {downloading && <p role="status">Export wird erstellt …</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="form-sheet-actions admin-sheet-actions-3">
+          {/* autoFocus: Nach Abbrechen in der Finder-Bestätigung
+              mountet die Auswahl neu und der Fokus landet auf der
+              Primäraktion statt auf body; beim ersten Öffnen zieht
+              das FormSheet den Fokus danach ins erste Eingabefeld. */}
+          <IconButton type="submit" icon="download" mode={buttonDisplayMode}
+            label="CSV herunterladen" visibleLabel="Herunterladen"
+            autoFocus disabled={downloading} />
+          <IconButton icon="reset" className="ghost" mode={buttonDisplayMode}
+            label="Filter zurücksetzen" visibleLabel="Zurücksetzen"
+            disabled={downloading || !dirty} onClick={resetFilters} />
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
+            mode={buttonDisplayMode} label="Abbrechen" disabled={downloading}
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
+        </div>
+      </form>}
+    </FormSheet>}
   </section>;
 }

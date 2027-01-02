@@ -57,13 +57,26 @@ Abhaken ohne Eingabe bleibt Schnellaktion in der Tagesliste
 Rollback hatten die Aktionsleiste wie Fallaufnahme bereits seit
 Scheibe 3.
 
+## Scheibe 6: umgestellt
+
+| Erfassungsstelle | Ist vorher | Soll/Ist jetzt |
+| --- | --- | --- |
+| Einladungen erstellen | Inline-Formular über der Liste | Button öffnet Overlay/Formularseite, Fehler im Formular, Dirty-Rückfrage, Link-Anzeige nach Erfolg in der Liste |
+| Mitglieder/Rollen bearbeiten | FormSheet seit #268 | Unverändert gemeinsames FormSheet, Checkboxen mobil nebeneinander |
+| Stationen anlegen/bearbeiten/deaktivieren | Inline-Formulare und Inline-Bestätigung | Buttons öffnen Overlay/Formularseite, Fehler im Formular, Dirty-Rückfrage, Rückkehr in dieselbe Liste |
+| Branding, Retention-Frist, Statistik-Sichtbarkeit | Dauerhaft eingebettete Formulare | Leseansicht mit Ist-Stand, Bearbeiten öffnet Overlay/Formularseite, Abbrechen verwirft auf den Stand beim Öffnen |
+| Retention-Löschung bestätigen | Natives Dialog-Element | Gemeinsames FormSheet mit Folgenhinweis, Fehler im Formular |
+| Diagnosekatalog-Eintrag anlegen | Inline-Formular unter den Listen | Button öffnet Overlay/Formularseite, Fehler im Formular, Dirty-Rückfrage |
+| Export-Auswahl inkl. Finder-Bestätigung | Inline-Filterformular und natives Dialog-Element | Button öffnet Overlay/Formularseite, Finder-Bestätigung als Schritt im selben Formular, Erfolg in der Verwaltung gemeldet |
+
 ## Folgescheiben (noch inline, Reihenfolge Vorschlag)
 
 | Scheibe | Stellen | Ist |
 | --- | --- | --- |
-| 5 | Labor Probe anlegen/Annahme/Befund/Storno/Etikett | Inline in Laboransicht |
-| 6 | Einladungen, Mitglieder/Rollen, Stationen, Branding, Diagnosekatalog, Retention, Export-Auswahl, Statistik-Sichtbarkeit | Inline in Verwaltung/Listen |
+| 5 | Labor Probe anlegen/Annahme/Befund/Storno/Etikett | Inline in Laboransicht (eigener PR) |
 
-Filter- und Suchformulare (Fallliste, Audit, Export-Filter, Statistik)
-sind keine Erfassung und bleiben in der Liste. Login/Einladung/
+Filter- und Suchformulare (Fallliste, Audit, Statistik) sind keine
+Erfassung und bleiben in der Liste; Audit- und Statistik-Filter
+bleiben dort, die Export-Auswahl läuft dagegen im FormSheet
+(Scheibe 6). Login/Einladung/
 Passwort-Reset sind eigene Seiten und bleiben unverändert.
