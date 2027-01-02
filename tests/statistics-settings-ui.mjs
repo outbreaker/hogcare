@@ -41,7 +41,7 @@ try {
   assert.match(view, /\{formError && <p className="error" role="alert">\{formError\}<\/p>\}/, 'Fehler im Formular');
   assert.match(view, /setOpen\(false\);\s+setNotice\(d\.changed === false/, 'Erfolg schliesst + Notice');
   assert.match(view, /icon="save" mode=\{buttonDisplayMode\}[\s\S]*?visibleLabel="Speichern"/, 'Primaer save Speichern');
-  assert.match(view, /icon="reset" mode=\{buttonDisplayMode\}[\s\S]*?label="Auf Default zurücksetzen"/, 'Reset sekundaer im Sheet');
+  assert.match(view, /icon="reset" className="ghost" mode=\{buttonDisplayMode\}[\s\S]*?label="Auf Default zurücksetzen"/, 'Reset sekundaer/neutral (ghost) statt zweiter Primaer-Button');
   assert.match(view, /icon="close" className="ghost form-sheet-cancel-action"/, 'Abbrechen leicht rot');
   assert.match(view, /closest\('\.form-sheet'\)[\s\S]*?querySelector.*'\.form-sheet-close'/, 'Abbrechen klickt Sheet-Close');
   // Drei Buttons (Speichern/Default/Abbrechen) mobil umbrechbar.

@@ -1697,6 +1697,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
   const [editCode, setEditCode] = useState('');
   const [confirmCodeChange, setConfirmCodeChange] = useState(false);
   const [deactivateStation, setDeactivateStation] = useState<ManagedStation | null>(null);
+  const [activateStation, setActivateStation] = useState<ManagedStation | null>(null);
   const tenantId = tenant.id;
 
   async function request(path: string, options: RequestInit = {}, retryCsrf = true): Promise<Response> {
@@ -1755,6 +1756,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
     setEditing(null);
     setCreateOpen(false);
     setDeactivateStation(null);
+    setActivateStation(null);
     setFormError('');
     fetch(`api/stations.php?tenantId=${tenantId}`)
       .then(async response => {
@@ -1812,6 +1814,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
     setNewCode('');
     setEditing(null);
     setDeactivateStation(null);
+    setActivateStation(null);
     setFormError('');
     setError('');
     setNotice('');
@@ -1832,6 +1835,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
     setConfirmCodeChange(false);
     setCreateOpen(false);
     setDeactivateStation(null);
+    setActivateStation(null);
     setFormError('');
     setError('');
     setNotice('');
@@ -1839,6 +1843,17 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
 
   function openDeactivate(station: ManagedStation) {
     setDeactivateStation(station);
+    setActivateStation(null);
+    setCreateOpen(false);
+    setEditing(null);
+    setFormError('');
+    setError('');
+    setNotice('');
+  }
+
+  function openActivate(station: ManagedStation) {
+    setActivateStation(station);
+    setDeactivateStation(null);
     setCreateOpen(false);
     setEditing(null);
     setFormError('');
@@ -1856,13 +1871,16 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
   }
 
   async function setActive(station: ManagedStation, isActive: boolean) {
-    // Deaktivieren laeuft im FormSheet (Fehler dort), Aktivieren
-    // bleibt Schnellaktion auf der Seite (Fehler dort).
+    // Aktivieren und Deaktivieren laufen beide im FormSheet
+    // (Bestätigung, Fehler dort), keine Schnellaktion.
     const saved = await submit('api/stations.php', 'PATCH',
       { tenantId, id: station.id, isActive },
       isActive ? 'Station wurde aktiviert.' : 'Station wurde deaktiviert. Sie bleibt mit ihrer Historie erhalten.',
-      isActive ? setError : setFormError);
-    if (saved && !isActive) setDeactivateStation(null);
+      setFormError);
+    if (saved) {
+      setDeactivateStation(null);
+      setActivateStation(null);
+    }
   }
 
   const codeChanged = editing !== null
@@ -1871,7 +1889,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
   const editDirty = editing !== null && (editName !== editing.name
     || editCode !== editing.code || confirmCodeChange);
   // autoFocus: sichere Standardaktion im eingabefreien
-  // Deaktivieren-Sheet; bei Anlegen/Bearbeiten zieht das FormSheet
+  // Aktivieren-/Deaktivieren-Sheet; bei Anlegen/Bearbeiten zieht das FormSheet
   // den Fokus danach ins erste Eingabefeld (#176 Scheibe 6 Review).
   const cancelButton = <IconButton icon="close" className="ghost form-sheet-cancel-action"
     mode={buttonDisplayMode} label="Abbrechen" autoFocus disabled={busy}
@@ -1917,7 +1935,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
                     disabled={busy} onClick={() => openDeactivate(station)}
                     label={`Station ${station.name} deaktivieren`} visibleLabel="Deaktivieren" />
                 : <IconButton icon="check" className="ghost" mode={buttonDisplayMode}
-                    disabled={busy} onClick={() => void setActive(station, true)}
+                    disabled={busy} onClick={() => openActivate(station)}
                     label={`Station ${station.name} aktivieren`} visibleLabel="Aktivieren" />}
             </div>
           </li>)}</ul>}
@@ -1984,6 +2002,20 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
             <IconButton icon="trash" mode={buttonDisplayMode} alwaysText
               disabled={busy} onClick={() => void setActive(deactivateStation, false)}
               label="Ja, deaktivieren" visibleLabel="Ja, deaktivieren" />
+            {cancelButton}
+          </div>
+        </div>
+      </FormSheet>}
+      {activateStation && <FormSheet open title="Station aktivieren"
+        dirty={false} busy={busy} buttonDisplayMode={buttonDisplayMode}
+        onClose={() => setActivateStation(null)}>
+        <div className="station-form">
+          {formError && <p className="error" role="alert">{formError}</p>}
+          <p>Station {activateStation.name} wirklich aktivieren?</p>
+          <div className="form-sheet-actions">
+            <IconButton icon="check" mode={buttonDisplayMode} alwaysText
+              disabled={busy} onClick={() => void setActive(activateStation, true)}
+              label="Ja, aktivieren" visibleLabel="Ja, aktivieren" />
             {cancelButton}
           </div>
         </div>
@@ -3711,6 +3743,8 @@ function InvitationsPanel({ tenant, csrfToken, buttonDisplayMode }: {
   const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
+  const [emailError, setEmailError] = useState('');
+  const emailInputRef = useRef<HTMLInputElement>(null);
   // Keine Eskalation: Admin vergibt alle Rollen, sonst nur eigene.
   // Das Backend prueft dieselbe Regel noch einmal serverseitig.
   const assignableRoles = tenant.permissions.includes('*')
@@ -3749,6 +3783,7 @@ function InvitationsPanel({ tenant, csrfToken, buttonDisplayMode }: {
     setSelectedRoles([]);
     setTeamId('');
     setFormError('');
+    setEmailError('');
     setError('');
     setNotice('');
     // createdLink bleibt stehen: Der einmalige Link darf durch das
@@ -3759,6 +3794,14 @@ function InvitationsPanel({ tenant, csrfToken, buttonDisplayMode }: {
   async function create(event: React.FormEvent) {
     event.preventDefault();
     if (submitting) return;
+    // Deutsche Inline-Prüfung statt nativer Browser-Meldung
+    // (FormSheet: Fehler im Formular, Entwurf bleibt, Fokus Feld).
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setEmailError('Bitte geben Sie eine gültige E-Mail-Adresse ein.');
+      emailInputRef.current?.focus();
+      return;
+    }
+    setEmailError('');
     if (selectedRoles.length === 0) {
       setFormError('Bitte wählen Sie mindestens eine Rolle.');
       return;
@@ -3865,10 +3908,14 @@ function InvitationsPanel({ tenant, csrfToken, buttonDisplayMode }: {
     {formOpen && <FormSheet open title="Einladung erstellen"
       dirty={formDirty} busy={submitting} buttonDisplayMode={buttonDisplayMode}
       onClose={() => setFormOpen(false)}>
-      <form onSubmit={create}>
+      <form onSubmit={create} noValidate>
         {formError && <p className="error" role="alert">{formError}</p>}
         <label>E-Mail der eingeladenen Person
-          <input type="email" required value={email} disabled={submitting} onChange={e => setEmail(e.target.value)} /></label>
+          <input ref={emailInputRef} type="email" required value={email} disabled={submitting}
+            aria-invalid={Boolean(emailError)}
+            aria-describedby={emailError ? 'invitation-email-error' : undefined}
+            onChange={e => { setEmail(e.target.value); if (emailError) setEmailError(''); }} />
+          {emailError && <span id="invitation-email-error" className="field-error" role="alert">{emailError}</span>}</label>
         <fieldset className="admin-role-edit">
           <legend>Rollen</legend>
           {assignableRoles.map(role => <label key={role} className="admin-role-option">

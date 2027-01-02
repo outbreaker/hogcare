@@ -151,7 +151,7 @@ export default function StatisticsSettingsView({ tenantId, csrfToken, onSaved, b
         <div className="form-sheet-actions admin-sheet-actions-3">
           <IconButton type="submit" icon="save" mode={buttonDisplayMode}
             disabled={busy} label="Sichtbarkeit speichern" visibleLabel="Speichern" />
-          <IconButton icon="reset" mode={buttonDisplayMode} disabled={busy}
+          <IconButton icon="reset" className="ghost" mode={buttonDisplayMode} disabled={busy}
             label="Auf Default zurücksetzen" visibleLabel="Default"
             onClick={() => void save({ reset: true },
               'Auf Standard zurückgesetzt: Admin und Stationsleitung.')} />

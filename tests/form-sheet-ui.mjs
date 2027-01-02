@@ -209,9 +209,37 @@ assert.match(stationAdmin, /label="Abbrechen" autoFocus disabled=\{busy\}/,
   'Station-Abbrechen autoFocus');
 assert.equal((stationAdmin.match(/<input[^>]*disabled=\{busy\}/g) ?? []).length, 5,
   'Station-Eingaben busy gesperrt');
+// Desktop-Funde #270: Station aktivieren nur mit Bestätigung im
+// FormSheet (wie Deaktivieren), Abbrechen leicht rot rechts,
+// Aktivieren grün (Default-Button), Fehler im Sheet, busy-Sperre.
+assert.match(stationAdmin, /onClick=\{\(\) => openActivate\(station\)\}/,
+  'Aktivieren oeffnet Bestaetigung statt Schnellaktion');
+assert.doesNotMatch(stationAdmin, /onClick=\{\(\) => void setActive\(station, true\)\}/,
+  'kein direktes Aktivieren aus der Liste');
+assert.match(stationAdmin, /<FormSheet open title="Station aktivieren"[\s\S]*?wirklich aktivieren\?/,
+  'Aktivieren-FormSheet mit Rueckfrage');
+assert.match(stationAdmin, /icon="check" mode=\{buttonDisplayMode\} alwaysText[\s\S]*?label="Ja, aktivieren" visibleLabel="Ja, aktivieren"/,
+  'Ja, aktivieren als gruener Primaer-Button mit Modus');
+assert.match(stationAdmin, /setActive\(activateStation, true\)/,
+  'Aktivieren erst nach Bestaetigung');
+assert.match(stationAdmin, /if \(saved\) \{\s*setDeactivateStation\(null\);\s*setActivateStation\(null\);/,
+  'Erfolg schliesst Aktivieren-/Deaktivieren-Sheet');
 const invitations = app.slice(app.indexOf('function InvitationsPanel'));
 assert.equal((invitations.match(/<(?:input|select)[^>\n]*disabled=\{submitting\}/g) ?? []).length, 3,
   'Einladungs-Eingaben submitting gesperrt');
+// Desktop-Fund #270: ungültige Einladungs-E-Mail zeigt deutsche
+// Inline-Meldung im Formular statt nativer Browser-Validierung;
+// Entwurf bleibt, Fokus geht ins Feld, aria-Verknüpfung gesetzt.
+assert.match(invitations, /<form onSubmit=\{create\} noValidate>/,
+  'Einladungsformular ohne native Validierung');
+assert.match(invitations, /Bitte geben Sie eine gültige E-Mail-Adresse ein\./,
+  'deutsche E-Mail-Fehlermeldung');
+assert.match(invitations, /emailInputRef\.current\?\.focus\(\)/,
+  'Fokus zurueck ins E-Mail-Feld');
+assert.match(invitations, /aria-invalid=\{Boolean\(emailError\)\}/,
+  'aria-invalid am E-Mail-Feld');
+assert.match(invitations, /id="invitation-email-error" className="field-error" role="alert"/,
+  'Inline-Fehler am Feld');
 // Inventar: Export-Auswahl im Sheet, Audit-/Statistik-Filter bleiben.
 assert.doesNotMatch(inventory, /Export-Filter/, 'kein Export-Filter in Liste mehr');
 assert.match(inventory, /Export-Auswahl läuft dagegen im FormSheet/);
