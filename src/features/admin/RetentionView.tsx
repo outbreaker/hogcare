@@ -99,7 +99,9 @@ export default function RetentionView({ tenantId, csrfToken, buttonDisplayMode }
   }
 
   async function save(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setFormError(''); setNotice('');
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setFormError(''); setNotice('');
     try {
       const d = await post({ retentionYears: Number(years) });
       setData(d); setYears(String(d.retentionYears));
@@ -110,6 +112,7 @@ export default function RetentionView({ tenantId, csrfToken, buttonDisplayMode }
   }
 
   async function deleteEligible() {
+    if (busy) return;
     setBusy(true); setFormError(''); setNotice('');
     try {
       const d = await post({ action: 'delete_eligible' }) as Deletion;

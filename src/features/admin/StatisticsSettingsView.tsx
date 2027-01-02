@@ -69,6 +69,7 @@ export default function StatisticsSettingsView({ tenantId, csrfToken, onSaved, b
   }
 
   async function save(body: { roles: string[] } | { reset: true }, doneText: string) {
+    if (busy) return;
     setBusy(true); setFormError(''); setNotice('');
     try {
       const r = await fetch('api/statistics-settings.php', {

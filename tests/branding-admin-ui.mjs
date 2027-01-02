@@ -54,4 +54,5 @@ assert.match(css, /\.admin-branding\{/);
 assert.match(css, /@media\(max-width:640px\)\{\.admin-branding\{grid-template-columns:1fr\}/, 'mobil einspaltig');
 assert.match(view, /icon="retry" mode=\{buttonDisplayMode\}[\s\S]*?label="Erneut laden"/, 'Retry IconButton Modus');
 assert.doesNotMatch(view, /<button/, 'kein plain button');
+assert.match(view, /if \(!form \|\| busy\) return;/, 'Doppel-Submit-Guard');
 console.log('branding admin ui tests ok');

@@ -70,6 +70,7 @@ try {
   assert.match(css, /\.admin-sheet-actions-3 button:not\(\.icon-button--icon\)\{flex:1 1 auto\}/, 'Buttons wachsen statt zu zerdruecken');
   assert.match(view, /icon="retry" mode=\{buttonDisplayMode\}[\s\S]*?label="Erneut laden"/, 'Retry IconButton Modus');
 assert.doesNotMatch(view, /<button/, 'kein plain button');
+  assert.match(view, /if \(busy\) return;/, 'Doppel-Submit-Guard');
 console.log('statistics settings ui tests ok');
 } finally {
   await server.close();

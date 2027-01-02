@@ -99,7 +99,7 @@ export default function BrandingView({ tenantId, tenantName, staticBranding, csr
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (!form) return;
+    if (!form || busy) return;
     setBusy(true); setFormError(''); setNotice('');
     try {
       const r = await fetch('api/branding.php', {

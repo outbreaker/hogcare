@@ -55,4 +55,5 @@ const css = readFileSync('src/features/admin/admin.css', 'utf8');
 assert.match(css, /admin-retention-actions button\{min-height:44px\}/, 'touch target');
 assert.match(view, /icon="trash" mode=\{buttonDisplayMode\} disabled=\{busy\}[\s\S]*?visibleLabel="Personendaten löschen …"/, 'Loesch-Ausloeser IconButton Modus');
 assert.doesNotMatch(view, /<button/, 'kein plain button in Retention');
+assert.equal((view.match(/if \(busy\) return;/g) ?? []).length, 2, 'Doppel-Submit-Guards Frist+Loeschung');
 console.log('retention ui tests ok');
