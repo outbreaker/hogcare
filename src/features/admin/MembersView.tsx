@@ -34,6 +34,33 @@ const actionLabels: Record<Action, string> = {
 
 const dateLabel = (date: string) => formatGermanDate(date, date);
 
+/** Live-Suche über vorhandene Listendaten: Name, E-Mail, Teams, Rollen. */
+export function filterMembers(
+  members: Member[], query: string, roleLabelMap?: Record<string, string>,
+): Member[] {
+  const needle = query.trim().toLocaleLowerCase('de-DE');
+  if (!needle) return members;
+  return members.filter(member => [
+    member.displayName, member.email ?? '',
+    ...member.teams.map(team => team.name),
+    ...member.roles.flatMap(role => [role, roleLabelMap?.[role] ?? roleLabels[role] ?? '']),
+  ].join(' ').toLocaleLowerCase('de-DE').includes(needle));
+}
+
+export function MemberSearch({ label, placeholder, value, onChange, buttonDisplayMode }: {
+  label: string; placeholder: string; value: string;
+  onChange: (value: string) => void; buttonDisplayMode?: ButtonDisplayMode;
+}) {
+  return <div className="admin-member-search">
+    <label>{label}
+      <input type="search" value={value} placeholder={placeholder}
+        onChange={event => onChange(event.target.value)} /></label>
+    {value && <IconButton icon="close" className="ghost" mode={buttonDisplayMode}
+      label="Suche zurücksetzen" visibleLabel="Zurücksetzen"
+      onClick={() => onChange('')} />}
+  </div>;
+}
+
 export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, onEditRoles, buttonDisplayMode, defaultExpanded = false, roleLabelMap, canManageMembers = true }: {
   member: Member; viewerId: number; isAdmin: boolean; activeAdmins: number;
   canManageMembers?: boolean;
@@ -111,13 +138,14 @@ export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, 
   </li>;
 }
 
-export function MembersList({ members, viewerId, isAdmin, onAction, onEditRoles, buttonDisplayMode, roleLabelMap, canManageMembers = true }: {
+export function MembersList({ members, viewerId, isAdmin, onAction, onEditRoles, buttonDisplayMode, roleLabelMap, canManageMembers = true, activeAdmins: activeAdminsProp }: {
   members: Member[]; viewerId: number; isAdmin: boolean; canManageMembers?: boolean;
+  activeAdmins?: number;
   roleLabelMap?: Record<string, string>;
   onAction: (member: Member, action: Action) => void;
   onEditRoles?: (member: Member) => void; buttonDisplayMode?: ButtonDisplayMode;
 }) {
-  const activeAdmins = members.filter(member => member.isActive && member.roles.includes('admin')).length;
+  const activeAdmins = activeAdminsProp ?? members.filter(member => member.isActive && member.roles.includes('admin')).length;
   if (!members.length) return <p>Keine Mitglieder vorhanden.</p>;
   return <ul className="admin-members">{members.map(member =>
     <MemberCard key={member.id} member={member} viewerId={viewerId} isAdmin={isAdmin}
@@ -221,6 +249,7 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
   const [resetLink, setResetLink] = useState('');
   const [selection, setSelection] = useState<Selection | null>(null);
   const [roleMember, setRoleMember] = useState<Member | null>(null);
+  const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -304,6 +333,9 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
     : ROLE_KEYS.map(key => ({ key, label: roleLabels[key] }));
   const roleLabelMap = Object.fromEntries(
     availableRoles.map(role => [role.key, role.label]));
+  const visibleMembers = data ? filterMembers(data.members, query, roleLabelMap) : [];
+  const activeAdmins = data?.members.filter(
+    member => member.isActive && member.roles.includes('admin')).length;
 
   return <section className="card admin-page">
     <h2>Mitglieder verwalten</h2>
@@ -312,11 +344,19 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
     {resetLink && <p className="invite-link"><input readOnly value={resetLink} aria-label="Reset-Link" /></p>}
     {!selection && error && <div role="alert" className="error">{error}
       <p><button type="button" className="ghost" onClick={() => void load()}>Erneut laden</button></p></div>}
-    {loading ? <p>Mitglieder werden geladen …</p> : data &&
-      <MembersList members={data.members} viewerId={viewerId} isAdmin={isAdmin} onAction={open}
-        canManageMembers={data.canManageMembers !== false}
-        onEditRoles={openRoles} buttonDisplayMode={buttonDisplayMode}
-        roleLabelMap={roleLabelMap} />}
+    {loading ? <p>Mitglieder werden geladen …</p> : data && <>
+      <MemberSearch label="Mitglied suchen" placeholder="Name, E-Mail, Team oder Rolle"
+        value={query} onChange={setQuery} buttonDisplayMode={buttonDisplayMode} />
+      {query.trim() && <p role="status">{visibleMembers.length === 1
+        ? '1 Mitglied gefunden.' : `${visibleMembers.length} Mitglieder gefunden.`}</p>}
+      {query.trim() && !visibleMembers.length
+        ? <p>Keine Mitglieder gefunden. Bitte Suche anpassen oder zurücksetzen.</p>
+        : <MembersList members={visibleMembers} viewerId={viewerId} isAdmin={isAdmin} onAction={open}
+          activeAdmins={activeAdmins}
+          canManageMembers={data.canManageMembers !== false}
+          onEditRoles={openRoles} buttonDisplayMode={buttonDisplayMode}
+          roleLabelMap={roleLabelMap} />}
+    </>}
     {selection && <dialog ref={dialogRef} className="admin-dialog" aria-labelledby="admin-dialog-title"
       aria-describedby="admin-dialog-description" onCancel={event => {
         event.preventDefault();

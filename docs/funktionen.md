@@ -139,7 +139,9 @@ beschrieben, dann umgesetzt.
   übergeben werden. Aufbewahrungsfristen bleiben in Issue #38 offen.
   Die Mitgliederliste in der Verwaltung zeigt Karten standardmäßig
   eingeklappt mit Name, Rollen, Status und Team; Details und
-  „Übergabe prüfen“ erscheinen erst nach dem Aufklappen.
+  „Übergabe prüfen“ erscheinen erst nach dem Aufklappen. Eine
+  Live-Suche filtert nach Name, E-Mail, Team oder Rolle und lässt
+  sich zurücksetzen.
 - Verwaltung als Tabs (Issue #272): Mitglieder, Einladungen,
   Rollen und Berechtigungen, Stationen, Listen, Branding,
   Audit-Log, Export und Aufbewahrung sind eigene Tabs (nur mit

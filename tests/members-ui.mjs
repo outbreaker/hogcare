@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { MembersList, MemberCard } = await server.ssrLoadModule('/src/features/admin/MembersView.tsx');
+  const { MembersList, MemberCard, MemberSearch, filterMembers } = await server.ssrLoadModule('/src/features/admin/MembersView.tsx');
   const member = (overrides = {}) => ({
     id: 2, userId: 2, displayName: 'Testperson', email: 'test@example.invalid',
     isActive: true, isOffboarded: false, canReactivate: true, roles: ['stationspersonal'],
@@ -58,6 +58,33 @@ try {
   assert.match(offboarded, /Team Nord/);
   assert.match(offboarded, /Teamfunktionen sind beendet/);
   assert.match(render([]), /Keine Mitglieder vorhanden/);
+  // Live-Suche Mitglieder-Tab: Name/E-Mail/Team/Rolle (Label + Key),
+  // Gross-/Kleinschreibung egal, leer = alle, ohne Treffer = leer.
+  const searchable = [
+    member({ id: 2, displayName: 'Anna Beispiel', email: 'anna@example.invalid',
+      roles: ['labor'], teams: [{ id: 1, name: 'Team Nord', teamRole: 'member' }] }),
+    member({ id: 3, displayName: 'Bert Beispiel', email: 'bert@example.invalid',
+      roles: ['eigene-rolle'], teams: [{ id: 2, name: 'Team Süd', teamRole: 'member' }] }),
+  ];
+  const labels = { labor: 'Labor', 'eigene-rolle': 'Nachtwache' };
+  assert.deepEqual(filterMembers(searchable, '', labels).map(m => m.id), [2, 3]);
+  assert.deepEqual(filterMembers(searchable, 'ANNA', labels).map(m => m.id), [2]);
+  assert.deepEqual(filterMembers(searchable, 'bert@example', labels).map(m => m.id), [3]);
+  assert.deepEqual(filterMembers(searchable, 'team süd', labels).map(m => m.id), [3]);
+  assert.deepEqual(filterMembers(searchable, 'Labor', labels).map(m => m.id), [2]);
+  assert.deepEqual(filterMembers(searchable, 'nachtwache', labels).map(m => m.id), [3]);
+  assert.deepEqual(filterMembers(searchable, 'gibtsnicht', labels), []);
+  const search = renderToStaticMarkup(React.createElement(MemberSearch, {
+    label: 'Mitglied suchen', placeholder: 'Name, E-Mail, Team oder Rolle',
+    value: 'anna', onChange: () => {},
+  }));
+  assert.match(search, /Mitglied suchen/);
+  assert.match(search, /type="search"/);
+  assert.match(search, /aria-label="Suche zurücksetzen"/);
+  const emptySearch = renderToStaticMarkup(React.createElement(MemberSearch, {
+    label: 'Mitglied suchen', placeholder: 'Name', value: '', onChange: () => {},
+  }));
+  assert.doesNotMatch(emptySearch, /Suche zurücksetzen/);
   const self = renderCard(member({ userId: 1 }));
   assert.match(self, /eigene Mitgliedschaft/);
   assert.match(self, /disabled="">Deaktivieren/);
@@ -73,6 +100,8 @@ try {
   assert.doesNotMatch(unavailable, />Reaktivieren<\/button>/);
   assert.doesNotMatch(renderCard(member({ roles: ['admin'] }), { activeAdmins: 2 }), /letzte aktive Admin/);
   const css = await (await import('node:fs/promises')).readFile('src/features/admin/admin.css', 'utf8');
+  assert.match(css, /\.admin-member-search\{display:flex;[^}]*max-width:100%;box-sizing:border-box\}/);
+  assert.match(css, /\.admin-member-search input\[type=search\]\{min-height:44px;min-width:0/);
   assert.match(css, /\.admin-member-toggle\{min-height:44px/);
   assert.match(css, /\.admin-member-toggle:focus-visible\{outline:3px/);
   assert.match(css, /\.admin-member-details\[hidden\]\{display:none\}/);

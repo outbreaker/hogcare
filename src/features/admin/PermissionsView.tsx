@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import './admin.css';
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
-import { MemberRolesSheet, type Member, type MembersResponse } from './MembersView';
+import { MemberRolesSheet, MemberSearch, filterMembers, type Member, type MembersResponse } from './MembersView';
 
 // Rechteverwaltung (Issue #165 lesend, #259 Scheibe 2 editierbar):
 // Die Matrix kommt aus derselben serverseitigen Quelle wie die
@@ -62,11 +62,12 @@ export function RoleCards({ roles, onSelect, selectedKey }: {
   </li>)}</ul>;
 }
 
-export function filterRoleMembers(members: Member[], roleKey: string, query: string): Member[] {
-  const needle = query.trim().toLocaleLowerCase('de-DE');
-  return members.filter(member => member.roles.includes(roleKey)
-    && (needle === '' || `${member.displayName} ${member.email ?? ''} ${member.teams.map(t => t.name).join(' ')}`
-      .toLocaleLowerCase('de-DE').includes(needle)));
+export function filterRoleMembers(
+  members: Member[], roleKey: string, query: string,
+  roleLabelMap?: Record<string, string>,
+): Member[] {
+  return filterMembers(
+    members.filter(member => member.roles.includes(roleKey)), query, roleLabelMap);
 }
 
 export type MatrixDraft = Record<string, string[]>;
@@ -421,13 +422,14 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
               label="Personenliste schließen" visibleLabel="Schließen"
               onClick={() => { setSelectedRole(null); setRoleMembers(null); }} />
           </div>
-          <label>Person suchen
-            <input type="search" value={memberQuery} placeholder="Name, E-Mail oder Team"
-              onChange={event => setMemberQuery(event.target.value)} /></label>
+          <MemberSearch label="Person suchen" placeholder="Name, E-Mail, Team oder Rolle"
+            value={memberQuery} onChange={setMemberQuery}
+            buttonDisplayMode={buttonDisplayMode} />
           {roleMembersLoading ? <p>Personen werden geladen …</p>
             : roleMembersError ? <p className="error" role="alert">{roleMembersError}</p>
             : roleMembers && (() => {
-              const list = filterRoleMembers(roleMembers.members, selectedRole.key, memberQuery);
+              const list = filterRoleMembers(roleMembers.members, selectedRole.key, memberQuery,
+                Object.fromEntries(data.roles.map(r => [r.key, r.label])));
               const labels = Object.fromEntries(data.roles.map(r => [r.key, r.label]));
               if (!list.length) return <p>{memberQuery
                 ? 'Keine Person gefunden.' : 'Keine Personen mit dieser Rolle.'}</p>;

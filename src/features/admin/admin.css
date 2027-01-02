@@ -147,3 +147,10 @@
 .admin-role-members h3,.admin-role-members h4{margin:0}
 .admin-role-members label{display:grid;gap:6px;margin:12px 0;min-width:0}
 .admin-role-members input[type=search]{min-height:44px;min-width:0;max-width:100%;box-sizing:border-box}
+
+.admin-member-search{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin:16px 0;min-width:0;max-width:100%;box-sizing:border-box}
+.admin-member-search label{display:grid;gap:6px;flex:1 1 220px;min-width:0}
+.admin-member-search input[type=search]{min-height:44px;min-width:0;max-width:100%;box-sizing:border-box}
+.admin-member-search button{min-height:44px;flex:0 1 auto}
+.admin-role-members .admin-member-search{margin:12px 0}
+@media(max-width:640px){.admin-member-search label{flex-basis:100%}.admin-member-search button{flex:1 1 auto}}
