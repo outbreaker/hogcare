@@ -58,7 +58,10 @@ assert.match(app, /useState<View>\(\(\) => parseMainView\(window\.location\.hash
 assert.match(app, /const hash = mainViewHash\(window\.location\.hash, view\);/);
 assert.match(app, /window\.history\.replaceState\(window\.history\.state, '',\s*window\.location\.pathname \+ window\.location\.search \+ hash\);/);
 assert.match(app, /if \(!isMainView\(view\) \|\| view === 'teams-organisation'\s*\|\| inviteToken \|\| resetToken\s*\|\| labelTarget \|\| sampleLabelTarget\) return;/);
-assert.match(app, /const mainView = parseMainView\(window\.location\.hash\);\s*if \(mainView && !formSheetOpen\(\)\s*&& !caseTargetRef\.current && !intakeTargetRef\.current\) \{\s*setView\(mainView\);/);
+// Ungespeicherter Matrix-Entwurf (#259) blockiert den Hash-Wechsel
+// weg aus der Verwaltung, sonst wechselt die Hauptansicht direkt.
+assert.match(app, /const mainView = parseMainView\(window\.location\.hash\);\s*if \(mainView && mainView !== 'verwaltung'\s*&& permissionsDirtyRef\.current\) \{/);
+assert.match(app, /if \(mainView && !formSheetOpen\(\)\s*&& !caseTargetRef\.current && !intakeTargetRef\.current\) \{\s*setView\(mainView\);/);
 // Teams/Organisation synchronisiert seinen Hash selbst (#237),
 // generische Synchronisierung laesst ihn stehen.
 assert.match(app, /view === 'teams-organisation'\s*\|\| inviteToken/);
