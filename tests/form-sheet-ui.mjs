@@ -205,6 +205,13 @@ assert.equal((clinicalAdmin.match(/<(?:input|select)[^>\n]*disabled=\{saving\}/g
   'klinische Eingaben saving gesperrt');
 const stationAdmin = app.slice(app.indexOf('function StationAdmin'),
   app.indexOf('const formSheetOpen'));
+// Copilot-Fund #270: Station-Retry als IconButton mit Modus statt
+// nativem Text-Button (wie Branding-/Statistik-Retry).
+assert.match(stationAdmin,
+  /<IconButton icon="retry" className="ghost" mode=\{buttonDisplayMode\}\s*\n?\s*label="Erneut laden" disabled=\{loading \|\| busy\} onClick=\{\(\) => void load\(\)\} \/>/,
+  'Station-Retry IconButton Modus');
+assert.doesNotMatch(stationAdmin, />Erneut laden<\/button>/,
+  'kein nativer Station-Retry-Button');
 assert.match(stationAdmin, /label="Abbrechen" autoFocus disabled=\{busy\}/,
   'Station-Abbrechen autoFocus');
 assert.equal((stationAdmin.match(/<input[^>]*disabled=\{busy\}/g) ?? []).length, 5,

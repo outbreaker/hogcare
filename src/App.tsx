@@ -1917,7 +1917,8 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, buttonDisplay
           disabled={busy} onClick={openCreate} />
       </div>}
       {loading ? <p>Stationen werden geladen …</p>
-        : stations === null ? <button type="button" className="ghost" onClick={load}>Erneut laden</button>
+        : stations === null ? <IconButton icon="retry" className="ghost" mode={buttonDisplayMode}
+            label="Erneut laden" disabled={loading || busy} onClick={() => void load()} />
         : stations.length === 0 ? <p>Noch keine Station angelegt.</p>
         : <ul className="rows station-rows">{stations.map(station => <li key={station.id}>
             <div className="station-main">
