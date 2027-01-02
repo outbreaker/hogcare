@@ -23,7 +23,7 @@ export type IconName =
   | 'assign' | 'collapse' | 'void'
   | 'today' | 'week' | 'day'
   | 'expand-all' | 'collapse-all' | 'cleaning' | 'warning' | 'sample'
-  | 'hierarchy' | 'upload' | 'download' | 'camera' | 'star';
+  | 'hierarchy' | 'upload' | 'download' | 'camera' | 'star' | 'help';
 
 // Pfade im 24x24-Raster, Strichstaerke ueber CSS. Bewusst generisch
 // (Waage, Napf, Tablette, Etikett), keine Fachbedeutung ueber das
@@ -87,6 +87,8 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   download: <><path d="M12 4v12M6.5 10.5 12 16l5.5-5.5" /><path d="M4 16v4h16v-4" /></>,
   camera: <><path d="M4 8h3l2-2.5h6L17 8h3v11H4z" /><circle cx="12" cy="13.5" r="3.5" /></>,
   // Stern: Aktenfoto im Anhaenge-Tab (#29).
+  // Fragezeichen im Kreis: Hinweis bei Bedarf aufklappen.
+  help: <><circle cx="12" cy="12" r="8.5" /><path d="M9.5 9.2A2.6 2.6 0 1 1 12 11.8v1.7M12 16.8h.01" /></>,
   star: <path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" />,
   hierarchy: <g strokeWidth="1.15">
     <path d="M12 6.6v2.2M4 8.8h16M4 8.8v1.3M12 8.8v1.3M20 8.8v1.3" />

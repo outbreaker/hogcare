@@ -3414,6 +3414,7 @@ export default function App() {
           canManage={can(tenant, 'samples.manage')} canSubmit={can(tenant, 'samples.submit')}
           linkedSampleId={sampleLabelTarget?.tenantId === tenant.id ? sampleLabelTarget.sampleId : null}
           focusSampleId={labFocusSampleId} onFocusOpened={() => setLabFocusSampleId(null)}
+          buttonDisplayMode={buttonDisplayMode}
           onTargetOpened={clearSampleLabelTarget} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'teams-organisation' && activeTeamsOrganisationView && <>

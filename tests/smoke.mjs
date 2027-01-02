@@ -138,7 +138,7 @@ const dateTime=readFileSync('src/date-time.ts','utf8');
 assert.match(dateTime,/Naive Wandzeit exakt erhalten/);
 assert.match(dateTime,/timeZone: parsed\.naive \? 'UTC' : BERLIN_TIME_ZONE/);
 assert.match(labView,/generationRef = useRef\(0\)/);
-assert.match(labView,/if \(generation !== generationRef\.current\) return;/);
+assert.match(labView,/if \(generation !== generationRef\.current \|\| seq !== casesSeqRef\.current\) return;/);
 assert.match(labView,/savingTokenRef\.current/);
 // Proben-Transition serialisiert mit Zuweisung/Abschluss: Fallzeile
 // wird vor der Probe gesperrt, Sichtbarkeit darunter neu bewertet.
