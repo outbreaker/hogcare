@@ -707,10 +707,13 @@ assertTrue(hogcare_case_detail($db,1,4,$roles(4),1)['assignment']['id'] === $res
 hogcare_case_unassign($db,1,2,$roles(2),2,[
     'caseId'=>1,'expectedCurrentAssignmentId'=>$result['assignmentId']]);
 
-// Labor+Innen zugewiesen: Zugriff ueber Paeppler-Rolle inkl. Finder; Labor allein weiter nichts.
+// Labor+Innen zugewiesen: Fallzugriff ueber Paeppler-Rolle, aber
+// harte Labor-Sperre ohne Finder/Kontakt; Labor allein weiter nichts.
 $result = hogcare_case_assign($db,1,2,$roles(2),2,[
     'caseId'=>1,'membershipId'=>6,'expectedCurrentAssignmentId'=>null]);
-assertTrue(hogcare_case_detail($db,1,6,$roles(6),1)['finder']['name'] === 'Demo Finder', 'labor+carer assigned finder');
+$laborCarerDetail = hogcare_case_detail($db,1,6,$roles(6),1);
+assertTrue($laborCarerDetail !== null && !isset($laborCarerDetail['finder'])
+    && !isset($laborCarerDetail['contactPerson']), 'labor+carer assigned without finder/contact');
 expectError(fn() => hogcare_case_mark_release($db,1,6,$roles(6),6,['caseId'=>1]),
     403,'release_forbidden','assigned innen carer cannot mark release');
 hogcare_case_unassign($db,1,2,$roles(2),2,[
