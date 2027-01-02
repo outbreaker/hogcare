@@ -487,7 +487,10 @@ beschrieben, dann umgesetzt.
   Anhänge-Tab, lassen sich vom Melder bzw. Autor auch
   nachträglich ergänzen (Meldung: unter „Bearbeiten“ der
   Auffälligkeit, dort auch entfernen; auf der Meldungskarte
-  stehen nur die Miniaturen, kein „Bild hinzufügen“;
+  stehen nur die Miniaturen vor den Aktionen, kein „Bild hinzufügen“;
+  Großansicht öffnet in der App (kein roher Browser-Tab),
+  Miniaturen sind nicht quadratisch beschnitten und der
+  Bearbeiten-Dialog zeigt einen Ladezustand für Bilder;
   Meldung offen/dokumentiert, Eintrag/
   Beobachtung aktuell und nicht storniert; ausgewählte, noch
   nicht hochgeladene Bilder zählen als Entwurf des

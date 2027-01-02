@@ -169,9 +169,9 @@ assert.doesNotMatch(ui, />Abbrechen<\/button>/,
 // wie bei den Nachbar-Aktionen.
 const alertsCss = readFileSync('src/features/alerts/alerts.css', 'utf8');
 assert.ok(
-  alertsUi.indexOf('<div className="alerts-card-actions">')
-    < alertsUi.indexOf('<LinkedAttachments'),
-  'Aktionen und Bilder in gemeinsamer Karten-Aktionszeile');
+  alertsUi.indexOf('<LinkedAttachments')
+    < alertsUi.indexOf('<div className="alerts-card-actions">'),
+  'Bildvorschau vor den Karten-Aktionen (#267)');
 for (const label of ['Bearbeiten', 'Entscheiden', 'Meldung zurückziehen']) {
   assert.doesNotMatch(alertsUi,
     new RegExp(`visibleLabel="${label}" alwaysText`),
@@ -181,8 +181,7 @@ assert.match(alertsCss,
   /\.alerts-card-actions\{display:flex;flex-wrap:wrap;[^}]*justify-content:flex-end/);
 assert.match(alertsCss,
   /\.alerts-card-actions \.alerts-actions\{flex-wrap:nowrap/);
-assert.match(alertsCss,
-  /\.alerts-card-actions \.attachments-linked,\s*\.alerts-card-actions \.attachments-linked-actions\{display:contents\}/);
+assert.doesNotMatch(alertsCss, /alerts-card-actions \.attachments-/);
 assert.match(css,
   /@media \(min-width: 641px\) \{\s*\.alerts-item \.attachments-linked-actions button,\s*\.clinical-entry \.attachments-linked-actions button \{[^}]*flex: none/,
   'Desktop: Bild hinzufuegen normal breit');
@@ -350,3 +349,17 @@ assert.match(ui, /Die Bilderliste konnte nicht /);
 assert.match(ui, /previous\.filter\(item => item\.id !== attachment\.id\)/);
 assert.match(ui, /if \(uploadedCount > 0\) \{\s*notifyLinkedAttachmentsChanged\(tenantId, link, origin\);/);
 assert.match(ui, /detail\?\.origin === origin/);
+
+// Testfunde #267: Großansicht in der App statt rohem Tab,
+// Ladezustand im Bearbeiten-Dialog, Vorschau vor den Aktionen
+// und nicht quadratisch beschnitten.
+assert.match(ui, /export function ImageLightbox/);
+assert.match(ui, /role="dialog"/);
+assert.match(ui, /Großansicht schließen/);
+assert.doesNotMatch(ui, /target="_blank"/);
+assert.match(ui, /Bilder werden geladen …/);
+assert.match(css, /\.attachments-thumbs img \{[^}]*width: 128px; height: 96px; object-fit: contain/);
+assert.match(css, /\.attachments-lightbox-figure img \{[^}]*object-fit: contain/);
+assert.ok(alertsUi.indexOf('<LinkedAttachments')
+  < alertsUi.indexOf('className="alerts-actions"'),
+  'Bildvorschau steht vor den Aktions-Schaltflächen');
