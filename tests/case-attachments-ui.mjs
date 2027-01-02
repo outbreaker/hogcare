@@ -169,9 +169,9 @@ assert.doesNotMatch(ui, />Abbrechen<\/button>/,
 // wie bei den Nachbar-Aktionen.
 const alertsCss = readFileSync('src/features/alerts/alerts.css', 'utf8');
 assert.ok(
-  alertsUi.indexOf('<div className="alerts-card-actions">')
-    < alertsUi.indexOf('<LinkedAttachments'),
-  'Aktionen und Bilder in gemeinsamer Karten-Aktionszeile');
+  alertsUi.indexOf('<LinkedAttachments')
+    < alertsUi.indexOf('<div className="alerts-card-actions">'),
+  'Bildvorschau vor den Karten-Aktionen (#267)');
 for (const label of ['Bearbeiten', 'Entscheiden', 'Meldung zurückziehen']) {
   assert.doesNotMatch(alertsUi,
     new RegExp(`visibleLabel="${label}" alwaysText`),
@@ -181,8 +181,7 @@ assert.match(alertsCss,
   /\.alerts-card-actions\{display:flex;flex-wrap:wrap;[^}]*justify-content:flex-end/);
 assert.match(alertsCss,
   /\.alerts-card-actions \.alerts-actions\{flex-wrap:nowrap/);
-assert.match(alertsCss,
-  /\.alerts-card-actions \.attachments-linked,\s*\.alerts-card-actions \.attachments-linked-actions\{display:contents\}/);
+assert.doesNotMatch(alertsCss, /alerts-card-actions \.attachments-/);
 assert.match(css,
   /@media \(min-width: 641px\) \{\s*\.alerts-item \.attachments-linked-actions button,\s*\.clinical-entry \.attachments-linked-actions button \{[^}]*flex: none/,
   'Desktop: Bild hinzufuegen normal breit');
@@ -249,8 +248,10 @@ assert.doesNotMatch(ui, /attachments-cover-badge/,
 assert.doesNotMatch(css, /\.attachments-cover-badge/,
   'kein Badge-CSS mehr');
 assert.match(ui, /function AttachmentActionLink/);
-assert.match(ui, /icon=\{attachment\.isImage \? 'observation' : 'open'\}/,
-  'Ansehen/Oeffnen mit Icon als Button');
+assert.match(ui, /<IconButton icon="observation"[\s\S]*?visibleLabel="Ansehen"/,
+  'Ansehen (Bild) mit Icon als Button, Großansicht in der App');
+assert.match(ui, /<AttachmentActionLink icon="open"[\s\S]*?visibleLabel="Öffnen"/,
+  'Öffnen (Nicht-Bild) mit Icon als Button');
 assert.match(ui, /<AttachmentActionLink icon="download"/,
   'Herunterladen mit Icon als Button');
 assert.match(ui, /visibleLabel="Herunterladen" mode=\{buttonDisplayMode\}/,
@@ -350,3 +351,44 @@ assert.match(ui, /Die Bilderliste konnte nicht /);
 assert.match(ui, /previous\.filter\(item => item\.id !== attachment\.id\)/);
 assert.match(ui, /if \(uploadedCount > 0\) \{\s*notifyLinkedAttachmentsChanged\(tenantId, link, origin\);/);
 assert.match(ui, /detail\?\.origin === origin/);
+
+// Testfunde #267: Großansicht in der App statt rohem Tab,
+// Ladezustand im Bearbeiten-Dialog, Vorschau vor den Aktionen
+// und nicht quadratisch beschnitten.
+assert.match(ui, /export function ImageLightbox/);
+assert.match(ui, /role="dialog"/);
+assert.match(ui, /Großansicht schließen/);
+assert.doesNotMatch(ui, /target="_blank"/);
+assert.match(ui, /Bilder werden geladen …/);
+assert.match(css, /\.attachments-thumbs img \{[^}]*width: 128px; height: 96px; object-fit: contain/);
+assert.match(css, /\.attachments-lightbox-figure img \{[^}]*object-fit: contain/);
+assert.ok(alertsUi.indexOf('<LinkedAttachments')
+  < alertsUi.indexOf('className="alerts-actions"'),
+  'Bildvorschau steht vor den Aktions-Schaltflächen');
+// Review #269: verspäteter Alt-Load darf weder Fehler noch
+// Ladezustand des jüngeren Loads überschreiben, auch nicht
+// über den Event-Listener oder Refresh nach Upload/Entfernen.
+assert.match(ui, /current === request\.current\) \{\s*setError\(loadError[\s\S]*?throw loadError;/);
+assert.match(ui, /load\(\)\.catch\(\(\) => undefined\);\s*\};\s*window\.addEventListener\('hogcare-linked-attachments-changed'/);
+assert.match(ui, /if \(alive\.current && current === request\.current\) \{\s*setLoading\(false\);/);
+// Lightbox: Fokus-Falle/-Rückgabe, Escape vor FormSheet,
+// Scroll-Lock, Backdrop, Schließen leicht rot im Button-Modus.
+assert.match(ui, /closeRef\.current\?\.focus\(\)/);
+assert.match(ui, /trigger\?\.focus\?\.\(\)/);
+assert.match(ui, /event\.key === 'Escape'[\s\S]*?event\.stopPropagation\(\)/);
+assert.match(ui, /event\.key === 'Tab'[\s\S]*?event\.preventDefault\(\)/);
+assert.match(ui, /document\.body\.style\.overflow = 'hidden'/);
+assert.match(ui, /event\.target === event\.currentTarget/);
+assert.match(ui, /visibleLabel="Schließen" mode=\{buttonDisplayMode\} alwaysText[\s\S]*?form-sheet-cancel-action/);
+assert.match(css, /\.attachments-lightbox \{[^}]*overflow-y: auto/);
+assert.match(css, /\.attachments-lightbox-figure img \{[^}]*max-height: max\(120px, calc\(100dvh - 190px\)\)/);
+// Mobilfund #269: Schließen oben rechts mit Safe-Area statt
+// unten mittig über Bottom-Navigation/FormSheet-Fußzeile,
+// Touch-Ziel >= 44px, Fokus sichtbar, Platz oben reserviert.
+assert.match(css, /\.attachments-lightbox \{[^}]*padding: calc\(72px \+ env\(safe-area-inset-top/);
+assert.match(css, /\.attachments-lightbox-close \{[^}]*position: fixed;[^}]*top: calc\(12px \+ env\(safe-area-inset-top[^}]*right: calc\(12px \+ env\(safe-area-inset-right[^}]*min-width: 44px; min-height: 44px;/);
+assert.match(css, /\.attachments-lightbox-close:focus-visible \{[^}]*outline: 3px solid/);
+assert.doesNotMatch(css, /\.attachments-lightbox-close \{ justify-self: center; \}/);
+// PDF bleibt Link in neuem Tab, Bilder nicht.
+assert.match(ui, /target: '_blank', rel: 'noreferrer'/);
+assert.match(ui, /<AttachmentActionLink icon="open"[\s\S]*?href=\{fileUrl\(attachment, true\)\}/);

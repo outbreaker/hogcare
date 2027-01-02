@@ -643,6 +643,14 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
         {alert.decidedByName ? ` durch ${alert.decidedByName}` : ''}
         {alert.decidedAt ? ` am ${formatAlertTime(alert.decidedAt)}` : ''}</p>}
       {alert.decisionNote && <p>Rückmeldung: {alert.decisionNote}</p>}
+      {/* Bildvorschau vor den Aktionen, nicht darunter
+          (Testfund #267, mobil). */}
+      <LinkedAttachments tenantId={tenantId} caseId={alert.caseId}
+        link={{ alertId: alert.id }}
+        canAdd={false}
+        label={`Auffälligkeit ${alert.categoryLabel} zu ${alert.caseNumber}`}
+        csrfToken={csrfToken} onCsrfToken={onCsrfToken}
+        buttonDisplayMode={buttonDisplayMode} />
       <div className="alerts-card-actions">
       <div className="alerts-actions">
         {onOpenCase && <IconButton icon="open"
@@ -691,12 +699,6 @@ function AlertList({ alerts, canDecide, canWithdraw, canEdit, viewerMembershipId
               action: 'withdraw', alertId: alert.id, expectedVersion: alert.version,
             })} />}
       </div>
-      <LinkedAttachments tenantId={tenantId} caseId={alert.caseId}
-        link={{ alertId: alert.id }}
-        canAdd={false}
-        label={`Auffälligkeit ${alert.categoryLabel} zu ${alert.caseNumber}`}
-        csrfToken={csrfToken} onCsrfToken={onCsrfToken}
-        buttonDisplayMode={buttonDisplayMode} />
       </div>
     </li>)}
   </ul>}
