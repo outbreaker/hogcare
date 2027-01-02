@@ -134,6 +134,7 @@ for (const [name, source] of Object.entries({
   medication: readFileSync('src/features/cases/MedicationSection.tsx', 'utf8'),
   feeding: readFileSync('src/features/feeding/FeedingPlan.tsx', 'utf8'),
   exportView: readFileSync('src/features/admin/ExportView.tsx', 'utf8'),
+  lab: readFileSync('src/features/lab/LabView.tsx', 'utf8'),
 })) {
   // Kein plain <button> in einer form-sheet-actions-Leiste, Abbrechen
   // immer IconButton mit Modus und leicht roter Klasse.
@@ -215,3 +216,24 @@ assert.equal((invitations.match(/<(?:input|select)[^>\n]*disabled=\{submitting\}
 assert.doesNotMatch(inventory, /Export-Filter/, 'kein Export-Filter in Liste mehr');
 assert.match(inventory, /Export-Auswahl läuft dagegen im FormSheet/);
 console.log('form sheet action bar tests ok');
+
+// Scheibe 5 (#176): Labor Probe/Annahme/Befund/Ablehnung/Storno/
+// Etikett im FormSheet, Fehler im Formular, Button-Modi.
+const lab = readFileSync('src/features/lab/LabView.tsx', 'utf8');
+for (const title of ['Probe anlegen', 'Annahme bestätigen', 'Befund eintragen',
+  'Probe ablehnen', 'Probe stornieren', 'Probenetikett – Druckvorschau']) {
+  assert.ok(lab.includes(`title="${title}"`), `Labor-FormSheet fehlt: ${title}`);
+}
+assert.doesNotMatch(lab, /lab-inline-form|confirm-actions|lab-label-section/);
+assert.match(lab, /buttonDisplayMode\?: ButtonDisplayMode/);
+assert.match(app, /<LabView[\s\S]*?buttonDisplayMode=\{buttonDisplayMode\}/);
+assert.match(lab, /if \(inForm\) setFormError\(message\); else setError\(message\);/);
+assert.match(lab, /className="ghost form-sheet-cancel-action"/);
+assert.match(inventory, /Scheibe 5: umgestellt/);
+assert.equal((lab.match(/<SheetCancel /g) ?? []).length, 6,
+  'alle sechs Labor-Sheets mit Abbrechen leicht rot');
+assert.equal((lab.match(/', true\)/g) ?? []).length >= 5, true,
+  'alle Labor-Aktionen melden Fehler im Formular');
+assert.doesNotMatch(lab, /setTimeout\(cleanup/,
+  'Druckmodus ohne Timeout (Safari druckt asynchron)');
+console.log('form sheet lab tests ok');
