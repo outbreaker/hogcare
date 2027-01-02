@@ -95,9 +95,10 @@ beschrieben, dann umgesetzt.
 
 - Admin: System konfigurieren, Stationen anlegen/administrieren,
   Verein/Stationen/Branding einrichten.
-- Stationsleitung: Personen einladen, Rollen vergeben, Fälle bearbeiten,
+- Stationsleitung: Personen einladen, Personenrollen bearbeiten (keine
+  Admin-Rolle vergeben/entziehen, keine Admin-Personen bearbeiten), Fälle bearbeiten,
   anlegen, schließen, exportieren/löschen, Teams/Teamleiter.
-- Stationspersonal: Rollen vergeben, Fälle bearbeiten/anlegen/schließen,
+- Stationspersonal: Fälle bearbeiten/anlegen/schließen,
   Stationsarbeit, Medikamente geben und dokumentieren, ggf. Medikation
   verändern, Aufgaben vergeben, Proben ans Labor geben.
 - Innenpäppler: Igel zuhause indoor pflegen, nur zugeordnete Fälle,
@@ -1471,7 +1472,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `logout.php` | POST | – | – | eigene Session (keine Permission) | own-session | 400, 401, 403, 405, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |
 | `me.php` | GET, POST | – | – | hogcare_current_session (aktive Mitgliedschaft) → dashboard.view | own-session+tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/auth.php` |
 | `medication.php` | GET, POST | correct, event, grant, order, revise, revoke, stop | – | hogcare_case_access (case-assignments-lib) → cases.view_all, cases.view_assigned; Rollen-Check medication-lib (Station/Tierarzt anordnen, Paeppler nur geben) → medication.order | tenant+case-assignment | 400, 401, 403, 404, 405, 409, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/medication.php` |
-| `members.php` | GET, POST | deactivate, offboard, password_reset_link, reactivate | – | hogcare_members_actor (Rollen: admin/stationsleitung) → members.manage, roles.assign | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/members.php` |
+| `members.php` | GET, POST | deactivate, offboard, password_reset_link, reactivate, update_roles | – | hogcare_members_actor (Rollen: admin/stationsleitung) → members.manage, roles.assign | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/members.php` |
 | `organisation.php` | GET | – | stations.view, teams.manage, teams.view, teams.view_own | eigene Teammitgliedschaft + inaktive Personen nur Admin/Stationsleitung (organisation-lib) | tenant+team | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/organisation.php` |
 | `password-reset.php` | POST | redeem, request | – | Token (keine Permission) | token | 400, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/password-reset.php` |
 | `permissions.php` | GET | – | – | – | tenant | 401, 405, 422, 500 | members.invite, stations.view | 400, 401, 403, 404, 405, 500 | `tests/permissions-ui.php` |
@@ -1483,5 +1484,3 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
 | `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
 | `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, places.view_all, places.view_own, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |
-
-
