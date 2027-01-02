@@ -9,6 +9,7 @@ export type Member = {
   id: number; userId: number | null; displayName: string; email: string | null;
   isActive: boolean; isOffboarded: boolean; canReactivate: boolean; canEditRoles?: boolean; roles: string[];
   teams: Team[]; cases: { id: number; caseNumber: string }[];
+  places?: { id: number; name: string }[];
   shifts: { id: number; slotId: number; date: string; label: string }[];
 };
 type MembersResponse = { members: Member[] };
@@ -69,6 +70,9 @@ export function MemberCard({ member, viewerId, isAdmin, activeAdmins, onAction, 
           <div><h5>Fälle</h5>{member.cases.length
             ? <ul>{member.cases.map(item => <li key={item.id}>{item.caseNumber}</li>)}</ul>
             : <p>Keine offenen Fälle.</p>}</div>
+          <div><h5>Plätze</h5>{(member.places ?? []).length
+            ? <ul>{(member.places ?? []).map(item => <li key={item.id}>{item.name}</li>)}</ul>
+            : <p>Keine eigenen Plätze.</p>}</div>
           <div><h5>Schichten</h5>{member.shifts.length
             ? <ul>{member.shifts.map(item => <li key={item.id}>{dateLabel(item.date)} · {item.label}</li>)}</ul>
             : <p>Keine bevorstehenden Schichten.</p>}</div>
@@ -112,17 +116,18 @@ export function MembersList({ members, viewerId, isAdmin, onAction, onEditRoles,
       buttonDisplayMode={buttonDisplayMode} />)}</ul>;
 }
 
-export default function MembersView({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayMode }: {
+export default function MembersView({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayMode, onRolesChanged }: {
   tenantId: number; csrfToken: string; viewerId: number; isAdmin: boolean;
-  buttonDisplayMode?: ButtonDisplayMode;
+  buttonDisplayMode?: ButtonDisplayMode; onRolesChanged?: () => void;
 }) {
   return <MembersContent key={tenantId} tenantId={tenantId} csrfToken={csrfToken}
-    viewerId={viewerId} isAdmin={isAdmin} buttonDisplayMode={buttonDisplayMode} />;
+    viewerId={viewerId} isAdmin={isAdmin} buttonDisplayMode={buttonDisplayMode}
+    onRolesChanged={onRolesChanged} />;
 }
 
-function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayMode }: {
+function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayMode, onRolesChanged }: {
   tenantId: number; csrfToken: string; viewerId: number; isAdmin: boolean;
-  buttonDisplayMode?: ButtonDisplayMode;
+  buttonDisplayMode?: ButtonDisplayMode; onRolesChanged?: () => void;
 }) {
   const [data, setData] = useState<MembersResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -233,6 +238,7 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
       setData(body as MembersResponse);
       setRoleMember(null);
       setNotice('Die Rollen wurden gespeichert.');
+      onRolesChanged?.();
     } catch (saveError) {
       if (aliveRef.current) setRoleError(saveError instanceof Error ? saveError.message : 'Die Rollen konnten nicht gespeichert werden.');
     } finally {
@@ -303,7 +309,7 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
         </fieldset>
         {removedRoles.length > 0 && <p role="alert" className="admin-role-warning">
           Entfernt wird: {removedRoles.map(role => roleLabels[role] ?? role).join(', ')}.
-          Offene Fälle ({roleMember.cases.length}), bevorstehende Schichten ({roleMember.shifts.length})
+          Offene Fälle ({roleMember.cases.length}), eigene Plätze ({(roleMember.places ?? []).length}), bevorstehende Schichten ({roleMember.shifts.length})
           und Teamfunktionen ({roleMember.teams.length}) werden nicht automatisch übergeben oder gelöscht;
           bitte die Übergabe gesondert organisieren.</p>}
         {roleSelection.length === 0 &&
