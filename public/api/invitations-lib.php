@@ -87,14 +87,18 @@ function hogcare_invite_inviter_authorized(PDO $db, int $tenantId, int $inviterM
         return false;
     }
     $inviterRoles = hogcare_membership_roles($db, $inviterMembershipId, $forUpdate);
+    // Matrix frisch laden: Vorschau/Annahme laufen ohne vorherigen
+    // Kontext-Load, ein Entzug von roles.assign muss wirken.
+    hogcare_permission_context_load($db, $tenantId, $forUpdate);
     $canInvite = false;
+    $canAssign = false;
     foreach ($inviterRoles as $role) {
-        if (hogcare_role_can($role, 'members.invite')) {
-            $canInvite = true;
-            break;
-        }
+        $canInvite = $canInvite || hogcare_role_can($role, 'members.invite');
+        // Einladungen tragen Rollen: Ohne roles.assign darf der Link
+        // keine Rollen mehr vergeben, auch wenn members.invite bleibt.
+        $canAssign = $canAssign || hogcare_role_can($role, 'roles.assign');
     }
-    if (!$canInvite) {
+    if (!$canInvite || !$canAssign) {
         return false;
     }
     $assignable = hogcare_invite_assignable_roles($inviterRoles, $db, $tenantId);
@@ -159,6 +163,15 @@ function hogcare_create_invitation(PDO $db, int $actorUserId, int $tenantId, str
         // Rollenentzug/Deaktivierung laeuft so nicht an der Pruefung vorbei.
         hogcare_permission_context_load($db, $tenantId, true);
         $actor = hogcare_invite_actor($db, $actorUserId, $tenantId, true);
+        // Rollenhaltige Einladung ist Rollenvergabe: members.invite
+        // allein reicht nicht, roles.assign muss effektiv gelten.
+        $canAssign = false;
+        foreach ($actor['roles'] as $actorRole) {
+            $canAssign = $canAssign || hogcare_role_can($actorRole, 'roles.assign');
+        }
+        if (!$canAssign) {
+            throw new HogcareInviteException('Diese Rolle dürfen Sie nicht vergeben.', 403);
+        }
         $assignable = hogcare_invite_assignable_roles($actor['roles'], $db, $tenantId);
         foreach ($roles as $role) {
             if (!in_array($role, $assignable, true)) {

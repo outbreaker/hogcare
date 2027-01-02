@@ -224,6 +224,29 @@ $audit = (string)$db->query("SELECT metadata FROM audit_events WHERE action='per
 mxAssert(str_contains($audit, 'previous_permissions') && str_contains($audit, 'branding.manage'),
     'Reset-Audit mit Altwerten');
 
+// Copilot #271: roles.assign entzogen, members.invite bleibt:
+// Leitung darf keine rollenhaltige Einladung erstellen und ein
+// vorher erstellter Link wird bei Vorschau/Revalidierung ungueltig.
+$leitungInvite = hogcare_create_invitation($db, 2, 1,
+    'leitung@example.invalid', ['stationsleitung'], null);
+$grants = $grantsOf($payload);
+$grants['stationsleitung'] = array_values(array_diff(
+    $grants['stationsleitung'], ['roles.assign']));
+$payload = hogcare_permissions_update_matrix($db, 1, 1, $grants, $payload['version']);
+mxAssert(hogcare_can($db, 2, 1, 'members.invite')
+    && !hogcare_can($db, 2, 1, 'roles.assign'),
+    'Leitung behaelt members.invite ohne roles.assign');
+expectMatrixError(fn() => hogcare_create_invitation($db, 2, 1,
+    'neu2@example.invalid', ['stationsleitung'], null), 403,
+    'Einladung ohne roles.assign 403');
+mxAssert(hogcare_invitation_preview($db, $leitungInvite['token']) === null,
+    'Vorschau ohne roles.assign ungueltig');
+mxAssert(!hogcare_invite_inviter_authorized($db, 1, 2, ['stationsleitung']),
+    'Revalidierung ohne roles.assign false');
+$payload = hogcare_permissions_reset_matrix($db, 1, 1, $payload['version']);
+mxAssert(hogcare_invitation_preview($db, $leitungInvite['token']) !== null,
+    'Reset stellt Einladungs-Vorschau wieder her');
+
 // Entzug von members.manage/roles.assign wirkt serverseitig.
 $grants = $grantsOf($payload);
 $grants['stationsleitung'] = array_values(array_diff(
