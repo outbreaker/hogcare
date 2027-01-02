@@ -1,7 +1,9 @@
 .lab-view{display:grid;gap:16px}
 .lab-label-block{display:grid;gap:14px}
 .lab-label-block>p{margin:0}
-.lab-create-actions{display:flex;justify-content:flex-end}
+.lab-create-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px}
+.lab-info-button{flex:none}
+.lab-info{margin:0}
 .lab-create-actions button{min-height:44px}
 .lab-sheet-form{display:grid;gap:14px;max-width:none}
 .lab-sheet-form p{margin:0}
@@ -73,7 +75,7 @@
   .lab-case-search{grid-template-columns:1fr}
   .lab-case-search button{width:100%}
   .lab-sample-fields{grid-template-columns:1fr}
-  .lab-create-actions button{width:100%}
+  .lab-create-actions button:not(.lab-info-button){flex:1 1 auto}
   .cards.lab-cards{grid-template-columns:1fr}
   .lab-sample-meta{grid-template-columns:1fr}
   .lab-sample-actions button{flex:1 1 auto}
@@ -108,8 +110,8 @@
   body.lab-printing-labels .lab-label-preview--kompakt .lab-label-qr,body.lab-printing-labels .lab-label-preview--kompakt .lab-label-qr-placeholder{width:15mm;height:15mm}
 }
 /* Split-Ansicht (#167): links Proben, rechts Akte/Befund; mobil gestapelt. */
-.lab-split{display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:16px;align-items:start}
-.lab-sample-list{display:grid;gap:12px;margin:0;position:sticky;top:12px}
+.lab-split{display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:16px;align-items:stretch}
+.lab-sample-list{display:grid;gap:12px;margin:0;align-content:start;height:100%;box-sizing:border-box}
 .lab-sample-list h3{margin:0}
 .lab-sample-list p{margin:0}
 .lab-sample-items{display:grid;gap:8px}
@@ -118,13 +120,13 @@
 .lab-sample-item:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .lab-sample-item--selected{border-color:var(--green);background:#eef6df;box-shadow:inset 4px 0 0 var(--green)}
 .lab-sample-item-main{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
-.lab-split-detail{min-width:0;display:grid;gap:16px}
-.lab-split-detail .lab-sample-card{margin:0}
+.lab-split-detail{min-width:0;display:grid;gap:16px;align-content:stretch;height:100%}
+.lab-split-detail .lab-sample-card{margin:0;height:100%;box-sizing:border-box}
 .lab-timeline{margin:0;padding-left:20px;display:grid;gap:4px}
 .lab-sample-card h4{margin:0}
 @media(max-width:900px){
   .lab-split{grid-template-columns:1fr}
-  .lab-sample-list{position:static}
+  .lab-sample-list,.lab-split-detail,.lab-split-detail .lab-sample-card{height:auto}
 }
 .lab-sample-card h5{margin:0;font-size:.95rem;color:var(--green)}
 .lab-activities{margin:0;padding-left:20px;display:grid;gap:8px;overflow-wrap:anywhere}

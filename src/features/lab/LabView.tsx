@@ -208,6 +208,7 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   const [sampleType, setSampleType] = useState('kot');
   const [collectedAt, setCollectedAt] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [createSnapshot, setCreateSnapshot] = useState('');
   const [formError, setFormError] = useState('');
   const [receiveFor, setReceiveFor] = useState<LabSample | null>(null);
@@ -648,17 +649,17 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
   if (loading && !data) return <section className="card"><p>Proben werden geladen …</p></section>;
 
   return (
-    <section className="lab-view lab-print-root">
-      <h2>Labor und Proben</h2>
-      <p className="muted">
-        Ausstehende Proben mit Ziel Station oder Labor. Nach einem Befund bleibt die Probe
-        für das Labor noch 14 Tage lesbar.
-      </p>
+    <section className="lab-view lab-print-root" aria-label="Labor">
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="ok" role="status">{notice}</p>}
 
-      {canCreate && (
-        <div className="lab-create-actions">
+      <div className="lab-create-actions">
+        <IconButton icon="help" className="ghost lab-info-button"
+          label={infoOpen ? 'Hinweis zu Proben ausblenden' : 'Hinweis zu Proben anzeigen'}
+          visibleLabel="?" mode={buttonDisplayMode}
+          aria-expanded={infoOpen} aria-controls="lab-info"
+          onClick={() => setInfoOpen((open) => !open)} />
+        {canCreate && (
           <IconButton icon="sample" label="Probe anlegen" alwaysText mode={buttonDisplayMode}
             disabled={saving} onClick={() => {
               setFormError('');
@@ -666,7 +667,13 @@ export function LabView({ tenantId, csrfToken, canManage, canSubmit, linkedSampl
                 [caseId, targetKind, sampleType, collectedAt]));
               setCreateOpen(true);
             }} />
-        </div>
+        )}
+      </div>
+      {infoOpen && (
+        <p className="muted lab-info" id="lab-info">
+          Ausstehende Proben mit Ziel Station oder Labor. Nach einem Befund bleibt die Probe
+          für das Labor noch 14 Tage lesbar.
+        </p>
       )}
       {canCreate && createOpen && (
         <FormSheet open title="Probe anlegen"

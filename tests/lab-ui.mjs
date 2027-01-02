@@ -91,6 +91,14 @@ try {
   assert.match(css, /@media\(max-width:900px\)[\s\S]*\.lab-split\{grid-template-columns:1fr\}/);
   assert.match(css, /\.lab-sample-item\{[^}]*min-height:44px/);
   assert.match(css, /\.lab-activities\{[^}]*overflow-wrap:anywhere/);
+  // Kopf kompakt: keine doppelte Überschrift, Beschreibung nur
+  // hinter dem (?)-Button, Split-Boxen gleich hoch/bündig.
+  assert.doesNotMatch(view, /<h2>Labor und Proben<\/h2>/);
+  assert.match(view, /icon="help"[\s\S]*aria-expanded=\{infoOpen\} aria-controls="lab-info"/);
+  assert.match(view, /\{infoOpen && \([\s\S]*id="lab-info"[\s\S]*14 Tage lesbar/);
+  assert.match(css, /\.lab-split\{[^}]*align-items:stretch/);
+  assert.match(css, /\.lab-sample-list\{[^}]*height:100%/);
+  assert.match(css, /\.lab-split-detail \.lab-sample-card\{[^}]*height:100%/);
   console.log('lab ui tests ok');
 } finally {
   await server.close();
