@@ -44,6 +44,8 @@ function hogcare_members_list(PDO $db, array $actor, ?DateTimeImmutable $nowBerl
     $cases = $db->prepare("SELECT c.id, c.case_number FROM case_assignments a
         JOIN cases c ON c.id = a.case_id AND c.tenant_id = a.tenant_id
         WHERE a.tenant_id = ? AND a.membership_id = ? AND a.ended_at IS NULL AND c.status = 'aktiv' ORDER BY c.id");
+    $places = $db->prepare('SELECT id, name FROM places
+        WHERE tenant_id = ? AND owner_membership_id = ? AND is_active = 1 ORDER BY name, id');
     $shifts = $db->prepare('SELECT p.id, s.id AS slot_id, s.shift_date, s.label FROM shift_participations p
         JOIN shift_slots s ON s.id = p.slot_id AND s.tenant_id = p.tenant_id
         WHERE p.tenant_id = ? AND p.membership_id = ? AND p.ended_at IS NULL
@@ -60,6 +62,10 @@ function hogcare_members_list(PDO $db, array $actor, ?DateTimeImmutable $nowBerl
         $memberCases = array_map(static fn(array $v): array => [
             'id' => (int)$v['id'], 'caseNumber' => (string)$v['case_number'],
         ], $cases->fetchAll(PDO::FETCH_ASSOC));
+        $places->execute([$tenantId, $id]);
+        $memberPlaces = array_map(static fn(array $v): array => [
+            'id' => (int)$v['id'], 'name' => (string)$v['name'],
+        ], $places->fetchAll(PDO::FETCH_ASSOC));
         $shifts->execute([$tenantId, $id, $nowBerlin->format('Y-m-d'), $nowBerlin->format('Y-m-d'), $nowBerlin->format('H:i:s')]);
         $memberShifts = array_map(static fn(array $v): array => [
             'id' => (int)$v['id'], 'slotId' => (int)$v['slot_id'], 'date' => (string)$v['shift_date'], 'label' => (string)$v['label'],
@@ -79,7 +85,7 @@ function hogcare_members_list(PDO $db, array $actor, ?DateTimeImmutable $nowBerl
                 && $row['offboarded_at'] === null && $row['offboard_label'] === null
                 && (!in_array('admin', $roles, true) || in_array('admin', $actor['roles'], true)),
             'roles' => $roles,
-            'teams' => $memberTeams, 'cases' => $memberCases, 'shifts' => $memberShifts,
+            'teams' => $memberTeams, 'cases' => $memberCases, 'places' => $memberPlaces, 'shifts' => $memberShifts,
         ];
     }
     return ['members' => $members];
