@@ -28,7 +28,7 @@ if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
 $db = new PDO('sqlite::memory:', null, null,
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 foreach ([
- 'CREATE TABLE tenants (id INTEGER PRIMARY KEY)',
+ 'CREATE TABLE tenants (id INTEGER PRIMARY KEY, name TEXT)',
  'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER, memberships_disabled INTEGER DEFAULT 0)',
  'CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)',
  'CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)',
@@ -47,7 +47,7 @@ foreach ([
  'CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER, owner_membership_id INTEGER, name TEXT, is_active INTEGER)',
  'CREATE TABLE tenant_statistics_settings (tenant_id INTEGER PRIMARY KEY, roles_json TEXT, updated_by_membership_id INTEGER)',
 ] as $sql) { $db->exec($sql); }
-$db->exec("INSERT INTO tenants VALUES (1),(2);
+$db->exec("INSERT INTO tenants VALUES (1,'Demo e.V.'),(2,'Demo Zwei');
  INSERT INTO users (id,email,display_name,is_active) VALUES
  (1,'a@example.invalid','A',1),(2,'b@example.invalid','B',1),(3,'c@example.invalid','C',1),
  (4,'d@example.invalid','D',1),(5,'e@example.invalid','E',1),(6,'f@example.invalid','F',1);
