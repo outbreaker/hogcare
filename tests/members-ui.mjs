@@ -90,6 +90,17 @@ try {
   assert.match(membersView, /onRolesChanged\?\.\(\);/);
   const editable = renderCard(member({ canEditRoles: true }), { onEditRoles: () => {}, buttonDisplayMode: 'icon-text' });
   assert.match(editable, /Rollen bearbeiten/);
+  // Nur-Symbol-Modus (persoenliche Einstellung): kein sichtbarer Text,
+  // aber aria-label und Tooltip tragen die volle Bezeichnung.
+  const iconOnly = renderCard(member({ canEditRoles: true }), { onEditRoles: () => {}, buttonDisplayMode: 'icon' });
+  assert.match(iconOnly, /aria-label="Rollen bearbeiten" title="Rollen bearbeiten"/);
+  assert.doesNotMatch(iconOnly, /icon-button-label">Rollen bearbeiten/);
+  // Eigene Karte: Hinweis verweist auf den Button darunter, nicht "oben";
+  // ohne Bearbeitungsrecht kein Verweis auf einen fehlenden Button.
+  const selfEditable = renderCard(member({ userId: 1, canEditRoles: true }), { onEditRoles: () => {} });
+  assert.match(selfEditable, /Rollen können über „Rollen bearbeiten“ geändert werden/);
+  assert.doesNotMatch(selfEditable, /Rollen sind oben bearbeitbar/);
+  assert.doesNotMatch(self, /Rollen können über/);
   const notEditable = renderCard(member({ canEditRoles: false }), { onEditRoles: () => {} });
   assert.doesNotMatch(notEditable, /Rollen bearbeiten/);
   console.log('members UI tests ok');
