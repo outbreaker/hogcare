@@ -77,7 +77,7 @@ try {
   assert.match(css, /@media\(max-width:640px\)\{[\s\S]*\.admin-matrix\{min-width:600px\}/);
   assert.match(css, /thead th:first-child,\.admin-matrix tbody th\[scope=row\]\{width:148px;min-width:148px;max-width:148px/);
   // Editor (#259 Scheibe 2): Checkboxen nur in editierbaren Zellen,
-  // Admin-/Labor-/Kern-/Statistik-Grenzen, Dirty-Erkennung.
+  // Admin-/Labor-/Kern-Grenzen, drei Rechte setzbar, Dirty-Erkennung.
   const editRoles = [
     { key: 'admin', label: 'Admin', description: '', memberCount: 1, permissions: ['dashboard.view', 'finder.view'], editable: false },
     { key: 'labor', label: 'Labor', description: '', memberCount: 1, permissions: ['dashboard.view'], editable: true },
@@ -87,7 +87,9 @@ try {
     { key: 'dashboard.view', group: 'Übersicht', label: 'Übersicht sehen', description: '', roles: ['admin', 'labor', 'custom_futterteam'], core: true },
     { key: 'finder.view', group: 'Fälle', label: 'Finderdaten sehen', description: '', roles: ['admin'] },
     { key: 'export.run', group: 'Statistik und Export', label: 'Daten exportieren', description: '', roles: ['admin'], highRisk: true },
-    { key: 'statistics.view', group: 'Statistik und Export', label: 'Statistik sehen', description: '', roles: ['admin'], separate: true },
+    { key: 'statistics.view', group: 'Statistik und Export', label: 'Statistik sehen', description: '', roles: ['admin'], highRisk: true },
+    { key: 'stations.manage', group: 'Stationen', label: 'Stationsbetrieb verwalten', description: '', roles: ['admin'] },
+    { key: 'tasks.assign', group: 'Pflege und Behandlung', label: 'Aufgaben zuweisen', description: '', roles: ['admin'] },
   ];
   const draft = draftFromRoles(editRoles);
   assert.equal(matrixDirty(editRoles, draft), false);
@@ -96,7 +98,10 @@ try {
   assert.equal(cellEditable(editRoles[0], editPermissions[1], true), false, 'Admin-Spalte gesperrt');
   assert.equal(cellEditable(editRoles[1], editPermissions[1], true), false, 'Labor nie Finder');
   assert.equal(cellEditable(editRoles[2], editPermissions[0], true), false, 'Kernrecht gesperrt');
-  assert.equal(cellEditable(editRoles[2], editPermissions[3], true), false, 'Statistik separat');
+  assert.equal(cellEditable(editRoles[2], editPermissions[3], true), true, 'Statistik in Matrix setzbar');
+  assert.equal(cellEditable(editRoles[2], editPermissions[3], false), false, 'Statistik neu nur Admin');
+  assert.equal(cellEditable(editRoles[2], editPermissions[4], false), true, 'Stationsbetrieb setzbar');
+  assert.equal(cellEditable(editRoles[2], editPermissions[5], false), true, 'Aufgaben zuweisen setzbar');
   assert.equal(cellEditable(editRoles[2], editPermissions[2], false), false, 'Hochrisiko nur Admin');
   assert.equal(cellEditable(editRoles[2], editPermissions[2], true), true, 'Admin darf Hochrisiko');
   const editMatrix = renderToStaticMarkup(React.createElement(PermissionMatrix, {
@@ -106,7 +111,8 @@ try {
   assert.match(editMatrix, /type="checkbox"[^>]*aria-label="Finderdaten sehen für Futterteam"/);
   assert.doesNotMatch(editMatrix, /aria-label="Finderdaten sehen für Labor"/);
   assert.doesNotMatch(editMatrix, /aria-label="Übersicht sehen für/);
-  assert.match(editMatrix, /Separat einstellbar/);
+  assert.doesNotMatch(editMatrix, /Separat einstellbar|Noch ohne Funktion/);
+  assert.match(editMatrix, /aria-label="Statistik sehen für Futterteam"/);
   const customCards = renderToStaticMarkup(React.createElement(RoleCards, { roles: editRoles }));
   assert.match(customCards, /Futterteam/);
   assert.match(customCards, /Eigene Rolle/);

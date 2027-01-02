@@ -30,15 +30,13 @@ const HOGCARE_ROLES = [
 // Paeppler lesen vorhandene Kontaktdaten nur, Labor nie Finder-PII.
 const HOGCARE_PERMISSIONS = [
     // stations.admin bewusst nur hier: Stationen anlegen/deaktivieren
-    // und Kuerzel aendern ist Admin-Sache (#15); Stationsleitung hat
-    // stations.manage fuer den spaeteren Stationsbetrieb.
-    'admin' => ['*', 'dashboard.view', 'stations.admin', 'branding.manage', 'statistics.view', 'statistics.configure'],
-    // Statistik (#39/#160): statistics.view ist keine statische
-    // Rollen-Permission mehr, sondern je Verein konfigurierbar
-    // (Default Admin + Stationsleitung, Admin immer). Die Matrix
-    // fuehrt sie nur beim Admin; hogcare_user_payload und die
-    // Statistik-API rechnen die konfigurierten Rollen dynamisch.
-    // statistics.configure (Konfiguration aendern) nur Admin.
+    // und Kuerzel aendern ist Admin-Sache (#15); stations.manage
+    // erlaubt den Stationsbetrieb (bestehende Station umbenennen).
+    'admin' => ['*', 'dashboard.view', 'stations.admin', 'branding.manage', 'statistics.view'],
+    // Statistik (#39/#160/#259): statistics.view ist je Verein in
+    // der Matrix setzbar (Default Admin + Stationsleitung, Admin
+    // immer); gespeichert wird dieselbe Rollenliste wie in der
+    // Statistik-Sichtbarkeit, keine zweite Quelle.
     // Plaetze (#32): eigene Plaetze selbst pflegen, Stationsleitung alle;
     // Labor/Tierarzt bewusst keine Platz-Rechte (nur Zusatzrolle).
     // Vereinsweite Platz-Aggregate (#243/#248) nur mit
@@ -86,17 +84,15 @@ const HOGCARE_PERMISSIONS = [
 // oben bleiben die sicheren Standardwerte. Harte Grenzen sind nie
 // konfigurierbar: Admin behaelt '*', Labor erhaelt nie Finder-/
 // Kontakt-PII, dashboard.view bleibt jeder Rolle (Kernrecht).
-// statistics.view bleibt separat konfiguriert (#160) und ist in
-// der Matrix nur lesend gekennzeichnet.
+// statistics.view ist in der Matrix setzbar; neu vergeben darf es
+// nur ein Admin (Hochrisiko-Grenze),
+// damit Stationsleitung die Sichtbarkeit nicht selbst erweitert.
 const HOGCARE_MATRIX_HIGH_RISK_PERMISSIONS = [
     'stations.admin', 'members.manage', 'roles.assign', 'audit.view',
-    'export.run', 'privacy.retention', 'branding.manage', 'statistics.configure',
+    'export.run', 'privacy.retention', 'branding.manage', 'statistics.view',
 ];
 const HOGCARE_MATRIX_LABOR_FORBIDDEN = ['finder.view', 'cases.edit_master_data'];
 const HOGCARE_MATRIX_CORE_PERMISSIONS = ['dashboard.view'];
-// Reserve-Rechte ohne schreibenden Endpunkt: in der Matrix nur
-// lesend gekennzeichnet, damit keine wirkungslose Vergabe entsteht.
-const HOGCARE_MATRIX_RESERVE_PERMISSIONS = ['stations.manage', 'tasks.assign'];
 
 /** Tabellen fehlen in Alt-Schemata/Tests vor Migration 056: dann
  * gelten die Standardwerte (rueckwaertskompatibel). Echte
@@ -126,7 +122,8 @@ function hogcare_permission_context_load(PDO $db, int $tenantId, bool $force = f
         $GLOBALS['hogcare_permission_context'] = $byTenant[$tenantId];
         return $byTenant[$tenantId];
     }
-    $context = ['tenantId' => $tenantId, 'customRoles' => [], 'overrides' => [], 'version' => 1];
+    $context = ['tenantId' => $tenantId, 'customRoles' => [], 'overrides' => [], 'version' => 1,
+        'statisticsRoles' => HOGCARE_STATISTICS_DEFAULT_ROLES];
     try {
         $stmt = $db->prepare('SELECT role_key, label, description FROM tenant_custom_roles WHERE tenant_id = ? ORDER BY label, role_key');
         $stmt->execute([$tenantId]);
@@ -151,7 +148,27 @@ function hogcare_permission_context_load(PDO $db, int $tenantId, bool $force = f
         if ($version !== false) { $context['version'] = max(1, (int)$version); }
     } catch (PDOException $e) {
         if (!hogcare_matrix_table_missing($e)) { throw $e; }
-        $context = ['tenantId' => $tenantId, 'customRoles' => [], 'overrides' => [], 'version' => 1];
+        $context = ['tenantId' => $tenantId, 'customRoles' => [], 'overrides' => [], 'version' => 1,
+            'statisticsRoles' => HOGCARE_STATISTICS_DEFAULT_ROLES];
+    }
+    try {
+        $stmt = $db->prepare('SELECT roles_json FROM tenant_statistics_settings WHERE tenant_id = ?');
+        $stmt->execute([$tenantId]);
+        $rawStats = $stmt->fetchColumn();
+        if ($rawStats !== false) {
+            $decoded = json_decode((string)$rawStats, true);
+            if (is_array($decoded) && array_is_list($decoded)) {
+                $known = array_merge(array_keys(HOGCARE_ROLES), array_keys($context['customRoles']));
+                $context['statisticsRoles'] = array_values(array_filter(
+                    $known,
+                    static fn(string $role): bool => $role === 'admin' || in_array($role, $decoded, true)));
+            }
+        }
+    } catch (PDOException $e) {
+        $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+        if (!($sqlState === '42S02' || str_contains($e->getMessage(), 'no such table: tenant_statistics_settings'))) {
+            throw $e;
+        }
     }
     $byTenant[$tenantId] = $context;
     $cache[$db] = $byTenant;
@@ -211,6 +228,21 @@ function hogcare_role_grants(string $roleKey): array {
 }
 
 
+/** Matrix-Sicht einer Rolle inkl. statistics.view aus derselben
+ * gespeicherten Rollenliste wie die Statistik-Sichtbarkeit. */
+function hogcare_matrix_role_grants(string $roleKey): array {
+    $grants = hogcare_role_grants($roleKey);
+    $context = $GLOBALS['hogcare_permission_context'] ?? null;
+    $statisticsRoles = is_array($context) && isset($context['statisticsRoles'])
+        ? $context['statisticsRoles'] : HOGCARE_STATISTICS_DEFAULT_ROLES;
+    if ($roleKey === 'admin' || in_array($roleKey, $statisticsRoles, true)) {
+        if (!in_array(HOGCARE_STATISTICS_VIEW_PERMISSION, $grants, true)) {
+            $grants[] = HOGCARE_STATISTICS_VIEW_PERMISSION;
+        }
+    }
+    return $grants;
+}
+
 function hogcare_permissions_for_roles(array $roleKeys): array {
     // Fail-closed: keine bekannte Rolle = keine Berechtigung, auch kein
     // dashboard.view. Mit geladenem Vereins-Kontext gelten die
@@ -245,8 +277,15 @@ function hogcare_tenant_permissions_for_roles(PDO $db, int $tenantId, array $rol
 function hogcare_high_risk_excess(array $actorRoles, array $candidateRoles): array {
     if (in_array('admin', $actorRoles, true)) { return []; }
     $actorPermissions = hogcare_permissions_for_roles($actorRoles);
+    foreach ($actorRoles as $role) {
+        $actorPermissions = array_merge($actorPermissions, hogcare_matrix_role_grants((string)$role));
+    }
+    $candidatePermissions = hogcare_permissions_for_roles($candidateRoles);
+    foreach ($candidateRoles as $role) {
+        $candidatePermissions = array_merge($candidatePermissions, hogcare_matrix_role_grants((string)$role));
+    }
     $excess = [];
-    foreach (hogcare_permissions_for_roles($candidateRoles) as $permission) {
+    foreach (array_unique($candidatePermissions) as $permission) {
         if (in_array($permission, HOGCARE_MATRIX_HIGH_RISK_PERMISSIONS, true)
             && !in_array($permission, $actorPermissions, true)) {
             $excess[] = $permission;
@@ -295,15 +334,24 @@ function hogcare_statistics_settings_state(PDO $db, int $tenantId): array {
     if (!is_array($decoded) || !array_is_list($decoded)) {
         return ['roles' => HOGCARE_STATISTICS_DEFAULT_ROLES, 'isDefault' => true, 'stored' => true, 'valid' => false];
     }
+    $known = array_keys(HOGCARE_ROLES);
+    try {
+        $custom = $db->prepare('SELECT role_key FROM tenant_custom_roles WHERE tenant_id = ? ORDER BY label, role_key');
+        $custom->execute([$tenantId]);
+        $known = array_merge($known, array_map('strval', $custom->fetchAll(PDO::FETCH_COLUMN)));
+    } catch (PDOException $e) {
+        if (!hogcare_matrix_table_missing($e)) { throw $e; }
+    }
     $roles = [];
-    foreach (array_keys(HOGCARE_ROLES) as $role) {
+    foreach ($known as $role) {
         if ($role === 'admin' || in_array($role, $decoded, true)) { $roles[] = $role; }
     }
     return ['roles' => $roles, 'isDefault' => $roles === HOGCARE_STATISTICS_DEFAULT_ROLES, 'stored' => true, 'valid' => true];
 }
 
 function hogcare_statistics_allowed_roles(PDO $db, int $tenantId): array {
-    return hogcare_statistics_settings_state($db, $tenantId)['roles'];
+    $context = hogcare_permission_context_load($db, $tenantId);
+    return $context['statisticsRoles'] ?? hogcare_statistics_settings_state($db, $tenantId)['roles'];
 }
 
 /** Mehrfachrollen als Union: eine erlaubte Rolle genuegt, Admin immer. */
@@ -312,6 +360,29 @@ function hogcare_statistics_roles_can(array $roles, array $allowedRoles): bool {
         if ($role === 'admin' || in_array($role, $allowedRoles, true)) { return true; }
     }
     return false;
+}
+
+/** Einzige Speicherquelle der Statistik-Sichtbarkeit: Matrix
+ * (#259) schreibt die Rollenliste der frueheren
+ * Statistik-Sichtbarkeit (#160); Standard = keine Zeile. Muss in Transaktion laufen,
+ * wenn der Aufrufer Atomizitaet mit anderen Writes braucht. */
+function hogcare_statistics_roles_store(PDO $db, int $tenantId, array $roles, ?int $membershipId): void {
+    if ($roles === HOGCARE_STATISTICS_DEFAULT_ROLES) {
+        $db->prepare('DELETE FROM tenant_statistics_settings WHERE tenant_id = ?')
+            ->execute([$tenantId]);
+        return;
+    }
+    $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
+    $sql = $driver === 'mysql'
+        ? 'INSERT INTO tenant_statistics_settings (tenant_id, roles_json, updated_by_membership_id)
+           VALUES (?, ?, ?)
+           ON DUPLICATE KEY UPDATE roles_json = VALUES(roles_json),
+             updated_by_membership_id = VALUES(updated_by_membership_id)'
+        : 'INSERT INTO tenant_statistics_settings (tenant_id, roles_json, updated_by_membership_id)
+           VALUES (?, ?, ?)
+           ON CONFLICT(tenant_id) DO UPDATE SET roles_json = excluded.roles_json,
+             updated_by_membership_id = excluded.updated_by_membership_id';
+    $db->prepare($sql)->execute([$tenantId, json_encode(array_values($roles)), $membershipId]);
 }
 
 function hogcare_statistics_can_view(PDO $db, array $roles, int $tenantId): bool {
@@ -479,7 +550,7 @@ function hogcare_can(PDO $db, int $userId, int $tenantId, string $permission): b
 const HOGCARE_PERMISSION_CATALOG = [
     'dashboard.view' => ['Übersicht', 'Übersicht sehen', 'Startseite mit den eigenen Bereichen öffnen.'],
     'stations.view' => ['Stationen', 'Stationen sehen', 'Stationen des Vereins und die Verwaltung lesend öffnen.'],
-    'stations.manage' => ['Stationen', 'Stationsbetrieb verwalten', 'Für den späteren Stationsbetrieb vorgesehen.'],
+    'stations.manage' => ['Stationen', 'Stationsbetrieb verwalten', 'Bestehende Stationen umbenennen. Anlegen, Kürzel ändern und Deaktivieren bleibt „Stationen anlegen und ändern“.'],
     'stations.admin' => ['Stationen', 'Stationen anlegen und ändern', 'Stationen anlegen, bearbeiten, deaktivieren und Kürzel ändern.'],
     'cases.view_all' => ['Fälle', 'Alle Fälle sehen', 'Alle Fälle des Vereins sehen, nicht nur eigene.'],
     'cases.view_assigned' => ['Fälle', 'Zugeordnete Fälle sehen', 'Nur Fälle sehen, die der eigenen Person zugeordnet sind.'],
@@ -492,7 +563,7 @@ const HOGCARE_PERMISSION_CATALOG = [
     'care.document' => ['Pflege und Behandlung', 'Pflege dokumentieren', 'Gewicht, Fütterung und Beobachtungen an zugeordneten Fällen eintragen.'],
     'vet.document' => ['Pflege und Behandlung', 'Tierärztlich dokumentieren', 'Diagnosen, Behandlung und Kontrollen eintragen.'],
     'medication.order' => ['Pflege und Behandlung', 'Medikation anordnen', 'Medikamente anordnen, ändern und absetzen. Päppler geben nur freigegebene Gaben.'],
-    'tasks.assign' => ['Pflege und Behandlung', 'Aufgaben zuweisen', 'Aufgaben an andere Personen vergeben.'],
+    'tasks.assign' => ['Pflege und Behandlung', 'Aufgaben zuweisen', 'Für die spätere Aufgabenvergabe vorgesehen; aktuell gibt es noch keine Vergabe-Aktion, das Recht wird gespeichert.'],
     'samples.submit' => ['Labor', 'Proben einreichen', 'Proben zu eigenen Fällen an das Labor geben.'],
     'samples.view_pending' => ['Labor', 'Offene Proben sehen', 'Eingereichte Proben ohne Finder- und Kontaktdaten sehen.'],
     'samples.result' => ['Labor', 'Laborbefunde eintragen', 'Ergebnisse zu Proben dokumentieren.'],
@@ -516,8 +587,7 @@ const HOGCARE_PERMISSION_CATALOG = [
     'branding.manage' => ['Verwaltung', 'Vereinsauftritt ändern', 'Name, Logo und Farben des Vereins pflegen.'],
     'audit.view' => ['Verwaltung', 'Änderungsverlauf sehen', 'Das Audit-Log des Vereins lesen. Historie wird nie geändert.'],
     'privacy.retention' => ['Verwaltung', 'Datenschutz und Löschung', 'Aufbewahrungsfristen sehen und fällige Daten löschen.'],
-    'statistics.view' => ['Statistik und Export', 'Statistik sehen', 'Je Verein einstellbar; Standard ist Admin und Stationsleitung.'],
-    'statistics.configure' => ['Statistik und Export', 'Statistik-Sichtbarkeit einstellen', 'Festlegen, welche Rollen die Statistik sehen.'],
+    'statistics.view' => ['Statistik und Export', 'Statistik sehen', 'Statistik dieses Vereins sehen. Standard ist Admin und Stationsleitung; neu vergeben darf es nur ein Admin.'],
     'export.run' => ['Statistik und Export', 'Daten exportieren', 'Falldaten als Datei herunterladen.'],
 ];
 
@@ -533,14 +603,13 @@ const HOGCARE_ROLE_DESCRIPTIONS = [
 
 /**
  * Matrix-Payload aus derselben Quelle wie die serverseitige Prüfung:
- * HOGCARE_PERMISSIONS plus dynamischer Statistik-Sichtbarkeit (#160).
+ * HOGCARE_PERMISSIONS plus Statistik-Sichtbarkeit (#160/#259).
  * Admin erhält alle Katalog-Rechte (Matrix '*'), nur im eigenen
  * Verein. Mitgliedszahlen sind reine Aggregate aktiver Mitglieder,
  * keine Namen oder E-Mail-Adressen.
  */
 function hogcare_permission_matrix_payload(PDO $db, int $tenantId, array $actorRoles = []): array {
     $context = hogcare_permission_context_load($db, $tenantId);
-    $statisticsRoles = hogcare_statistics_allowed_roles($db, $tenantId);
     $labels = hogcare_tenant_role_labels($db, $tenantId);
     $counts = array_fill_keys(array_keys($labels), 0);
     $stmt = $db->prepare('SELECT r.role_key, COUNT(DISTINCT m.id) AS member_count
@@ -560,9 +629,7 @@ function hogcare_permission_matrix_payload(PDO $db, int $tenantId, array $actorR
     foreach (array_keys($labels) as $role) {
         $grants[$role] = [];
         foreach (array_keys(HOGCARE_PERMISSION_CATALOG) as $permission) {
-            $allowed = $permission === HOGCARE_STATISTICS_VIEW_PERMISSION
-                ? hogcare_statistics_roles_can([$role], $statisticsRoles)
-                : hogcare_role_can($role, $permission);
+            $allowed = in_array($permission, hogcare_matrix_role_grants($role), true);
             if ($allowed) { $grants[$role][] = $permission; }
         }
     }
@@ -596,12 +663,8 @@ function hogcare_permission_matrix_payload(PDO $db, int $tenantId, array $actorR
         $permissions[] = [
             'key' => $key, 'group' => $group, 'label' => $label,
             'description' => $description, 'roles' => $allowedRoles,
-            // Statistik separat konfiguriert (#160), Kernrecht und
-            // Hochrisiko fuer Stationsleitung serverseitig gesperrt.
-            'separate' => $key === HOGCARE_STATISTICS_VIEW_PERMISSION,
             'core' => in_array($key, HOGCARE_MATRIX_CORE_PERMISSIONS, true),
             'highRisk' => in_array($key, HOGCARE_MATRIX_HIGH_RISK_PERMISSIONS, true),
-            'reserve' => in_array($key, HOGCARE_MATRIX_RESERVE_PERMISSIONS, true),
         ];
     }
     return [

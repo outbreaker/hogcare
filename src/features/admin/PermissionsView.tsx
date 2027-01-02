@@ -7,8 +7,8 @@ import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 // Die Matrix kommt aus derselben serverseitigen Quelle wie die
 // Prüfung (api/permissions.php). Admin ändert alle editierbaren
 // Spalten, Stationsleitung nur innerhalb der serverseitigen
-// Obergrenze; Admin-Spalte, Kernrecht, Labor-Finder-Grenze und
-// Statistik-Sichtbarkeit (separat, #160) sind nicht editierbar.
+// Obergrenze; Admin-Spalte, Kernrecht und Labor-Finder-Grenze
+// sind nicht editierbar. Statistik sehen ist hier setzbar.
 export type PermissionRole = {
   key: string; label: string; description: string;
   memberCount: number; permissions: string[];
@@ -17,7 +17,7 @@ export type PermissionRole = {
 export type PermissionEntry = {
   key: string; group: string; label: string;
   description: string; roles: string[];
-  separate?: boolean; core?: boolean; highRisk?: boolean; reserve?: boolean;
+  core?: boolean; highRisk?: boolean;
 };
 export type PermissionsData = {
   roles: PermissionRole[]; permissions: PermissionEntry[];
@@ -74,7 +74,7 @@ export function matrixDirty(roles: PermissionRole[], draft: MatrixDraft): boolea
 export function cellEditable(
   role: PermissionRole, entry: PermissionEntry, actorIsAdmin: boolean,
 ): boolean {
-  if (!role.editable || entry.separate || entry.core || entry.reserve) return false;
+  if (!role.editable || entry.core) return false;
   if (role.key === 'labor' && LABOR_FORBIDDEN.includes(entry.key)) return false;
   if (!actorIsAdmin && entry.highRisk && !role.permissions.includes(entry.key)) {
     return false;
@@ -115,9 +115,6 @@ export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = fal
             <th scope="row">
               <span>{entry.label}</span>
               <small>{entry.description}</small>
-              {entry.separate && <small>Separat einstellbar im Abschnitt
-                „Statistik-Sichtbarkeit“ weiter unten.</small>}
-              {entry.reserve && <small>Noch ohne Funktion, nicht einstellbar.</small>}
             </th>
             {roles.map(role => {
               const allowed = draft
@@ -125,8 +122,7 @@ export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = fal
                 : entry.roles.includes(role.key);
               const editable = !!draft && !!onToggle
                 && cellEditable(role, entry, actorIsAdmin);
-              const lockReason = editable ? '' : entry.reserve
-                ? 'Noch ohne Funktion, nicht einstellbar.'
+              const lockReason = editable ? ''
                 : entry.core ? 'Kernrecht, bleibt immer erlaubt.'
                 : role.key === 'labor' && LABOR_FORBIDDEN.includes(entry.key)
                   ? 'Labor erhält niemals Finder- oder Kontaktdaten.'
@@ -269,12 +265,9 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
     if (!data || saving || !dirty) return;
     setSaving(true); setError(''); setNotice('');
     try {
-      const separate = new Set(data.permissions
-        .filter(entry => entry.separate).map(entry => entry.key));
       const grants = Object.fromEntries(data.roles
         .filter(role => role.editable)
-        .map(role => [role.key,
-          (draft[role.key] ?? []).filter(p => !separate.has(p))]));
+        .map(role => [role.key, draft[role.key] ?? []]));
       applyData(await post({
         action: 'update_matrix', grants, expectedVersion: data.version,
       }));
@@ -334,12 +327,11 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
     <p>Wer darf was in diesem Verein? Die Matrix kommt direkt aus der
       serverseitigen Prüfung. {data?.canEdit
         ? 'Häkchen ändern, dann ausdrücklich speichern oder verwerfen. '
-          + 'Die Admin-Rolle behält immer vollen Zugriff, Labor erhält '
-          + 'niemals Finder- oder Kontaktdaten, und die '
-          + 'Statistik-Sichtbarkeit wird separat weiter unten eingestellt.'
+          + 'Die Admin-Rolle behält immer vollen Zugriff und Labor erhält '
+          + 'niemals Finder- oder Kontaktdaten. „Statistik sehen“ wird '
+          + 'direkt hier in der Matrix eingestellt.'
         : 'Sie ist für Ihre Rolle nur lesend. Rollen vergeben Admin und '
-          + 'Stationsleitung über Einladungen und Mitglieder; die '
-          + 'Statistik-Sichtbarkeit stellt ein Admin weiter unten ein.'}
+          + 'Stationsleitung über Einladungen und Mitglieder.'}
       {' '}Innen- und Außenpäppler sehen nur zugeordnete Fälle, und die
       Historie wird nie geändert, sondern nur ergänzt oder als
       ungültig markiert.</p>

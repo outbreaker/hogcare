@@ -54,11 +54,8 @@
 .admin-branding-color input[type=color]{width:52px;flex:none;padding:2px}
 .admin-branding-color input:not([type=color]){flex:1}
 @media(max-width:640px){.admin-branding{grid-template-columns:1fr}.admin-branding button{width:100%}}
-.admin-statistics-settings fieldset{border:1px solid var(--sage);border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px 16px;min-width:0}
 .admin-statistics-role{display:flex;align-items:center;gap:10px;min-height:44px;min-width:0}
 .admin-statistics-role input{width:22px;height:22px;flex:0 0 auto}
-.admin-statistics-settings .admin-actions button{min-height:44px}
-@media(max-width:640px){.admin-statistics-settings fieldset{grid-template-columns:1fr}}
 .admin-anchor-nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 0}
 .admin-anchor-nav button{min-height:44px;background:#fff}
 .admin-anchor{scroll-margin-top:16px}

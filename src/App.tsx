@@ -10,7 +10,6 @@ import RetentionView from './features/admin/RetentionView';
 import AuditView from './features/admin/AuditView';
 import ExportView from './features/admin/ExportView';
 import BrandingView from './features/admin/BrandingView';
-import StatisticsSettingsView from './features/admin/StatisticsSettingsView';
 import CasesView from './features/cases/CasesView';
 import CaregiverHome, { type CaregiverAction } from './features/caregiver/CaregiverHome';
 import CaseSearch from './features/cases/CaseSearch';
@@ -1629,8 +1628,8 @@ function ClinicalListsAdmin({ tenant, csrfToken }: { tenant: Tenant; csrfToken: 
 
 type ManagedStation = { id: number; slug: string; name: string; code: string; isActive: boolean };
 
-function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
-  tenant: Tenant;
+function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
+  tenant: Tenant; canAdmin: boolean;
   csrfToken: string;
   onCsrfToken: (token: string) => void;
   onChanged: () => void;
@@ -1796,10 +1795,10 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
         von einem Admin geändert.</p>
     </section>
     <section className="card" aria-live="polite">
-      <h2>Stationen verwalten</h2>
-      <p>Das Stationskürzel steckt in jeder Fallnummer (Jahr-Kürzel-Nummer)
-        und ist je Verein eindeutig. Stationen werden deaktiviert statt
-        gelöscht, damit Nummern und Historie stabil bleiben.</p>
+      <h2>{canAdmin ? 'Stationen verwalten' : 'Stationsbetrieb'}</h2>
+      <p>{canAdmin
+        ? 'Das Stationskürzel steckt in jeder Fallnummer (Jahr-Kürzel-Nummer) und ist je Verein eindeutig. Stationen werden deaktiviert statt gelöscht, damit Nummern und Historie stabil bleiben.'
+        : 'Sie dürfen bestehende Stationen umbenennen. Anlegen, Kürzel ändern und Deaktivieren braucht die Berechtigung „Stationen anlegen und ändern“.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="ok" role="status">{notice}</p>}
       {loading ? <p>Stationen werden geladen …</p>
@@ -1815,7 +1814,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
             <div className="station-actions">
               <button type="button" className="ghost" disabled={busy}
                 onClick={() => startEditing(station)}>Bearbeiten</button>
-              {station.isActive
+              {canAdmin && (station.isActive
                 ? confirmDeactivate === station.id
                   ? <>
                       <span>Wirklich deaktivieren?</span>
@@ -1827,7 +1826,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
                   : <button type="button" className="ghost" disabled={busy}
                       onClick={() => setConfirmDeactivate(station.id)}>Deaktivieren</button>
                 : <button type="button" className="ghost" disabled={busy}
-                    onClick={() => setActive(station, true)}>Aktivieren</button>}
+                    onClick={() => setActive(station, true)}>Aktivieren</button>)}
             </div>
           </li>)}</ul>}
       {editing && <form className="station-form" onSubmit={saveStation}>
@@ -1854,7 +1853,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
             onClick={() => setEditing(null)}>Abbrechen</button>
         </div>
       </form>}
-      <form className="station-form" onSubmit={createStation}>
+      {canAdmin && <form className="station-form" onSubmit={createStation}>
         <h3>Neue Station anlegen</h3>
         <label>Stationsname
           <input required minLength={2} maxLength={160} value={newName}
@@ -1866,7 +1865,7 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged }: {
           <span className="hint">2 bis 10 Zeichen, beginnt mit einem Buchstaben,
             nur Buchstaben und Ziffern. Beispiel Fallnummer: 2026-{newCode || 'DEMO'}-1</span></label>
         <button type="submit" disabled={busy}>{busy ? 'Anlegen läuft …' : 'Station anlegen'}</button>
-      </form>
+      </form>}
     </section>
   </>;}
 
@@ -3493,8 +3492,6 @@ export default function App() {
           {(can(tenant, 'stations.view') || tenant.roles.includes('admin')
             || tenant.roles.includes('stationsleitung')) &&
             <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-rechte')?.scrollIntoView({ behavior: 'smooth' })}>Rollen und Berechtigungen</button>}
-          {can(tenant, 'statistics.configure') &&
-            <button type="button" className="ghost" onClick={() => document.getElementById('verwaltung-statistik')?.scrollIntoView({ behavior: 'smooth' })}>Statistik-Sichtbarkeit</button>}
         </nav>
         {(can(tenant, 'members.manage') || can(tenant, 'roles.assign')) &&
           <div id="verwaltung-mitglieder" className="admin-anchor">
@@ -3534,19 +3531,14 @@ export default function App() {
                 t.id === tenant.id ? { ...t, name: saved.clubName, branding: saved } : t) } : current);
               void refreshUser();
             }} />}
-        {can(tenant, 'statistics.configure') &&
-          <div id="verwaltung-statistik" className="admin-anchor">
-            <StatisticsSettingsView key={`statistics-settings-${tenant.id}`}
-              tenantId={tenant.id} csrfToken={csrfToken}
-              onSaved={() => void refreshUser()} />
-          </div>}
         {can(tenant, 'export.run') &&
           <ExportView key={`export-${tenant.id}`} tenantId={tenant.id}
             stations={tenant.stations} canFinder={can(tenant, 'finder.view')} />}
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
           <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
-        {can(tenant, 'stations.admin')
+        {(can(tenant, 'stations.admin') || can(tenant, 'stations.manage'))
           ? <StationAdmin tenant={tenant} csrfToken={csrfToken}
+              canAdmin={can(tenant, 'stations.admin')}
               onCsrfToken={setCsrfToken} onChanged={refreshUser} />
           : <section className="card"><h2>Stationen</h2>
               {tenant.stations.length === 0
@@ -3555,9 +3547,9 @@ export default function App() {
                     <strong>{s.name}</strong>
                     <span>Kürzel {s.code}{s.isActive === false ? ' · Deaktiviert' : ''}</span>
                   </li>)}</ul>}
-              <p>Stationen anlegen, bearbeiten und deaktivieren braucht die
-                Berechtigung „Stationen anlegen und ändern“. Sie sehen die
-                Stationen hier nur lesend.</p>
+              <p>Stationen umbenennen braucht die Berechtigung
+                „Stationsbetrieb verwalten“. Sie sehen die Stationen hier
+                nur lesend.</p>
             </section>}
       </>}
     </div>

@@ -5,9 +5,9 @@ require_once __DIR__ . '/stations-lib.php';
 
 /**
  * Stationen eines Vereins verwalten (Issue #15).
- * Lesen (GET) mit stations.view (Admin, Stationsleitung,
- * Stationspersonal); Anlegen/Bearbeiten/Deaktivieren nur mit
- * stations.admin (Admin-Rolle des jeweiligen Vereins).
+ * Lesen (GET) mit stations.view; Anlegen/Kuerzel/Deaktivieren nur
+ * mit stations.admin, bestehende Station umbenennen auch mit
+ * stations.manage (Stationsbetrieb, Matrix #259).
  * Fremder Verein und fremde Station: 404, keine Existenzinfo.
  * Vereinsname wird nur lesend mitgegeben; Branding/Stammdaten
  * folgen getrennt (#37), damit hier nichts kollidiert.
@@ -48,16 +48,15 @@ $tenant = $stmt->fetch();
 if (!$tenant) {
     hogcare_respond(['error' => 'Verein nicht gefunden.', 'code' => 'tenant_not_found'], 404);
 }
-$requiredPermission = $method === 'GET' ? 'stations.view' : 'stations.admin';
-if (!hogcare_can($db, $userId, $tenantId, $requiredPermission)) {
-    hogcare_respond($method === 'GET' ? [
+if ($method === 'GET' && !hogcare_can($db, $userId, $tenantId, 'stations.view')) {
+    hogcare_respond([
         'error' => 'Stationen ansehen dürfen nur Admin, Stationsleitung und Stationspersonal dieses Vereins.',
         'code' => 'stations_view_required',
-    ] : [
-        'error' => 'Stationen verwalten darf nur ein Admin dieses Vereins.',
-        'code' => 'stations_admin_required',
     ], 403);
 }
+$canStationAdmin = hogcare_can($db, $userId, $tenantId, 'stations.admin');
+$canStationManage = $canStationAdmin
+    || hogcare_can($db, $userId, $tenantId, 'stations.manage');
 
 try {
     if ($method === 'GET') {
@@ -67,6 +66,9 @@ try {
         ]);
     }
     if ($method === 'POST') {
+        if (!$canStationAdmin) {
+            hogcare_respond(['error' => 'Stationen anlegen darf nur mit der Berechtigung „Stationen anlegen und ändern“.', 'code' => 'stations_admin_required'], 403);
+        }
         $name = $data['name'] ?? null;
         $code = $data['code'] ?? null;
         if (!is_string($name) || !is_string($code)) {
@@ -87,6 +89,9 @@ try {
         hogcare_respond(['error' => 'Ungültige Anfrage.', 'code' => 'station_invalid'], 422);
     }
     if ($hasStatus) {
+        if (!$canStationAdmin) {
+            hogcare_respond(['error' => 'Stationen aktivieren oder deaktivieren darf nur mit der Berechtigung „Stationen anlegen und ändern“.', 'code' => 'stations_admin_required'], 403);
+        }
         if (!is_bool($data['isActive'])) {
             hogcare_respond(['error' => 'Ungültige Anfrage.', 'code' => 'station_invalid'], 422);
         }
@@ -99,8 +104,22 @@ try {
         if (!is_string($name) || !is_string($code) || !is_bool($confirm)) {
             hogcare_respond(['error' => 'Bitte Stationsname und Stationskürzel angeben.', 'code' => 'station_invalid'], 422);
         }
+        $current = null;
+        foreach (hogcare_stations_list($db, $tenantId) as $row) {
+            if ($row['id'] === $stationId) { $current = $row; }
+        }
+        if ($current === null) {
+            hogcare_respond(['error' => 'Station nicht gefunden.', 'code' => 'station_not_found'], 404);
+        }
+        $codeUnchanged = strtoupper(trim($code)) === strtoupper($current['code']);
+        if (!$canStationAdmin && (!$canStationManage || !$codeUnchanged)) {
+            hogcare_respond(['error' => $codeUnchanged
+                ? 'Stationen umbenennen darf nur mit der Berechtigung „Stationsbetrieb verwalten“.'
+                : 'Das Stationskürzel ändern darf nur mit der Berechtigung „Stationen anlegen und ändern“.', 'code' => 'stations_admin_required'], 403);
+        }
         $station = hogcare_station_write($db, $tenantId, (int)$tenant['membership_id'], $userId,
-            static fn(): array => hogcare_station_update($db, $tenantId, $stationId, $name, $code, $confirm, $userId));
+            static fn(): array => hogcare_station_update($db, $tenantId, $stationId, $name, $code, $confirm, $userId),
+            $canStationAdmin ? 'stations.admin' : 'stations.manage');
     }
     hogcare_respond(['station' => $station]);
 } catch (HogcareStationException $e) {

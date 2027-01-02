@@ -103,7 +103,9 @@ function hogcare_matrix_bump_version(PDO $db, int $tenantId, int $userId, mixed 
  * Berechtigungen fuer jede editierbare Rolle. Schutzregeln
  * serverseitig: Admin-Spalte unveraenderlich, Stationsleitung
  * keine Admin-/Leitungs-Spalte und keine Hochrisiko-Vergabe,
- * Labor nie Finder-PII, Kernrecht bleibt, Statistik separat. */
+ * Labor nie Finder-PII, Kernrecht bleibt. Statistik sehen ist
+ * setzbar und schreibt dieselbe Rollenliste wie die
+ * frueheren Statistik-Sichtbarkeit (#160), keine zweite Quelle. */
 function hogcare_permissions_update_matrix(PDO $db, int $userId, int $tenantId, mixed $grantsInput, mixed $expectedVersion): array {
     if (!is_array($grantsInput)) {
         throw new HogcarePermissionsException('Berechtigungen fehlen.', 422);
@@ -161,36 +163,17 @@ function hogcare_permissions_update_matrix(PDO $db, int $userId, int $tenantId, 
                     }
                 }
             }
-            if (in_array(HOGCARE_STATISTICS_VIEW_PERMISSION, $list, true)
-                && !hogcare_role_can($role, HOGCARE_STATISTICS_VIEW_PERMISSION)) {
-                throw new HogcarePermissionsException(
-                    'Die Statistik-Sichtbarkeit wird separat eingestellt.', 422);
-            }
-            foreach (HOGCARE_MATRIX_RESERVE_PERMISSIONS as $reserve) {
-                if (in_array($reserve, $list, true) && !hogcare_role_can($role, $reserve)) {
-                    throw new HogcarePermissionsException(
-                        'Diese Berechtigung ist noch ohne Funktion und nicht einstellbar.', 422);
-                }
-                // Fehlende Reserve-Rechte bleiben unveraendert.
-                if (hogcare_role_can($role, $reserve) && !in_array($reserve, $list, true)) {
-                    $list[] = $reserve;
-                }
-            }
             if (!$actorIsAdmin) {
                 foreach (HOGCARE_MATRIX_HIGH_RISK_PERMISSIONS as $risky) {
-                    $wasGranted = hogcare_role_can($role, $risky);
+                    $wasGranted = in_array($risky, hogcare_matrix_role_grants($role), true);
                     if (!$wasGranted && in_array($risky, $list, true)) {
                         throw new HogcarePermissionsException(
                             'Diese Berechtigung darf nur ein Admin vergeben.', 403);
                     }
                 }
             }
-            $before = array_values(array_filter(
-                hogcare_role_grants($role),
-                static fn(string $p): bool => $p !== HOGCARE_STATISTICS_VIEW_PERMISSION));
-            $after = array_values(array_filter(
-                $list,
-                static fn(string $p): bool => $p !== HOGCARE_STATISTICS_VIEW_PERMISSION));
+            $before = hogcare_matrix_role_grants($role);
+            $after = $list;
             sort($before); sort($after);
             if ($before !== $after) {
                 $changes[$role] = ['before' => $before, 'after' => $after];
@@ -203,6 +186,30 @@ function hogcare_permissions_update_matrix(PDO $db, int $userId, int $tenantId, 
             $delete = $db->prepare('DELETE FROM tenant_role_permission_overrides WHERE tenant_id = ? AND role_key = ?');
             $insert = $db->prepare('INSERT INTO tenant_role_permission_overrides
                 (tenant_id, role_key, permission_key, is_granted, updated_by_user_id) VALUES (?, ?, ?, ?, ?)');
+            $statisticsChanged = false;
+            foreach ($changes as $change) {
+                if (in_array(HOGCARE_STATISTICS_VIEW_PERMISSION, $change['before'], true)
+                    !== in_array(HOGCARE_STATISTICS_VIEW_PERMISSION, $change['after'], true)) {
+                    $statisticsChanged = true;
+                }
+            }
+            if ($statisticsChanged) {
+                $previousStatisticsRoles = hogcare_statistics_allowed_roles($db, $tenantId);
+                $statisticsRoles = ['admin'];
+                foreach (array_keys($labels) as $role) {
+                    if ($role === 'admin') { continue; }
+                    $granted = array_key_exists($role, $desired)
+                        ? in_array(HOGCARE_STATISTICS_VIEW_PERMISSION, $desired[$role], true)
+                        : in_array($role, $previousStatisticsRoles, true);
+                    if ($granted) { $statisticsRoles[] = $role; }
+                }
+                hogcare_statistics_roles_store($db, $tenantId, $statisticsRoles, $actor['membershipId']);
+                hogcare_audit_log($db, $tenantId, $userId, 'statistics.settings_updated',
+                    'tenant', $tenantId, [
+                        'previous_roles' => $previousStatisticsRoles,
+                        'roles' => $statisticsRoles,
+                    ]);
+            }
             foreach (array_keys($changes) as $role) {
                 $delete->execute([$tenantId, $role]);
                 $isCustom = !isset(HOGCARE_ROLES[$role]);
@@ -255,15 +262,16 @@ function hogcare_permissions_reset_matrix(PDO $db, int $userId, int $tenantId, m
         foreach (array_keys($labels) as $role) {
             if ($role === 'admin') { continue; }
             if (!$actorIsAdmin && $role === 'stationsleitung') { continue; }
-            $before[$role] = hogcare_role_grants($role);
+            $before[$role] = hogcare_matrix_role_grants($role);
         }
         // Standardwerte je Rolle fuer Audit alt/neu.
         $defaults = [];
         foreach (array_keys($before) as $role) {
             $defaults[$role] = array_values(array_filter(
                 array_keys(HOGCARE_PERMISSION_CATALOG),
-                static fn(string $p): bool => $p !== HOGCARE_STATISTICS_VIEW_PERMISSION
-                    && (in_array($p, HOGCARE_MATRIX_CORE_PERMISSIONS, true)
+                static fn(string $p): bool => ($p === HOGCARE_STATISTICS_VIEW_PERMISSION
+                        ? $role === 'stationsleitung'
+                        : in_array($p, HOGCARE_MATRIX_CORE_PERMISSIONS, true)
                         || (!isset($labels[$role]) ? false
                             : in_array($p, HOGCARE_PERMISSIONS[$role] ?? [], true)
                             && !($role === 'labor'
@@ -280,6 +288,21 @@ function hogcare_permissions_reset_matrix(PDO $db, int $userId, int $tenantId, m
             foreach (array_keys($before) as $role) {
                 $db->prepare('DELETE FROM tenant_role_permission_overrides WHERE tenant_id = ? AND role_key = ?')
                     ->execute([$tenantId, $role]);
+            }
+            $previousStatisticsRoles = hogcare_statistics_allowed_roles($db, $tenantId);
+            $statisticsRoles = ['admin'];
+            if (!$actorIsAdmin && in_array('stationsleitung', $previousStatisticsRoles, true)) {
+                $statisticsRoles[] = 'stationsleitung';
+            } elseif ($actorIsAdmin) {
+                $statisticsRoles[] = 'stationsleitung';
+            }
+            if ($statisticsRoles !== $previousStatisticsRoles) {
+                hogcare_statistics_roles_store($db, $tenantId, $statisticsRoles, $actor['membershipId']);
+                hogcare_audit_log($db, $tenantId, $userId, 'statistics.settings_updated',
+                    'tenant', $tenantId, [
+                        'previous_roles' => $previousStatisticsRoles,
+                        'roles' => $statisticsRoles,
+                    ]);
             }
             foreach ($changedRoles as $role) {
                 hogcare_audit_log($db, $tenantId, $userId, 'permissions.matrix_reset',

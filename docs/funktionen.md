@@ -141,7 +141,7 @@ beschrieben, dann umgesetzt.
   „Übergabe prüfen“ erscheinen erst nach dem Aufklappen.
 - Rechteverwaltung (Issue #165): Die Verwaltung hat eine
   Abschnitts-Navigation (Mitglieder, Einladungen, Rollen und
-  Berechtigungen, Statistik-Sichtbarkeit). Rollen-Karten zeigen
+  Berechtigungen). Rollen-Karten zeigen
   aktive Mitgliedszahlen (nur Aggregate, keine Namen/E-Mails) und
   die Berechtigungsmatrix kommt aus derselben serverseitigen
   Quelle wie die Prüfung (`permissions-lib.php`, Statistik
@@ -157,8 +157,13 @@ beschrieben, dann umgesetzt.
   gleichzeitige Änderungen erkennt eine Versionsprüfung (409).
   Labor erhält auch über die Matrix niemals Finder- oder
   Kontaktdaten, das Kernrecht „Übersicht sehen“ bleibt jeder
-  Rolle, und die Statistik-Sichtbarkeit bleibt separat
-  konfiguriert (in der Matrix nur gekennzeichnet). Eigene
+  Rolle. „Statistik sehen“, „Stationsbetrieb verwalten“ und
+  „Aufgaben zuweisen“ sind in der Matrix setzbar; Statistik neu
+  vergeben darf nur ein Admin, Stationsbetrieb erlaubt das
+  Umbenennen bestehender Stationen, Aufgaben zuweisen ist für
+  die spätere Vergabe-Aktion gespeichert (aktuell noch keine
+  Aktion). Einen eigenen Bereich Statistik-Sichtbarkeit gibt
+  es nicht mehr, die Matrix ist die eine Quelle. Eigene
   Rollen je Verein können Admin und Stationsleitung anlegen;
   sie starten mit dem Kernrecht, ihre Berechtigungen werden in
   der Matrix vergeben und sie lassen sich wie Fachrollen über
@@ -166,9 +171,7 @@ beschrieben, dann umgesetzt.
   Matrixänderungen wirken sofort in UI und API und werden mit
   alten/neuen Werten auditiert. Das gilt auch für „Mitglieder
   verwalten“, „Rollen vergeben“ und „Stationen anlegen und
-  ändern“; Reserve-Rechte ohne Funktion („Stationsbetrieb
-  verwalten“, „Aufgaben zuweisen“) sind in der Matrix nur lesend
-  gekennzeichnet. Die Hochrisiko-Obergrenze gilt auch bei der
+  ändern“. Die Hochrisiko-Obergrenze gilt auch bei der
   Rollenvergabe: Nicht-Admins erweitern ihre eigenen Rollen
   nicht und vergeben keine Rolle mit Hochrisiko-Rechten, die sie
   selbst nicht haben. Eigene Rollen sind auf 20 je Verein
@@ -1323,20 +1326,18 @@ beschrieben, dann umgesetzt.
   Katalog-Label, kein Freitext), Diagnosen-Häufigkeit je Monat
   (unterschiedliche Fälle je Monat/Diagnose, Monate ohne
   Katalog-Diagnose fehlen statt 0) und wirksame Medikations-Gaben.
-  Sichtbarkeit je Verein konfigurierbar (Issue #160): Default nur
-  Admin und Stationsleitung, Admin behält immer Zugriff; ein Admin
-  stellt in der Verwaltung ein, welche Rollen die Statistik sehen
-  (alle Rollen auswählbar, „Auf Default zurücksetzen“ möglich,
-  unbekannte Rollen 422 ohne Teiländerung, Änderung auditiert mit
-  alter/neuer Rollenliste). Navigation (Sidebar, mobile Navigation
+  Sichtbarkeit je Verein in der Berechtigungsmatrix einstellbar
+  (Issue #160/#259): Default nur Admin und Stationsleitung, Admin
+  behält immer Zugriff; ein Admin stellt „Statistik sehen“ je
+  Rolle in der Matrix ein, Reset stellt den Default wieder her,
+  Änderung auditiert mit alter/neuer Rollenliste. Navigation (Sidebar, mobile Navigation
   inkl. gespeicherter Reihenfolge) und API folgen derselben
   serverseitigen Berechtigung; ohne konfigurierte Rolle 403 und
   deutsche Keine-Berechtigung-Ansicht, fremde Vereine/Stationen
   404. Auch freigeschaltetes Labor erhält nie Finder-/Kontakt-PII,
-  Export-Rechte werden nicht erweitert. Konfiguration über
-  `api/statistics-settings.php` (nur Admin), Persistenz in
+  Export-Rechte werden nicht erweitert. Persistenz in
   `tenant_statistics_settings` (Migration 034, keine Zeile =
-  Default). Keine Finder-Personendaten in der Statistik. Kosten werden noch nicht erfasst und als
+  Default), geschrieben nur noch über die Matrix. Keine Finder-Personendaten in der Statistik. Kosten werden noch nicht erfasst und als
   `not_captured` mit `value: null` ausgewiesen, nie als 0; nicht
   berechenbare Werte sind ebenfalls `null`. Beispielverein: Demo e.V.
 - Bekannte Kontakte (Issue #177, Beispielverein Demo e.V.): Beim
@@ -1505,8 +1506,7 @@ Maschinenlesbares Inventar und Harness: `tests/permission-matrix.php`. Der Test 
 | `places.php` | DELETE, GET, PATCH, POST | – | places.manage_all, places.manage_own, places.view_all, places.view_own, places.view_summary | – | tenant+own | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/places.php` |
 | `retention.php` | GET, POST | delete_eligible | privacy.retention | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | cases.edit_master_data, finder.view, members.invite | 400, 401, 403, 405, 500 | `tests/retention.php` |
 | `shifts.php` | GET, POST | assign, create, deactivate, demandOverrideReset, demandOverrideSave, demandTemplateDelete, demandTemplateSave, join, leave, reactivate, remove, update | shifts.assign, shifts.demand, shifts.manage, shifts.participate, shifts.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/shifts.php` |
-| `stations.php` | GET, PATCH, POST | – | stations.admin, stations.view | kein Code-Check (Matrix-Reserve; Schreiben nur stations.admin) → stations.manage | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |
-| `statistics-settings.php` | GET, POST | – | statistics.configure | – | tenant | 400, 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics-settings.php` |
-| `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein konfigurierbar, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
-| `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (Matrix-Reserve; keine Vergabe-Aktion) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
+| `stations.php` | GET, PATCH, POST | – | stations.admin, stations.manage, stations.view | – | tenant | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/stations.php` |
+| `statistics.php` | GET | – | – | hogcare_statistics_can_view (Rollen je Verein in Matrix, Default Admin/Stationsleitung) → statistics.view | tenant | 401, 403, 404, 405, 422, 500 | members.invite | 400, 401, 403, 405, 500 | `tests/statistics.php` |
+| `tasks.php` | GET | – | cases.view_all, cases.view_assigned | kein Code-Check (noch keine Vergabe-Aktion; Recht in Matrix speicherbar) → tasks.assign | tenant+case-assignment | 401, 403, 404, 405, 422, 500 | cases.assign, cases.close, cases.reopen, cases.create, cases.edit_master_data, cases.view_all, cases.view_assigned, finder.view, members.invite, places.manage_all, places.manage_own, samples.result, samples.view_pending | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/tasks.php` |
 | `teams.php` | GET, POST | addMember, create, removeMember, rename, setActive, setMemberRole | cases.view_all, places.view_all, places.view_own, teams.manage, teams.view | eigene Teammitgliedschaft (own-Join in hogcare_teams_list) → teams.view_own | tenant+team | 400, 401, 403, 404, 405, 409, 422, 500 | members.invite, shifts.assign, shifts.demand, shifts.manage, shifts.participate | 400, 401, 403, 404, 405, 409, 422, 500 | `tests/teams.php` |

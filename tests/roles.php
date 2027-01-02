@@ -119,14 +119,10 @@ assertTrue(hogcare_role_can('stationspersonal', 'cases.close')
     && hogcare_role_can('stationsleitung', 'cases.reopen')
     && hogcare_role_can('admin', 'cases.reopen'),
     'Wiederöffnen nur Admin/Stationsleitung, nicht Stationspersonal');
-// Statistik (#160): statistics.view/configure statisch nur Admin,
-// Sichtbarkeit je Verein konfiguriert (tests/statistics-settings.php).
+// Statistik (#160/#259): statistics.view in der Matrix setzbar,
+// Default Admin + Stationsleitung (tests/permissions-matrix-edit.php).
 assertTrue(hogcare_role_can('admin', 'statistics.view'), 'admin statistik');
-assertTrue(hogcare_role_can('admin', 'statistics.configure'), 'admin statistik konfigurieren');
-foreach (['stationsleitung', 'stationspersonal', 'innenpaeppler', 'aussenpaeppler', 'labor', 'tierarzt'] as $role) {
-    assertTrue(!hogcare_role_can($role, 'statistics.view'), "$role statistik nicht statisch");
-    assertTrue(!hogcare_role_can($role, 'statistics.configure'), "$role statistik nicht konfigurieren");
-}
+assertTrue(!isset(HOGCARE_PERMISSION_CATALOG['statistics.configure']), 'kein separates Statistik-Konfigurationsrecht');
 assertTrue(!hogcare_role_can('stationspersonal', 'roles.assign'), 'personal keine Rollenvergabe (Matrix-Stand)');
 
 if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) { echo "role tests ok (sqlite skipped)\n"; exit(0); }

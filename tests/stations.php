@@ -43,7 +43,7 @@ $db->exec("INSERT INTO stations (id, tenant_id, slug, name, code, is_active) VAL
 // Rechte: Lesen (GET) mit stations.view fuer Admin, Stationsleitung
 // und Stationspersonal; Verwalten nur Admin des eigenen Vereins.
 $stationsEndpoint = file_get_contents(__DIR__ . '/../public/api/stations.php');
-assertTrue(str_contains($stationsEndpoint, "\$requiredPermission = \$method === 'GET' ? 'stations.view' : 'stations.admin';"), 'GET gated by stations.view, mutations by stations.admin');
+assertTrue(str_contains($stationsEndpoint, "'stations.manage'"), 'Stationsbetrieb im Endpunkt geprueft');
 assertTrue(hogcare_can($db, 1, 1, 'stations.view'), 'admin can view stations');
 assertTrue(hogcare_can($db, 2, 1, 'stations.view'), 'leitung can view stations read-only');
 assertTrue(hogcare_can($db, 3, 1, 'stations.view'), 'personal can view stations read-only');
@@ -54,6 +54,20 @@ assertTrue(!hogcare_can($db, 2, 1, 'stations.admin'), 'leitung cannot manage sta
 assertTrue(!hogcare_can($db, 3, 1, 'stations.admin'), 'personal cannot manage stations');
 assertTrue(!hogcare_can($db, 1, 2, 'stations.admin'), 'admin cross-tenant cannot manage');
 assertTrue(!hogcare_can($db, 4, 1, 'stations.admin'), 'foreign admin cannot manage');
+assertTrue(hogcare_can($db, 2, 1, 'stations.manage'), 'leitung Stationsbetrieb');
+assertTrue(!hogcare_can($db, 3, 1, 'stations.manage'), 'personal kein Stationsbetrieb');
+// Stationsbetrieb: umbenennen ja, anlegen/Kuerzel/Status nein.
+$renamedByLeitung = hogcare_station_write($db, 1, 2, 2,
+    static fn(): array => hogcare_station_update($db, 1, 1, 'Demo-Station Betrieb', 'DEMO', false, 2),
+    'stations.manage');
+assertTrue($renamedByLeitung['name'] === 'Demo-Station Betrieb', 'leitung benennt um');
+expectStationError(static fn() => hogcare_station_write($db, 1, 2, 2,
+    static fn(): array => hogcare_station_create($db, 1, 'Neu', 'NEU1', 2)),
+    403, 'stations_admin_required', 'leitung legt nicht an');
+expectStationError(static fn() => hogcare_station_write($db, 1, 3, 3,
+    static fn(): array => hogcare_station_update($db, 1, 1, 'Personal', 'DEMO', false, 3),
+    'stations.manage'),
+    403, 'stations_admin_required', 'personal benennt nicht um');
 
 // Anlegen: zweite Station ohne Codeaenderung, Slug-Kollision suffixiert.
 $second = hogcare_station_create($db, 1, 'Demo-Station', 'demo2');

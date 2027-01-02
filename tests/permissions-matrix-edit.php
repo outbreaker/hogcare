@@ -4,7 +4,7 @@ declare(strict_types=1);
  * Editierbare Berechtigungsmatrix + eigene Rollen (#259 Scheibe 2):
  * gespeicherte Matrix ist die serverseitige Quelle, Schutzregeln
  * (Admin-Spalte, Stationsleitungs-Obergrenze, Labor nie Finder-PII,
- * Kernrecht, Statistik separat), Version 409, Reset, eigene Rolle
+ * Kernrecht, Statistik/Stationsbetrieb/Aufgaben setzbar), Version 409, Reset, eigene Rolle
  * anlegen/vergeben/einladen, Personenrollen ohne Regression.
  * Nur Demo-Daten.
  */
@@ -45,6 +45,7 @@ foreach ([
  'CREATE TABLE shift_slots (id INTEGER PRIMARY KEY, tenant_id INTEGER, shift_date TEXT, label TEXT, is_active INTEGER, starts_at TEXT)',
  'CREATE TABLE shift_participations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slot_id INTEGER, membership_id INTEGER, ended_at TEXT)',
  'CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER, owner_membership_id INTEGER, name TEXT, is_active INTEGER)',
+ 'CREATE TABLE tenant_statistics_settings (tenant_id INTEGER PRIMARY KEY, roles_json TEXT, updated_by_membership_id INTEGER)',
 ] as $sql) { $db->exec($sql); }
 $db->exec("INSERT INTO tenants VALUES (1),(2);
  INSERT INTO users (id,email,display_name,is_active) VALUES
@@ -61,9 +62,7 @@ $grantsOf = static function (array $payload): array {
     $grants = [];
     foreach ($payload['roles'] as $role) {
         if ($role['editable']) {
-            $grants[$role['key']] = array_values(array_filter(
-                $role['permissions'],
-                static fn(string $p): bool => $p !== 'statistics.view'));
+            $grants[$role['key']] = $role['permissions'];
         }
     }
     return $grants;
@@ -89,22 +88,51 @@ mxAssert(str_contains($audit, 'previous_permissions') && str_contains($audit, 'n
     && str_contains($audit, 'cases.reopen') && !str_contains($audit, '@'),
     'Audit alt/neu ohne PII');
 
+// Drei Rechte setzbar: Statistik (dieselbe Rollenliste wie
+// frueher #160), Stationsbetrieb, Aufgaben zuweisen.
+$grants = $grantsOf($payload);
+$grants['labor'][] = 'statistics.view';
+$grants['stationspersonal'][] = 'stations.manage';
+$grants['innenpaeppler'][] = 'tasks.assign';
+$payload = hogcare_permissions_update_matrix($db, 1, 1, $grants, $payload['version']);
+mxAssert(hogcare_can($db, 4, 1, 'statistics.view'), 'Labor Statistik aus Matrix');
+mxAssert(hogcare_can($db, 3, 1, 'stations.manage'), 'Personal Stationsbetrieb aus Matrix');
+mxAssert(hogcare_can($db, 5, 1, 'tasks.assign'), 'Innenpaeppler Aufgaben aus Matrix');
+mxAssert(hogcare_statistics_allowed_roles($db, 1) === ['admin', 'stationsleitung', 'labor'],
+    'Statistik-Rollenliste eine Quelle');
+mxAssert(!hogcare_can($db, 4, 1, 'finder.view'), 'Labor Statistik ohne Finder');
+// Leitung darf Statistik nicht neu vergeben, aber entziehen.
+$leitungPayload = hogcare_permission_matrix_payload($db, 1, ['stationsleitung']);
+$grants = $grantsOf($leitungPayload);
+$bad = $grants; $bad['tierarzt'][] = 'statistics.view';
+expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 2, 1, $bad, $payload['version']),
+    403, 'Leitung Statistik neu vergeben 403');
+$grants['labor'] = array_values(array_diff($grants['labor'], ['statistics.view']));
+$payload = hogcare_permissions_update_matrix($db, 2, 1, $grants, $payload['version']);
+mxAssert(!hogcare_can($db, 4, 1, 'statistics.view'), 'Leitung entzieht Statistik');
+mxAssert(hogcare_statistics_allowed_roles($db, 1) === ['admin', 'stationsleitung'],
+    'Statistik nach Entzug Default');
+// Admin stellt Labor wieder her, Reset unten nimmt es zurueck.
+$grants = $grantsOf(hogcare_permission_matrix_payload($db, 1, ['admin']));
+$grants['labor'][] = 'statistics.view';
+$payload = hogcare_permissions_update_matrix($db, 1, 1, $grants, $payload['version']);
+
 // Veralteter Stand 409 ohne Teiländerung, Unbekanntes 422,
 // Admin-Spalte 403, Labor-Finder 403, Kernrecht bleibt.
 $grants = $grantsOf($payload);
 expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $grants, 1), 409, 'veraltet 409');
 $bad = $grants; $bad['labor'][] = 'finder.view';
-expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, 2), 403, 'Labor nie Finder');
+expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, $payload['version']), 403, 'Labor nie Finder');
 $bad = $grants; $bad['admin'] = ['dashboard.view'];
-expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, 2), 403, 'Admin-Spalte gesperrt');
+expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, $payload['version']), 403, 'Admin-Spalte gesperrt');
 $bad = $grants; $bad['labor'][] = 'gibts.nicht';
-expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, 2), 422, 'unbekannt 422');
+expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, $payload['version']), 422, 'unbekannt 422');
 $bad = $grants; unset($bad['tierarzt']);
-expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, 2), 422, 'unvollstaendig 422');
+expectMatrixError(fn() => hogcare_permissions_update_matrix($db, 1, 1, $bad, $payload['version']), 422, 'unvollstaendig 422');
 mxAssert(!hogcare_can($db, 4, 1, 'finder.view'), 'Labor weiterhin ohne Finder');
 $noCore = $grants;
 $noCore['labor'] = array_values(array_diff($noCore['labor'], ['dashboard.view']));
-$payload = hogcare_permissions_update_matrix($db, 1, 1, $noCore, 2);
+$payload = hogcare_permissions_update_matrix($db, 1, 1, $noCore, $payload['version']);
 $labor = array_values(array_filter($payload['roles'], fn($r) => $r['key'] === 'labor'))[0];
 mxAssert(in_array('dashboard.view', $labor['permissions'], true), 'Kernrecht bleibt');
 
@@ -161,7 +189,11 @@ mxAssert(($listed[0]['roleLabels'] ?? []) === ['Futterteam'], 'Einladung zeigt R
 // Reset stellt Standardwerte wieder her, eigene Rolle bleibt.
 $payload = hogcare_permissions_reset_matrix($db, 1, 1, $payload['version']);
 mxAssert(!hogcare_can($db, 3, 1, 'cases.reopen'), 'Reset: Personal ohne cases.reopen');
-mxAssert(!hogcare_can($db, 5, 1, 'teams.view'), 'Reset: Innenpaeppler ohne tasks.assign');
+mxAssert(!hogcare_can($db, 5, 1, 'teams.view'), 'Reset: Innenpaeppler ohne teams.view');
+mxAssert(!hogcare_can($db, 5, 1, 'tasks.assign'), 'Reset: Innenpaeppler ohne tasks.assign');
+mxAssert(!hogcare_can($db, 3, 1, 'stations.manage'), 'Reset: Personal ohne Stationsbetrieb');
+mxAssert(!hogcare_can($db, 4, 1, 'statistics.view'), 'Reset: Labor ohne Statistik');
+mxAssert(hogcare_statistics_allowed_roles($db, 1) === ['admin', 'stationsleitung'], 'Reset: Statistik Default');
 $customAfter = array_values(array_filter($payload['roles'], fn($r) => $r['isCustom']))[0] ?? null;
 mxAssert($customAfter !== null && $customAfter['permissions'] === ['dashboard.view'],
     'Reset: eigene Rolle bleibt mit Kernrecht');
