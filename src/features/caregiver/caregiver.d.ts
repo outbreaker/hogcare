@@ -8,3 +8,5 @@ export function collectCaregiverCases<T extends { id: number }>(
     Promise<{ cases?: T[]; nextCursor?: CaregiverCaseCursor | null }>,
 ): Promise<T[]>;
 export const CAREGIVER_QUICK_ACTIONS: { key: string; label: string; tab: string }[];
+export function caregiverQuickActions<T extends { hasDueMedicationDose?: boolean }>(
+  item: T): { key: string; label: string; tab: string }[];
