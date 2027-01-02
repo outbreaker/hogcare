@@ -247,16 +247,26 @@ function hogcare_history_case_predicate(
     }
     $station = array_intersect($roles, ['admin', 'stationsleitung', 'stationspersonal']) !== [];
     $active = (($access['case']['status'] ?? 'aktiv') === 'aktiv');
+    // Fachrolle/Zuweisung und Matrix-Recht muessen zusammenkommen
+    // (#259): Station/Zugewiesene brauchen care.document (Standard
+    // fuer Stationsrollen und Paeppler), Tierarzt vet.document.
     $canDocument = false;
-    foreach ($roles as $role) { $canDocument = $canDocument || hogcare_role_can($role, 'care.document'); }
-    $canWrite = $active && ($station || in_array('tierarzt', $roles, true)
-        || (!empty($access['isAssigned']) && $canDocument));
+    $canVetDocument = false;
+    foreach ($roles as $role) {
+        $canDocument = $canDocument || hogcare_role_can($role, 'care.document');
+        $canVetDocument = $canVetDocument || hogcare_role_can($role, 'vet.document');
+    }
+    $canWrite = $active && (
+        ($station && $canDocument)
+        || (in_array('tierarzt', $roles, true) && $canVetDocument)
+        || (!empty($access['isAssigned']) && $canDocument)
+    );
     return [
         'phase' => $access['assignment']['phase'] ?? ($station ? 'station' : null),
         'canRead' => true,
         'canWrite' => $canWrite,
         'canCorrectOwn' => $canWrite,
-        'canCorrectAny' => $active && $station,
+        'canCorrectAny' => $active && $station && $canDocument,
     ];
 }
 

@@ -248,4 +248,68 @@ mxAssert($actor !== null && !in_array('export.run', $actor['permissions'], true)
 $db->exec("DELETE FROM tenant_role_permission_overrides WHERE tenant_id = 1");
 hogcare_permission_context_invalidate($db, 1);
 
+
+// Copilot #271: care.document/vet.document wirken auch fuer
+// Stations- und Tierarztrollen, nicht nur fuer Zugewiesene.
+// Standards bleiben: Leitung/Personal/Paeppler care.document,
+// Tierarzt vet.document; Entzug stoppt Schreiben und
+// Fremdkorrektur, Reset stellt die Standards wieder her.
+require_once __DIR__ . '/../public/api/case-assignments-lib.php';
+require_once __DIR__ . '/../public/api/case-clinical-lib.php';
+require_once __DIR__ . '/../public/api/case-history-lib.php';
+$db->exec("INSERT INTO users (id,email,display_name,is_active)
+    VALUES (7,'g@example.invalid','G',1);
+ INSERT INTO tenant_memberships (id,tenant_id,user_id,role_key,is_active)
+    VALUES (7,1,7,'member',1);
+ INSERT INTO membership_roles VALUES (7,'tierarzt');
+ INSERT INTO cases (id,tenant_id,case_number,status)
+    VALUES (1,1,'2026-DEMO-0001','aktiv');
+ INSERT INTO case_assignments (id,tenant_id,case_id,membership_id,ended_at)
+    VALUES (1,1,1,5,NULL)");
+$payload = hogcare_permissions_reset_matrix(
+    $db, 1, 1, hogcare_permission_matrix_payload($db, 1, ['admin'])['version']);
+$documentPredicates = static function () use ($db): array {
+    $actors = [
+        'leitung' => ['id' => 2, 'roles' => ['stationsleitung']],
+        'personal' => ['id' => 3, 'roles' => ['stationspersonal']],
+        'paeppler' => ['id' => 5, 'roles' => ['innenpaeppler']],
+        'tierarzt' => ['id' => 7, 'roles' => ['tierarzt']],
+    ];
+    $result = [];
+    foreach ($actors as $name => $actor) {
+        $result[$name] = [
+            hogcare_clinical_case_predicate($db, 1, $actor, 1),
+            hogcare_history_case_predicate($db, 1, $actor, 1, 'history.write'),
+        ];
+    }
+    return $result;
+};
+foreach ($documentPredicates() as $name => [$clinical, $history]) {
+    mxAssert($clinical['canWrite'] && $history['canWrite'],
+        "Standard Dokumentation $name");
+}
+mxAssert($documentPredicates()['personal'][0]['canCorrectAny']
+    && $documentPredicates()['personal'][1]['canCorrectAny'],
+    'Standard Fremdkorrektur Station');
+$grants = $grantsOf($payload);
+foreach (['stationsleitung', 'stationspersonal', 'innenpaeppler'] as $role) {
+    $grants[$role] = array_values(array_diff($grants[$role], ['care.document']));
+}
+$grants['tierarzt'] = array_values(array_diff($grants['tierarzt'], ['vet.document']));
+$payload = hogcare_permissions_update_matrix($db, 1, 1, $grants, $payload['version']);
+foreach ($documentPredicates() as $name => [$clinical, $history]) {
+    mxAssert(!$clinical['canWrite'] && !$history['canWrite'],
+        "Entzug Dokumentation wirkt $name");
+    mxAssert(!$clinical['canCorrectOwn'] && !$history['canCorrectOwn'],
+        "Entzug Eigenkorrektur wirkt $name");
+}
+mxAssert(!$documentPredicates()['personal'][0]['canCorrectAny']
+    && !$documentPredicates()['personal'][1]['canCorrectAny'],
+    'Entzug Fremdkorrektur Station');
+$payload = hogcare_permissions_reset_matrix($db, 1, 1, $payload['version']);
+foreach ($documentPredicates() as $name => [$clinical, $history]) {
+    mxAssert($clinical['canWrite'] && $history['canWrite'],
+        "Reset Dokumentation $name");
+}
+
 echo "permissions matrix edit tests ok\n";

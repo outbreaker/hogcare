@@ -161,7 +161,6 @@ function can(tenant: Tenant, permission?: string) {
   return !permission || tenant.permissions.includes('*') || tenant.permissions.includes(permission)
     || (permission === 'cases.view_assigned' && tenant.permissions.includes('cases.view_all'))
     || (permission === 'teams.view_own' && tenant.permissions.includes('teams.view'))
-    || (permission === 'care.document' && tenant.permissions.includes('cases.view_all'))
     || (permission === 'places.view_own' && tenant.permissions.includes('places.view_all'))
     || (permission === 'samples.view_pending'
       && (tenant.permissions.includes('samples.manage') || tenant.permissions.includes('samples.submit')));
@@ -2690,11 +2689,19 @@ export default function App() {
       // ausgewaehlten Vereins unter fremder ID zu zeigen
       // (Copilot-Fund PR #242).
       const subView = parseTeamsOrganisationHash(window.location.hash);
-      if (subView && permissionsDirtyRef.current) {
-        // Entwurf nicht still verwerfen: Hash auf Verwaltung zurück.
+      if (subView && permissionsDirtyRef.current
+        && !permissionsLeaveConfirmedRef.current) {
+        // Entwurf nicht still verwerfen: Hash auf Verwaltung
+        // zurück und dieselbe Rückfrage wie bei interner
+        // Navigation öffnen. Erst Verwerfen wendet den
+        // ursprünglich gewünschten Hash an.
+        const intendedHash = window.location.hash;
         window.history.replaceState(window.history.state, '',
           window.location.pathname + window.location.search
           + mainViewHash('', 'verwaltung'));
+        guardPermissionsLeave(() => {
+          window.location.hash = intendedHash;
+        });
         return;
       }
       if (subView && !formSheetOpen()
@@ -2726,10 +2733,15 @@ export default function App() {
       // nichts tun; Browser-Zurück aus der Akte regelt popstate.
       const mainView = parseMainView(window.location.hash);
       if (mainView && mainView !== 'verwaltung'
-        && permissionsDirtyRef.current) {
+        && permissionsDirtyRef.current
+        && !permissionsLeaveConfirmedRef.current) {
+        const intendedHash = window.location.hash;
         window.history.replaceState(window.history.state, '',
           window.location.pathname + window.location.search
           + mainViewHash('', 'verwaltung'));
+        guardPermissionsLeave(() => {
+          window.location.hash = intendedHash;
+        });
         return;
       }
       if (mainView && !formSheetOpen()
@@ -3795,9 +3807,13 @@ export default function App() {
             setPendingPermissionsLeave(null);
             if (!pending) return;
             permissionsLeaveConfirmedRef.current = true;
-            try { pending.run(); } finally {
+            pending.run();
+            // Hash-Navigation feuert hashchange asynchron; die
+            // Bestaetigung muss bis dahin gelten, sonst fragt der
+            // Guard erneut. Der Timeout laeuft nach dem Event.
+            window.setTimeout(() => {
               permissionsLeaveConfirmedRef.current = false;
-            }
+            }, 0);
           }} />
       </div>
     </FormSheet>

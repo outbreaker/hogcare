@@ -141,6 +141,11 @@ try {
   assert.match(leitungMatrix, /Diese Spalte darf nur ein Admin ändern\./);
   assert.match(view, /onDirtyChange/);
   assert.match(app, /guardPermissionsLeave/);
+  // Hash-Navigation (Teams/Organisation und Hauptansicht) oeffnet
+  // dieselbe Dirty-Rueckfrage statt den Entwurf still zu verwerfen;
+  // care.document wird nicht mehr ueber cases.view_all impliziert.
+  assert.match(app, /const intendedHash = window\.location\.hash;[\s\S]*guardPermissionsLeave\(\(\) => \{\s*window\.location\.hash = intendedHash;/);
+  assert.doesNotMatch(app, /permission === 'care\.document' && tenant\.permissions\.includes\('cases\.view_all'\)/);
   assert.match(app, /Ungespeicherte Änderungen/);
   assert.match(app, /Entwurf verwerfen/);
   // Stationsbetrieb ohne stations.admin: Kuerzel-Feld gesperrt.
