@@ -818,6 +818,8 @@ test('deployment artifact allowlist permits runtime config and rejects unrelated
       ['api/lab-samples-lib.php', () => writeFileSync(join(artifact, 'api/lab-samples-lib.php'), 'php'), () => rmSync(join(artifact, 'api/lab-samples-lib.php'))],
       ['api/password-reset-lib.php', () => writeFileSync(join(artifact, 'api/password-reset-lib.php'), 'php'), () => rmSync(join(artifact, 'api/password-reset-lib.php'))],
       ['api/documents-lib.php', () => writeFileSync(join(artifact, 'api/documents-lib.php'), 'php'), () => rmSync(join(artifact, 'api/documents-lib.php'))],
+      ['api/statistics-settings.php', () => writeFileSync(join(artifact, 'api/statistics-settings.php'), 'php'), () => rmSync(join(artifact, 'api/statistics-settings.php'))],
+      ['api/statistics-settings-lib.php', () => writeFileSync(join(artifact, 'api/statistics-settings-lib.php'), 'php'), () => rmSync(join(artifact, 'api/statistics-settings-lib.php'))],
       ['branding/README.md', () => { mkdirSync(join(artifact, 'branding'), { recursive: true }); writeFileSync(join(artifact, 'branding/README.md'), 'doc'); }, () => rmSync(join(artifact, 'branding/README.md'))],
       ['branding/evil.php', () => { mkdirSync(join(artifact, 'branding'), { recursive: true }); writeFileSync(join(artifact, 'branding/evil.php'), 'php'); }, () => rmSync(join(artifact, 'branding/evil.php'))],
       ['branding/sub/logo.svg', () => {
@@ -1017,10 +1019,11 @@ esac
   }
 });
 
-test('production remote-file check rejects legacy public files and permits only app paths', () => {
+test('production remote-file check permits app paths and known legacy statistics settings files', () => {
   for (const [entries, expectedStatus] of [
     ['', 0],
     ['api/medication.php\napi/medication-lib.php\n', 0],
+    ['api/statistics-settings.php\napi/statistics-settings-lib.php\n', 0],
     ['api/medication-extra.php\n', 1],
     ['index.html\nhogcare-config.php\napi/health.php\napi/bootstrap.php\napi/auth-lib.php\napi/permissions-lib.php\napi/login.php\napi/password-reset.php\napi/logout.php\napi/me.php\napi/invitations.php\napi/invitations-lib.php\napi/invitation-accept.php\napi/teams.php\napi/teams-lib.php\napi/stations.php\napi/stations-lib.php\napi/cases.php\napi/cases-lib.php\napi/places.php\napi/places-lib.php\napi/case-assignments.php\napi/case-assignments-lib.php\napi/case-contacts.php\napi/case-contacts-lib.php\napi/case-history.php\napi/case-history-lib.php\napi/lab.php\napi/lab-lib.php\napi/tasks.php\napi/tasks-lib.php\napi/members.php\napi/members-lib.php\napi/retention.php\napi/retention-lib.php\napi/shifts.php\napi/shifts-lib.php\napi/feeding-plan.php\napi/feeding-plan-lib.php\napi/case-alerts.php\napi/case-alerts-lib.php\napi/statistics.php\napi/statistics-lib.php\napi/export.php\napi/export-lib.php\napi/audit.php\napi/audit-lib.php\napi/branding.php\napi/branding-lib.php\napi/known-contacts.php\napi/known-contacts-lib.php\napi/organisation.php\napi/organisation-lib.php\napi/case-attachments.php\napi/case-attachments-lib.php\nassets/app.js\nassets/app.css\n', 0],    ['/public/index.html\n/public/api/health.php\n/public/assets/app.js\n', 0],    ['api/legacy.php\n', 1],    ['api/lab-samples.php\n', 1],
     ['api/password-reset.php\n', 0],
