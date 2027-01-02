@@ -11,6 +11,7 @@ try {
     isActive: true, isOffboarded: false, canReactivate: true, roles: ['stationspersonal'],
     teams: [{ id: 1, name: 'Team Nord', teamRole: 'leader' }],
     cases: [{ id: 1, caseNumber: '2026-TEST-1' }],
+    places: [{ id: 1, name: 'Außenplatz Test' }],
     shifts: [{ id: 1, slotId: 1, date: '2026-12-31', label: 'Frühdienst' }],
     ...overrides,
   });
@@ -42,7 +43,7 @@ try {
   assert.match(active, />Deaktivieren<\/button>/);
   assert.match(active, />Offboarding durchführen<\/button>/);
   assert.doesNotMatch(active, />Reaktivieren<\/button>/);
-  for (const text of ['2026-TEST-1', '31.12.2026', 'Frühdienst', 'Team Nord', 'Teamleitung']) {
+  for (const text of ['2026-TEST-1', 'Außenplatz Test', '31.12.2026', 'Frühdienst', 'Team Nord', 'Teamleitung']) {
     assert.ok(active.includes(text), text);
   }
   const inactive = renderCard(member({ isActive: false }));
@@ -76,6 +77,37 @@ try {
   assert.match(css, /\.admin-member-toggle:focus-visible\{outline:3px/);
   assert.match(css, /\.admin-member-details\[hidden\]\{display:none\}/);
   assert.match(css, /@media\(max-width:640px\)\{\.admin-member-toggle\{width:100%\}\}/);
+  // Rollen-FormSheet mobil: Checkbox+Label eine Zeile, kein Ueberlauf
+  // (Spezifitaet gegen .form-sheet-body label/input).
+  assert.match(css, /\.form-sheet-body \.admin-role-option\{display:flex/);
+  assert.match(css, /\.form-sheet-body \.admin-role-option input\{width:22px;height:22px;min-height:0/);
+  assert.match(css, /\.admin-role-edit\{[^}]*max-width:100%;box-sizing:border-box\}/);
+  // Mobil (echtes Geraet, PR #268): Fieldset darf den Dialog nicht
+  // ueber die Viewportbreite ziehen (UA min-inline-size:min-content),
+  // Warntext bricht um statt rechts abgeschnitten zu werden.
+  assert.match(css, /\.admin-role-edit\{[^}]*min-inline-size:0/);
+  assert.match(css, /\.admin-role-warning\{[^}]*max-width:100%;box-sizing:border-box;overflow-wrap:anywhere\}/);
+  const membersView = await (await import('node:fs/promises')).readFile('src/features/admin/MembersView.tsx', 'utf8');
+  assert.match(membersView, /<legend>Rollen<\/legend>/);
+  assert.doesNotMatch(membersView, /Mehrfachauswahl/);
+  assert.match(membersView, /visibleLabel=\{roleSaving \? undefined : 'Speichern'\}/);
+  assert.match(membersView, /eigene Plätze \(\{\(roleMember\.places \?\? \[\]\)\.length\}\)/);
+  assert.match(membersView, /onRolesChanged\?\.\(\);/);
+  const editable = renderCard(member({ canEditRoles: true }), { onEditRoles: () => {}, buttonDisplayMode: 'icon-text' });
+  assert.match(editable, /Rollen bearbeiten/);
+  // Nur-Symbol-Modus (persoenliche Einstellung): kein sichtbarer Text,
+  // aber aria-label und Tooltip tragen die volle Bezeichnung.
+  const iconOnly = renderCard(member({ canEditRoles: true }), { onEditRoles: () => {}, buttonDisplayMode: 'icon' });
+  assert.match(iconOnly, /aria-label="Rollen bearbeiten" title="Rollen bearbeiten"/);
+  assert.doesNotMatch(iconOnly, /icon-button-label">Rollen bearbeiten/);
+  // Eigene Karte: Hinweis verweist auf den Button darunter, nicht "oben";
+  // ohne Bearbeitungsrecht kein Verweis auf einen fehlenden Button.
+  const selfEditable = renderCard(member({ userId: 1, canEditRoles: true }), { onEditRoles: () => {} });
+  assert.match(selfEditable, /Rollen können über „Rollen bearbeiten“ geändert werden/);
+  assert.doesNotMatch(selfEditable, /Rollen sind oben bearbeitbar/);
+  assert.doesNotMatch(self, /Rollen können über/);
+  const notEditable = renderCard(member({ canEditRoles: false }), { onEditRoles: () => {} });
+  assert.doesNotMatch(notEditable, /Rollen bearbeiten/);
   console.log('members UI tests ok');
 } finally {
   await server.close();

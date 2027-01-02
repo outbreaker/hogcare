@@ -87,11 +87,13 @@ export function PermissionMatrix({ roles, permissions }: PermissionsData) {
   </>;
 }
 
-export default function PermissionsView({ tenantId }: { tenantId: number }) {
-  return <PermissionsContent key={tenantId} tenantId={tenantId} />;
+export default function PermissionsView({ tenantId, reloadCounter = 0 }: {
+  tenantId: number; reloadCounter?: number;
+}) {
+  return <PermissionsContent key={tenantId} tenantId={tenantId} reloadCounter={reloadCounter} />;
 }
 
-function PermissionsContent({ tenantId }: { tenantId: number }) {
+function PermissionsContent({ tenantId, reloadCounter }: { tenantId: number; reloadCounter: number }) {
   const [data, setData] = useState<PermissionsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -126,7 +128,7 @@ function PermissionsContent({ tenantId }: { tenantId: number }) {
     void load(controller.signal);
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId]);
+  }, [tenantId, reloadCounter]);
 
   const visible = useMemo(
     () => data ? filterPermissions(data.permissions, query, roleKey) : [],

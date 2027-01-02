@@ -25,6 +25,7 @@ $db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_n
 $db->exec('CREATE TABLE case_assignments (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, membership_id INTEGER, ended_at TEXT)');
 $db->exec('CREATE TABLE shift_slots (id INTEGER PRIMARY KEY, tenant_id INTEGER, shift_date TEXT, label TEXT, is_active INTEGER, starts_at TEXT)');
 $db->exec('CREATE TABLE shift_participations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slot_id INTEGER, membership_id INTEGER, ended_at TEXT)');
+$db->exec('CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER, owner_membership_id INTEGER, name TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
 $db->exec("INSERT INTO tenants VALUES (1),(2);
  INSERT INTO users (id,email,display_name,is_active) VALUES
@@ -39,7 +40,8 @@ $db->exec("INSERT INTO tenants VALUES (1),(2);
  INSERT INTO cases VALUES (1,1,'2026-TEST-1','aktiv');
  INSERT INTO case_assignments VALUES (1,1,1,2,NULL);
  INSERT INTO shift_slots VALUES (1,1,'2099-01-01','Dienst',1,'09:00:00');
- INSERT INTO shift_participations VALUES (1,1,1,2,NULL)");
+ INSERT INTO shift_participations VALUES (1,1,1,2,NULL);
+ INSERT INTO places VALUES (1,1,2,'Außenplatz Test',1),(2,1,2,'Inaktiv',0),(3,2,2,'Fremd',1)");
 membersError(fn() => hogcare_members_transition($db, 1, 1, 1, 'deactivate'), 403);
 membersError(fn() => hogcare_members_transition($db, 4, 1, 3, 'deactivate'), 403);
 membersError(fn() => hogcare_members_transition($db, 1, 1, 4, 'deactivate'), 404);
@@ -62,7 +64,7 @@ check($after['offboarded_at'] === $after['pseudonymized_at']
 check((int)$db->query('SELECT COUNT(*) FROM membership_roles WHERE membership_id=2')->fetchColumn() === 0, 'roles ended');
 $members = hogcare_members_list($db, hogcare_members_actor($db, 1, 1))['members'];
 $target = array_values(array_filter($members, fn(array $m): bool => $m['id'] === 2))[0];
-check($target['email'] === null && $target['userId'] === null && count($target['cases']) === 1 && count($target['shifts']) === 1 && count($target['teams']) === 1, 'private pending handovers');
+check($target['email'] === null && $target['userId'] === null && count($target['cases']) === 1 && count($target['places']) === 1 && $target['places'][0]['name'] === 'Außenplatz Test' && count($target['shifts']) === 1 && count($target['teams']) === 1, 'private pending handovers incl places');
 check((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE action='member.handover_pending'")->fetchColumn() === 6, 'handover IDs audited at both transitions');
 $auditCount = (int)$db->query('SELECT COUNT(*) FROM audit_events')->fetchColumn();
 hogcare_members_transition($db, 1, 1, 2, 'offboard');
@@ -114,4 +116,48 @@ check(in_array('Berlin heute zukuenftig', $midnightLabels, true)
     && !in_array('Berlin gestern spaet', $midnightLabels, true)
     && !in_array('Berlin heute vergangen', $midnightLabels, true),
     'Schichtfilter Berliner Mitternacht statt UTC-Datum');
+
+// Personenrollen bearbeiten (#259 Scheibe 1), frische DB.
+$db2 = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+foreach ([
+ 'CREATE TABLE tenants (id INTEGER PRIMARY KEY)',
+ 'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, display_name TEXT, is_active INTEGER, memberships_disabled INTEGER DEFAULT 0)',
+ 'CREATE TABLE tenant_memberships (id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, role_key TEXT, is_active INTEGER, offboarded_at TEXT, offboard_label TEXT)',
+ 'CREATE TABLE membership_roles (membership_id INTEGER, role_key TEXT)',
+ 'CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)',
+] as $sql) { $db2->exec($sql); }
+$db2->exec("INSERT INTO tenants VALUES (1),(2);
+ INSERT INTO users (id,email,display_name,is_active) VALUES
+ (1,'a@example.invalid','A',1),(2,'b@example.invalid','B',1),(3,'c@example.invalid','C',1),(4,'d@example.invalid','D',1),(5,'e@example.invalid','E',1);
+ INSERT INTO tenant_memberships (id,tenant_id,user_id,role_key,is_active) VALUES
+ (1,1,1,'admin',1),(2,1,2,'member',1),(3,1,3,'member',1),(4,1,4,'member',1),(5,2,5,'member',1),(6,1,5,'member',0);
+ INSERT INTO membership_roles VALUES (1,'admin'),(2,'stationsleitung'),(3,'labor'),(4,'stationspersonal'),(5,'admin'),(6,'labor')");
+$rolesOf = fn(int $id): array => $db2->query("SELECT role_key FROM membership_roles WHERE membership_id=$id ORDER BY role_key")->fetchAll(PDO::FETCH_COLUMN);
+// Stationsleitung darf Nicht-Admin-Rollen ändern.
+hogcare_members_update_roles($db2, 2, 1, 3, ['labor', 'innenpaeppler'], ['labor']);
+check($rolesOf(3) === ['innenpaeppler', 'labor'], 'stationsleitung edits roles');
+$audit = $db2->query("SELECT metadata FROM audit_events WHERE action='member.roles_updated' ORDER BY id DESC LIMIT 1")->fetchColumn();
+check(str_contains((string)$audit, 'previous_roles') && str_contains((string)$audit, 'new_roles'), 'audit old/new');
+// Stationsleitung: kein Admin vergeben, keine Admin-Person bearbeiten.
+membersError(fn() => hogcare_members_update_roles($db2, 2, 1, 3, ['admin'], ['innenpaeppler','labor']), 403);
+membersError(fn() => hogcare_members_update_roles($db2, 2, 1, 1, ['admin', 'labor'], ['admin']), 403);
+check($rolesOf(3) === ['innenpaeppler', 'labor'], 'no partial change on 403');
+// Stationspersonal/Labor: kein Bearbeiten.
+membersError(fn() => hogcare_members_update_roles($db2, 4, 1, 3, ['labor'], ['innenpaeppler','labor']), 403);
+membersError(fn() => hogcare_members_update_roles($db2, 3, 1, 4, ['labor'], ['stationspersonal']), 403);
+// Fremder Verein 404, unbekannt/leer 422, veraltet 409, deaktiviert 409.
+membersError(fn() => hogcare_members_update_roles($db2, 1, 1, 5, ['labor'], ['admin']), 404);
+membersError(fn() => hogcare_members_update_roles($db2, 1, 1, 3, ['gibtsnicht'], ['innenpaeppler','labor']), 422);
+membersError(fn() => hogcare_members_update_roles($db2, 1, 1, 3, [], ['innenpaeppler','labor']), 422);
+membersError(fn() => hogcare_members_update_roles($db2, 1, 1, 3, ['labor'], ['tierarzt']), 409);
+membersError(fn() => hogcare_members_update_roles($db2, 1, 1, 6, ['labor'], ['labor']), 409);
+// Eigene kritische Rolle geschützt; letzter Admin geschützt.
+membersError(fn() => hogcare_members_update_roles($db2, 2, 1, 2, ['stationspersonal'], ['stationsleitung']), 403);
+membersError(fn() => hogcare_members_update_roles($db2, 1, 1, 1, ['stationsleitung'], ['admin']), 403);
+// Admin darf Admin vergeben, danach darf anderer Admin entziehen.
+hogcare_members_update_roles($db2, 1, 1, 3, ['admin', 'labor'], ['innenpaeppler', 'labor']);
+check($rolesOf(3) === ['admin', 'labor'], 'admin grants admin');
+hogcare_members_update_roles($db2, 3, 1, 1, ['stationsleitung'], ['admin']);
+check($rolesOf(1) === ['stationsleitung'], 'second admin may demote first');
+echo "members roles tests ok\n";
 echo "members tests ok\n";
