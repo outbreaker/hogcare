@@ -14,8 +14,9 @@ const inventory = readFileSync('docs/formular-inventar.md', 'utf8');
 assert.match(css, /\.form-sheet-overlay\{position:fixed/);
 assert.match(css, /@media \(max-width:640px\)[\s\S]*height:100dvh/);
 assert.match(css, /\.form-sheet-actions\{position:sticky/);
-// Formulare im Sheet volle Breite, kein 420px-Kasten mit weißem Rand
-assert.match(css, /\.form-sheet-body form\{[^}]*max-width:none/);
+// Formulare im Sheet volle Breite, kein 420px-Kasten mit weißem Rand;
+// zugleich nie breiter als das Sheet (Mobil-Ueberlauf PR #268).
+assert.match(css, /\.form-sheet-body form\{[^}]*max-width:100%;min-width:0/);
 assert.match(css, /min-height:48px/);
 // Fokus, Escape, Rückfrage bei Entwurf, Browser-Zurück
 assert.match(sheet, /aria-modal="true"/);
