@@ -392,6 +392,58 @@ export function CasePhoto({ tenantId, caseId, label, className, onClick }: {
     aria-hidden="true">{content}</span>;
 }
 
+/**
+ * Großansicht in der App statt rohes Bild in neuem Tab
+ * (Testfund #267): Overlay mit Schließen-Button, Escape und
+ * Klick auf den Hintergrund schließen, Bild vollständig
+ * sichtbar (contain, kein Beschnitt), Fokus kehrt zum
+ * Auslöser zurück.
+ */
+export function ImageLightbox({ src, alt, label, buttonDisplayMode,
+  onClose }: {
+  src: string; alt: string; label: string;
+  buttonDisplayMode?: ButtonDisplayMode; onClose: () => void;
+}) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const trigger = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation(); onCloseRef.current();
+      }
+      // Nur der Schließen-Button ist fokussierbar: Tab bleibt
+      // in der Großansicht statt im verdeckten Hintergrund.
+      if (event.key === 'Tab') {
+        event.preventDefault(); closeRef.current?.focus();
+      }
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.body.style.overflow = previousOverflow;
+      trigger?.focus?.();
+    };
+  }, []);
+  return <div className="attachments-lightbox" role="dialog"
+    aria-modal="true" aria-label={label}
+    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <figure className="attachments-lightbox-figure">
+      <img src={src} alt={alt} />
+      <figcaption>{label}</figcaption>
+    </figure>
+    <IconButton ref={closeRef} icon="close" label="Großansicht schließen"
+      visibleLabel="Schließen" mode={buttonDisplayMode} alwaysText
+      className="ghost attachments-lightbox-close form-sheet-cancel-action"
+      onClick={onClose} />
+  </div>;
+}
+
 /** Miniaturen + optional „Bild hinzufügen“ an Meldung/Eintrag. */
 export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
   csrfToken, onCsrfToken, buttonDisplayMode, reloadCounter = 0 }: {
@@ -406,6 +458,7 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
   const [images, setImages] = useState<PendingImage[]>([]);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [lightbox, setLightbox] = useState<CaseAttachment | null>(null);
   const alive = useRef(true);
   const request = useRef(0);
 
@@ -492,14 +545,13 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
         Bilder neu laden</button></p>}
     {attachments.length > 0 && <ul className="attachments-thumbs">
       {attachments.map(attachment => <li key={attachment.id}>
-        <a href={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
-            + `&attachmentId=${attachment.id}&inline=1`}
-          target="_blank" rel="noreferrer"
-          aria-label={`Bild groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}>
+        <button type="button" className="attachments-thumb-button"
+          aria-label={`Bild groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}
+          onClick={() => setLightbox(attachment)}>
           <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
               + `&attachmentId=${attachment.id}&inline=1`}
             alt={attachment.description || `${attachmentTypeLabel(attachment.mimeType)}-Bild`}
-            loading="lazy" /></a>
+            loading="lazy" /></button>
       </li>)}
     </ul>}
     {canAdd && <div className="attachments-linked-actions">
@@ -508,6 +560,13 @@ export function LinkedAttachments({ tenantId, caseId, link, canAdd, label,
         className="ghost" disabled={saving}
         onClick={() => { setFormError(''); setFormOpen(true); }} />
     </div>}
+    {lightbox && <ImageLightbox
+      src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+        + `&attachmentId=${lightbox.id}&inline=1`}
+      alt={lightbox.description
+        || `${attachmentTypeLabel(lightbox.mimeType)}-Bild`}
+      label={label} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setLightbox(null)} />}
     {formOpen && <FormSheet open title="Bilder hinzufügen" subtitle={label}
       dirty={images.length > 0} busy={saving}
       buttonDisplayMode={buttonDisplayMode}
@@ -560,6 +619,8 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [lightbox, setLightbox] = useState<CaseAttachment | null>(null);
   const alive = useRef(true);
   const request = useRef(0);
   // Eigene Aenderungen nicht doppelt laden: Der Editor laedt nach
@@ -578,6 +639,7 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
   }, [onStateChange]);
   const load = useCallback(async () => {
     const current = ++request.current;
+    if (alive.current) setLoading(true);
     const query = new URLSearchParams({
       tenantId: String(tenantId), caseId: String(caseId),
     });
@@ -588,24 +650,36 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
     if (link.historyEntryId) {
       query.set('historyEntryId', String(link.historyEntryId));
     }
-    const response = await fetch(`api/case-attachments.php?${query}`);
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(body.error || 'Bilder konnten nicht geladen werden.');
-    }
-    if (alive.current && current === request.current) {
-      setAttachments(body.attachments ?? []);
-      setError('');
+    try {
+      const response = await fetch(`api/case-attachments.php?${query}`);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(body.error || 'Bilder konnten nicht geladen werden.');
+      }
+      if (alive.current && current === request.current) {
+        setAttachments(body.attachments ?? []);
+        setError('');
+      }
+    } catch (loadError) {
+      // Nur der jüngste Load schreibt Fehler/Ladezustand, ein
+      // verspäteter Alt-Load überschreibt keine frischen Daten.
+      if (alive.current && current === request.current) {
+        setError(loadError instanceof Error
+          ? loadError.message : 'Bilder konnten nicht geladen werden.');
+        throw loadError;
+      }
+      // Verspäteter Alt-Load: kein Fehler nach oben, sonst
+      // überschriebe ein Aufrufer den frischen Zustand des
+      // jüngeren Loads (Event-/Refresh-Race, Review #269).
+    } finally {
+      if (alive.current && current === request.current) {
+        setLoading(false);
+      }
     }
   }, [tenantId, caseId, link.alertId, link.clinicalEntryId,
     link.historyEntryId]);
   useEffect(() => {
-    load().catch(loadError => {
-      if (alive.current) {
-        setError(loadError instanceof Error
-          ? loadError.message : 'Bilder konnten nicht geladen werden.');
-      }
-    });
+    load().catch(() => undefined);
   }, [load]);
   // Aenderungen aus anderen Anzeigen (Anhaenge-Tab, Karte)
   // uebernehmen; eigene Events ignorieren (siehe origin).
@@ -615,12 +689,8 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
       if (detail?.tenantId !== tenantId
         || detail?.key !== linkedKey(link)
         || detail?.origin === origin) return;
-      load().catch(loadError => {
-        if (alive.current) {
-          setError(loadError instanceof Error
-            ? loadError.message : 'Bilder konnten nicht geladen werden.');
-        }
-      });
+      // load() schreibt Fehler nur als jüngster Load selbst.
+      load().catch(() => undefined);
     };
     window.addEventListener('hogcare-linked-attachments-changed',
       onChanged);
@@ -735,20 +805,29 @@ export function LinkedImagesEditor({ tenantId, caseId, link, canAdd, label,
   return <div className="attachments-editor" role="group"
     aria-label={`Bilder: ${label}`}>
     <span className="attachments-picker-label">Bilder</span>
+    {loading && attachments.length === 0 && !error
+      && <p className="attachments-loading" role="status"
+        aria-busy="true">Bilder werden geladen …</p>}
     {error && <p className="error" role="alert">{error}</p>}
+    {lightbox && <ImageLightbox
+      src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
+        + `&attachmentId=${lightbox.id}&inline=1`}
+      alt={lightbox.description
+        || `${attachmentTypeLabel(lightbox.mimeType)}-Bild`}
+      label={label} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setLightbox(null)} />}
     {attachments.length > 0 && <ul className="attachments-thumbs">
       {attachments.map(attachment => <li key={attachment.id}
         className="attachments-editor-item">
         <span className="attachments-editor-thumb">
-          <a href={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
-              + `&attachmentId=${attachment.id}&inline=1`}
-            target="_blank" rel="noreferrer"
-            aria-label={`Bild groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}>
+          <button type="button" className="attachments-thumb-button"
+            aria-label={`Bild groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}
+            onClick={() => setLightbox(attachment)}>
             <img src={`api/case-attachments.php?tenantId=${tenantId}&caseId=${caseId}`
                 + `&attachmentId=${attachment.id}&inline=1`}
               alt={attachment.description
                 || `${attachmentTypeLabel(attachment.mimeType)}-Bild`}
-              loading="lazy" /></a>
+              loading="lazy" /></button>
           {/* Entfernen als X oben rechts auf dem Bild statt Button
               darunter (Nutzerfund 01.01.2027). Die Rueckfrage
               steht als lesbare Zeile unter der Bilderliste, nicht
@@ -828,6 +907,7 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
     useState<AttachmentOriginFilter>('alle');
   const [categoryFilter, setCategoryFilter] = useState('alle');
   const [starringId, setStarringId] = useState<number | null>(null);
+  const [lightbox, setLightbox] = useState<CaseAttachment | null>(null);
   const [deleteCandidate, setDeleteCandidate] =
     useState<CaseAttachment | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -1129,11 +1209,12 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
           : <ul className="attachments-list">
           {filtered.map(attachment => <li key={attachment.id} className="attachments-item">
             {attachment.isImage
-              ? <a href={fileUrl(attachment, true)} target="_blank" rel="noreferrer"
-                  aria-label={`${attachment.categoryLabel} groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}>
+              ? <button type="button" className="attachments-thumb-button"
+                  aria-label={`${attachment.categoryLabel} groß ansehen (${attachmentTypeLabel(attachment.mimeType)})`}
+                  onClick={() => setLightbox(attachment)}>
                   <img src={fileUrl(attachment, true)} alt={attachment.description
                     || `${attachment.categoryLabel} (${attachmentTypeLabel(attachment.mimeType)})`}
-                    loading="lazy" /></a>
+                    loading="lazy" /></button>
               : <span className="attachments-doc" aria-hidden="true">PDF</span>}
             <div className="attachments-meta">
               <strong>{attachment.categoryLabel}</strong>
@@ -1155,11 +1236,16 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
                     attachment.isCasePhoto ? ' attachments-star--active' : ''}`}
                   disabled={starringId !== null}
                   onClick={() => void toggleCover(attachment)} />}
-              <AttachmentActionLink
-                icon={attachment.isImage ? 'observation' : 'open'}
-                label={`${attachment.isImage ? 'Ansehen' : 'Öffnen'} (${attachment.categoryLabel}, ${attachmentTypeLabel(attachment.mimeType)})`}
-                visibleLabel={attachment.isImage ? 'Ansehen' : 'Öffnen'}
-                mode={buttonDisplayMode} href={fileUrl(attachment, true)} />
+              {attachment.isImage
+                ? <IconButton icon="observation"
+                    label={`Ansehen (${attachment.categoryLabel}, ${attachmentTypeLabel(attachment.mimeType)})`}
+                    visibleLabel="Ansehen" mode={buttonDisplayMode}
+                    className="ghost"
+                    onClick={() => setLightbox(attachment)} />
+                : <AttachmentActionLink icon="open"
+                    label={`Öffnen (${attachment.categoryLabel}, ${attachmentTypeLabel(attachment.mimeType)})`}
+                    visibleLabel="Öffnen" mode={buttonDisplayMode}
+                    href={fileUrl(attachment, true)} />}
               <AttachmentActionLink icon="download"
                 label={`Herunterladen (${attachment.categoryLabel}, ${attachmentTypeLabel(attachment.mimeType)})`}
                 visibleLabel="Herunterladen" mode={buttonDisplayMode}
@@ -1270,5 +1356,11 @@ export default function CaseAttachments({ tenantId, caseId, closed, csrfToken, o
         </div>
       </form>
     </FormSheet>}
+    {lightbox && <ImageLightbox src={fileUrl(lightbox, true)}
+      alt={lightbox.description
+        || `${lightbox.categoryLabel} (${attachmentTypeLabel(lightbox.mimeType)})`}
+      label={lightbox.categoryLabel}
+      buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setLightbox(null)} />}
   </section>;
 }

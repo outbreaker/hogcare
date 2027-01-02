@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import FormSheet from '../../FormSheet';
+import IconButton, { type ButtonDisplayMode } from '../../IconButton';
 import './admin.css';
 
 // Datenschutz/Aufbewahrung (Issue #38) auf api/retention.php:
@@ -8,7 +10,9 @@ import './admin.css';
 // (action=delete_eligible) verarbeitet serverseitig unter Sperre nur
 // Gruppen, deren Akten alle abgeschlossen und deren Fristen
 // ueberschritten sind; sie braucht hier eine ausdrueckliche
-// Bestaetigung mit Folgenhinweis (kein natives confirm()).
+// Bestaetigung mit Folgenhinweis im gemeinsamen FormSheet
+// (#176 Scheibe 6, kein natives confirm()/dialog). Frist-Formular
+// ebenfalls im FormSheet, Leseansicht zeigt die Ist-Frist.
 type DryRun = {
   retentionYears: number; deletionEnabled: boolean;
   groupCount: number; caseCount: number;
@@ -49,15 +53,17 @@ export function retentionDeletionMessage(result: Deletion): string {
     + '. Die Akten selbst bleiben bestehen.';
 }
 
-export default function RetentionView({ tenantId, csrfToken }: { tenantId: number; csrfToken: string }) {
+export default function RetentionView({ tenantId, csrfToken, buttonDisplayMode }: {
+  tenantId: number; csrfToken: string; buttonDisplayMode?: ButtonDisplayMode;
+}) {
   const [data, setData] = useState<DryRun | null>(null);
   const [years, setYears] = useState('2');
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   async function load() {
     const r = await fetch(`api/retention.php?tenantId=${tenantId}`);
@@ -66,17 +72,6 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
     setData(d); setYears(String(d.retentionYears));
   }
   useEffect(() => { load().catch(e => setError(e.message)); }, [tenantId]);
-
-  useEffect(() => {
-    if (confirmDelete) {
-      dialogRef.current?.showModal();
-      // Sichere Standardaktion fokussieren, damit Enter/Space nicht
-      // versehentlich die endgueltige Loeschung ausloest.
-      cancelButtonRef.current?.focus();
-    } else if (dialogRef.current?.open) {
-      dialogRef.current.close();
-    }
-  }, [confirmDelete]);
 
   async function post(body: Record<string, unknown>) {
     const r = await fetch('api/retention.php', {
@@ -89,23 +84,45 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
     return d;
   }
 
+  function openEdit() {
+    if (!data) return;
+    setYears(String(data.retentionYears));
+    setFormError(''); setNotice('');
+    setEditOpen(true);
+  }
+
+  function closeEdit() {
+    // Entwurf verwerfen: Leseansicht zeigt weiter die gespeicherte Frist.
+    if (data) setYears(String(data.retentionYears));
+    setFormError('');
+    setEditOpen(false);
+  }
+
   async function save(event: React.FormEvent) {
-    event.preventDefault(); setBusy(true); setError(''); setNotice('');
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setFormError(''); setNotice('');
     try {
       const d = await post({ retentionYears: Number(years) });
-      setData(d);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.'); }
+      setData(d); setYears(String(d.retentionYears));
+      setEditOpen(false);
+      setNotice('Frist wurde gespeichert.');
+    } catch (e) { setFormError(e instanceof Error ? e.message : 'Speichern fehlgeschlagen.'); }
     finally { setBusy(false); }
   }
 
   async function deleteEligible() {
-    setConfirmDelete(false); setBusy(true); setError(''); setNotice('');
+    if (busy) return;
+    setBusy(true); setFormError(''); setNotice('');
     try {
       const d = await post({ action: 'delete_eligible' }) as Deletion;
       setData(d.summary); setYears(String(d.summary.retentionYears));
+      setDeleteOpen(false);
       setNotice(retentionDeletionMessage(d));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Löschen fehlgeschlagen.');
+      // Fehler bleibt im Sheet sichtbar, damit die Bestätigung nicht
+      // still auf der Seite dahinter landet.
+      setFormError(e instanceof Error ? e.message : 'Löschen fehlgeschlagen.');
       // Stand ehrlich neu laden: bei einem Fehler wurde serverseitig
       // nichts teilweise geaendert, die Anzeige soll das zeigen.
       load().catch(() => {});
@@ -115,6 +132,19 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
   const eligibleKnown = data?.eligibleKnownContactCount ?? 0;
   const canDelete = !!data?.deletionEnabled
     && (data.eligibleGroupCount > 0 || eligibleKnown > 0);
+  const editDirty = !!data
+    && (years.trim() === '' || Number(years) !== data.retentionYears);
+
+  // autoFocus: sichere Standardaktion im eingabefreien
+  // Lösch-Sheet; im Frist-Sheet zieht das FormSheet den Fokus
+  // danach ins Eingabefeld (#176 Scheibe 6 Review).
+  const cancelButton = <IconButton icon="close"
+    className="ghost form-sheet-cancel-action" mode={buttonDisplayMode}
+    label="Abbrechen" autoFocus disabled={busy}
+    onClick={event => {
+      event.currentTarget.closest('.form-sheet')
+        ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+    }} />;
 
   return <section className="card admin-retention">
     <h2>Datenschutz / Aufbewahrung</h2>
@@ -128,13 +158,13 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
       Gruppen endgültig. Die Akten selbst bleiben bestehen.</p>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <form onSubmit={save}>
-      <label>Frist in Jahren nach Abschlussjahr
-        <input type="number" min="0" max="30" value={years}
-          onChange={e => setYears(e.target.value)} required />
-      </label>
-      <button type="submit" disabled={busy}>Frist speichern</button>
-    </form>
+    {data
+      ? <div className="admin-actions">
+          <span>Frist: <strong>{data.retentionYears} Jahre</strong> nach Abschlussjahr</span>
+          <IconButton icon="edit" mode={buttonDisplayMode}
+            label="Frist bearbeiten" onClick={openEdit} />
+        </div>
+      : (!error && <p>Aufbewahrung wird geladen …</p>)}
     {data && <>
       <p>{data.groupCount} Personen-Gruppen in {data.caseCount} Akten ·{' '}
         {data.eligibleGroupCount} löschfähig ({data.eligibleCaseCount} Akten) ·{' '}
@@ -150,19 +180,33 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
         </li>)}
       </ul>}
       {canDelete && <div className="admin-retention-actions">
-        <button type="button" disabled={busy}
-          onClick={() => { setError(''); setNotice(''); setConfirmDelete(true); }}>
-          Löschfähige Personendaten endgültig löschen …
-        </button>
+        <IconButton icon="trash" mode={buttonDisplayMode} disabled={busy}
+          label="Löschfähige Personendaten endgültig löschen"
+          visibleLabel="Personendaten löschen …"
+          onClick={() => { setFormError(''); setNotice(''); setDeleteOpen(true); }} />
       </div>}
     </>}
-    {confirmDelete && data && <dialog ref={dialogRef} className="admin-dialog"
-      aria-labelledby="admin-retention-dialog-title"
-      aria-describedby="admin-retention-dialog-description"
-      onCancel={event => { event.preventDefault(); setConfirmDelete(false); }}
-      onClose={() => setConfirmDelete(false)}>
-      <h2 id="admin-retention-dialog-title">Personendaten endgültig löschen?</h2>
-      <p id="admin-retention-dialog-description">
+    {editOpen && data && <FormSheet open title="Frist bearbeiten"
+      dirty={editDirty} busy={busy} buttonDisplayMode={buttonDisplayMode}
+      onClose={closeEdit}>
+      <form onSubmit={save}>
+        <label>Frist in Jahren nach Abschlussjahr
+          <input type="number" min="0" max="30" value={years} disabled={busy}
+            onChange={e => setYears(e.target.value)} required />
+        </label>
+        {formError && <p className="error" role="alert">{formError}</p>}
+        <div className="form-sheet-actions">
+          <IconButton type="submit" icon="save" mode={buttonDisplayMode}
+            disabled={busy} label="Frist speichern" visibleLabel="Speichern" />
+          {cancelButton}
+        </div>
+      </form>
+    </FormSheet>}
+    {deleteOpen && data && <FormSheet open
+      title="Personendaten endgültig löschen?" dirty={false} busy={busy}
+      buttonDisplayMode={buttonDisplayMode}
+      onClose={() => { setFormError(''); setDeleteOpen(false); }}>
+      <p>
         Alle aktuell löschfähigen Personen-Gruppen werden endgültig gelöscht
         bzw. anonymisiert: Kontaktpersonen werden entfernt, Finder-Name,
         Fundort, Kontakt und Überbringer werden anonymisiert. Auch
@@ -177,15 +221,14 @@ export default function RetentionView({ tenantId, csrfToken }: { tenantId: numbe
         Löschfähigkeit beim Lauf erneut; die Anzahl kann sich seit der
         Vorschau geändert haben.
       </p>
-      <div className="admin-actions">
-        <button type="button" ref={cancelButtonRef}
-          onClick={() => setConfirmDelete(false)}>
-          Abbrechen
-        </button>
-        <button type="button" disabled={busy} onClick={() => void deleteEligible()}>
-          Endgültig löschen
-        </button>
+      {formError && <p className="error" role="alert">{formError}</p>}
+      <div className="form-sheet-actions">
+        <IconButton icon="trash" mode={buttonDisplayMode} alwaysText
+          disabled={busy} label="Endgültig löschen"
+          visibleLabel="Endgültig löschen"
+          onClick={() => void deleteEligible()} />
+        {cancelButton}
       </div>
-    </dialog>}
+    </FormSheet>}
   </section>;
 }

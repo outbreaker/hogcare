@@ -113,7 +113,8 @@ beschrieben, dann umgesetzt.
   (weitere sichtbare Proben darunter), rechts Akte der gewählten Probe
   mit Fallakte (Fallbasis, wirksame Pflegeaktivitäten der
   Innen-/Außenpflege und Diagnose-/Befundeinträge, neueste zuerst),
-  Laborverlauf und Befundformular; mobil gestapelt, Auswahl führt
+  Laborverlauf; Probe anlegen, Annahme, Befund, Ablehnung, Storno und
+  Etikett öffnen als FormSheet (Scheibe 5, #176); mobil gestapelt, Auswahl führt
   zur Akte. Die Fallakte ist nur über eine für die Rolle sichtbare
   Probe erreichbar (Labor: ausstehend oder 14-Tage-Lesefenster) und
   ein finderfreies Whitelist-DTO ohne Finder-/Kontakt-/Überbringer-,
@@ -441,14 +442,18 @@ beschrieben, dann umgesetzt.
   Verlaufseinträgen. Keine
   Änderung an Daten oder Rechten; Labor erhält
   weiter keine Finder-Daten (serverseitiges DTO).
-- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–4):
-  Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot, Korrektur/Storno),
-  Klinik („Neuer Eintrag“, Korrektur/Storno), Teams (anlegen,
-  umbenennen, Person hinzufügen), Plätze (anlegen, bearbeiten),
-  Medikation (anordnen/ändern/absetzen/Freigabe/Gabe), Fütterungsplan,
-  Auffälligkeit melden/bearbeiten/entscheiden, Boxenetikett und
-  Wiegen aus der Tagesliste (Gewicht in Gramm; Abhaken ohne Eingabe
-  bleibt Schnellaktion)
+- Erfassungsformulare folgen dem Formularmuster (#176, Scheiben 1–6):
+  Verlauf (Gewicht/Fütterung/Beobachtung/Urin/Kot,
+  Korrektur/Storno), Klinik („Neuer Eintrag“, Korrektur/Storno),
+  Teams (anlegen, umbenennen, Person hinzufügen), Plätze (anlegen,
+  bearbeiten), Medikation (anordnen/ändern/absetzen/Freigabe/Gabe),
+  Fütterungsplan, Auffälligkeit melden/bearbeiten/entscheiden,
+  Boxenetikett, Wiegen aus der Tagesliste (Gewicht in Gramm; Abhaken
+  ohne Eingabe bleibt Schnellaktion), Labor (Probe anlegen, Annahme,
+  Befund, Ablehnung, Storno, Probenetikett) und die Verwaltung
+  (Einladungen, Stationen, Branding, Retention, Diagnosekatalog,
+  Export-Auswahl; Mitglieder/Rollen seit
+  #268)
   öffnen auf PC/Tablet als Overlay und auf dem Smartphone als eigene
   Formularseite. Alle Aktionsleisten dieser Popup-Seiten sehen aus
   wie bei „Fall aufnehmen“: Sticky-Leiste mit Rahmen und Schatten,
@@ -514,7 +519,12 @@ beschrieben, dann umgesetzt.
   Anhänge-Tab, lassen sich vom Melder bzw. Autor auch
   nachträglich ergänzen (Meldung: unter „Bearbeiten“ der
   Auffälligkeit, dort auch entfernen; auf der Meldungskarte
-  stehen nur die Miniaturen, kein „Bild hinzufügen“;
+  stehen nur die Miniaturen vor den Aktionen, kein „Bild hinzufügen“;
+  Großansicht öffnet in der App (kein roher Browser-Tab,
+  Schließen leicht rot und immer mit Text, Escape/Hintergrund
+  schließen, Fokus kehrt zum Auslöser zurück),
+  Miniaturen sind nicht quadratisch beschnitten und der
+  Bearbeiten-Dialog zeigt einen Ladezustand für Bilder;
   Meldung offen/dokumentiert, Eintrag/
   Beobachtung aktuell und nicht storniert; ausgewählte, noch
   nicht hochgeladene Bilder zählen als Entwurf des
@@ -542,9 +552,10 @@ beschrieben, dann umgesetzt.
   zusätzlich ein PDF sein. „Bild hinzufügen“ an Meldung/Eintrag/
   Beobachtung ist mobil in jedem Button-Modus (auch nur Symbol) so
   breit wie die übrigen Aktionen der Karte (volle Zeile,
-  Tagesliste); an Meldungs- und Behandlungskarte steht der
-  Bilder-Block unter den Aktionen (Bearbeiten/Entscheiden/
-  Zurückziehen bzw. Korrigieren/Stornieren, beim Anlegen im
+  Tagesliste); an der Meldungskarte steht die Bildvorschau
+  vor den Aktionen (Bearbeiten/Entscheiden/Zurückziehen),
+  an der Behandlungskarte steht der Bilder-Block unter den
+  Aktionen (Korrigieren/Stornieren, beim Anlegen im
   Eintragsformular) und der Button ist auf dem Desktop normal
   breit und rechtsbündig statt eigene volle Zeile. Fallliste- und
   Tagesliste-Karten sowie der Fallakte-Kopf zeigen das Aktenfoto
@@ -560,8 +571,10 @@ beschrieben, dann umgesetzt.
   als Aktenfoto gelb gefüllt, kein sichtbarer Text und kein
   zusätzliches Stern-Badge in den Metadaten; Migration 050,
   genau ein Stern je Akte, erneutes Antippen entfernt ihn);
-  „Ansehen“/„Öffnen“ und „Herunterladen“ sind Buttons (Links in
-  Button-Darstellung, persönliche Button-Darstellung wie überall);
+  „Ansehen“ öffnet Bilder in der Großansicht in der App,
+  „Öffnen“ (PDF, neuer Tab) und „Herunterladen“ sind Buttons
+  (Links in Button-Darstellung, persönliche Button-Darstellung
+  wie überall);
   ohne Stern gilt das älteste Eingangsbild, sonst das älteste
   unverknüpfte Bild. Ein Stern an einem Meldungsbild ändert
   dessen Sichtbarkeit nicht: Nur Station und Melder sehen es als

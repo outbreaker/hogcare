@@ -72,6 +72,12 @@ try {
   // Seitlichscrollen stehen statt aus dem Bild zu laufen.
   const css = readFileSync(
     new URL('../src/features/admin/admin.css', import.meta.url), 'utf8');
+  // Matrix scrollt nur in ihrem Container und zieht weder Seite
+  // noch Bottom-Nav breiter als den Viewport.
+  assert.match(css, /\.admin-matrix-scroll\{overflow-x:auto;width:100%;min-width:0;max-width:100%;box-sizing:border-box/);
+  assert.match(css, /\.card\.admin-page\{min-width:0;max-width:100%;box-sizing:border-box\}/);
+  assert.match(css, /\.admin-members\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(css, /\.admin-audit-list\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
   assert.match(css, /\.admin-matrix thead th:first-child\{[^}]*position:sticky;left:0/);
   assert.match(css, /\.admin-matrix-group th span\{position:sticky;left:12px/);
   assert.match(css, /@media\(max-width:640px\)\{[\s\S]*\.admin-matrix\{min-width:600px\}/);
@@ -138,7 +144,7 @@ try {
   assert.match(app, /Ungespeicherte Änderungen/);
   assert.match(app, /Entwurf verwerfen/);
   // Stationsbetrieb ohne stations.admin: Kuerzel-Feld gesperrt.
-  assert.match(app, /disabled=\{!canAdmin\}/);
+  assert.match(app, /disabled=\{busy \|\| !canAdmin\}/);
   assert.match(css, /\.admin-matrix-check\{[^}]*min-height:44px/);
   console.log('permissions view ui tests ok');
 } finally {

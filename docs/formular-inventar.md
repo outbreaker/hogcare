@@ -57,13 +57,41 @@ Abhaken ohne Eingabe bleibt Schnellaktion in der Tagesliste
 Rollback hatten die Aktionsleiste wie Fallaufnahme bereits seit
 Scheibe 3.
 
-## Folgescheiben (noch inline, Reihenfolge Vorschlag)
+## Scheibe 5: umgestellt
 
-| Scheibe | Stellen | Ist |
+| Erfassungsstelle | Ist vorher | Soll/Ist jetzt |
 | --- | --- | --- |
-| 5 | Labor Probe anlegen/Annahme/Befund/Storno/Etikett | Inline in Laboransicht |
-| 6 | Einladungen, Mitglieder/Rollen, Stationen, Branding, Diagnosekatalog, Retention, Export-Auswahl, Statistik-Sichtbarkeit | Inline in Verwaltung/Listen |
+| Labor: Probe anlegen (Fallauswahl, Ziel, Probenart, Entnahme) | Dauerhaft eingebettetes Formular über der Probenliste | Button „Probe anlegen“ öffnet FormSheet, Dirty-Rückfrage, Fehler im Formular, Rückkehr in dieselbe Probenliste mit Auswahl/Scroll |
+| Labor: Annahme bestätigen, Stornieren | Direktaktion bzw. Inline-Rückfrage in der Probenkarte | FormSheet mit Probenkontext, Fehler im Formular, Abbrechen leicht rot |
+| Labor: Befund eintragen, Probe ablehnen | Inline-Formular in der Probenkarte, Fehler auf der Seite dahinter | FormSheet, Dirty-Rückfrage, Fehler im Formular, Entwurf bleibt bei Fehler offen |
+| Labor: Probenetikett (Größe, Anzahl, Druckvorschau) | Druckvorschau als Abschnitt unter der Liste | FormSheet wie Boxenetikett, Dirty-Rückfrage gegen Stand beim Öffnen, QR-Fehler im Formular, eigener Druckmodus nur für die Etiketten |
 
-Filter- und Suchformulare (Fallliste, Audit, Export-Filter, Statistik)
-sind keine Erfassung und bleiben in der Liste. Login/Einladung/
+Alle Labor-Aktionen (Auslöser und Aktionsleisten) folgen der
+Button-Darstellung; Rechte bleiben serverseitig, das Labor-DTO
+bleibt finderfrei und strukturell freitextfrei.
+
+## Scheibe 6: umgestellt
+
+| Erfassungsstelle | Ist vorher | Soll/Ist jetzt |
+| --- | --- | --- |
+| Einladungen erstellen | Inline-Formular über der Liste | Button öffnet Overlay/Formularseite, Fehler im Formular, Dirty-Rückfrage, Link-Anzeige nach Erfolg in der Liste |
+| Mitglieder/Rollen bearbeiten | FormSheet seit #268 | Unverändert gemeinsames FormSheet, Checkboxen mobil nebeneinander |
+| Stationen anlegen/bearbeiten/deaktivieren | Inline-Formulare und Inline-Bestätigung | Buttons öffnen Overlay/Formularseite, Fehler im Formular, Dirty-Rückfrage, Rückkehr in dieselbe Liste |
+| Branding, Retention-Frist | Dauerhaft eingebettete Formulare | Leseansicht mit Ist-Stand, Bearbeiten öffnet Overlay/Formularseite, Abbrechen verwirft auf den Stand beim Öffnen |
+| Retention-Löschung bestätigen | Natives Dialog-Element | Gemeinsames FormSheet mit Folgenhinweis, Fehler im Formular |
+| Diagnosekatalog-Eintrag anlegen | Inline-Formular unter den Listen | Button öffnet Overlay/Formularseite, Fehler im Formular, Dirty-Rückfrage |
+| Export-Auswahl inkl. Finder-Bestätigung | Inline-Filterformular und natives Dialog-Element | Button öffnet Overlay/Formularseite, Finder-Bestätigung als Schritt im selben Formular, Erfolg in der Verwaltung gemeldet |
+
+## Folgescheiben
+
+Keine weiteren Erfassungsstellen offen; die Scheiben 1–6 sind
+umgestellt.
+
+Die Statistik-Sichtbarkeit ist seit #259 Teil der
+Berechtigungsmatrix und kein eigenes Formular mehr.
+
+Filter- und Suchformulare (Fallliste, Audit, Statistik) sind keine
+Erfassung und bleiben in der Liste; Audit- und Statistik-Filter
+bleiben dort, die Export-Auswahl läuft dagegen im FormSheet
+(Scheibe 6). Login/Einladung/
 Passwort-Reset sind eigene Seiten und bleiben unverändert.

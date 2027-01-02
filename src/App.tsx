@@ -1532,14 +1532,23 @@ function ContactDetails({ contact }: { contact: ContactPerson }) {
 
 type ClinicalListsResponse = { items: ClinicalListItem[]; canManage: boolean };
 
-function ClinicalListsAdmin({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }) {
+function ClinicalListsAdmin({ tenant, csrfToken, buttonDisplayMode }: {
+  tenant: Tenant; csrfToken: string; buttonDisplayMode?: ButtonDisplayMode;
+}) {
   const [data, setData] = useState<ClinicalListsResponse | null>(null);
   const [listKey, setListKey] = useState('diagnosis');
   const [code, setCode] = useState('');
   const [label, setLabel] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // Ausgangsstand ist das leere Formular mit Diagnosen-Liste und
+  // aktivem Eintrag; jede Abweichung ist ungespeichert (#176).
+  const formDirty = code.trim() !== '' || label.trim() !== ''
+    || !isActive || listKey !== 'diagnosis';
 
   async function load() {
     setError('');
@@ -1555,9 +1564,22 @@ function ClinicalListsAdmin({ tenant, csrfToken }: { tenant: Tenant; csrfToken: 
 
   useEffect(() => { void load(); }, [tenant.id]);
 
+  function openCreate() {
+    setListKey('diagnosis');
+    setCode('');
+    setLabel('');
+    setIsActive(true);
+    setFormError('');
+    setError('');
+    setNotice('');
+    setFormOpen(true);
+  }
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    setError('');
+    if (saving) return;
+    setSaving(true);
+    setFormError('');
     setNotice('');
     try {
       const response = await fetch('api/clinical-lists.php', {
@@ -1573,13 +1595,17 @@ function ClinicalListsAdmin({ tenant, csrfToken }: { tenant: Tenant; csrfToken: 
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Die Liste konnte nicht gespeichert werden.');
-      setCode('');
-      setLabel('');
-      setNotice('Eintrag gespeichert.');
-      await load();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Die Liste konnte nicht gespeichert werden.');
+      setFormError(saveError instanceof Error ? saveError.message : 'Die Liste konnte nicht gespeichert werden.');
+      setSaving(false);
+      return;
     }
+    setCode('');
+    setLabel('');
+    setNotice('Eintrag gespeichert.');
+    setFormOpen(false);
+    setSaving(false);
+    await load();
   }
 
   const labels: Record<string, string> = {
@@ -1591,7 +1617,11 @@ function ClinicalListsAdmin({ tenant, csrfToken }: { tenant: Tenant; csrfToken: 
   return <section className="card">
     <h2>Aufnahmegründe, Diagnosen, Befunde und Behandlungen</h2>
     {error && <p className="error" role="alert">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p className="ok" role="status">{notice}</p>}
+    {data?.canManage && <div className="place-actions">
+      <IconButton icon="plus" label="Eintrag anlegen" mode={buttonDisplayMode}
+        disabled={saving} onClick={openCreate} />
+    </div>}
     {data && <div>
       {Object.keys(labels).map(key => <div key={key}>
         <h3>{labels[key]}</h3>
@@ -1603,49 +1633,71 @@ function ClinicalListsAdmin({ tenant, csrfToken }: { tenant: Tenant; csrfToken: 
             </li>)}
         </ul>
       </div>)}
-      {data.canManage && <form className="intake-form" onSubmit={save}>
+    </div>}
+    {formOpen && <FormSheet open title="Eintrag anlegen"
+      dirty={formDirty} busy={saving} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setFormOpen(false)}>
+      <form onSubmit={save}>
+        {formError && <p className="error" role="alert">{formError}</p>}
         <label>Liste
-          <select value={listKey} onChange={e => setListKey(e.target.value)}>
+          <select value={listKey} disabled={saving} onChange={e => setListKey(e.target.value)}>
             {Object.entries(labels).map(([key, labelText]) =>
               <option key={key} value={key}>{labelText}</option>)}
           </select>
         </label>
         <label>Kürzel
-          <input required pattern="[a-z0-9][a-z0-9_-]{0,63}" value={code}
+          <input required pattern="[a-z0-9][a-z0-9_-]{0,63}" value={code} disabled={saving}
             onChange={e => setCode(e.target.value)} placeholder="z. B. trauma" />
         </label>
         <label>Bezeichnung
-          <input required maxLength={255} value={label}
+          <input required maxLength={255} value={label} disabled={saving}
             onChange={e => setLabel(e.target.value)} />
         </label>
-        <label className="check"><input type="checkbox" checked={isActive}
-          onChange={e => setIsActive(e.target.checked)} /> Aktiv</label>
-        <button type="submit">Eintrag speichern</button>
-      </form>}
-    </div>}
+        <label className="admin-role-option">
+          <input type="checkbox" checked={isActive} disabled={saving}
+            onChange={e => setIsActive(e.target.checked)} />
+          <span>Aktiv</span></label>
+        <div className="form-sheet-actions">
+          <IconButton type="submit" icon="save" mode={buttonDisplayMode}
+            disabled={saving}
+            label={saving ? 'Speichern läuft …' : 'Eintrag speichern'}
+            visibleLabel={saving ? undefined : 'Speichern'} />
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
+            mode={buttonDisplayMode} label="Abbrechen" disabled={saving}
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
+        </div>
+      </form>
+    </FormSheet>}
   </section>;
 }
 
 type ManagedStation = { id: number; slug: string; name: string; code: string; isActive: boolean };
 
-function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
+function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin, buttonDisplayMode }: {
   tenant: Tenant; canAdmin: boolean;
   csrfToken: string;
   onCsrfToken: (token: string) => void;
   onChanged: () => void;
+  buttonDisplayMode?: ButtonDisplayMode;
 }) {
   const [stations, setStations] = useState<ManagedStation[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newCode, setNewCode] = useState('');
   const [editing, setEditing] = useState<ManagedStation | null>(null);
   const [editName, setEditName] = useState('');
   const [editCode, setEditCode] = useState('');
   const [confirmCodeChange, setConfirmCodeChange] = useState(false);
-  const [confirmDeactivate, setConfirmDeactivate] = useState<number | null>(null);
+  const [deactivateStation, setDeactivateStation] = useState<ManagedStation | null>(null);
+  const [activateStation, setActivateStation] = useState<ManagedStation | null>(null);
   const tenantId = tenant.id;
 
   async function request(path: string, options: RequestInit = {}, retryCsrf = true): Promise<Response> {
@@ -1702,7 +1754,10 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
     setError('');
     setNotice('');
     setEditing(null);
-    setConfirmDeactivate(null);
+    setCreateOpen(false);
+    setDeactivateStation(null);
+    setActivateStation(null);
+    setFormError('');
     fetch(`api/stations.php?tenantId=${tenantId}`)
       .then(async response => {
         const data = await response.json().catch(() => ({}));
@@ -1731,10 +1786,13 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
     onChanged();
   }
 
-  async function submit(path: string, method: string, body: unknown, success: string) {
+  // Formularfehler gehoeren ins offene FormSheet, Lade- und
+  // Aktivieren-Fehler auf die Seite (#176).
+  async function submit(path: string, method: string, body: unknown, success: string,
+    reportError: (message: string) => void = setError) {
     if (busy) return null;
     setBusy(true);
-    setError('');
+    reportError('');
     setNotice('');
     try {
       const response = await request(path, { method, body: JSON.stringify(body) });
@@ -1744,18 +1802,30 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
       setNotice(success);
       return data.station as ManagedStation;
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Die Änderung konnte nicht gespeichert werden.');
+      reportError(submitError instanceof Error ? submitError.message : 'Die Änderung konnte nicht gespeichert werden.');
       return null;
     } finally {
       setBusy(false);
     }
   }
 
+  function openCreate() {
+    setNewName('');
+    setNewCode('');
+    setEditing(null);
+    setDeactivateStation(null);
+    setActivateStation(null);
+    setFormError('');
+    setError('');
+    setNotice('');
+    setCreateOpen(true);
+  }
+
   async function createStation(event: React.FormEvent) {
     event.preventDefault();
     const created = await submit('api/stations.php', 'POST',
-      { tenantId, name: newName, code: newCode }, 'Station wurde angelegt.');
-    if (created) { setNewName(''); setNewCode(''); }
+      { tenantId, name: newName, code: newCode }, 'Station wurde angelegt.', setFormError);
+    if (created) { setNewName(''); setNewCode(''); setCreateOpen(false); }
   }
 
   function startEditing(station: ManagedStation) {
@@ -1763,7 +1833,30 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
     setEditName(station.name);
     setEditCode(station.code);
     setConfirmCodeChange(false);
-    setConfirmDeactivate(null);
+    setCreateOpen(false);
+    setDeactivateStation(null);
+    setActivateStation(null);
+    setFormError('');
+    setError('');
+    setNotice('');
+  }
+
+  function openDeactivate(station: ManagedStation) {
+    setDeactivateStation(station);
+    setActivateStation(null);
+    setCreateOpen(false);
+    setEditing(null);
+    setFormError('');
+    setError('');
+    setNotice('');
+  }
+
+  function openActivate(station: ManagedStation) {
+    setActivateStation(station);
+    setDeactivateStation(null);
+    setCreateOpen(false);
+    setEditing(null);
+    setFormError('');
     setError('');
     setNotice('');
   }
@@ -1773,19 +1866,37 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
     if (!editing) return;
     const saved = await submit('api/stations.php', 'PATCH', {
       tenantId, id: editing.id, name: editName, code: editCode, confirmCodeChange,
-    }, 'Station wurde gespeichert.');
+    }, 'Station wurde gespeichert.', setFormError);
     if (saved) setEditing(null);
   }
 
   async function setActive(station: ManagedStation, isActive: boolean) {
+    // Aktivieren und Deaktivieren laufen beide im FormSheet
+    // (Bestätigung, Fehler dort), keine Schnellaktion.
     const saved = await submit('api/stations.php', 'PATCH',
       { tenantId, id: station.id, isActive },
-      isActive ? 'Station wurde aktiviert.' : 'Station wurde deaktiviert. Sie bleibt mit ihrer Historie erhalten.');
-    if (saved) setConfirmDeactivate(null);
+      isActive ? 'Station wurde aktiviert.' : 'Station wurde deaktiviert. Sie bleibt mit ihrer Historie erhalten.',
+      setFormError);
+    if (saved) {
+      setDeactivateStation(null);
+      setActivateStation(null);
+    }
   }
 
   const codeChanged = editing !== null
     && editCode.trim().toUpperCase() !== editing.code.toUpperCase();
+  const createDirty = newName.trim() !== '' || newCode.trim() !== '';
+  const editDirty = editing !== null && (editName !== editing.name
+    || editCode !== editing.code || confirmCodeChange);
+  // autoFocus: sichere Standardaktion im eingabefreien
+  // Aktivieren-/Deaktivieren-Sheet; bei Anlegen/Bearbeiten zieht das FormSheet
+  // den Fokus danach ins erste Eingabefeld (#176 Scheibe 6 Review).
+  const cancelButton = <IconButton icon="close" className="ghost form-sheet-cancel-action"
+    mode={buttonDisplayMode} label="Abbrechen" autoFocus disabled={busy}
+    onClick={event => {
+      event.currentTarget.closest('.form-sheet')
+        ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+    }} />;
 
   return <>
     <section className="card">
@@ -1801,9 +1912,14 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
         : 'Sie dürfen bestehende Stationen umbenennen. Anlegen, Kürzel ändern und Deaktivieren braucht die Berechtigung „Stationen anlegen und ändern“.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="ok" role="status">{notice}</p>}
+      {canAdmin && !loading && stations !== null && <div className="station-actions">
+        <IconButton icon="plus" label="Station anlegen" mode={buttonDisplayMode}
+          disabled={busy} onClick={openCreate} />
+      </div>}
       {loading ? <p>Stationen werden geladen …</p>
-        : stations === null ? <button type="button" className="ghost" onClick={load}>Erneut laden</button>
-        : stations.length === 0 ? <p>Noch keine Station angelegt. Legen Sie unten die erste Station an.</p>
+        : stations === null ? <IconButton icon="retry" className="ghost" mode={buttonDisplayMode}
+            label="Erneut laden" disabled={loading || busy} onClick={() => void load()} />
+        : stations.length === 0 ? <p>Noch keine Station angelegt.</p>
         : <ul className="rows station-rows">{stations.map(station => <li key={station.id}>
             <div className="station-main">
               <strong>{station.name}</strong>
@@ -1812,63 +1928,102 @@ function StationAdmin({ tenant, csrfToken, onCsrfToken, onChanged, canAdmin }: {
                 {station.isActive ? 'Aktiv' : 'Deaktiviert'}</span>
             </div>
             <div className="station-actions">
-              <button type="button" className="ghost" disabled={busy}
-                onClick={() => startEditing(station)}>Bearbeiten</button>
+              <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
+                disabled={busy} onClick={() => startEditing(station)}
+                label={`Station ${station.name} bearbeiten`} visibleLabel="Bearbeiten" />
               {canAdmin && (station.isActive
-                ? confirmDeactivate === station.id
-                  ? <>
-                      <span>Wirklich deaktivieren?</span>
-                      <button type="button" disabled={busy}
-                        onClick={() => setActive(station, false)}>Ja, deaktivieren</button>
-                      <button type="button" className="ghost" disabled={busy}
-                        onClick={() => setConfirmDeactivate(null)}>Abbrechen</button>
-                    </>
-                  : <button type="button" className="ghost" disabled={busy}
-                      onClick={() => setConfirmDeactivate(station.id)}>Deaktivieren</button>
-                : <button type="button" className="ghost" disabled={busy}
-                    onClick={() => setActive(station, true)}>Aktivieren</button>)}
+                ? <IconButton icon="void" className="ghost" mode={buttonDisplayMode}
+                    disabled={busy} onClick={() => openDeactivate(station)}
+                    label={`Station ${station.name} deaktivieren`} visibleLabel="Deaktivieren" />
+                : <IconButton icon="check" className="ghost" mode={buttonDisplayMode}
+                    disabled={busy} onClick={() => openActivate(station)}
+                    label={`Station ${station.name} aktivieren`} visibleLabel="Aktivieren" />)}
             </div>
           </li>)}</ul>}
-      {editing && <form className="station-form" onSubmit={saveStation}>
-        <h3>Station bearbeiten</h3>
-        <label>Stationsname
-          <input required minLength={2} maxLength={160} value={editName}
-            onChange={e => setEditName(e.target.value)} /></label>
-        <label>Stationskürzel
-          <input required maxLength={10} autoCapitalize="characters" value={editCode}
-            disabled={!canAdmin}
-            onChange={e => { setEditCode(e.target.value.toUpperCase()); setConfirmCodeChange(false); }} />
-          {!canAdmin && <span className="hint">Das Kürzel ändern darf nur mit der
-            Berechtigung „Stationen anlegen und ändern“.</span>}</label>
-        {canAdmin && codeChanged && <>
-          <p className="error">Achtung: Das Kürzel steckt in Fallnummern.
-            Bereits vergebene Nummern ändern sich nicht rückwirkend.</p>
-          <label className="checkbox-label">
-            <input type="checkbox" checked={confirmCodeChange}
-              onChange={e => setConfirmCodeChange(e.target.checked)} />
-            Ich bestätige die Änderung des Stationskürzels ausdrücklich.
-          </label>
-        </>}
-        <div className="station-actions">
-          <button type="submit" disabled={busy || (codeChanged && (!canAdmin || !confirmCodeChange))}>
-            {busy ? 'Speichern läuft …' : 'Speichern'}</button>
-          <button type="button" className="ghost" disabled={busy}
-            onClick={() => setEditing(null)}>Abbrechen</button>
+      {createOpen && <FormSheet open title="Station anlegen"
+        dirty={createDirty} busy={busy} buttonDisplayMode={buttonDisplayMode}
+        onClose={() => setCreateOpen(false)}>
+        <form className="station-form" onSubmit={createStation}>
+          {formError && <p className="error" role="alert">{formError}</p>}
+          <label>Stationsname
+            <input required minLength={2} maxLength={160} value={newName} disabled={busy}
+              placeholder="z. B. Demo-Station" onChange={e => setNewName(e.target.value)} /></label>
+          <label>Stationskürzel
+            <input required minLength={2} maxLength={10} autoCapitalize="characters"
+              pattern="[A-Za-z][A-Za-z0-9]{1,9}" value={newCode} disabled={busy} placeholder="z. B. DEMO"
+              onChange={e => setNewCode(e.target.value.toUpperCase())} />
+            <span className="hint">2 bis 10 Zeichen, beginnt mit einem Buchstaben,
+              nur Buchstaben und Ziffern. Beispiel Fallnummer: 2026-{newCode || 'DEMO'}-1</span></label>
+          <div className="form-sheet-actions">
+            <IconButton type="submit" icon="save" mode={buttonDisplayMode}
+              disabled={busy}
+              label={busy ? 'Anlegen läuft …' : 'Station anlegen'}
+              visibleLabel={busy ? undefined : 'Anlegen'} />
+            {cancelButton}
+          </div>
+        </form>
+      </FormSheet>}
+      {editing && <FormSheet open title="Station bearbeiten"
+        dirty={editDirty} busy={busy} buttonDisplayMode={buttonDisplayMode}
+        onClose={() => setEditing(null)}>
+        <form className="station-form" onSubmit={saveStation}>
+          {formError && <p className="error" role="alert">{formError}</p>}
+          <label>Stationsname
+            <input required minLength={2} maxLength={160} value={editName} disabled={busy}
+              onChange={e => setEditName(e.target.value)} /></label>
+          <label>Stationskürzel
+            <input required maxLength={10} autoCapitalize="characters" value={editCode}
+              disabled={busy || !canAdmin}
+              onChange={e => { setEditCode(e.target.value.toUpperCase()); setConfirmCodeChange(false); }} />
+            {!canAdmin && <span className="hint">Das Kürzel ändern darf nur mit der
+              Berechtigung „Stationen anlegen und ändern“.</span>}</label>
+          {canAdmin && codeChanged && <>
+            <p className="error">Achtung: Das Kürzel steckt in Fallnummern.
+              Bereits vergebene Nummern ändern sich nicht rückwirkend.</p>
+            <label className="admin-role-option">
+              <input type="checkbox" checked={confirmCodeChange} disabled={busy}
+                onChange={e => setConfirmCodeChange(e.target.checked)} />
+              <span>Ich bestätige die Änderung des Stationskürzels ausdrücklich.</span>
+            </label>
+          </>}
+          <div className="form-sheet-actions">
+            <IconButton type="submit" icon="save" mode={buttonDisplayMode}
+              disabled={busy || (codeChanged && (!canAdmin || !confirmCodeChange))}
+              label={busy ? 'Speichern läuft …' : 'Änderungen speichern'}
+              visibleLabel={busy ? undefined : 'Speichern'} />
+            {cancelButton}
+          </div>
+        </form>
+      </FormSheet>}
+      {deactivateStation && <FormSheet open title="Station deaktivieren"
+        dirty={false} busy={busy} buttonDisplayMode={buttonDisplayMode}
+        onClose={() => setDeactivateStation(null)}>
+        <div className="station-form">
+          {formError && <p className="error" role="alert">{formError}</p>}
+          <p>Station {deactivateStation.name} wirklich deaktivieren?
+            Sie bleibt mit ihrer Historie erhalten.</p>
+          <div className="form-sheet-actions">
+            <IconButton icon="trash" mode={buttonDisplayMode} alwaysText
+              disabled={busy} onClick={() => void setActive(deactivateStation, false)}
+              label="Ja, deaktivieren" visibleLabel="Ja, deaktivieren" />
+            {cancelButton}
+          </div>
         </div>
-      </form>}
-      {canAdmin && <form className="station-form" onSubmit={createStation}>
-        <h3>Neue Station anlegen</h3>
-        <label>Stationsname
-          <input required minLength={2} maxLength={160} value={newName}
-            placeholder="z. B. Demo-Station" onChange={e => setNewName(e.target.value)} /></label>
-        <label>Stationskürzel
-          <input required minLength={2} maxLength={10} autoCapitalize="characters"
-            pattern="[A-Za-z][A-Za-z0-9]{1,9}" value={newCode} placeholder="z. B. DEMO"
-            onChange={e => setNewCode(e.target.value.toUpperCase())} />
-          <span className="hint">2 bis 10 Zeichen, beginnt mit einem Buchstaben,
-            nur Buchstaben und Ziffern. Beispiel Fallnummer: 2026-{newCode || 'DEMO'}-1</span></label>
-        <button type="submit" disabled={busy}>{busy ? 'Anlegen läuft …' : 'Station anlegen'}</button>
-      </form>}
+      </FormSheet>}
+      {activateStation && <FormSheet open title="Station aktivieren"
+        dirty={false} busy={busy} buttonDisplayMode={buttonDisplayMode}
+        onClose={() => setActivateStation(null)}>
+        <div className="station-form">
+          {formError && <p className="error" role="alert">{formError}</p>}
+          <p>Station {activateStation.name} wirklich aktivieren?</p>
+          <div className="form-sheet-actions">
+            <IconButton icon="check" mode={buttonDisplayMode} alwaysText
+              disabled={busy} onClick={() => void setActive(activateStation, true)}
+              label="Ja, aktivieren" visibleLabel="Ja, aktivieren" />
+            {cancelButton}
+          </div>
+        </div>
+      </FormSheet>}
     </section>
   </>;}
 
@@ -3463,6 +3618,7 @@ export default function App() {
           canManage={can(tenant, 'samples.manage')} canSubmit={can(tenant, 'samples.submit')}
           linkedSampleId={sampleLabelTarget?.tenantId === tenant.id ? sampleLabelTarget.sampleId : null}
           focusSampleId={labFocusSampleId} onFocusOpened={() => setLabFocusSampleId(null)}
+          buttonDisplayMode={buttonDisplayMode}
           onTargetOpened={clearSampleLabelTarget} />}
       {activeView === 'plaetze' && <PlacesView key={tenant.id} tenant={tenant} csrfToken={csrfToken} buttonDisplayMode={buttonDisplayMode} />}
       {activeView === 'teams-organisation' && activeTeamsOrganisationView && <>
@@ -3554,7 +3710,8 @@ export default function App() {
           </div>}
         {can(tenant, 'members.invite') &&
           <div id="verwaltung-einladungen" className="admin-anchor">
-            <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken} />
+            <InvitationsPanel key={tenant.id} tenant={tenant} csrfToken={csrfToken}
+              buttonDisplayMode={buttonDisplayMode} />
           </div>}
         {(can(tenant, 'stations.view') || tenant.roles.includes('admin')
           || tenant.roles.includes('stationsleitung')) &&
@@ -3566,12 +3723,14 @@ export default function App() {
               onDirtyChange={dirty => { permissionsDirtyRef.current = dirty; }} />
           </div>}
         {can(tenant, 'privacy.retention') &&
-          <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken} />}
+          <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken}
+            buttonDisplayMode={buttonDisplayMode} />}
         {can(tenant, 'audit.view') &&
           <AuditView key={`audit-${tenant.id}`} tenantId={tenant.id} />}
         {can(tenant, 'branding.manage') &&
           <BrandingView key={`branding-${tenant.id}`} tenantId={tenant.id}
             tenantName={tenant.name} staticBranding={staticBranding} csrfToken={csrfToken}
+            buttonDisplayMode={buttonDisplayMode}
             onSaved={saved => {
               setBranding(saved); setLogoFailed(false); applyBranding(saved);
               // Gespeicherten Stand auch lokal uebernehmen, damit der
@@ -3583,12 +3742,15 @@ export default function App() {
             }} />}
         {can(tenant, 'export.run') &&
           <ExportView key={`export-${tenant.id}`} tenantId={tenant.id}
-            stations={tenant.stations} canFinder={can(tenant, 'finder.view')} />}
+            stations={tenant.stations} canFinder={can(tenant, 'finder.view')}
+            buttonDisplayMode={buttonDisplayMode} />}
         {(tenant.roles.includes('admin') || tenant.roles.includes('stationsleitung')) &&
-          <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken} />}
+          <ClinicalListsAdmin key={tenant.id} tenant={tenant} csrfToken={csrfToken}
+            buttonDisplayMode={buttonDisplayMode} />}
         {(can(tenant, 'stations.admin') || can(tenant, 'stations.manage'))
           ? <StationAdmin tenant={tenant} csrfToken={csrfToken}
               canAdmin={can(tenant, 'stations.admin')}
+              buttonDisplayMode={buttonDisplayMode}
               onCsrfToken={setCsrfToken} onChanged={refreshUser} />
           : <section className="card"><h2>Stationen</h2>
               {tenant.stations.length === 0
@@ -3643,10 +3805,15 @@ export default function App() {
 }
 
 
-function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: string }) {
+function InvitationsPanel({ tenant, csrfToken, buttonDisplayMode }: {
+  tenant: Tenant; csrfToken: string; buttonDisplayMode?: ButtonDisplayMode;
+}) {
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [teamId, setTeamId] = useState('');
@@ -3654,6 +3821,8 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
   const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
+  const [emailError, setEmailError] = useState('');
+  const emailInputRef = useRef<HTMLInputElement>(null);
   // Keine Eskalation: Admin vergibt alle Rollen, sonst nur eigene.
   // Das Backend prueft dieselbe Regel noch einmal serverseitig.
   const assignableRoles = tenant.permissions.includes('*')
@@ -3664,6 +3833,7 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
     ...Object.fromEntries((tenant.availableRoles ?? []).map(role => [role.key, role.label])),
     ...Object.fromEntries(tenant.roles.map((role, index) => [role, tenant.roleLabels[index] ?? role])),
   };
+  const formDirty = email.trim() !== '' || selectedRoles.length > 0 || teamId !== '';
 
   async function load() {
     const response = await fetch(`api/invitations.php?tenantId=${tenant.id}`);
@@ -3692,38 +3862,65 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
     return data;
   }
 
+  function openCreate() {
+    setEmail('');
+    setSelectedRoles([]);
+    setTeamId('');
+    setFormError('');
+    setEmailError('');
+    setError('');
+    setNotice('');
+    // createdLink bleibt stehen: Der einmalige Link darf durch das
+    // Oeffnen des Formulars nicht verloren gehen.
+    setFormOpen(true);
+  }
+
   async function create(event: React.FormEvent) {
     event.preventDefault();
     if (submitting) return;
+    // Deutsche Inline-Prüfung statt nativer Browser-Meldung
+    // (FormSheet: Fehler im Formular, Entwurf bleibt, Fokus Feld).
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setEmailError('Bitte geben Sie eine gültige E-Mail-Adresse ein.');
+      emailInputRef.current?.focus();
+      return;
+    }
+    setEmailError('');
     if (selectedRoles.length === 0) {
-      setError('Bitte wählen Sie mindestens eine Rolle.');
+      setFormError('Bitte wählen Sie mindestens eine Rolle.');
       return;
     }
     setSubmitting(true);
-    setError('');
-    setCreatedLink('');
-    setCopied(false);
+    setFormError('');
+    setNotice('');
+    let data;
     try {
-      const data = await post({
+      data = await post({
         action: 'create', email, roles: selectedRoles,
         teamId: teamId === '' ? null : Number(teamId),
       });
-      setCreatedLink(`${window.location.origin}${window.location.pathname}#invite=${encodeURIComponent(data.invitation.token)}`);
-      setEmail('');
-      setSelectedRoles([]);
-      setTeamId('');
-      await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Einladung konnte nicht erstellt werden.');
-    } finally {
+      setFormError(e instanceof Error ? e.message : 'Einladung konnte nicht erstellt werden.');
       setSubmitting(false);
+      return;
     }
+    setCreatedLink(`${window.location.origin}${window.location.pathname}#invite=${encodeURIComponent(data.invitation.token)}`);
+    setCopied(false);
+    setEmail('');
+    setSelectedRoles([]);
+    setTeamId('');
+    setNotice('Einladungslink erstellt.');
+    setFormOpen(false);
+    setSubmitting(false);
+    await load().catch(e => setError(
+      e instanceof Error ? e.message : 'Einladungen konnten nicht geladen werden.'));
   }
 
   async function revoke(id: number) {
     if (submitting) return;
     setSubmitting(true);
     setError('');
+    setNotice('');
     try {
       await post({ action: 'revoke', invitationId: id });
       setConfirmRevokeId(null);
@@ -3749,26 +3946,11 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
     <p>Einladungslink erstellen und persönlich weitergeben. Der Link gilt 7 Tage,
       kann nur einmal verwendet werden und wird nur hier einmalig angezeigt.
       Ein neuer Link an dieselbe Adresse widerruft den alten.</p>
-    <form onSubmit={create}>
-      <label>E-Mail der eingeladenen Person
-        <input type="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
-      <fieldset className="role-checks">
-        <legend>Rollen</legend>
-        {assignableRoles.map(role => <label key={role} className="check">
-          <input type="checkbox" checked={selectedRoles.includes(role)}
-            onChange={e => setSelectedRoles(current => e.target.checked
-              ? [...current, role] : current.filter(r => r !== role))} />
-          {roleLabelMap[role] ?? role}</label>)}
-      </fieldset>
-      {tenant.inviteTeams.length > 0 && <label>Team (optional)
-        <select value={teamId} onChange={e => setTeamId(e.target.value)}>
-          <option value="">Kein Team</option>
-          {tenant.inviteTeams.map(team =>
-            <option key={team.id} value={team.id}>{team.name}</option>)}
-        </select></label>}
-      <button type="submit" disabled={submitting}>
-        {submitting ? 'Erstelle …' : 'Einladungslink erstellen'}</button>
-    </form>
+    <div className="place-actions">
+      <IconButton icon="person-plus" label="Einladung erstellen" mode={buttonDisplayMode}
+        disabled={submitting} onClick={openCreate} />
+    </div>
+    {notice && <p className="ok" role="status">{notice}</p>}
     {createdLink && <div className="invite-link" aria-live="polite">
       <p><strong>Link erstellt – bitte kopieren Sie ihn jetzt und geben Sie ihn weiter.</strong>{' '}
         Er wird aus Sicherheitsgründen nicht erneut angezeigt.</p>
@@ -3807,5 +3989,44 @@ function InvitationsPanel({ tenant, csrfToken }: { tenant: Tenant; csrfToken: st
           : <button type="button" className="ghost" disabled={submitting}
               onClick={() => setConfirmRevokeId(invitation.id)}>Widerrufen</button>)}
       </li>)}</ul>}
+    {formOpen && <FormSheet open title="Einladung erstellen"
+      dirty={formDirty} busy={submitting} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setFormOpen(false)}>
+      <form onSubmit={create} noValidate>
+        {formError && <p className="error" role="alert">{formError}</p>}
+        <label>E-Mail der eingeladenen Person
+          <input ref={emailInputRef} type="email" required value={email} disabled={submitting}
+            aria-invalid={Boolean(emailError)}
+            aria-describedby={emailError ? 'invitation-email-error' : undefined}
+            onChange={e => { setEmail(e.target.value); if (emailError) setEmailError(''); }} />
+          {emailError && <span id="invitation-email-error" className="field-error" role="alert">{emailError}</span>}</label>
+        <fieldset className="admin-role-edit">
+          <legend>Rollen</legend>
+          {assignableRoles.map(role => <label key={role} className="admin-role-option">
+            <input type="checkbox" checked={selectedRoles.includes(role)} disabled={submitting}
+              onChange={e => setSelectedRoles(current => e.target.checked
+                ? [...current, role] : current.filter(r => r !== role))} />
+            <span>{roleLabelMap[role] ?? role}</span></label>)}
+        </fieldset>
+        {tenant.inviteTeams.length > 0 && <label>Team
+          <select value={teamId} disabled={submitting} onChange={e => setTeamId(e.target.value)}>
+            <option value="">Kein Team</option>
+            {tenant.inviteTeams.map(team =>
+              <option key={team.id} value={team.id}>{team.name}</option>)}
+          </select></label>}
+        <div className="form-sheet-actions">
+          <IconButton type="submit" icon="save" mode={buttonDisplayMode}
+            disabled={submitting}
+            label={submitting ? 'Erstellen läuft …' : 'Einladungslink erstellen'}
+            visibleLabel={submitting ? undefined : 'Erstellen'} />
+          <IconButton icon="close" className="ghost form-sheet-cancel-action"
+            mode={buttonDisplayMode} label="Abbrechen" disabled={submitting}
+            onClick={event => {
+              event.currentTarget.closest('.form-sheet')
+                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+            }} />
+        </div>
+      </form>
+    </FormSheet>}
   </section>;
 }

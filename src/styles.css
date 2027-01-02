@@ -94,9 +94,16 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
   .sidebar{display:none}
   .content{padding:18px 16px calc(164px + env(safe-area-inset-bottom))}
   .login-main{padding:16px}
-  .bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;position:fixed;left:0;right:0;bottom:0;background:var(--green);padding:8px 6px calc(8px + env(safe-area-inset-bottom));z-index:10}
+  /* Breite Inhalte (z. B. Verwaltungs-Matrix) duerfen die
+     Layout-Breite nicht aufziehen: sonst wird die fixierte
+     Bottom-Nav breiter als der Viewport und Labor/Mehr rutschen
+     aus dem Bild, obwohl der Inhalt selbst nicht ueberlaeuft. */
+  html,body,#root,.shell,.content{max-width:100dvw;overflow-x:clip}
+  .shell,.content{min-width:0}
+  .content>*{min-width:0;max-width:100%}
+  .bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;position:fixed;left:0;right:0;bottom:0;width:100dvw;max-width:100dvw;box-sizing:border-box;background:var(--green);padding:8px 6px calc(8px + env(safe-area-inset-bottom));z-index:10}
   .bottom-nav.has-more{grid-template-columns:repeat(5,minmax(0,1fr))}
-  .bottom-nav button{min-width:44px;min-height:56px;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;align-content:center;gap:2px;padding:6px 2px;font-size:clamp(.65rem,2.8vw,.75rem);line-height:1.15;white-space:normal;overflow-wrap:normal;hyphens:none}
+  .bottom-nav button{min-width:min(44px,100%);min-height:56px;background:transparent;color:#fff;border-radius:12px;display:grid;place-items:center;align-content:center;gap:2px;padding:6px 2px;font-size:clamp(.65rem,2.8vw,.75rem);line-height:1.15;white-space:normal;overflow-wrap:normal;hyphens:none}
   .bottom-nav button span{font-size:1.15rem;line-height:1}
   .bottom-nav button.active{background:var(--lime);color:var(--dark)}
   .bottom-nav button:focus-visible{outline:3px solid #fff;outline-offset:2px}

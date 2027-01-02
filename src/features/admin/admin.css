@@ -1,4 +1,4 @@
-.admin-members{list-style:none;padding:0;display:grid;gap:16px}
+.admin-members{list-style:none;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;max-width:100%}
 .admin-member{border:1px solid var(--sage);border-radius:14px;padding:18px;min-width:0}
 .admin-member-heading{display:flex;justify-content:space-between;align-items:start;gap:12px;flex-wrap:wrap}
 .admin-member-heading h3,.admin-member-heading p{margin:0}
@@ -18,7 +18,7 @@
 .admin-audit-filters input{min-width:0;min-height:44px}
 .admin-audit-filter-actions{display:flex;gap:8px;flex-wrap:wrap}
 .admin-audit-filter-actions button,.admin-audit-pagination button{min-height:44px}
-.admin-audit-list{list-style:none;padding:0;display:grid;gap:12px}
+.admin-audit-list{list-style:none;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;max-width:100%}
 .admin-audit-event{border:1px solid var(--sage);border-radius:14px;padding:14px 16px;min-width:0}
 .admin-audit-heading{display:flex;justify-content:space-between;align-items:start;gap:12px;flex-wrap:wrap}
 .admin-audit-heading strong{overflow-wrap:anywhere}
@@ -29,14 +29,32 @@
 .admin-audit-meta dd{margin:0;overflow-wrap:anywhere}
 .admin-audit-pagination{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
 @media(max-width:640px){.admin-audit-filters{grid-template-columns:1fr}.admin-audit-filter-actions button,.admin-audit-pagination button{flex:1 1 100%}.admin-audit-pagination span{flex:1 1 100%;text-align:center}}
+.admin-export-open{min-height:44px}
 .admin-export-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;align-items:end;margin:16px 0}
 .admin-export-filters label{display:grid;gap:6px;min-width:0}
 .admin-export-filters input,.admin-export-filters select{min-width:0;min-height:44px}
 .admin-export-finder{grid-column:1/-1;display:flex!important;align-items:start;gap:10px;min-height:44px}
 .admin-export-finder input{width:22px;height:22px;flex:0 0 auto;margin-top:2px}
-.admin-export-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
-.admin-export-actions button{min-height:44px}
-@media(max-width:640px){.admin-export-filters{grid-template-columns:1fr}.admin-export-actions button{flex:1 1 100%}}
+.admin-export-confirm{display:grid;gap:12px;min-width:0;max-width:100%;box-sizing:border-box}
+.admin-export-confirm h3{margin:0}
+.admin-export-warning{background:var(--cream);border-radius:12px;padding:12px 14px;margin:0;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+/* Generische Checkbox-Zeile in Verwaltungs-Formularen: Kästchen und
+   Text nebeneinander statt gestapelt (Muster .admin-role-option). */
+.admin-check-option{display:flex;align-items:start;gap:10px;min-height:44px;min-width:0;max-width:100%;box-sizing:border-box;cursor:pointer}
+.admin-check-option input{width:22px;height:22px;min-height:0;flex:0 0 auto;margin:2px 0 0}
+.admin-check-option span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+/* Export-Auswahl im FormSheet (#176 Scheibe 6): einspaltig und nie
+   breiter als das Sheet; die Finder-Checkbox bleibt auch mobil
+   nebeneinander. Die Sheet-Selektoren schlagen die generischen
+   .form-sheet-body label/input-Regeln (grid bzw. min-height:48px),
+   wie bei .form-sheet-body .admin-role-option. */
+.form-sheet-body .admin-export-filters{grid-template-columns:1fr;min-width:0;max-width:100%;box-sizing:border-box;margin:0}
+.form-sheet-body .admin-export-filters label{min-width:0;max-width:100%;box-sizing:border-box}
+.form-sheet-body .admin-export-filters input,.form-sheet-body .admin-export-filters select{min-width:0;max-width:100%;box-sizing:border-box}
+.form-sheet-body .admin-export-finder,.form-sheet-body .admin-check-option{display:flex;align-items:start;gap:10px;min-height:44px;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:nowrap;cursor:pointer}
+.form-sheet-body .admin-export-finder input,.form-sheet-body .admin-check-option input{width:22px;height:22px;min-height:0;flex:0 0 auto;margin:2px 0 0}
+.form-sheet-body .admin-export-finder span,.form-sheet-body .admin-check-option span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+@media(max-width:640px){.admin-export-filters{grid-template-columns:1fr}.form-sheet-body .admin-export-filters{grid-template-columns:1fr}.admin-export-open{width:100%}}
 .admin-retention-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .admin-retention-actions button{min-height:44px}
 .admin-retention form button{min-height:44px}
@@ -58,7 +76,8 @@
 .admin-statistics-role input{width:22px;height:22px;flex:0 0 auto}
 .admin-anchor-nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 0}
 .admin-anchor-nav button{min-height:44px;background:#fff}
-.admin-anchor{scroll-margin-top:16px}
+.admin-anchor{scroll-margin-top:16px;min-width:0;max-width:100%}
+.card.admin-page{min-width:0;max-width:100%;box-sizing:border-box}
 .admin-role-cards{list-style:none;padding:0;margin:16px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}
 .admin-role-card{border:1px solid var(--sage);border-radius:14px;padding:16px;min-width:0;background:var(--cream)}
 .admin-role-card h3{margin:0}
@@ -67,7 +86,7 @@
 .admin-matrix-filters label{display:grid;gap:6px;min-width:0}
 .admin-matrix-filters input,.admin-matrix-filters select{min-width:0;min-height:44px}
 .admin-matrix-hint{font-size:.92rem}
-.admin-matrix-scroll{overflow-x:auto;max-width:100%;border:1px solid var(--sage);border-radius:14px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.admin-matrix-scroll{overflow-x:auto;width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid var(--sage);border-radius:14px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
 .admin-matrix-scroll:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
 .admin-matrix{border-collapse:collapse;width:100%;min-width:720px}
 .admin-matrix th,.admin-matrix td{padding:10px 12px;border-bottom:1px solid var(--sage);text-align:center;vertical-align:top}
@@ -99,6 +118,15 @@
 .form-sheet-body .admin-role-option input{width:22px;height:22px;min-height:0;flex:0 0 auto;margin:0}
 .admin-role-option span{min-width:0;overflow-wrap:anywhere}
 .admin-role-option small{flex-basis:100%;margin-left:32px}
+/* Drei Buttons in der Sheet-Aktionsleiste (Export-Auswahl,
+   Statistik-Sichtbarkeit): mobil immer eine Zeile. Basis 0 statt
+   auto, sonst passt Abbrechen neben Herunterladen/Zurücksetzen
+   nicht mehr und faellt als volle zweite Zeile darunter, waehrend
+   die kuerzeren Statistik-Labels in einer Zeile bleiben. Alle drei
+   schrumpfen gleichmaessig, Abbrechen bleibt leicht rot rechts,
+   Touch-Ziele bleiben >=44px breit und 48px hoch; Nur-Symbol
+   bleibt quadratisch. */
+@media(max-width:640px){.form-sheet-body .form-sheet-actions.admin-sheet-actions-3{flex-wrap:nowrap;gap:6px}.form-sheet-body .form-sheet-actions.admin-sheet-actions-3 button:not(.icon-button--icon){flex:1 1 0;min-width:44px;min-height:48px;padding-inline:8px;gap:4px;font-size:.92rem}.form-sheet-body .form-sheet-actions.admin-sheet-actions-3 .icon-button-label{min-width:0;overflow-wrap:anywhere;hyphens:auto}}
 .admin-role-warning{background:var(--cream);border-radius:12px;padding:12px 14px;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
 .admin-matrix-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0;min-width:0}
 .admin-matrix-actions button{min-height:44px}
