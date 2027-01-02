@@ -34,6 +34,11 @@ try {
   assert.match(station, /Aufnahme und Fundort/);
   assert.match(station, /Demo Finder/);
   assert.match(station, /Demo-Ort/);
+  // #261: Station/Admin sehen die leere Kontaktperson-Karte mit
+  // Hinzufuegen-Button, damit sie Daten eingeben koennen.
+  assert.match(station, /<h4>Kontaktperson<\/h4>/);
+  assert.match(station, /Keine Kontaktperson gespeichert\./);
+  assert.match(station, /aria-label="Kontaktperson hinzufügen"/);
   // #185: Bearbeiten/Abschluss/Rollback nur per FormSheet-Overlay;
   // in der Akte stehen nur die Ausloeser, keine Inline-Formulare.
   assert.match(station, />Stammdaten bearbeiten<\/button>/);
@@ -78,6 +83,36 @@ try {
   assert.doesNotMatch(carer, /Stammdaten-Historie/);
   assert.doesNotMatch(carer, /Noch keine Stammdaten-Änderungen/);
   assert.doesNotMatch(carer, /wiederherstellen/);
+  // #261: Paeppler ohne Kontaktperson sehen keine Karte, keinen
+  // Leertext und keine Kontakt-Buttons.
+  assert.doesNotMatch(carer, /<h4>Kontaktperson<\/h4>/);
+  assert.doesNotMatch(carer, /Keine Kontaktperson gespeichert/);
+  assert.doesNotMatch(carer, /aria-label="Kontaktperson (hinzufügen|bearbeiten|entfernen)"/);
+
+  // #261: Paeppler mit vorhandener Kontaktperson lesen sie nur.
+  const carerWithContact = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
+    ...base,
+    detail: { ...detail, canClose: false, canEditMasterData: false,
+      canMarkRelease: true, masterDataChanges: undefined,
+      contactPerson: { name: 'Demo Kontaktperson', street: null, postalCode: null,
+        city: 'Demo-Ort', phone: '01234 567890', mobile: null,
+        email: 'kontakt@example.invalid', relationship: null, note: null } },
+  }));
+  assert.match(carerWithContact, /<h4>Kontaktperson<\/h4>/);
+  assert.match(carerWithContact, /Demo Kontaktperson/);
+  assert.match(carerWithContact, /kontakt@example\.invalid/);
+  assert.doesNotMatch(carerWithContact, /aria-label="Kontaktperson (hinzufügen|bearbeiten|entfernen)"/);
+  assert.doesNotMatch(carerWithContact, /Keine Kontaktperson gespeichert/);
+
+  // Station mit Kontaktperson darf bearbeiten/entfernen.
+  const stationWithContact = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
+    ...base,
+    detail: { ...detail, contactPerson: { name: 'Demo Kontaktperson', street: null,
+      postalCode: null, city: 'Demo-Ort', phone: null, mobile: null,
+      email: null, relationship: null, note: null } },
+  }));
+  assert.match(stationWithContact, /aria-label="Kontaktperson bearbeiten"/);
+  assert.match(stationWithContact, /aria-label="Kontaktperson entfernen"/);
 
   const vet = renderToStaticMarkup(React.createElement(CaseMasterDataSection, {
     ...base,
@@ -127,6 +162,10 @@ try {
   assert.doesNotMatch(closed, /Fall endgültig abschließen/);
   assert.match(closed, /aria-label="Fall wieder öffnen"/);
   assert.doesNotMatch(closed, /Stand vor dieser Änderung wiederherstellen/);
+  // #261: Abgeschlossen ohne Kontaktperson keine leere Karte/Buttons.
+  assert.doesNotMatch(closed, /<h4>Kontaktperson<\/h4>/);
+  assert.doesNotMatch(closed, /Keine Kontaktperson gespeichert/);
+  assert.doesNotMatch(closed, /aria-label="Kontaktperson (hinzufügen|bearbeiten|entfernen)"/);
 
   const component = readFileSync('src/features/cases/CaseMasterDataSection.tsx', 'utf8');
   const cases = readFileSync('src/features/cases/CasesView.tsx', 'utf8');

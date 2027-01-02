@@ -73,5 +73,8 @@ try {
     if ($e->getMessage() === 'contact_forbidden') {
         hogcare_respond(['error' => 'Sie dürfen diese Kontaktperson nicht bearbeiten.'], 403);
     }
+    if ($e->getMessage() === 'contact_closed') {
+        hogcare_respond(['error' => 'Abgeschlossene Fälle können nicht mehr bearbeitet werden.'], 409);
+    }
     hogcare_respond(['error' => 'Die Kontaktperson konnte nicht gespeichert werden. Bitte erneut versuchen.'], 500);
 }

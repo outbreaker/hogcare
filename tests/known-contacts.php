@@ -99,14 +99,18 @@ expectStatus(fn()=>hogcare_known_contacts_for_case($db,3,1,2),404,'paeppler frem
 expectStatus(fn()=>hogcare_known_contacts_for_case($db,2,1,1),404,'labor fallgebunden 404');
 expectStatus(fn()=>hogcare_known_contacts_for_case($db,4,1,1),404,'tierarzt fallgebunden 404');
 expectStatus(fn()=>hogcare_known_contacts_for_case($db,3,2,1),404,'paeppler cross-tenant 404');
-// Paeppler darf keine fremde Referenz setzen, bestehende bleibt erlaubt.
+// #261: Paeppler aendern die Kontaktperson gar nicht mehr (403),
+// weder mit fremder noch mit bestehender Referenz; Station darf.
 $snapshotB=['name'=>$b['name'],'street'=>null,'postalCode'=>null,'city'=>$b['city'],'phone'=>null,'mobile'=>null,'email'=>$b['email'],'relationship'=>null,'note'=>null,'knownContactId'=>$b['knownContactId']];
 try{ hogcare_case_contact_save($db,1,3,['innenpaeppler'],3,1,$snapshotB);
   assertTrue(false,'paeppler fremde referenz'); }
-catch(DomainException $e){ assertTrue($e->getMessage()==='known_contact_not_found','paeppler fremde referenz 422'); }
+catch(RuntimeException $e){ assertTrue($e->getMessage()==='contact_forbidden','paeppler fremde referenz 403'); }
 $snapshotA=['name'=>$a['name'],'street'=>null,'postalCode'=>null,'city'=>$a['city'],'phone'=>'0123 456789','mobile'=>null,'email'=>$a['email'],'relationship'=>null,'note'=>null,'knownContactId'=>$a['knownContactId']];
-$saved=hogcare_case_contact_save($db,1,3,['innenpaeppler'],3,1,$snapshotA);
-assertTrue(($saved['knownContactId']??null)===$a['knownContactId'],'paeppler bestehende referenz bleibt');
+try{ hogcare_case_contact_save($db,1,3,['innenpaeppler'],3,1,$snapshotA);
+  assertTrue(false,'paeppler bestehende referenz'); }
+catch(RuntimeException $e){ assertTrue($e->getMessage()==='contact_forbidden','paeppler bestehende referenz 403'); }
+$saved=hogcare_case_contact_save($db,1,1,['stationspersonal'],1,1,$snapshotA);
+assertTrue(($saved['knownContactId']??null)===$a['knownContactId'],'station bestehende referenz bleibt');
 echo "known contacts tests ok\n";
 
 // Preview erneut

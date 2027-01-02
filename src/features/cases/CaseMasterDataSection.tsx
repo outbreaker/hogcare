@@ -292,6 +292,11 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
     }} />;
 
   const closed = detail.status === 'abgeschlossen';
+  // #261: Kontaktperson nur mit Stammdaten-Recht bearbeiten
+  // (Admin/Stationsleitung/Stationspersonal, serverseitig geprueft).
+  // Paeppler sehen eine vorhandene Kontaktperson nur lesend; ohne
+  // Kontaktperson gibt es fuer sie keine Karte und keinen Leertext.
+  const canEditContact = !closed && detail.canEditMasterData;
   const contact = detail.finder
     ? contactLines(detail.finder.contact, detail.finder.contactDetails) : [];
   const deliveredBy = detail.finder
@@ -313,12 +318,12 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
       </dl>
     </div>}
 
-    {detail.finder && <div className="cases-master-block">
+    {detail.finder && (contactPerson || canEditContact) && <div className="cases-master-block">
       <h4>Kontaktperson</h4>
       {contactPerson
         ? <p>{[contactPerson.name, contactPerson.city, contactPerson.phone || contactPerson.mobile, contactPerson.email].filter(Boolean).join(' · ') || 'Kontaktperson gespeichert.'}</p>
         : <p>Keine Kontaktperson gespeichert.</p>}
-      {!closed && <div className="cases-contact-actions">
+      {canEditContact && <div className="cases-contact-actions">
         <IconButton icon={contactPerson ? 'edit' : 'person-plus'} className="ghost"
           label={contactPerson ? 'Kontaktperson bearbeiten' : 'Kontaktperson hinzufügen'}
           visibleLabel={contactPerson ? 'Bearbeiten' : 'Kontaktperson hinzufügen'}
@@ -329,11 +334,11 @@ export function CaseMasterDataSection({ tenantId, caseId, detail, closureTypes,
           mode={buttonDisplayMode} disabled={busy}
           onClick={() => { void persistContactPerson(null).catch(e => setError(e instanceof Error ? e.message : 'Entfernen fehlgeschlagen.')); }} />}
       </div>}
-      <ContactEditor open={contactEditorOpen} label="Kontaktperson"
+      {canEditContact && <ContactEditor open={contactEditorOpen} label="Kontaktperson"
         initialValue={contactPerson} tenantId={tenantId} caseId={caseId}
         csrfToken={csrfToken} onCsrfToken={onCsrfToken} buttonDisplayMode={buttonDisplayMode}
         onCancel={() => setContactEditorOpen(false)}
-        onSave={persistContactPerson} />
+        onSave={persistContactPerson} />}
     </div>}
 
     <dl className="cases-detail">

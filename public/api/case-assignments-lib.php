@@ -146,10 +146,10 @@ function hogcare_case_access(
         'canReopen' => ($case['status'] ?? 'aktiv') === 'abgeschlossen'
             && hogcare_cases_roles_can($roles, 'cases.reopen'),
         'canEditMasterData' => ($case['status'] ?? 'aktiv') === 'aktiv'
-            && hogcare_cases_roles_can($roles, 'cases.create'),
+            && hogcare_cases_roles_can($roles, 'cases.edit_master_data'),
         // Historie bleibt fuer Station/Admin auch nach Abschluss lesbar;
         // nur das Bearbeiten-Formular haengt am aktiven Status.
-        'canViewMasterDataChanges' => hogcare_cases_roles_can($roles, 'cases.create'),
+        'canViewMasterDataChanges' => hogcare_cases_roles_can($roles, 'cases.edit_master_data'),
     ];
 }
 
@@ -2183,7 +2183,7 @@ function hogcare_case_master_data_write(
 }
 
 /**
- * Stammdaten bearbeiten (#24): nur Station/Admin (cases.create),
+ * Stammdaten bearbeiten (#24/#261): nur Station/Admin (cases.edit_master_data),
  * nur aktive Faelle, Fallnummer/Station/Aufnahmezeit/Finder bleiben
  * unveraenderlich. Optimistic Locking ueber master_data_version
  * (Migration 028); identischer Retry nach verlorener Antwort ist
@@ -2193,7 +2193,7 @@ function hogcare_case_master_data_write(
 function hogcare_case_update_master_data(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
 ): array {
-    if (!hogcare_cases_roles_can($actorRoles, 'cases.create')) {
+    if (!hogcare_cases_roles_can($actorRoles, 'cases.edit_master_data')) {
         throw new HogcareCaseAssignmentException(
             'Sie dürfen keine Stammdaten bearbeiten.', 403, 'master_data_forbidden'
         );
@@ -2246,7 +2246,7 @@ function hogcare_case_update_master_data(
     $db->beginTransaction();
     try {
         $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
-        if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.create')) {
+        if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.edit_master_data')) {
             throw new HogcareCaseAssignmentException(
                 'Sie dürfen keine Stammdaten bearbeiten.', 403, 'master_data_forbidden'
             );
@@ -2290,7 +2290,7 @@ function hogcare_case_update_master_data(
  * Rollback Fall-Stammdaten (#20): frueheren Stand (previous_values
  * einer Historienzeile) als NEUE Aktion mit Pflichtgrund
  * wiederherstellen. Historie bleibt append-only, nichts wird
- * geloescht oder umgeschrieben. Nur Station/Admin (cases.create)
+ * geloescht oder umgeschrieben. Nur Station/Admin (cases.edit_master_data)
  * wie Bearbeiten, nur aktive Faelle (abgeschlossen 409),
  * Optimistic Locking ueber expectedVersion (veraltet 409),
  * fremder Fall/fremde Historienzeile 404. Zeilen vor Migration
@@ -2308,7 +2308,7 @@ function hogcare_case_update_master_data(
 function hogcare_case_rollback_master_data(
     PDO $db, int $tenantId, int $actorMembershipId, array $actorRoles, int $actorUserId, array $data
 ): array {
-    if (!hogcare_cases_roles_can($actorRoles, 'cases.create')) {
+    if (!hogcare_cases_roles_can($actorRoles, 'cases.edit_master_data')) {
         throw new HogcareCaseAssignmentException(
             'Sie dürfen keine Stammdaten wiederherstellen.', 403, 'master_data_forbidden'
         );
@@ -2324,7 +2324,7 @@ function hogcare_case_rollback_master_data(
     $db->beginTransaction();
     try {
         $actor = hogcare_write_actor($db, $tenantId, $actorMembershipId, $actorUserId);
-        if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.create')) {
+        if ($actor === null || !hogcare_cases_roles_can($actor['roles'], 'cases.edit_master_data')) {
             throw new HogcareCaseAssignmentException(
                 'Sie dürfen keine Stammdaten wiederherstellen.', 403, 'master_data_forbidden'
             );
