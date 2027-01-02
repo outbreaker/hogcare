@@ -1903,6 +1903,7 @@ export default function App() {
   teamsOrganisationViewRef.current = teamsOrganisationView;
   const teamsOrganisationScrollRef = useRef<Partial<Record<TeamsOrganisationSubView, number>>>({});
   const [teamsOrganisationReload, setTeamsOrganisationReload] = useState(0);
+  const [permissionsReload, setPermissionsReload] = useState(0);
   const clearTeamsOrganisationLink = useCallback(() => {
     if (parseTeamsOrganisationHash(window.location.hash)) {
       window.history.replaceState(null, '',
@@ -3497,7 +3498,11 @@ export default function App() {
           <div id="verwaltung-mitglieder" className="admin-anchor">
             <MembersView key={tenant.id} tenantId={tenant.id} csrfToken={csrfToken}
               viewerId={user.id} isAdmin={tenant.roles.includes('admin')}
-              buttonDisplayMode={buttonDisplayMode} />
+              buttonDisplayMode={buttonDisplayMode}
+              onRolesChanged={() => {
+                setPermissionsReload(value => value + 1);
+                void refreshUser();
+              }} />
           </div>}
         {can(tenant, 'members.invite') &&
           <div id="verwaltung-einladungen" className="admin-anchor">
@@ -3505,7 +3510,7 @@ export default function App() {
           </div>}
         {can(tenant, 'stations.view') &&
           <div id="verwaltung-rechte" className="admin-anchor">
-            <PermissionsView key={`permissions-${tenant.id}`} tenantId={tenant.id} />
+            <PermissionsView key={`permissions-${tenant.id}`} tenantId={tenant.id} reloadCounter={permissionsReload} />
           </div>}
         {can(tenant, 'privacy.retention') &&
           <RetentionView key={`retention-${tenant.id}`} tenantId={tenant.id} csrfToken={csrfToken} />}
