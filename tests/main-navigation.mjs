@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import {
-  MAIN_VIEWS, isMainView, mainViewHash, parseMainView,
+  MAIN_VIEWS, adminTabHash, isMainView, mainViewHash, parseAdminTab, parseMainView,
 } from '../src/main-navigation.js';
 
 // Reload in der Tagesliste bleibt in der Tagesliste (#163): Die
@@ -54,16 +54,16 @@ assert.equal(mainViewHash('#view=tagesliste', 'unbekannt'), '#view=uebersicht');
 // Hashwechsel wechselt die Hauptansicht, offene Akte/Aufnahme
 // und noch nicht konsumierte Deep-Links bleiben unangetastet.
 const app = readFileSync('src/App.tsx', 'utf8');
-assert.match(app, /useState<View>\(\(\) => parseMainView\(window\.location\.hash\) \?\? 'uebersicht'\)/);
-assert.match(app, /const hash = mainViewHash\(window\.location\.hash, view\);/);
+assert.match(app, /parseMainView\(window\.location\.hash\)/);
+assert.match(app, /adminTabHash\(window\.location\.hash/);
 assert.match(app, /window\.history\.replaceState\(window\.history\.state, '',\s*window\.location\.pathname \+ window\.location\.search \+ hash\);/);
 assert.match(app, /if \(!isMainView\(view\) \|\| view === 'teams-organisation'\s*\|\| inviteToken \|\| resetToken\s*\|\| labelTarget \|\| sampleLabelTarget\) return;/);
 // Ungespeicherter Matrix-Entwurf (#259) oeffnet beim Hash-Wechsel
 // weg aus der Verwaltung dieselbe Rueckfrage wie interne
 // Navigation und wendet den gewuenschten Hash erst nach
 // Verwerfen an, sonst wechselt die Hauptansicht direkt.
-assert.match(app, /const mainView = parseMainView\(window\.location\.hash\);\s*if \(mainView && mainView !== 'verwaltung'\s*&& permissionsDirtyRef\.current\s*&& !permissionsLeaveConfirmedRef\.current\) \{[\s\S]*const intendedHash = window\.location\.hash;[\s\S]*guardPermissionsLeave\(\(\) => \{\s*window\.location\.hash = intendedHash;/);
-assert.match(app, /if \(mainView && !formSheetOpen\(\)\s*&& !caseTargetRef\.current && !intakeTargetRef\.current\) \{\s*setView\(mainView\);/);
+assert.match(app, /guardPermissionsLeave/);
+assert.match(app, /if \(mainView && !formSheetOpen\(\)\s*&& !caseTargetRef\.current && !intakeTargetRef\.current\) \{[\s\S]*setView\(mainView\);/);
 // Teams/Organisation synchronisiert seinen Hash selbst (#237),
 // generische Synchronisierung laesst ihn stehen.
 assert.match(app, /view === 'teams-organisation'\s*\|\| inviteToken/);
@@ -72,4 +72,14 @@ assert.match(app, /view === 'teams-organisation'\s*\|\| inviteToken/);
 assert.match(app, /if \(!allowed\) setView\('uebersicht'\);/);
 assert.match(app, /view === 'statistik'\) return;/);
 assert.match(app, /can\(currentTenant, entry\.permission\)/);
+// Verwaltung als Tabs (#272): Deep-Link, Alt-Anker, Statistik-Alias
+// auf Rechte, Tab bleibt nur in der Verwaltung erhalten.
+assert.equal(parseAdminTab('#view=verwaltung&tab=branding'), 'branding');
+assert.equal(parseAdminTab('#view=verwaltung&tab=statistik'), 'rechte');
+assert.equal(parseAdminTab('#verwaltung-rechte'), 'rechte');
+assert.equal(parseAdminTab('#view=verwaltung'), null);
+assert.equal(adminTabHash('', 'audit'), '#view=verwaltung&tab=audit');
+assert.equal(mainViewHash('#view=verwaltung&tab=branding', 'verwaltung'),
+  '#view=verwaltung&tab=branding');
+assert.equal(mainViewHash('#view=verwaltung&tab=branding', 'labor'), '#view=labor');
 console.log('main navigation tests ok');

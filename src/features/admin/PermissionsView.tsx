@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import './admin.css';
 import FormSheet from '../../FormSheet';
 import IconButton, { type ButtonDisplayMode } from '../../IconButton';
+import { MemberRolesSheet, type Member, type MembersResponse } from './MembersView';
 
 // Rechteverwaltung (Issue #165 lesend, #259 Scheibe 2 editierbar):
 // Die Matrix kommt aus derselben serverseitigen Quelle wie die
@@ -39,20 +40,33 @@ export function filterPermissions(
         .toLocaleLowerCase('de-DE').includes(needle)));
 }
 
-export function RoleCards({ roles }: { roles: PermissionRole[] }) {
+export function RoleCards({ roles, onSelect, selectedKey }: {
+  roles: PermissionRole[]; onSelect?: (role: PermissionRole) => void; selectedKey?: string;
+}) {
   if (!roles.length) return <p>Keine Rollen vorhanden.</p>;
-  return <ul className="admin-role-cards">{roles.map(role => <li key={role.key}
-    className="admin-role-card">
-    <div className="admin-member-heading">
-      <h3>{role.label}</h3>
-      <span className="badge">{role.memberCount === 1
-        ? '1 aktives Mitglied' : `${role.memberCount} aktive Mitglieder`}</span>
-    </div>
-    {role.isCustom && <p><span className="badge">Eigene Rolle</span></p>}
-    <p>{role.description}</p>
-    <p>{role.permissions.length === 1
-      ? '1 Berechtigung' : `${role.permissions.length} Berechtigungen`}</p>
+  return <ul className="admin-role-cards">{roles.map(role => <li key={role.key}>
+    <button type="button" className="admin-role-card admin-role-card-button"
+      disabled={!onSelect} aria-expanded={onSelect ? selectedKey === role.key : undefined}
+      onClick={() => onSelect?.(role)}
+      aria-label={`Personen mit Rolle ${role.label} anzeigen`}>
+      <span className="admin-member-heading">
+        <span className="admin-role-card-title">{role.label}</span>
+        <span className="badge">{role.memberCount === 1
+          ? '1 aktives Mitglied' : `${role.memberCount} aktive Mitglieder`}</span>
+      </span>
+      {role.isCustom && <span><span className="badge">Eigene Rolle</span></span>}
+      <span>{role.description}</span>
+      <span>{role.permissions.length === 1
+        ? '1 Berechtigung' : `${role.permissions.length} Berechtigungen`}</span>
+    </button>
   </li>)}</ul>;
+}
+
+export function filterRoleMembers(members: Member[], roleKey: string, query: string): Member[] {
+  const needle = query.trim().toLocaleLowerCase('de-DE');
+  return members.filter(member => member.roles.includes(roleKey)
+    && (needle === '' || `${member.displayName} ${member.email ?? ''} ${member.teams.map(t => t.name).join(' ')}`
+      .toLocaleLowerCase('de-DE').includes(needle)));
 }
 
 export type MatrixDraft = Record<string, string[]>;
@@ -167,19 +181,20 @@ export function PermissionMatrix({ roles, permissions, draft, actorIsAdmin = fal
   </>;
 }
 
-export default function PermissionsView({ tenantId, reloadCounter = 0, csrfToken, buttonDisplayMode, onChanged, onDirtyChange }: {
-  tenantId: number; reloadCounter?: number; csrfToken?: string;
+export default function PermissionsView({ tenantId, reloadCounter = 0, csrfToken, buttonDisplayMode, onChanged, onDirtyChange, viewerId = 0, isAdmin = false, canOpenRoleMembers = false }: {
+  tenantId: number; reloadCounter?: number; csrfToken?: string; viewerId?: number; isAdmin?: boolean; canOpenRoleMembers?: boolean;
   buttonDisplayMode?: ButtonDisplayMode; onChanged?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   return <PermissionsContent key={tenantId} tenantId={tenantId}
     reloadCounter={reloadCounter} csrfToken={csrfToken}
     buttonDisplayMode={buttonDisplayMode} onChanged={onChanged}
-    onDirtyChange={onDirtyChange} />;
+    onDirtyChange={onDirtyChange} viewerId={viewerId} isAdmin={isAdmin}
+    canOpenRoleMembers={canOpenRoleMembers} />;
 }
 
-function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayMode, onChanged, onDirtyChange }: {
-  tenantId: number; reloadCounter: number; csrfToken?: string;
+function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayMode, onChanged, onDirtyChange, viewerId, isAdmin, canOpenRoleMembers }: {
+  tenantId: number; reloadCounter: number; csrfToken?: string; viewerId: number; isAdmin: boolean; canOpenRoleMembers: boolean;
   buttonDisplayMode?: ButtonDisplayMode; onChanged?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -196,6 +211,12 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
   const [newLabel, setNewLabel] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [createError, setCreateError] = useState('');
+  const [selectedRole, setSelectedRole] = useState<PermissionRole | null>(null);
+  const [roleMembers, setRoleMembers] = useState<MembersResponse | null>(null);
+  const [roleMembersLoading, setRoleMembersLoading] = useState(false);
+  const [roleMembersError, setRoleMembersError] = useState('');
+  const [memberQuery, setMemberQuery] = useState('');
+  const [roleMember, setRoleMember] = useState<Member | null>(null);
 
   const dirty = !!data && matrixDirty(data.roles, draft);
   const dirtyRef = useRef(false);
@@ -212,14 +233,21 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
     setDraft(draftFromRoles(next.roles));
   }
 
-  async function load(signal?: AbortSignal) {
+  async function load(signal?: AbortSignal, preserveDraft = false) {
     setLoading(true);
     setError('');
     try {
       const response = await fetch(`api/permissions.php?tenantId=${tenantId}`, { signal });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || 'Berechtigungen konnten nicht geladen werden.');
-      if (!signal?.aborted) applyData(body as PermissionsData);
+      if (!signal?.aborted) {
+        if (preserveDraft) {
+          const next = body as PermissionsData;
+          setData({ roles: next.roles ?? [], permissions: next.permissions ?? [],
+            version: next.version, canEdit: next.canEdit,
+            canCreateRole: next.canCreateRole, actorIsAdmin: next.actorIsAdmin });
+        } else applyData(body as PermissionsData);
+      }
     } catch (loadError) {
       if (!signal?.aborted) {
         setError(loadError instanceof Error
@@ -346,6 +374,21 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
     }
   }
 
+  async function openRole(role: PermissionRole) {
+    setSelectedRole(role); setMemberQuery(''); setRoleMembersError('');
+    window.requestAnimationFrame(() =>
+      document.getElementById('admin-role-members')?.scrollIntoView({ block: 'nearest' }));
+    setRoleMembersLoading(true);
+    try {
+      const response = await fetch(`api/members.php?tenantId=${tenantId}`);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'Personen konnten nicht geladen werden.');
+      setRoleMembers(body as MembersResponse);
+    } catch (e) {
+      setRoleMembers(null);
+      setRoleMembersError(e instanceof Error ? e.message : 'Personen konnten nicht geladen werden.');
+    } finally { setRoleMembersLoading(false); }
+  }
   const createDirty = newLabel !== '' || newDescription !== '';
 
   return <section className="card admin-page" aria-live="polite">
@@ -368,9 +411,42 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
         onClick={() => void load()}>Erneut laden</button></p></div>}
     {loading && !data ? <p>Berechtigungen werden geladen …</p>
       : data && <>
-        <RoleCards roles={data.canEdit
+        <RoleCards selectedKey={selectedRole?.key} onSelect={canOpenRoleMembers ? role => void openRole(role) : undefined} roles={data.canEdit
           ? data.roles.map(role => ({ ...role, permissions: draft[role.key] ?? [] }))
           : data.roles} />
+        {selectedRole && <section id="admin-role-members" className="admin-role-members" aria-label={`Personen mit Rolle ${selectedRole.label}`}>
+          <div className="admin-member-heading">
+            <h3>Personen: {selectedRole.label}</h3>
+            <IconButton icon="close" className="ghost" mode={buttonDisplayMode}
+              label="Personenliste schließen" visibleLabel="Schließen"
+              onClick={() => { setSelectedRole(null); setRoleMembers(null); }} />
+          </div>
+          <label>Person suchen
+            <input type="search" value={memberQuery} placeholder="Name, E-Mail oder Team"
+              onChange={event => setMemberQuery(event.target.value)} /></label>
+          {roleMembersLoading ? <p>Personen werden geladen …</p>
+            : roleMembersError ? <p className="error" role="alert">{roleMembersError}</p>
+            : roleMembers && (() => {
+              const list = filterRoleMembers(roleMembers.members, selectedRole.key, memberQuery);
+              const labels = Object.fromEntries(data.roles.map(r => [r.key, r.label]));
+              if (!list.length) return <p>{memberQuery
+                ? 'Keine Person gefunden.' : 'Keine Personen mit dieser Rolle.'}</p>;
+              return <ul className="admin-members">{list.map(member => <li key={member.id} className="admin-member">
+                <div className="admin-member-heading"><h4>{member.displayName}</h4>
+                  <span className="badge">{member.isOffboarded ? 'Ausgeschieden'
+                    : member.isActive ? 'Aktiv' : 'Deaktiviert'}</span></div>
+                {member.email && <p>E-Mail: {member.email}</p>}
+                <p>Team: {member.teams.map(t => t.name).join(', ') || 'Kein Team'}</p>
+                <p>Rollen: {member.roles.map(r => labels[r] ?? r).join(', ') || 'Keine'}</p>
+                {member.canEditRoles && <div className="admin-actions">
+                  <IconButton icon="edit" className="ghost" mode={buttonDisplayMode}
+                    label={`Rollen von ${member.displayName} bearbeiten`}
+                    visibleLabel="Rollen bearbeiten"
+                    onClick={() => setRoleMember(member)} />
+                </div>}
+              </li>)}</ul>;
+            })()}
+        </section>}
         {data.canEdit && <div className="admin-matrix-actions">
           <IconButton icon="save" mode={buttonDisplayMode}
             disabled={saving || !dirty}
@@ -423,6 +499,14 @@ function PermissionsContent({ tenantId, reloadCounter, csrfToken, buttonDisplayM
               : (current[role] ?? []).filter(item => item !== permission),
           }))} />
       </>}
+    {roleMember && roleMembers && <MemberRolesSheet tenantId={tenantId}
+      csrfToken={csrfToken ?? ''} viewerId={viewerId} isAdmin={isAdmin}
+      member={roleMember} buttonDisplayMode={buttonDisplayMode}
+      availableRoles={roleMembers.availableRoles?.length ? roleMembers.availableRoles
+        : (data?.roles ?? []).map(r => ({ key: r.key, label: r.label, isCustom: r.isCustom }))}
+      onClose={() => setRoleMember(null)}
+      onSaved={body => { setRoleMembers(body); setRoleMember(null);
+        setNotice('Die Rollen wurden gespeichert.'); void load(undefined, dirtyRef.current); onChanged?.(); }} />}
     {createOpen && data && <FormSheet open title="Neue Rolle anlegen"
       dirty={createDirty} busy={saving} buttonDisplayMode={buttonDisplayMode}
       onClose={() => { setCreateOpen(false); setCreateError(''); }}>

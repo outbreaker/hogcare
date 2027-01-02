@@ -13,7 +13,7 @@ export type Member = {
   shifts: { id: number; slotId: number; date: string; label: string }[];
 };
 export type AvailableRole = { key: string; label: string; isCustom?: boolean };
-type MembersResponse = {
+export type MembersResponse = {
   members: Member[]; availableRoles?: AvailableRole[];
   canManageMembers?: boolean; canAssignRoles?: boolean;
 };
@@ -126,6 +126,81 @@ export function MembersList({ members, viewerId, isAdmin, onAction, onEditRoles,
       buttonDisplayMode={buttonDisplayMode} roleLabelMap={roleLabelMap} />)}</ul>;
 }
 
+
+export function MemberRolesSheet({ tenantId, csrfToken, viewerId, isAdmin,
+  member, availableRoles, buttonDisplayMode, onClose, onSaved }: {
+  tenantId: number; csrfToken: string; viewerId: number; isAdmin: boolean;
+  member: Member; availableRoles: AvailableRole[];
+  buttonDisplayMode?: ButtonDisplayMode; onClose: () => void;
+  onSaved: (body: MembersResponse) => void;
+}) {
+  const [selection, setSelection] = useState<string[]>([...member.roles]);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const roleLabelMap = Object.fromEntries(availableRoles.map(r => [r.key, r.label]));
+  const removed = member.roles.filter(role => !selection.includes(role));
+  const dirty = removed.length > 0 || selection.some(role => !member.roles.includes(role));
+  const selfEdit = member.userId === viewerId;
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (saving || selection.length === 0 || !dirty) return;
+    setSaving(true); setError('');
+    try {
+      const response = await fetch('api/members.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({ tenantId, action: 'update_roles', membershipId: member.id,
+          roles: selection, expectedRoles: member.roles }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || 'Die Rollen konnten nicht gespeichert werden.');
+      onSaved(body as MembersResponse);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Die Rollen konnten nicht gespeichert werden.');
+    } finally { setSaving(false); }
+  }
+  return <FormSheet open title={`Rollen bearbeiten: ${member.displayName}`}
+    dirty={dirty} busy={saving} buttonDisplayMode={buttonDisplayMode} onClose={onClose}>
+    <form onSubmit={submit}>
+      <fieldset className="admin-role-edit"><legend>Rollen</legend>
+        {availableRoles.map(({ key: role, label }) => {
+          const adminLocked = role === 'admin' && !isAdmin;
+          const selfLocked = selfEdit && (role === 'admin' || role === 'stationsleitung')
+            && member.roles.includes(role);
+          return <label key={role} className="admin-role-option">
+            <input type="checkbox" checked={selection.includes(role)}
+              disabled={saving || adminLocked || selfLocked}
+              onChange={event => setSelection(current => event.target.checked
+                ? [...current, role] : current.filter(item => item !== role))} />
+            <span>{label}</span>
+            {adminLocked && <small>Nur Admins dürfen die Admin-Rolle vergeben oder entziehen.</small>}
+            {selfLocked && <small>Die eigene kritische Rolle kann hier nicht entfernt werden.</small>}
+          </label>;
+        })}
+      </fieldset>
+      {removed.length > 0 && <p role="alert" className="admin-role-warning">
+        Entfernt wird: {removed.map(role => roleLabelMap[role] ?? roleLabels[role] ?? role).join(', ')}.
+        Offene Fälle ({member.cases.length}), eigene Plätze ({(member.places ?? []).length}),
+        bevorstehende Schichten ({member.shifts.length}) und Teamfunktionen ({member.teams.length})
+        werden nicht automatisch übergeben oder gelöscht; bitte die Übergabe gesondert organisieren.</p>}
+      {selection.length === 0 && <p className="error" role="alert">Bitte mindestens eine Rolle auswählen.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="form-sheet-actions">
+        <IconButton type="submit" icon="save" mode={buttonDisplayMode}
+          disabled={saving || selection.length === 0 || !dirty}
+          label={saving ? 'Speichern läuft …' : 'Rollen speichern'}
+          visibleLabel={saving ? undefined : 'Speichern'} />
+        <IconButton icon="close" className="ghost form-sheet-cancel-action"
+          mode={buttonDisplayMode} label="Abbrechen" disabled={saving}
+          onClick={event => {
+            event.currentTarget.closest('.form-sheet')
+              ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
+          }} />
+      </div>
+    </form>
+  </FormSheet>;
+}
+
 export default function MembersView({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayMode, onRolesChanged }: {
   tenantId: number; csrfToken: string; viewerId: number; isAdmin: boolean;
   buttonDisplayMode?: ButtonDisplayMode; onRolesChanged?: () => void;
@@ -146,9 +221,6 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
   const [resetLink, setResetLink] = useState('');
   const [selection, setSelection] = useState<Selection | null>(null);
   const [roleMember, setRoleMember] = useState<Member | null>(null);
-  const [roleSelection, setRoleSelection] = useState<string[]>([]);
-  const [roleError, setRoleError] = useState('');
-  const [roleSaving, setRoleSaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -225,46 +297,13 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
     }
   }
 
-  function openRoles(member: Member) {
-    setError(''); setNotice(''); setRoleError('');
-    setRoleSelection([...member.roles]);
-    setRoleMember(member);
-  }
-
-  async function submitRoles(event: React.FormEvent) {
-    event.preventDefault();
-    if (!roleMember || roleSaving || roleSelection.length === 0) return;
-    setRoleSaving(true); setRoleError('');
-    try {
-      const response = await fetch('api/members.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-HogCare-Request': '1', 'X-CSRF-Token': csrfToken },
-        body: JSON.stringify({ tenantId, action: 'update_roles', membershipId: roleMember.id,
-          roles: roleSelection, expectedRoles: roleMember.roles }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || 'Die Rollen konnten nicht gespeichert werden.');
-      if (!aliveRef.current) return;
-      setData(body as MembersResponse);
-      setRoleMember(null);
-      setNotice('Die Rollen wurden gespeichert.');
-      onRolesChanged?.();
-    } catch (saveError) {
-      if (aliveRef.current) setRoleError(saveError instanceof Error ? saveError.message : 'Die Rollen konnten nicht gespeichert werden.');
-    } finally {
-      if (aliveRef.current) setRoleSaving(false);
-    }
-  }
+  function openRoles(member: Member) { setError(''); setNotice(''); setRoleMember(member); }
 
   const availableRoles: AvailableRole[] = data?.availableRoles?.length
     ? data.availableRoles
     : ROLE_KEYS.map(key => ({ key, label: roleLabels[key] }));
   const roleLabelMap = Object.fromEntries(
     availableRoles.map(role => [role.key, role.label]));
-  const removedRoles = roleMember ? roleMember.roles.filter(role => !roleSelection.includes(role)) : [];
-  const roleDirty = !!roleMember && (removedRoles.length > 0
-    || roleSelection.some(role => !roleMember.roles.includes(role)));
-  const selfEdit = !!roleMember && roleMember.userId === viewerId;
 
   return <section className="card admin-page">
     <h2>Mitglieder verwalten</h2>
@@ -303,47 +342,11 @@ function MembersContent({ tenantId, csrfToken, viewerId, isAdmin, buttonDisplayM
           {saving ? 'Wird gespeichert …' : actionLabels[selection.action]}</button>
       </div>
     </dialog>}
-    {roleMember && <FormSheet open title={`Rollen bearbeiten: ${roleMember.displayName}`}
-      dirty={roleDirty} busy={roleSaving} buttonDisplayMode={buttonDisplayMode}
-      onClose={() => { setRoleMember(null); setRoleError(''); }}>
-      <form onSubmit={submitRoles}>
-        <fieldset className="admin-role-edit">
-          <legend>Rollen</legend>
-          {availableRoles.map(({ key: role, label }) => {
-            const adminLocked = role === 'admin' && !isAdmin;
-            const selfLocked = selfEdit && (role === 'admin' || role === 'stationsleitung')
-              && roleMember.roles.includes(role);
-            return <label key={role} className="admin-role-option">
-              <input type="checkbox" checked={roleSelection.includes(role)}
-                disabled={roleSaving || adminLocked || selfLocked}
-                onChange={event => setRoleSelection(current => event.target.checked
-                  ? [...current, role] : current.filter(item => item !== role))} />
-              <span>{label}</span>
-              {adminLocked && <small>Nur Admins dürfen die Admin-Rolle vergeben oder entziehen.</small>}
-              {selfLocked && <small>Die eigene kritische Rolle kann hier nicht entfernt werden.</small>}
-            </label>;
-          })}
-        </fieldset>
-        {removedRoles.length > 0 && <p role="alert" className="admin-role-warning">
-          Entfernt wird: {removedRoles.map(role => roleLabelMap[role] ?? roleLabels[role] ?? role).join(', ')}.
-          Offene Fälle ({roleMember.cases.length}), eigene Plätze ({(roleMember.places ?? []).length}), bevorstehende Schichten ({roleMember.shifts.length})
-          und Teamfunktionen ({roleMember.teams.length}) werden nicht automatisch übergeben oder gelöscht;
-          bitte die Übergabe gesondert organisieren.</p>}
-        {roleSelection.length === 0 &&
-          <p className="error" role="alert">Bitte mindestens eine Rolle auswählen.</p>}
-        {roleError && <p className="error" role="alert">{roleError}</p>}
-        <div className="form-sheet-actions">
-          <IconButton type="submit" icon="save" mode={buttonDisplayMode}
-            disabled={roleSaving || roleSelection.length === 0 || !roleDirty}
-            label={roleSaving ? 'Speichern läuft …' : 'Rollen speichern'} visibleLabel={roleSaving ? undefined : 'Speichern'} />
-          <IconButton icon="close" className="ghost form-sheet-cancel-action"
-            mode={buttonDisplayMode} label="Abbrechen" disabled={roleSaving}
-            onClick={event => {
-              event.currentTarget.closest('.form-sheet')
-                ?.querySelector<HTMLButtonElement>('.form-sheet-close')?.click();
-            }} />
-        </div>
-      </form>
-    </FormSheet>}
+    {roleMember && <MemberRolesSheet tenantId={tenantId} csrfToken={csrfToken}
+      viewerId={viewerId} isAdmin={isAdmin} member={roleMember}
+      availableRoles={availableRoles} buttonDisplayMode={buttonDisplayMode}
+      onClose={() => setRoleMember(null)}
+      onSaved={body => { setData(body); setRoleMember(null);
+        setNotice('Die Rollen wurden gespeichert.'); onRolesChanged?.(); }} />}
   </section>;
 }

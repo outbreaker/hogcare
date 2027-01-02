@@ -140,11 +140,21 @@ beschrieben, dann umgesetzt.
   Die Mitgliederliste in der Verwaltung zeigt Karten standardmäßig
   eingeklappt mit Name, Rollen, Status und Team; Details und
   „Übergabe prüfen“ erscheinen erst nach dem Aufklappen.
-- Rechteverwaltung (Issue #165): Die Verwaltung hat eine
-  Abschnitts-Navigation (Mitglieder, Einladungen, Rollen und
-  Berechtigungen). Rollen-Karten zeigen
-  aktive Mitgliedszahlen (nur Aggregate, keine Namen/E-Mails) und
-  die Berechtigungsmatrix kommt aus derselben serverseitigen
+- Verwaltung als Tabs (Issue #272): Mitglieder, Einladungen,
+  Rollen und Berechtigungen, Stationen, Listen, Branding,
+  Audit-Log, Export und Aufbewahrung sind eigene Tabs (nur mit
+  der jeweiligen Berechtigung, Deep-Link `#view=verwaltung&tab=…`,
+  alte Anker und Statistik-Links führen auf den passenden Tab;
+  Statistik ist Teil der Matrix, kein eigener Tab). Nur der
+  aktive Tab wird gerendert, die Tab-Leiste ist mobil seitlich
+  scrollbar, ungespeicherte Matrix-Änderungen fragen beim
+  Tab-Wechsel zurück.
+- Rechteverwaltung (Issue #165): Rollen-Karten zeigen
+  aktive Mitgliedszahlen und öffnen per Klick die Personenliste
+  dieser Rolle (Name, E-Mail, Teams, alle Rollen, Status, Suche;
+  Rollen dort über dasselbe FormSheet wie in der Mitgliederliste
+  änderbar, Liste und Karten-Zähler aktualisieren sich ohne
+  Reload). Die Berechtigungsmatrix kommt aus derselben serverseitigen
   Quelle wie die Prüfung (`permissions-lib.php`, Statistik
   dynamisch je Verein), deutsch gruppiert, durchsuchbar und nach
   Rolle filterbar, mobil seitlich scrollbar mit Scroll-Hinweis.

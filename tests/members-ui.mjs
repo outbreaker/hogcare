@@ -90,8 +90,8 @@ try {
   const membersView = await (await import('node:fs/promises')).readFile('src/features/admin/MembersView.tsx', 'utf8');
   assert.match(membersView, /<legend>Rollen<\/legend>/);
   assert.doesNotMatch(membersView, /Mehrfachauswahl/);
-  assert.match(membersView, /visibleLabel=\{roleSaving \? undefined : 'Speichern'\}/);
-  assert.match(membersView, /eigene Plätze \(\{\(roleMember\.places \?\? \[\]\)\.length\}\)/);
+  assert.match(membersView, /visibleLabel=\{saving \? undefined : 'Speichern'\}/);
+  assert.match(membersView, /eigene Plätze \(\{\(member\.places \?\? \[\]\)\.length\}\)/);
   assert.match(membersView, /onRolesChanged\?\.\(\);/);
   const editable = renderCard(member({ canEditRoles: true }), { onEditRoles: () => {}, buttonDisplayMode: 'icon-text' });
   assert.match(editable, /Rollen bearbeiten/);
