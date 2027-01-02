@@ -248,8 +248,10 @@ assert.doesNotMatch(ui, /attachments-cover-badge/,
 assert.doesNotMatch(css, /\.attachments-cover-badge/,
   'kein Badge-CSS mehr');
 assert.match(ui, /function AttachmentActionLink/);
-assert.match(ui, /icon=\{attachment\.isImage \? 'observation' : 'open'\}/,
-  'Ansehen/Oeffnen mit Icon als Button');
+assert.match(ui, /<IconButton icon="observation"[\s\S]*?visibleLabel="Ansehen"/,
+  'Ansehen (Bild) mit Icon als Button, Großansicht in der App');
+assert.match(ui, /<AttachmentActionLink icon="open"[\s\S]*?visibleLabel="Öffnen"/,
+  'Öffnen (Nicht-Bild) mit Icon als Button');
 assert.match(ui, /<AttachmentActionLink icon="download"/,
   'Herunterladen mit Icon als Button');
 assert.match(ui, /visibleLabel="Herunterladen" mode=\{buttonDisplayMode\}/,
