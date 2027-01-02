@@ -289,8 +289,16 @@ function hogcare_medication_write(PDO $db, int $tenantId, array $actor, int $cas
         foreach ($state['grants'] as $grant) if ($grant['personId'] === (int)$actor['id']) $granted = $grant['active'] && $grant['assignmentId'] === (int)($access['assignment']['id'] ?? 0);
         // Matrix-Recht wirkt zusaetzlich zur Fachrolle (#259):
         // Entzug von medication.order stoppt Anordnen/Freigeben.
-        $canOrder = in_array('*', $actor['permissions'], true)
-            || in_array('medication.order', $actor['permissions'], true);
+        // Der Actor aus hogcare_clinical_membership() traegt nur
+        // id/userId/roles; hogcare_write_actor() oben reichert
+        // permissions frisch aus der Matrix an. Fallback leitet
+        // sie aus den Rollen im Vereinskontext ab, damit ein
+        // Actor ohne permissions nie einen TypeError statt
+        // Speichern bzw. sauberem 403 ausloest (Copilot #271).
+        $permissions = $actor['permissions']
+            ?? hogcare_tenant_permissions_for_roles($db, $tenantId, $actor['roles'] ?? []);
+        $canOrder = in_array('*', $permissions, true)
+            || in_array('medication.order', $permissions, true);
         $allowed = in_array($action, ['order','revise','stop'], true) ? ($prescriber && $canOrder)
             : (in_array($action, ['grant','revoke','correct'], true) ? ($staff && $canOrder) : ($staff || ($carer && $granted)));
         if (!$allowed) throw new RuntimeException('forbidden');

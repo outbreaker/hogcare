@@ -335,4 +335,68 @@ foreach ($documentPredicates() as $name => [$clinical, $history]) {
         "Reset Dokumentation $name");
 }
 
+// Copilot #271: Medikation mit Actor aus
+// hogcare_clinical_membership() (nur id/userId/roles, ohne
+// permissions) darf nie TypeError ausloesen: Anordnen/Freigeben
+// mit medication.order erlaubt, nach Entzug sauber forbidden
+// (403 im Endpunkt), Reset stellt die Erlaubnis wieder her.
+require_once __DIR__ . '/../public/api/medication-lib.php';
+$db->exec('CREATE TABLE case_medication_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER,
+    case_id INTEGER, author_membership_id INTEGER, action TEXT,
+    order_id INTEGER, target_id INTEGER, payload TEXT, warnings TEXT,
+    idempotency_key TEXT, recorded_at TEXT,
+    UNIQUE(tenant_id, idempotency_key))');
+$medActor = hogcare_clinical_membership($db, 3, 1);
+mxAssert($medActor !== null && !array_key_exists('permissions', $medActor),
+    'Clinical-Actor ohne permissions (Copilot-Szenario)');
+$medNow = intdiv(time(), 60) * 60;
+$medOrder = static function (string $key) use ($medNow): array {
+    [$errors, $values] = hogcare_medication_validate([
+        'action' => 'order', 'idempotencyKey' => $key,
+        'name' => 'Demo', 'dosage' => '1', 'unit' => 'ml',
+        'application' => 'oral', 'intervalMinutes' => 120,
+        'startsAt' => gmdate('Y-m-d\TH:i:s\Z', $medNow),
+        'endsAt' => gmdate('Y-m-d\TH:i:s\Z', $medNow + 7200),
+        'reason' => 'Anordnung',
+    ]);
+    mxAssert($errors === [], 'Medikations-Testwerte gueltig');
+    return $values;
+};
+$medGrant = static function (string $key): array {
+    [$errors, $values] = hogcare_medication_validate([
+        'action' => 'grant', 'idempotencyKey' => $key,
+        'personId' => 5, 'reason' => 'Demo',
+    ]);
+    mxAssert($errors === [], 'Freigabe-Testwerte gueltig');
+    return $values;
+};
+$medWrite = static function (array $values) use ($db, $medActor, $medNow): array {
+    return hogcare_medication_write(
+        $db, 1, $medActor, 1, $values, new DateTimeImmutable('@' . $medNow));
+};
+mxAssert($medWrite($medOrder('matrix-med-order-1'))['result']['id'] > 0,
+    'Medikation anordnen mit Standardrecht erlaubt');
+$grants = $grantsOf($payload);
+$grants['stationspersonal'] = array_values(array_diff(
+    $grants['stationspersonal'], ['medication.order']));
+$payload = hogcare_permissions_update_matrix($db, 1, 1, $grants, $payload['version']);
+foreach ([
+    'anordnen' => $medOrder('matrix-med-order-2'),
+    'freigeben' => $medGrant('matrix-med-grant-1'),
+] as $label => $values) {
+    try {
+        $medWrite($values);
+        mxAssert(false, "Medikation $label nach Entzug forbidden");
+    } catch (RuntimeException $e) {
+        mxAssert($e->getMessage() === 'forbidden',
+            "Medikation $label nach Entzug forbidden statt TypeError");
+    }
+}
+mxAssert((int)$db->query('SELECT COUNT(*) FROM case_medication_records')->fetchColumn() === 1,
+    'Entzug schreibt keine Medikations-Saetze');
+$payload = hogcare_permissions_reset_matrix($db, 1, 1, $payload['version']);
+mxAssert($medWrite($medGrant('matrix-med-grant-2'))['result']['id'] > 0,
+    'Reset stellt medication.order wieder her');
+
 echo "permissions matrix edit tests ok\n";

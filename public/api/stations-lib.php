@@ -8,10 +8,12 @@ function hogcare_station_write(PDO $db, int $tenantId, int $membershipId, int $u
     $db->beginTransaction();
     try {
         $actor = hogcare_write_actor($db, $tenantId, $membershipId, $userId);
-        $allowed = $actor !== null && (in_array('*', $actor['permissions'], true)
-            || in_array('stations.admin', $actor['permissions'], true)
+        // Fail-closed statt TypeError ohne permissions (Copilot #271).
+        $permissions = $actor['permissions'] ?? [];
+        $allowed = $actor !== null && (in_array('*', $permissions, true)
+            || in_array('stations.admin', $permissions, true)
             || ($requiredPermission === 'stations.manage'
-                && in_array('stations.manage', $actor['permissions'], true)));
+                && in_array('stations.manage', $permissions, true)));
         if (!$allowed) {
             throw new HogcareStationException(
                 $requiredPermission === 'stations.manage'
