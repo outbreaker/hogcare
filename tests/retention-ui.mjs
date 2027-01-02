@@ -53,4 +53,6 @@ assert.match(view, /knownContactDeletedCount/, 'deletion orphan count');
 assert.match(view, /deletedGroupCount === 0 && known === 0/, 'message empty only without orphans');
 const css = readFileSync('src/features/admin/admin.css', 'utf8');
 assert.match(css, /admin-retention-actions button\{min-height:44px\}/, 'touch target');
+assert.match(view, /icon="trash" mode=\{buttonDisplayMode\} disabled=\{busy\}[\s\S]*?visibleLabel="Personendaten löschen …"/, 'Loesch-Ausloeser IconButton Modus');
+assert.doesNotMatch(view, /<button/, 'kein plain button in Retention');
 console.log('retention ui tests ok');

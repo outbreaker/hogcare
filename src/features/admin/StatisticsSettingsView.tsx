@@ -112,8 +112,9 @@ export default function StatisticsSettingsView({ tenantId, csrfToken, onSaved, b
     {loadError && <>
       <p className="error" role="alert">{loadError}</p>
       <div className="admin-actions">
-        <button type="button" disabled={loading} onClick={() => void load()}>
-          Erneut laden</button>
+        <IconButton icon="retry" mode={buttonDisplayMode}
+          label="Erneut laden" disabled={loading}
+          onClick={() => void load()} />
       </div>
     </>}
     {notice && <p className="ok" role="status">{notice}</p>}

@@ -68,7 +68,9 @@ try {
   assert.match(css, /@media\(max-width:640px\)\{\.admin-statistics-settings fieldset\{grid-template-columns:1fr\}\}/);
   assert.match(css, /\.admin-sheet-actions-3\{flex-wrap:wrap\}/, 'Drei-Button-Leiste wrappt mobil');
   assert.match(css, /\.admin-sheet-actions-3 button:not\(\.icon-button--icon\)\{flex:1 1 auto\}/, 'Buttons wachsen statt zu zerdruecken');
-  console.log('statistics settings ui tests ok');
+  assert.match(view, /icon="retry" mode=\{buttonDisplayMode\}[\s\S]*?label="Erneut laden"/, 'Retry IconButton Modus');
+assert.doesNotMatch(view, /<button/, 'kein plain button');
+console.log('statistics settings ui tests ok');
 } finally {
   await server.close();
 }

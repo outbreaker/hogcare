@@ -177,10 +177,10 @@ export default function RetentionView({ tenantId, csrfToken, buttonDisplayMode }
         </li>)}
       </ul>}
       {canDelete && <div className="admin-retention-actions">
-        <button type="button" disabled={busy}
-          onClick={() => { setFormError(''); setNotice(''); setDeleteOpen(true); }}>
-          Löschfähige Personendaten endgültig löschen …
-        </button>
+        <IconButton icon="trash" mode={buttonDisplayMode} disabled={busy}
+          label="Löschfähige Personendaten endgültig löschen"
+          visibleLabel="Personendaten löschen …"
+          onClick={() => { setFormError(''); setNotice(''); setDeleteOpen(true); }} />
       </div>}
     </>}
     {editOpen && data && <FormSheet open title="Frist bearbeiten"
