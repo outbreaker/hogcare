@@ -3793,7 +3793,7 @@ export default function App() {
       if (nextView !== 'verwaltung' && guardPermissionsLeave(run)) return;
       run();
     }} />
-    <FormSheet open={pendingPermissionsLeave !== null}
+    <FormSheet open={pendingPermissionsLeave !== null} variant="confirm"
       title="Ungespeicherte Änderungen"
       subtitle="Berechtigungsmatrix"
       dirty={false} buttonDisplayMode={buttonDisplayMode}

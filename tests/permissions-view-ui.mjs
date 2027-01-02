@@ -175,6 +175,35 @@ try {
     'Overlay fest am Viewport');
   assert.match(sheetCss, /safe-area-inset-top/,
     'Safe-Area oben mobil');
+  // Portal/fixed allein reichte auf echtem Geraet nicht (#271,
+  // zweimal weisse Flaeche, Dialog nur im DOM): Die Rueckfrage ist
+  // ein natives <dialog showModal> im Top-Layer, mobil Bottom-Sheet
+  // ueber abgedunkeltem Backdrop statt weisser Vollbildseite.
+  assert.match(app, /variant="confirm"\s*\n?\s*title="Ungespeicherte Änderungen"/,
+    'Dirty-Rueckfrage nutzt Confirm-Variante');
+  assert.match(sheet, /<dialog ref=\{confirmDialogRef\} className="form-sheet-confirm"/,
+    'Confirm als natives dialog-Element');
+  assert.match(sheet, /if \(!dialog\.open\) dialog\.showModal\(\);/,
+    'Confirm per showModal in den Top-Layer');
+  assert.match(sheet, /onCancel=\{event => \{[\s\S]*event\.preventDefault\(\);[\s\S]*requestCloseRef\.current\(\);/,
+    'Escape ueber natives cancel, nie still schliessen');
+  assert.match(sheet, /focus\(\{ preventScroll: true \}\)/,
+    'Fokus ohne Scroll-Sprung in den Dialog');
+  assert.match(sheetCss,
+    /\.form-sheet-confirm\{position:fixed;inset:0;margin:auto;[^}]*max-height:calc\(100dvh - 32px\)/,
+    'Confirm fest und zentriert im Viewport');
+  assert.match(sheetCss,
+    /\.form-sheet-confirm::backdrop\{background:rgba\(20,30,20,\.6\)\}/,
+    'Backdrop abgedunkelt, keine weisse Leerflaeche');
+  assert.match(sheetCss,
+    /@media \(max-width:640px\)[\s\S]*\.form-sheet-confirm\{margin:auto 0 0;width:100dvw;max-width:100dvw;max-height:calc\(100dvh - env\(safe-area-inset-top\) - 12px\)\}/,
+    'Mobil Bottom-Sheet im sichtbaren Viewport');
+  assert.match(sheetCss,
+    /\.form-sheet-confirm \.form-sheet\{height:auto;max-height:calc\(100dvh - env\(safe-area-inset-top\) - 12px\);border-radius:16px 16px 0 0/,
+    'Mobil Karte nicht Vollbild-weis, Hoehe viewportbegrenzt');
+  const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(indexHtml, /viewport-fit=cover/,
+    'Safe-Area-Werte auf dem Geraet wirksam');
   // Stationsbetrieb ohne stations.admin: Kuerzel-Feld gesperrt.
   assert.match(app, /disabled=\{busy \|\| !canAdmin\}/);
   assert.match(css, /\.admin-matrix-check\{[^}]*min-height:44px/);
