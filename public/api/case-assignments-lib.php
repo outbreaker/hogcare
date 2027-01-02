@@ -794,6 +794,185 @@ function hogcare_case_open_alert_counts(PDO $db, int $tenantId, array $caseIds,
 }
 
 /**
+ * Offene faellige Gaben je Fall (#262) fuer die Paeppler-Karten:
+ * nur ein Kennzeichen, keine Anordnungsinhalte. True nur, wenn
+ * wie in der Fallakte eine offene Gabe aktuell faellig ist
+ * (geplanter Zeitpunkt erreicht, noch nicht dokumentiert,
+ * Anordnung nicht abgesetzt, im Kalenderfenster der Akte) UND
+ * die Person dokumentieren darf (Station oder zugewiesene
+ * Pflegeperson mit aktiver Freigabe fuer diese Zuweisung).
+ * Aktive Anordnung ohne faellige Gabe oder ohne Freigabe ist
+ * false, damit der Button nicht in „Keine offene Gabe ist
+ * aktuell faellig“ laeuft. Fallliste ist serverseitig gescopt,
+ * Labor bekommt kein Kennzeichen. Fehlt die Tabelle (alte
+ * Preview), ist das Kennzeichen false statt eines Fehlers.
+ */
+function hogcare_case_due_medication_doses(PDO $db, int $tenantId,
+    array $caseIds, array $roles = [], int $membershipId = 0,
+    array $assignmentIds = []): array {
+    if ($caseIds === []) return [];
+    $staff = array_intersect($roles, ['admin','stationsleitung',
+        'stationspersonal']) !== [];
+    $carer = array_intersect($roles,
+        ['innenpaeppler','aussenpaeppler']) !== [];
+    if (!$staff && !$carer) return [];
+    try {
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $exists = $db->query(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'case_medication_records'"
+            )->fetchColumn();
+        } else {
+            $stmt = $db->prepare(
+                'SELECT COUNT(*) FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_NAME = \'case_medication_records\''
+            );
+            $stmt->execute();
+            $exists = $stmt->fetchColumn();
+        }
+        if ((int)$exists === 0) return [];
+        $marks = implode(',', array_fill(0, count($caseIds), '?'));
+        $stmt = $db->prepare(
+            "SELECT case_id, id, action, order_id, target_id, payload, recorded_at
+             FROM case_medication_records
+             WHERE tenant_id = ? AND case_id IN ($marks)
+             ORDER BY id"
+        );
+        $stmt->execute([$tenantId, ...$caseIds]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable) { return []; }
+    $orders = []; $events = []; $grants = []; $grantInvalid = [];
+    foreach ($rows as $row) {
+        $caseId = (int)$row['case_id'];
+        if ($row['action'] === 'order') {
+            $orders[$caseId . ':' . (int)$row['id']] =
+                ['caseId' => $caseId, 'stopped' => false, 'history' => [$row]];
+        } elseif (($row['action'] === 'revise' || $row['action'] === 'stop')
+            && $row['order_id'] !== null) {
+            $key = $caseId . ':' . (int)$row['order_id'];
+            if (isset($orders[$key])) {
+                $orders[$key]['history'][] = $row;
+                if ($row['action'] === 'stop') $orders[$key]['stopped'] = true;
+            }
+        } elseif ($row['action'] === 'event') {
+            $data = json_decode((string)$row['payload'], true);
+            $dueAt = is_array($data) && isset($data['dueAt'])
+                ? strtotime((string)$data['dueAt']) : false;
+            $events[(int)$row['id']] = ['caseId' => $caseId,
+                'versionId' => (int)$row['target_id'],
+                'dueAt' => $dueAt, 'void' => false];
+        } elseif ($row['action'] === 'correct'
+            && isset($events[(int)$row['target_id']])) {
+            $data = json_decode((string)$row['payload'], true);
+            $events[(int)$row['target_id']]['void'] =
+                is_array($data) && ($data['kind'] ?? null) === 'void';
+        } elseif ($row['action'] === 'grant' || $row['action'] === 'revoke') {
+            $data = json_decode((string)$row['payload'], true);
+            $rawPersonId = is_array($data) ? ($data['personId'] ?? null) : null;
+            $personId = is_int($rawPersonId) ? $rawPersonId
+                : (is_string($rawPersonId) && ctype_digit($rawPersonId)
+                    ? (int)$rawPersonId : 0);
+            if ($personId <= 0) {
+                // Kaputte Freigabe/Widerruf: Person unbekannt, daher
+                // Freigabezustand des Falls fail-closed entwerten,
+                // bis ein spaeterer gueltiger Eintrag ihn neu setzt.
+                $grantInvalid[$caseId] = true;
+                continue;
+            }
+            unset($grantInvalid[$caseId]);
+            $grants[$caseId . ':' . $personId] = [
+                'active' => $row['action'] === 'grant',
+                'assignmentId' => $row['target_id'] === null
+                    ? null : (int)$row['target_id']];
+        }
+    }
+    $documented = [];
+    foreach ($events as $event) {
+        if (!$event['void'] && $event['dueAt'] !== false) {
+            $documented[$event['versionId']][] = $event['dueAt'];
+        }
+    }
+    $now = time();
+    // Fenster der Fallakte (MedicationSection.initialWindow):
+    // Berliner Mitternacht heute minus 13 Kalendertage bis morgen.
+    // Exakt dieselbe Grenze (inkl. Sommer-/Winterzeit), damit das
+    // Kennzeichen keine Gabe meldet, die die Akte nicht laedt.
+    $windowStart = (new DateTimeImmutable('@' . $now))
+        ->setTimezone(new DateTimeZone('Europe/Berlin'))
+        ->setTime(0, 0)->modify('-13 days')->getTimestamp();
+    $due = [];
+    foreach ($orders as $order) {
+        if ($order['stopped']) continue;
+        $caseId = $order['caseId'];
+        if (isset($due[$caseId])) continue;
+        if (!$staff) {
+            if (!empty($grantInvalid[$caseId])) continue;
+            $grant = $grants[$caseId . ':' . $membershipId] ?? null;
+            if ($grant === null || !$grant['active']
+                || $grant['assignmentId'] === null
+                || $grant['assignmentId'] !== ($assignmentIds[$caseId] ?? null)) {
+                continue;
+            }
+        }
+        $history = $order['history'];
+        // Kaputte spaetere Revision entwertet die ganze Anordnung
+        // (fail-closed), statt die vorherige Version weiter
+        // Fälligkeiten erzeugen zu lassen.
+        $malformedRevision = false;
+        foreach (array_slice($history, 1) as $revision) {
+            if ($revision['action'] !== 'revise') continue;
+            $revisionData = json_decode((string)$revision['payload'], true);
+            if (!is_array($revisionData)
+                || !isset($revisionData['startsAt'], $revisionData['endsAt'],
+                    $revisionData['intervalMinutes'])
+                || strtotime((string)$revisionData['startsAt']) === false
+                || strtotime((string)$revisionData['endsAt']) === false
+                || (int)$revisionData['intervalMinutes'] <= 0) {
+                $malformedRevision = true;
+                break;
+            }
+        }
+        if ($malformedRevision) continue;
+        foreach ($history as $i => $version) {
+            if ($version['action'] === 'stop') continue;
+            $data = json_decode((string)$version['payload'], true);
+            if (!is_array($data)) continue;
+            $start = isset($data['startsAt'])
+                ? strtotime((string)$data['startsAt']) : false;
+            $limit = isset($data['endsAt'])
+                ? strtotime((string)$data['endsAt']) : false;
+            $interval = isset($data['intervalMinutes'])
+                ? (int)$data['intervalMinutes'] * 60 : 0;
+            if ($start === false || $limit === false || $interval <= 0) continue;
+            foreach (array_slice($history, $i + 1) as $next) {
+                if ($next['action'] === 'stop') {
+                    $boundary = strtotime((string)$next['recorded_at']);
+                } else {
+                    $nextData = json_decode((string)$next['payload'], true);
+                    $boundary = is_array($nextData) && isset($nextData['startsAt'])
+                        ? strtotime((string)$nextData['startsAt']) : false;
+                }
+                if ($boundary !== false) $limit = min($limit, $boundary);
+            }
+            // Geplante Zeitpunkte in [max(start, Fenster), min(limit, jetzt)].
+            $from = max($start, $windowStart);
+            $until = min($limit - 1, $now);
+            if ($from > $until) continue;
+            $first = $start + (int)ceil(($from - $start) / $interval) * $interval;
+            if ($first > $until) continue;
+            $slots = intdiv($until - $first, $interval) + 1;
+            $done = 0;
+            foreach ($documented[(int)$version['id']] ?? [] as $dueAt) {
+                if ($dueAt >= $first && $dueAt <= $until
+                    && ($dueAt - $start) % $interval === 0) $done++;
+            }
+            if ($slots > $done) { $due[$caseId] = true; break; }
+        }
+    }
+    return $due;
+}
+
+/**
  * Gefilterte Fallliste (#23-Grundlage). Kein Finder-Join, keine
  * Finder-Felder. Paeppler sehen nur eigene aktive Zuweisungen,
  * Labor/Tierarzt ohne view_all bzw. Zuweisung bekommen 403 ohne Daten
@@ -963,9 +1142,18 @@ function hogcare_case_list(
     $stmt->execute($params);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $hasNextPage = count($rows) > $limit;
+    $pageCaseIds = array_map(static fn(array $row): int => (int)$row['id'],
+        array_slice($rows, 0, $limit));
     $openAlertCounts = hogcare_case_open_alert_counts($db, $tenantId,
-        array_map(static fn(array $row): int => (int)$row['id'],
-            array_slice($rows, 0, $limit)), $membershipId, $roles);
+        $pageCaseIds, $membershipId, $roles);
+    $assignmentIds = [];
+    foreach (array_slice($rows, 0, $limit) as $row) {
+        if ($row['assignment_id'] !== null && $row['status'] === 'aktiv') {
+            $assignmentIds[(int)$row['id']] = (int)$row['assignment_id'];
+        }
+    }
+    $dueMedicationDoses = hogcare_case_due_medication_doses(
+        $db, $tenantId, $pageCaseIds, $roles, $membershipId, $assignmentIds);
     $cases = [];
     foreach (array_slice($rows, 0, $limit) as $row) {
         // Phase aus dem Zieltyp (#204), station* bleibt Fallstation.
@@ -1006,6 +1194,11 @@ function hogcare_case_list(
             // Hervorhebung in der Fallliste (#215): nur offene
             // entscheidungsbeduerftige Meldungen, keine Inhalte.
             'openAlertCount' => $openAlertCounts[(int)$row['id']] ?? 0,
+            // Gabe-Button nur bei offener faelliger Gabe und
+            // Dokumentationsrecht (#262): nur Kennzeichen, keine
+            // Medikationsinhalte in der Liste.
+            'hasDueMedicationDose' => $row['status'] === 'aktiv'
+                && ($dueMedicationDoses[(int)$row['id']] ?? false),
             // Ablehnungs-Rueckmeldung nur fuer die Station
             // (cases.assign) und nur solange unzugeordnet.
             'lastDecline' => $row['assignment_id'] === null

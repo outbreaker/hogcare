@@ -2150,7 +2150,7 @@ export default function App() {
     const targetTenantId = tenantIdRef.current;
     if (!targetTenantId) return;
     openCase(targetTenantId, caseId, returnTo, `#tab=${tab}`);
-    if (action === 'open' || action === 'history') return;
+    if (action === 'open') return;
     // Gabe dokumentieren und Ablehnung melden öffnen ihre
     // Formulare per Event statt nur den Tab zu zeigen
     // (Copilot #231); die Zielkomponenten prüfen Rechte und
@@ -3303,7 +3303,8 @@ export default function App() {
         && <PlacesOverview key={`places-overview-${tenant.id}`} tenantId={tenant.id}
           buttonDisplayMode={buttonDisplayMode} onOpenPlaces={() => setView('plaetze')} />}
       {activeView === 'uebersicht' && <CaregiverHome key={tenant.id}
-        tenantId={tenant.id} roles={tenant.roles} onOpenCase={openCaseQuick} />}
+        tenantId={tenant.id} roles={tenant.roles} onOpenCase={openCaseQuick}
+        buttonDisplayMode={buttonDisplayMode} />}
       <CaseSearch open={caseSearchOpen} tenantId={tenant.id}
         buttonDisplayMode={buttonDisplayMode}
         csrfToken={csrfToken} onCsrfToken={setCsrfToken}
