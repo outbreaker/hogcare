@@ -25,6 +25,7 @@ $db->exec('CREATE TABLE cases (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_n
 $db->exec('CREATE TABLE case_assignments (id INTEGER PRIMARY KEY, tenant_id INTEGER, case_id INTEGER, membership_id INTEGER, ended_at TEXT)');
 $db->exec('CREATE TABLE shift_slots (id INTEGER PRIMARY KEY, tenant_id INTEGER, shift_date TEXT, label TEXT, is_active INTEGER, starts_at TEXT)');
 $db->exec('CREATE TABLE shift_participations (id INTEGER PRIMARY KEY, tenant_id INTEGER, slot_id INTEGER, membership_id INTEGER, ended_at TEXT)');
+$db->exec('CREATE TABLE places (id INTEGER PRIMARY KEY, tenant_id INTEGER, owner_membership_id INTEGER, name TEXT, is_active INTEGER)');
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, action TEXT, event_type TEXT, entity_type TEXT, entity_id TEXT, metadata TEXT)');
 $db->exec("INSERT INTO tenants VALUES (1),(2);
  INSERT INTO users (id,email,display_name,is_active) VALUES
@@ -39,7 +40,8 @@ $db->exec("INSERT INTO tenants VALUES (1),(2);
  INSERT INTO cases VALUES (1,1,'2026-TEST-1','aktiv');
  INSERT INTO case_assignments VALUES (1,1,1,2,NULL);
  INSERT INTO shift_slots VALUES (1,1,'2099-01-01','Dienst',1,'09:00:00');
- INSERT INTO shift_participations VALUES (1,1,1,2,NULL)");
+ INSERT INTO shift_participations VALUES (1,1,1,2,NULL);
+ INSERT INTO places VALUES (1,1,2,'Außenplatz Test',1),(2,1,2,'Inaktiv',0),(3,2,2,'Fremd',1)");
 membersError(fn() => hogcare_members_transition($db, 1, 1, 1, 'deactivate'), 403);
 membersError(fn() => hogcare_members_transition($db, 4, 1, 3, 'deactivate'), 403);
 membersError(fn() => hogcare_members_transition($db, 1, 1, 4, 'deactivate'), 404);
@@ -62,7 +64,7 @@ check($after['offboarded_at'] === $after['pseudonymized_at']
 check((int)$db->query('SELECT COUNT(*) FROM membership_roles WHERE membership_id=2')->fetchColumn() === 0, 'roles ended');
 $members = hogcare_members_list($db, hogcare_members_actor($db, 1, 1))['members'];
 $target = array_values(array_filter($members, fn(array $m): bool => $m['id'] === 2))[0];
-check($target['email'] === null && $target['userId'] === null && count($target['cases']) === 1 && count($target['shifts']) === 1 && count($target['teams']) === 1, 'private pending handovers');
+check($target['email'] === null && $target['userId'] === null && count($target['cases']) === 1 && count($target['places']) === 1 && $target['places'][0]['name'] === 'Außenplatz Test' && count($target['shifts']) === 1 && count($target['teams']) === 1, 'private pending handovers incl places');
 check((int)$db->query("SELECT COUNT(*) FROM audit_events WHERE action='member.handover_pending'")->fetchColumn() === 6, 'handover IDs audited at both transitions');
 $auditCount = (int)$db->query('SELECT COUNT(*) FROM audit_events')->fetchColumn();
 hogcare_members_transition($db, 1, 1, 2, 'offboard');
