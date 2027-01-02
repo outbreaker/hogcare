@@ -356,9 +356,9 @@ $db->exec("INSERT INTO users (id,email,display_name,is_active)
  INSERT INTO tenant_memberships (id,tenant_id,user_id,role_key,is_active)
     VALUES (7,1,7,'member',1);
  INSERT INTO membership_roles VALUES (7,'tierarzt');
- INSERT INTO cases (id,tenant_id,case_number,status)
+ INSERT OR IGNORE INTO cases (id,tenant_id,case_number,status)
     VALUES (1,1,'2026-DEMO-0001','aktiv');
- INSERT INTO case_assignments (id,tenant_id,case_id,membership_id,ended_at)
+ INSERT OR IGNORE INTO case_assignments (id,tenant_id,case_id,membership_id,ended_at)
     VALUES (1,1,1,5,NULL)");
 $payload = hogcare_permissions_reset_matrix(
     $db, 1, 1, hogcare_permission_matrix_payload($db, 1, ['admin'])['version']);
