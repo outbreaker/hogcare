@@ -178,7 +178,25 @@ assert.match(intake, /Freie Plätze werden geladen …/);
 assert.match(intake, /keine freie Box verfügbar\. Die Aufnahme ist auch ohne Box möglich/);
 assert.match(intake, /Die Aufnahme ist auch ohne Box möglich/);
 assert.match(intake, /Sie dürfen keine Fälle zuweisen/);
-assert.match(intake, /if \(!visible \|\| !canAssign \|\| \(createdNumber && !assignmentError\)\) return undefined;/);
+assert.match(intake,
+  /if \(!visible \|\| !canAssign \|\| \(createdNumber && !assignmentError\)\) \{[\s\S]*?setPlacesLoading\(false\);[\s\S]*?return undefined;/,
+  'Verlassen setzt Box-Ladezustand zurueck (#267)');
+assert.match(intake, /setPlacesLoading\(false\); setPlacesError\(''\);/,
+  'Abbrechen setzt Box-Ladezustand zurueck (#267)');
+// Gleichnamige Boxen verschiedener Stationen sind an der
+// Stationsangabe unterscheidbar (#267).
+assert.match(app,
+  /function intakePlaceLabel\(place: IntakePlace, stationName\?: string\)/);
+assert.match(intake, /intakePlaceLabel\(place, selectedStationName\)/);
+assert.match(intake, /selectedPlace\.name.*selectedStationName/);
+// Abbrechen schliesst deterministisch statt nur per popstate:
+// eigener History-Eintrag wird ersetzt, Ansicht sofort gewechselt.
+const closeIntake = app.slice(app.indexOf('const closeIntake ='),
+  app.indexOf('const leaveCaseViaNavigation'));
+assert.match(closeIntake, /window\.history\.replaceState\(null/);
+assert.match(closeIntake, /closeIntakeTo\(intakeTargetRef\.current\.returnTo\)/);
+assert.doesNotMatch(closeIntake, /window\.history\.back\(\)/,
+  'Abbrechen haengt nicht am popstate-Dispatch (#267)');
 
 // Kandidaten-Endpunkt: ohne cases.assign 403 ohne Daten,
 // Cross-Tenant bleibt vorher 404, keine Finder-PII in Kandidaten.
